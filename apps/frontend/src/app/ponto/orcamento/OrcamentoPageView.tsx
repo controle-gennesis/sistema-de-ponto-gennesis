@@ -55,7 +55,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import { ObraSelectField } from '@/components/engenharia/ObraSelectField';
+import { ObraSelectField, ObraLocalField, localAposEscolherObra } from '@/components/engenharia/ObraSelectField';
 import toast from 'react-hot-toast';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -25351,6 +25351,13 @@ export function OrcamentoPageView({
                   contratoId={importObraContratoId}
                   value={orcafascioObra}
                   onChange={setOrcafascioObra}
+                  onObraSelecionada={(obra) =>
+                    setOrcafascioMetaExtra((e) => ({
+                      ...e,
+                      unidade: obra.unidade,
+                      localObra: localAposEscolherObra(e.localObra, obra),
+                    }))
+                  }
                   disabled={isImportandoOrcamento}
                 />
                 <div>
@@ -25418,13 +25425,25 @@ export function OrcamentoPageView({
                             <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
                               {rotulo}
                             </label>
-                            <input
-                              value={extra[campo]}
-                              onChange={(e) => patch({ [campo]: e.target.value })}
-                              className={FORM_FIELD_INPUT_CLS}
-                              placeholder={placeholder}
-                              disabled={isImportandoOrcamento}
-                            />
+                            {campo === 'localObra' ? (
+                              <ObraLocalField
+                                contratoId={importObraContratoId}
+                                obra={orcafascioObra}
+                                value={extra.localObra}
+                                onChange={(localObra) => patch({ localObra })}
+                                disabled={isImportandoOrcamento}
+                                placeholder={placeholder}
+                                className={FORM_FIELD_INPUT_CLS}
+                              />
+                            ) : (
+                              <input
+                                value={extra[campo]}
+                                onChange={(e) => patch({ [campo]: e.target.value })}
+                                className={FORM_FIELD_INPUT_CLS}
+                                placeholder={placeholder}
+                                disabled={isImportandoOrcamento}
+                              />
+                            )}
                           </div>
                         ))}
                       </div>
@@ -25991,6 +26010,13 @@ export function OrcamentoPageView({
                 contratoId={embeddedContractId || ''}
                 value={editarDadosDraft.obra || ''}
                 onChange={(obra) => setEditarDadosDraft((p) => ({ ...p, obra }))}
+                onObraSelecionada={(obra) =>
+                  setEditarDadosDraft((p) => ({
+                    ...p,
+                    unidade: obra.unidade,
+                    localObra: localAposEscolherObra(p.localObra ?? '', obra),
+                  }))
+                }
                 required={false}
                 disabled={statusAprovacaoAtivo === 'aguardando_aprovacao' || statusAprovacaoAtivo === 'aprovado'}
                 hint={
@@ -26114,12 +26140,23 @@ export function OrcamentoPageView({
             ).map(([campo, rotulo, placeholder]) => (
               <div key={campo}>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{rotulo}</label>
-                <input
-                  value={editarDadosDraft[campo] ?? ''}
-                  onChange={(e) => setEditarDadosDraft((p) => ({ ...p, [campo]: e.target.value }))}
-                  placeholder={placeholder}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100"
-                />
+                {campo === 'localObra' ? (
+                  <ObraLocalField
+                    contratoId={embeddedContractId || ''}
+                    obra={editarDadosDraft.obra || ''}
+                    value={editarDadosDraft.localObra ?? ''}
+                    onChange={(localObra) => setEditarDadosDraft((p) => ({ ...p, localObra }))}
+                    placeholder={placeholder}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100"
+                  />
+                ) : (
+                  <input
+                    value={editarDadosDraft[campo] ?? ''}
+                    onChange={(e) => setEditarDadosDraft((p) => ({ ...p, [campo]: e.target.value }))}
+                    placeholder={placeholder}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100"
+                  />
+                )}
               </div>
             ))}
             <div className="sm:col-span-2">
@@ -26344,6 +26381,13 @@ export function OrcamentoPageView({
                 contratoId={embeddedContractId || ''}
                 value={novoOrcamentoMetaDraft.obra || ''}
                 onChange={(obra) => setNovoOrcamentoMetaDraft((p) => ({ ...p, obra }))}
+                onObraSelecionada={(obra) =>
+                  setNovoOrcamentoMetaDraft((p) => ({
+                    ...p,
+                    unidade: obra.unidade,
+                    localObra: localAposEscolherObra(p.localObra ?? '', obra),
+                  }))
+                }
                 disabled={isCreatingOrcamento}
               />
               <div>

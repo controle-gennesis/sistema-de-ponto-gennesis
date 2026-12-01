@@ -83,7 +83,11 @@ export function ContratoObrasTab({ contractId, canManage }: { contractId: string
   const saveMutation = useMutation({
     mutationFn: async () => {
       const name = formName.trim();
-      const address = formAddress.trim();
+      const address = formAddress
+        .split('\n')
+        .map((endereco) => endereco.trim())
+        .filter(Boolean)
+        .join('\n');
       if (editing) return api.patch(`/obras/${editing.id}`, { name, address, contratoId: contractId });
       return api.post('/obras', { name, address, contratoId: contractId });
     },
@@ -219,7 +223,7 @@ export function ContratoObrasTab({ contractId, canManage }: { contractId: string
                         <td className="px-3 py-4 sm:px-6">
                           <ListRowNavigableLabel className="font-medium">{it.name}</ListRowNavigableLabel>
                         </td>
-                        <td className="px-3 py-4 text-sm text-gray-600 dark:text-gray-300 sm:px-6">
+                        <td className="whitespace-pre-line px-3 py-4 text-sm text-gray-600 dark:text-gray-300 sm:px-6">
                           {it.address?.trim() || '—'}
                         </td>
                         {showActions ? (
@@ -292,13 +296,41 @@ export function ContratoObrasTab({ contractId, canManage }: { contractId: string
               className="input w-full"
             />
             <label className="mb-2 mt-4 block text-sm font-medium text-gray-700 dark:text-gray-300">Endereço</label>
-            <input
-              type="text"
-              value={formAddress}
-              onChange={(e) => setFormAddress(e.target.value)}
-              placeholder="Ex.: SGAN 913, Asa Norte - Brasília/DF"
-              className="input w-full"
-            />
+            <div className="space-y-2">
+              {formAddress.split('\n').map((endereco, index, lista) => (
+                <div key={index} className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={endereco}
+                    onChange={(e) =>
+                      setFormAddress(lista.map((atual, i) => (i === index ? e.target.value : atual)).join('\n'))
+                    }
+                    placeholder="Ex.: SGAN 913, Asa Norte - Brasília/DF"
+                    aria-label={`Endereço ${index + 1}`}
+                    className="input w-full min-w-0"
+                  />
+                  {lista.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setFormAddress(lista.filter((_, i) => i !== index).join('\n'))}
+                      title="Remover endereço"
+                      aria-label={`Remover endereço ${index + 1}`}
+                      className="shrink-0 rounded-lg p-2 text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setFormAddress(`${formAddress}\n`)}
+              className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-red-600 hover:text-red-700 dark:text-red-400"
+            >
+              <Plus className="h-4 w-4" />
+              Adicionar endereço
+            </button>
           </form>
         </Modal>
       ) : null}
