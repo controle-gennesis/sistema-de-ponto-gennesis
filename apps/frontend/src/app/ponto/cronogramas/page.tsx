@@ -31,6 +31,7 @@ type ContractRow = {
   name?: string;
   number?: string;
   costCenterId?: string | null;
+  costCenter?: { name?: string | null; code?: string | null } | null;
 };
 
 type OrcamentoListaRow = {
@@ -186,15 +187,61 @@ export default function CronogramasPage() {
       );
   }, [contractsData, isAdministrator, canAccessContract]);
 
+  /** Centros de custo dos contratos liberados, em ordem alfabética (como na tela de Orçamentos). */
+  const ccOptions = useMemo(() => {
+    const porId = new Map<string, string>();
+    for (const c of contractsLiberados) {
+      const id = String(c.costCenterId || '');
+      if (!id || porId.has(id)) continue;
+      const nome = (c.costCenter?.name || '').trim();
+      const codigo = (c.costCenter?.code || '').trim();
+      porId.set(id, nome || codigo || (c.name || c.number || id).trim());
+    }
+    return Array.from(porId.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }));
+  }, [contractsLiberados]);
+
+  const [ccFiltroEscolhido, setCcFiltroEscolhido] = useState('');
+  const ccFiltro = ccOptions.some((o) => o.value === ccFiltroEscolhido)
+    ? ccFiltroEscolhido
+    : ccOptions[0]?.value ?? '';
+
+  const contractsDoCc = useMemo(
+    () =>
+      ccFiltro
+        ? contractsLiberados.filter((c) => String(c.costCenterId) === ccFiltro)
+        : contractsLiberados,
+    [contractsLiberados, ccFiltro]
+  );
+
+  // Contrato do filtro fora do centro escolhido: o que veio pela URL leva ao centro dele; o resto é limpo.
+  useEffect(() => {
+    if (!contratoFiltro || loadingContracts) return;
+    if (contractsDoCc.some((c) => c.id === contratoFiltro)) return;
+    const contrato = contractsLiberados.find((c) => c.id === contratoFiltro);
+    if (contrato && contratoFiltro === contratoFromUrl) {
+      setCcFiltroEscolhido(String(contrato.costCenterId));
+      return;
+    }
+    setContratoFiltro('');
+  }, [contratoFiltro, contractsDoCc, contractsLiberados, contratoFromUrl, loadingContracts]);
+
+  const escolherCc = (valor: string) => {
+    setCcFiltroEscolhido(valor);
+    setContratoFiltro('');
+    setCurrentPage(1);
+  };
+
   const contratoFilterOptions = useMemo(
     () =>
       labeledToSelectOptions(
-        contractsLiberados.map((c) => ({
+        contractsDoCc.map((c) => ({
           value: c.id,
           label: (c.name || c.number || c.id).trim(),
         }))
       ),
-    [contractsLiberados]
+    [contractsDoCc]
   );
 
   const hasActiveFilters = Boolean(contratoFiltro);
@@ -304,7 +351,7 @@ export default function CronogramasPage() {
 
   const stats = useMemo(() => {
     const list = (Array.isArray(cronogramasData) ? cronogramasData : []).filter(
-      (o) => !contratoFiltro || o.contractId === contratoFiltro
+      (o) => (!ccFiltro || o.costCenterId === ccFiltro) && (!contratoFiltro || o.contractId === contratoFiltro)
     );
     return {
       total: list.length,
@@ -312,7 +359,7 @@ export default function CronogramasPage() {
       atrasados: list.filter((o) => matchesStatusCard(o, 'atrasados')).length,
       concluidos: list.filter((o) => matchesStatusCard(o, 'concluidos')).length,
     };
-  }, [cronogramasData, contratoFiltro]);
+  }, [cronogramasData, ccFiltro, contratoFiltro]);
 
   const listHeader = STATUS_LIST_HEADER[statusCard];
   const ListHeaderIcon = listHeader.Icon;
@@ -321,6 +368,7 @@ export default function CronogramasPage() {
     const list = Array.isArray(cronogramasData) ? cronogramasData : [];
     const q = searchTerm.trim().toLowerCase();
     const filtrados = list.filter((o) => {
+      if (ccFiltro && o.costCenterId !== ccFiltro) return false;
       if (contratoFiltro && o.contractId !== contratoFiltro) return false;
       if (!matchesStatusCard(o, statusCard)) return false;
       if (!q) return true;
@@ -335,7 +383,7 @@ export default function CronogramasPage() {
         a.contractName.localeCompare(b.contractName, 'pt-BR', { sensitivity: 'base' }) ||
         (b.numero ?? 0) - (a.numero ?? 0),
     );
-  }, [cronogramasData, searchTerm, contratoFiltro, statusCard]);
+  }, [cronogramasData, searchTerm, ccFiltro, contratoFiltro, statusCard]);
 
   const totalFiltered = cronogramas.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / ITEMS_PER_PAGE));
@@ -419,6 +467,21 @@ export default function CronogramasPage() {
 
           <Card className="w-full">
             <CardHeader className="border-b-0 pb-1">
+              {ccOptions.length > 0 ? (
+                <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-gray-200 pb-4 dark:border-gray-700">
+                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Centro de custo</span>
+                  <StringSingleSelectDropdown
+                    value={ccFiltro}
+                    onChange={escolherCc}
+                    options={ccOptions}
+                    allowEmpty={false}
+                    placeholder="Selecione o centro de custo"
+                    searchPlaceholder="Pesquisar centro de custo..."
+                    emptyOptionsMessage="Nenhum centro de custo disponível."
+                    className="w-full max-w-xs"
+                  />
+                </div>
+              ) : null}
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center space-x-3">
                   <div className={`rounded-lg p-2 sm:p-3 ${listHeader.iconBg}`}>
@@ -489,7 +552,7 @@ export default function CronogramasPage() {
                       ? 'Tente ajustar os filtros'
                       : contractsLiberados.length === 0
                         ? 'Você não tem contratos liberados'
-                        : 'Não há orçamentos nos contratos liberados'}
+                        : 'Não há cronogramas neste centro de custo'}
                   </p>
                 </div>
               ) : (
