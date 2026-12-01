@@ -525,10 +525,20 @@ export default function OrcamentosPage() {
     return rows;
   }, [revisoesPorFamilia]);
 
+  // ID por ordem de criação no centro de custo (o mesmo da tela de Cronogramas); filtros não mudam.
+  const numeroPorOrcamento = useMemo(
+    () => numerarOrcamentos(Array.isArray(orcamentosData) ? orcamentosData : []),
+    [orcamentosData]
+  );
+
   const orcamentos = useMemo(() => {
     const idsBusca = new Set(orcamentosFiltrados.map((o) => o.id));
-    return familiasAtuais.filter((o) => idsBusca.has(o.id) && matchesStatusCard(o.status, statusCard));
-  }, [familiasAtuais, orcamentosFiltrados, statusCard]);
+    const numero = (o: OrcamentoListItem) =>
+      numeroPorOrcamento.get(chaveNumeroOrcamento(o.costCenterId, o.familiaId)) ?? 0;
+    return familiasAtuais
+      .filter((o) => idsBusca.has(o.id) && matchesStatusCard(o.status, statusCard))
+      .sort((a, b) => numero(b) - numero(a));
+  }, [familiasAtuais, orcamentosFiltrados, statusCard, numeroPorOrcamento]);
 
   const stats = useMemo(() => {
     const counts: Record<StatusCard, number> = {
@@ -542,12 +552,6 @@ export default function OrcamentosPage() {
     for (const o of familiasAtuais) counts[o.status === 'reprovado' ? 'em_correcao' : o.status === 'pronta' ? 'rascunho' : o.status] += 1;
     return counts;
   }, [familiasAtuais]);
-
-  // ID por ordem de criação no centro de custo (o mesmo da tela de Cronogramas); filtros não mudam.
-  const numeroPorOrcamento = useMemo(
-    () => numerarOrcamentos(Array.isArray(orcamentosData) ? orcamentosData : []),
-    [orcamentosData]
-  );
 
   const listHeader = STATUS_LIST_HEADER[statusCard];
   const ListHeaderIcon = listHeader.Icon;

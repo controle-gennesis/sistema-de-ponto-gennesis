@@ -320,7 +320,7 @@ export default function CronogramasPage() {
   const cronogramas = useMemo(() => {
     const list = Array.isArray(cronogramasData) ? cronogramasData : [];
     const q = searchTerm.trim().toLowerCase();
-    return list.filter((o) => {
+    const filtrados = list.filter((o) => {
       if (contratoFiltro && o.contractId !== contratoFiltro) return false;
       if (!matchesStatusCard(o, statusCard)) return false;
       if (!q) return true;
@@ -330,6 +330,11 @@ export default function CronogramasPage() {
       const contrato = (o.contractName || '').toLowerCase();
       return nome.includes(q) || pasta.includes(q) || codigo.includes(q) || contrato.includes(q);
     });
+    return filtrados.sort(
+      (a, b) =>
+        a.contractName.localeCompare(b.contractName, 'pt-BR', { sensitivity: 'base' }) ||
+        (b.numero ?? 0) - (a.numero ?? 0),
+    );
   }, [cronogramasData, searchTerm, contratoFiltro, statusCard]);
 
   const totalFiltered = cronogramas.length;
