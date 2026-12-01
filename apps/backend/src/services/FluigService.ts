@@ -86,16 +86,28 @@ function classificarChamadaFluig(
 }
 
 /**
+ * Suspensão geral (desde 01/12/2026): com `true`, o Conecta não faz NENHUMA chamada ao Fluig —
+ * nem as rotinas automáticas, nem ver/baixar anexo. As telas seguem com os dados já copiados.
+ * Para voltar ao normal: `false`.
+ */
+export const FLUIG_CONSULTAS_SUSPENSAS = true;
+const FLUIG_SUSPENSO_MENSAGEM = 'As consultas ao Fluig estão suspensas temporariamente.';
+
+/**
  * O Fluig só é chamado pelo site no ar (produção com banco remoto). Em localhost nenhuma requisição sai para o Fluig:
  * quem roda o sistema no computador usa os dados já espelhados no banco local.
  */
 export function fluigPermitidoNesteAmbiente(): boolean {
+  if (FLUIG_CONSULTAS_SUSPENSAS) return false;
   if (process.env.NODE_ENV !== 'production') return false;
   return !/localhost|127\.0\.0\.1/i.test(process.env.DATABASE_URL || '');
 }
 
 let avisouFluigBloqueado = false;
 function assertFluigPermitido(): void {
+  if (FLUIG_CONSULTAS_SUSPENSAS) {
+    throw Object.assign(new Error(FLUIG_SUSPENSO_MENSAGEM), { status: 503 });
+  }
   if (fluigPermitidoNesteAmbiente()) return;
   if (!avisouFluigBloqueado) {
     avisouFluigBloqueado = true;
@@ -1077,6 +1089,9 @@ export class FluigService {
     if (!/^\d+$/.test(id)) {
       throw Object.assign(new Error('ID de documento inválido'), { status: 400 });
     }
+
+    // Avisa logo, antes de tentar os vários caminhos de download.
+    assertFluigPermitido();
 
     const conhecida = options.url?.trim() || '';
     if (conhecida) {
