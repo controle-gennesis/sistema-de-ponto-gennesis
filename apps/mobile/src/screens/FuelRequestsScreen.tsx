@@ -512,7 +512,7 @@ export default function FuelRequestsScreen() {
     try {
       const [driversRes, vehiclesRes, contractsRes] = await Promise.all([
         api.get('/api/fuel-refuel-requests/driver-options'),
-        api.get('/api/vehicles?isActive=true&limit=100&page=1'),
+        api.get('/api/vehicles?isActive=true&limit=500&page=1'),
         api.get('/api/fuel-refuel-requests/contracts'),
       ]);
       const driversJson = await driversRes.json();
@@ -537,7 +537,15 @@ export default function FuelRequestsScreen() {
         });
       }
       if (vehiclesRes.ok) {
-        setVehicles((vehiclesJson?.data || []) as FleetVehicle[]);
+        // A frota pode passar de uma página: busca o restante.
+        const all = (vehiclesJson?.data || []) as FleetVehicle[];
+        const totalPages = Number(vehiclesJson?.pagination?.totalPages) || 1;
+        for (let page = 2; page <= totalPages && page <= 20; page += 1) {
+          const res = await api.get(`/api/vehicles?isActive=true&limit=500&page=${page}`);
+          if (!res.ok) break;
+          all.push(...(((await res.json())?.data || []) as FleetVehicle[]));
+        }
+        setVehicles(all);
       }
     } catch {
       showAppToast({ type: 'error', text1: 'Erro ao carregar opções do formulário' });
