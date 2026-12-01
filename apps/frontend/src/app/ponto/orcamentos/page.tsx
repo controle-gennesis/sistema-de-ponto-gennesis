@@ -45,6 +45,7 @@ import {
   ListRowNavigableLabel,
 } from '@/components/ui/listTableUi';
 import { OrcamentoPageView } from '@/app/ponto/orcamento/OrcamentoPageView';
+import { chaveNumeroOrcamento, numerarOrcamentos } from '@/lib/orcamentoNumeracao';
 import {
   formatOrcamentoRevisao,
   OrcamentoRevisaoBadge,
@@ -542,12 +543,11 @@ export default function OrcamentosPage() {
     return counts;
   }, [familiasAtuais]);
 
-  // Numeração em sequência (o mais recente tem o maior número), mantida ao filtrar/buscar.
-  const numeroPorOrcamento = useMemo(() => {
-    const map = new Map<string, number>();
-    familiasAtuais.forEach((o, i) => map.set(o.id, familiasAtuais.length - i));
-    return map;
-  }, [familiasAtuais]);
+  // ID por ordem de criação no centro de custo (o mesmo da tela de Cronogramas); filtros não mudam.
+  const numeroPorOrcamento = useMemo(
+    () => numerarOrcamentos(Array.isArray(orcamentosData) ? orcamentosData : []),
+    [orcamentosData]
+  );
 
   const listHeader = STATUS_LIST_HEADER[statusCard];
   const ListHeaderIcon = listHeader.Icon;
@@ -867,7 +867,7 @@ export default function OrcamentosPage() {
                             aria-label={`Abrir orçamento ${o.nome} ${formatOrcamentoRevisao(o.versao)}`}
                           >
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
-                              {numeroPorOrcamento.get(o.id) ?? '—'}
+                              {numeroPorOrcamento.get(chaveNumeroOrcamento(o.costCenterId, o.familiaId)) ?? '—'}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-4">
                               {o.osCodigo || '—'}

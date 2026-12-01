@@ -19,6 +19,7 @@ import api from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { OrcamentoRevisaoBadge } from '@/components/orcamento/OrcamentoRevisaoBadge';
 import { sincronizarCronogramasRecentes } from '@/lib/cronogramaNovos';
+import { chaveNumeroOrcamento, numerarOrcamentos } from '@/lib/orcamentoNumeracao';
 import { authService } from '@/lib/auth';
 import {
   getListTableRowClassName,
@@ -36,6 +37,8 @@ type OrcamentoListaRow = {
   id: string;
   nome: string;
   updatedAt: string;
+  createdAt?: string;
+  numeroPasta?: string;
   statusAprovacao?: string;
   versao?: number;
   familiaId?: string;
@@ -46,11 +49,13 @@ type OrcamentoListaRow = {
 };
 
 type CronogramaListItem = {
+  costCenterId: string;
   contractId: string;
   contractName: string;
   orcamentoId: string;
   nome: string;
   codigo: string;
+  numeroPasta: string;
   updatedAt: string;
   familiaId: string;
   revisao: number;
@@ -58,6 +63,8 @@ type CronogramaListItem = {
   concluido?: number;
   totalEtapas?: number;
   atrasado?: number;
+  /** Mesmo ID da tela de Orçamentos. */
+  numero?: number;
 };
 
 const ITEMS_PER_PAGE = 20;
@@ -195,16 +202,25 @@ export default function CronogramasPage() {
   const { data: cronogramasData, isLoading: loadingOrcamentos } = useQuery({
     queryKey: [
       'cronogramas-todos',
-      'v2',
+      'v3',
       contractsLiberados.map((c) => c.id).sort().join(','),
     ],
     queryFn: async () => {
+      // Todos os orçamentos (com ou sem cronograma) entram na numeração, como na tela de Orçamentos.
+      const paraNumerar: Array<{ costCenterId: string; familiaId: string; createdAt: string }> = [];
       const settled = await Promise.allSettled(
         contractsLiberados.map(async (c) => {
           const res = await api.get(`/orcamento/${c.costCenterId}`, { timeout: 60000 });
           const orcs = (Array.isArray(res.data?.orcamentos)
             ? res.data.orcamentos
             : []) as OrcamentoListaRow[];
+          for (const o of orcs) {
+            paraNumerar.push({
+              costCenterId: String(c.costCenterId),
+              familiaId: (o.familiaId || '').trim() || o.id,
+              createdAt: o.createdAt || o.updatedAt || '',
+            });
+          }
           return orcs
             .filter((o) => {
               const status = String(o.statusAprovacao || '').trim().toLowerCase();
@@ -223,11 +239,13 @@ export default function CronogramasPage() {
               const revisao = Number.isFinite(versao) && versao >= 1 ? Math.floor(versao) : 1;
               const nomeBase = nomeOrcamentoSemCodigo(o.nome) || o.nome;
               return {
+              costCenterId: String(c.costCenterId),
               contractId: c.id,
               contractName: (c.name || c.number || c.id).trim(),
               orcamentoId: o.id,
               nome: nomeBase,
               codigo: codigoFromNomeOrcamento(o.nome),
+              numeroPasta: typeof o.numeroPasta === 'string' ? o.numeroPasta.trim() : '',
               updatedAt: o.updatedAt || '',
               familiaId: (o.familiaId || '').trim() || o.id,
               revisao,
@@ -257,7 +275,8 @@ export default function CronogramasPage() {
       for (const r of settled) {
         if (r.status !== 'fulfilled') continue;
         for (const item of r.value) {
-          const key = `${item.contractId}|${item.familiaId}`;
+          // Por centro de custo: dois contratos no mesmo centro não repetem o orçamento.
+          const key = chaveNumeroOrcamento(item.costCenterId, item.familiaId);
           const atual = maisRecentePorFamilia.get(key);
           if (!atual || item.revisao > atual.revisao) maisRecentePorFamilia.set(key, item);
         }
@@ -268,7 +287,11 @@ export default function CronogramasPage() {
         const tb = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
         return tb - ta;
       });
-      return items;
+      const numeros = numerarOrcamentos(paraNumerar);
+      return items.map((item) => ({
+        ...item,
+        numero: numeros.get(chaveNumeroOrcamento(item.costCenterId, item.familiaId)),
+      }));
     },
     enabled: !loadingContracts && !loadingPermissions && contractsLiberados.length > 0,
   });
@@ -294,14 +317,6 @@ export default function CronogramasPage() {
   const listHeader = STATUS_LIST_HEADER[statusCard];
   const ListHeaderIcon = listHeader.Icon;
 
-  // Numeração em sequência (o mais recente tem o maior número), mantida ao filtrar/buscar.
-  const numeroPorOrcamento = useMemo(() => {
-    const list = Array.isArray(cronogramasData) ? cronogramasData : [];
-    const map = new Map<string, number>();
-    list.forEach((o, i) => map.set(o.orcamentoId, list.length - i));
-    return map;
-  }, [cronogramasData]);
-
   const cronogramas = useMemo(() => {
     const list = Array.isArray(cronogramasData) ? cronogramasData : [];
     const q = searchTerm.trim().toLowerCase();
@@ -311,8 +326,9 @@ export default function CronogramasPage() {
       if (!q) return true;
       const nome = (o.nome || '').toLowerCase();
       const codigo = (o.codigo || '').toLowerCase();
+      const pasta = (o.numeroPasta || '').toLowerCase();
       const contrato = (o.contractName || '').toLowerCase();
-      return nome.includes(q) || codigo.includes(q) || contrato.includes(q);
+      return nome.includes(q) || pasta.includes(q) || codigo.includes(q) || contrato.includes(q);
     });
   }, [cronogramasData, searchTerm, contratoFiltro, statusCard]);
 
@@ -415,7 +431,7 @@ export default function CronogramasPage() {
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
                     <input
                       type="text"
-                      placeholder="Buscar por orçamento ou código..."
+                      placeholder="Buscar por orçamento, código ou pasta..."
                       value={searchTerm}
                       onChange={(e) => {
                         setSearchTerm(e.target.value);
@@ -483,6 +499,9 @@ export default function CronogramasPage() {
                           <th className="w-[10%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
                             Código
                           </th>
+                          <th className="w-[7%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
+                            Pasta
+                          </th>
                           <th className="px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
                             Orçamento
                           </th>
@@ -517,10 +536,13 @@ export default function CronogramasPage() {
                             aria-label={`Abrir cronograma de ${o.nome}`}
                           >
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
-                              {numeroPorOrcamento.get(o.orcamentoId) ?? '—'}
+                              {o.numero ?? '—'}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 font-mono text-sm text-gray-900 dark:text-gray-100 sm:px-6">
                               {formatCadastroListId(o.codigo || null)}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-6">
+                              {o.numeroPasta || '—'}
                             </td>
                             <td className="max-w-0 px-3 py-3 sm:px-6">
                               <ListRowNavigableLabel className="block whitespace-normal break-words font-medium">
