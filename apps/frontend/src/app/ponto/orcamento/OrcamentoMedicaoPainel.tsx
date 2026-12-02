@@ -1291,6 +1291,8 @@ function CampoNumeroFormula({
   const copiaPendenteRef = useRef<string | null>(null);
   const [focado, setFocado] = useState(false);
   const [estoura, setEstoura] = useState(false);
+  /** Largura (px) da caixa quando a fórmula não cabe na célula: ela cresce para a direita enquanto edita. */
+  const [larguraExp, setLarguraExp] = useState<number | null>(null);
   const [rolagem, setRolagem] = useState(0);
   const estouraRef = useRef(false);
 
@@ -1312,11 +1314,13 @@ function CampoNumeroFormula({
     const el = inputElRef.current;
     if (!el || !focado) {
       setEstoura(false);
+      setLarguraExp(null);
       return;
     }
     const texto = el.value;
     if (!texto.trim().startsWith('=')) {
       setEstoura(false);
+      setLarguraExp(null);
       return;
     }
     const estilo = window.getComputedStyle(el);
@@ -1332,7 +1336,22 @@ function CampoNumeroFormula({
     probe.remove();
     const folga =
       (parseFloat(estilo.paddingLeft) || 0) + (parseFloat(estilo.paddingRight) || 0);
-    const naoCabe = largura > el.clientWidth - folga + 1;
+    const caixa = caixaRef.current;
+    const base = caixa?.clientWidth ?? el.clientWidth;
+    const precisa = largura + folga + 6;
+    if (precisa <= base + 1) {
+      estouraRef.current = false;
+      setEstoura(false);
+      setLarguraExp(null);
+      setRolagem(0);
+      return;
+    }
+    // Não cabe: a caixa cresce para a direita (até a borda da tela) e só rola se ainda assim não couber.
+    const esquerda = caixa?.getBoundingClientRect().left ?? 0;
+    const disponivel = window.innerWidth - esquerda - 12;
+    const expandida = Math.max(base, Math.min(precisa, disponivel));
+    setLarguraExp(expandida);
+    const naoCabe = precisa > expandida + 1;
     estouraRef.current = naoCabe;
     setEstoura(naoCabe);
     if (!naoCabe) setRolagem(0);
@@ -1381,12 +1400,20 @@ function CampoNumeroFormula({
       ref={caixaRef}
       className="relative h-full w-full overflow-visible focus-within:z-[3] focus-within:shadow-[inset_0_0_0_2px_#dc2626] dark:focus-within:shadow-[inset_0_0_0_2px_#f87171]"
     >
+      {larguraExp ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute left-0 top-0 z-[2] h-full bg-white shadow-[inset_0_0_0_2px_#dc2626,0_6px_18px_rgba(0,0,0,0.2)] dark:bg-gray-900 dark:shadow-[inset_0_0_0_2px_#f87171,0_6px_18px_rgba(0,0,0,0.5)]"
+          style={{ width: larguraExp }}
+        />
+      ) : null}
       {colorido ? (
         <div
           aria-hidden
           className={`pointer-events-none absolute inset-0 z-0 box-border !flex !items-center overflow-hidden whitespace-pre ${className ?? ''} !bg-transparent !shadow-none !ring-0 ${
             estoura ? '!justify-start !text-left' : ''
-          }`}
+          } ${larguraExp ? '!z-[3]' : ''}`}
+          style={larguraExp ? { right: 'auto', width: larguraExp } : undefined}
         >
           <span
             className={`whitespace-pre ${estoura ? 'w-max' : 'block w-full min-w-0'}`}
@@ -1408,6 +1435,11 @@ function CampoNumeroFormula({
           inputRef?.(el);
         }}
         value={textoVisivel}
+        style={
+          larguraExp
+            ? { ...(rest as { style?: React.CSSProperties }).style, position: 'absolute', left: 0, top: 0, height: '100%', width: larguraExp, zIndex: 4 }
+            : (rest as { style?: React.CSSProperties }).style
+        }
         onChange={e => {
           aoMudar(e);
           marcarCursor(e.currentTarget);
@@ -1520,7 +1552,7 @@ function CampoNumeroFormula({
             : ''
         } ${editando ? '' : '!caret-transparent cursor-cell selection:bg-transparent'}`}
       />
-      {focado && onArrastarAbaixo ? (
+      {focado && onArrastarAbaixo && !larguraExp ? (
         <AlcaArrastarFormula
           ancoraRef={caixaRef}
           onArrastarAbaixo={onArrastarAbaixo}

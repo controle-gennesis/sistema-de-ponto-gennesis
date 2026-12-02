@@ -515,16 +515,18 @@ function ListaMensagens({
           )}
           <div className={`flex ${doCliente ? 'justify-start' : 'justify-end'} ${idx === 0 || novoDia ? '' : primeira ? 'mt-3' : 'mt-1'}`}>
             <div
-              className={`relative rounded-lg shadow-sm ${
-                ehImg ? 'w-[320px] max-w-[85%] overflow-hidden p-0' : 'max-w-[85%] px-3.5 py-2 sm:max-w-[70%]'
-              } ${
-                doCliente
-                  ? `bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 ${primeira ? 'rounded-tl-none' : ''}`
-                  : `bg-red-600 text-white dark:bg-red-500 ${primeira ? 'rounded-tr-none' : ''}`
+              className={`relative ${
+                ehImg
+                  ? `w-[320px] max-w-[85%] p-0 ${doCliente ? 'text-gray-900 dark:text-gray-100' : 'text-white'}`
+                  : `rounded-lg px-3.5 py-2 shadow-sm max-w-[85%] sm:max-w-[70%] ${
+                      doCliente
+                        ? `bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 ${primeira ? 'rounded-tl-none' : ''}`
+                        : `bg-red-600 text-white dark:bg-red-500 ${primeira ? 'rounded-tr-none' : ''}`
+                    }`
               }`}
             >
               {/* Pontinha estilo WhatsApp no canto superior */}
-              {primeira && !ehImg && (
+              {primeira && (
               <svg
                 aria-hidden
                 viewBox="0 0 8 12"
@@ -535,6 +537,17 @@ function ListaMensagens({
                 <path d={doCliente ? 'M8 0 L8 12 L0 0 Z' : 'M0 0 L0 12 L8 0 Z'} />
               </svg>
               )}
+              <div
+                className={
+                  ehImg
+                    ? `overflow-hidden rounded-lg shadow-sm ${
+                        doCliente
+                          ? `bg-white dark:bg-gray-800 ${primeira ? 'rounded-tl-none' : ''}`
+                          : `bg-red-600 dark:bg-red-500 ${primeira ? 'rounded-tr-none' : ''}`
+                      }`
+                    : 'contents'
+                }
+              >
               {ehImg && (
                 <div className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -567,6 +580,7 @@ function ListaMensagens({
                   </span>
                 </p>
               )}
+              </div>
               {!ehAudio && !ehImg && !texto && (
                 <span
                   className={`flex items-center justify-end gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
