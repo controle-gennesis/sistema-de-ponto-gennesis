@@ -17,6 +17,7 @@ import {
   Upload,
   X,
   XCircle,
+  FileSpreadsheet,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
@@ -269,7 +270,9 @@ export default function OrcamentosPage() {
   const [isFiltersModalOpen, setIsFiltersModalOpen] = useState(false);
   const [contratoActionModal, setContratoActionModal] = useState<'novo' | null>(null);
   const [actionContratoId, setActionContratoId] = useState('');
-  const [importShellOpen, setImportShellOpen] = useState(false);
+  /** Janela de importação aberta: do Orçafascio ou de planilha. */
+  const [importShell, setImportShell] = useState<'orcafascio' | 'planilha' | null>(null);
+  const [escolhaImportAberta, setEscolhaImportAberta] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [statusCard, setStatusCard] = useState<StatusCard>('all');
   const [deleteTarget, setDeleteTarget] = useState<OrcamentoListItem | null>(null);
@@ -324,62 +327,22 @@ export default function OrcamentosPage() {
       );
   }, [contractsData, isAdministrator, canAccessContractOrcamentoTab]);
 
-  /** Centros de custo dos contratos liberados (cada usuário vê só os seus), em ordem alfabética. */
-  const ccOptions = useMemo(() => {
-    const porId = new Map<string, string>();
-    for (const c of contractsComOrcamento) {
-      const id = String(c.costCenterId || '');
-      if (!id || porId.has(id)) continue;
-      const nome = (c.costCenter?.name || '').trim();
-      const codigo = (c.costCenter?.code || '').trim();
-      porId.set(id, nome || codigo || (c.name || c.number || id).trim());
-    }
-    return [...porId.entries()]
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }));
-  }, [contractsComOrcamento]);
-
-  // Abre sempre no primeiro centro de custo (A-Z); o usuário troca no seletor (não fica salvo).
-  const [ccFiltroEscolhido, setCcFiltroEscolhido] = useState('');
-  const ccFiltro = ccOptions.some((o) => o.value === ccFiltroEscolhido)
-    ? ccFiltroEscolhido
-    : ccOptions[0]?.value ?? '';
-
-  const contractsDoCc = useMemo(
-    () =>
-      ccFiltro
-        ? contractsComOrcamento.filter((c) => String(c.costCenterId) === ccFiltro)
-        : contractsComOrcamento,
-    [contractsComOrcamento, ccFiltro]
-  );
-
-  const escolherCc = (valor: string) => {
-    setCcFiltroEscolhido(valor);
-    setCurrentPage(1);
-  };
-
   const contratoFilterOptions = useMemo(
     () =>
       labeledToSelectOptions(
-        contractsDoCc.map((c) => ({
+        contractsComOrcamento.map((c) => ({
           value: c.id,
           label: (c.name || c.number || c.id).trim(),
         }))
       ),
-    [contractsDoCc]
+    [contractsComOrcamento]
   );
 
-  // Contrato do filtro fora do centro de custo escolhido: o que veio pela URL leva ao CC dele; o resto é limpo.
+  // Contrato do filtro que o usuário não pode ver é limpo.
   useEffect(() => {
-    if (!contratoFiltro || loadingContracts) return;
-    if (contractsDoCc.some((c) => c.id === contratoFiltro)) return;
-    const contrato = contractsComOrcamento.find((c) => c.id === contratoFiltro);
-    if (contrato && contratoFiltro === contratoFromUrl) {
-      setCcFiltroEscolhido(String(contrato.costCenterId));
-      return;
-    }
-    setContratoFiltro('');
-  }, [contratoFiltro, contractsDoCc, contractsComOrcamento, contratoFromUrl, loadingContracts]);
+    if (!contratoFiltro || loadingContracts || loadingPermissions) return;
+    if (!contractsComOrcamento.some((c) => c.id === contratoFiltro)) setContratoFiltro('');
+  }, [contratoFiltro, contractsComOrcamento, loadingContracts, loadingPermissions]);
 
   const hasActiveFilters = Boolean(contratoFiltro || criadoDe || criadoAte);
 
@@ -466,7 +429,6 @@ export default function OrcamentosPage() {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     };
     return list.filter((o) => {
-      if (ccFiltro && o.costCenterId !== ccFiltro) return false;
       if (contratoFiltro && o.contractId !== contratoFiltro) return false;
       if (criadoDe || criadoAte) {
         const dia = diaLocal(o.createdAt);
@@ -490,14 +452,13 @@ export default function OrcamentosPage() {
         status.includes(q)
       );
     });
-  }, [orcamentosData, searchTerm, contratoFiltro, ccFiltro, criadoDe, criadoAte]);
+  }, [orcamentosData, searchTerm, contratoFiltro, criadoDe, criadoAte]);
 
   /** Todas as revisões por família (seletor do badge; ignora busca textual). */
   const revisoesPorFamilia = useMemo(() => {
     const list = Array.isArray(orcamentosData) ? orcamentosData : [];
     const map = new Map<string, OrcamentoListItem[]>();
     for (const o of list) {
-      if (ccFiltro && o.costCenterId !== ccFiltro) continue;
       if (contratoFiltro && o.contractId !== contratoFiltro) continue;
       const key = `${o.costCenterId}::${o.familiaId}`;
       const arr = map.get(key) ?? [];
@@ -508,7 +469,7 @@ export default function OrcamentosPage() {
       arr.sort((a, b) => b.versao - a.versao);
     }
     return map;
-  }, [orcamentosData, contratoFiltro, ccFiltro]);
+  }, [orcamentosData, contratoFiltro]);
 
   /** Uma linha por família — só a revisão atual (maior número). */
   const familiasAtuais = useMemo(() => {
@@ -583,12 +544,13 @@ export default function OrcamentosPage() {
     router.push(`/ponto/contratos/${contractId}/orcamento?novo=1&origem=lista`);
   };
 
-  const abrirFluxoImportar = () => {
+  const abrirFluxoImportar = (origem: 'orcafascio' | 'planilha') => {
+    setEscolhaImportAberta(false);
     if (contractsComOrcamento.length === 0) {
       toast.error('Nenhum contrato com permissão de orçamento.');
       return;
     }
-    setImportShellOpen(true);
+    setImportShell(origem);
   };
 
   const abrirFluxoNovoOrcamento = () => {
@@ -596,12 +558,12 @@ export default function OrcamentosPage() {
       toast.error('Nenhum contrato com permissão de orçamento.');
       return;
     }
-    if (contratoFiltro && contractsDoCc.some((c) => c.id === contratoFiltro)) {
+    if (contratoFiltro && contractsComOrcamento.some((c) => c.id === contratoFiltro)) {
       irParaNovoNoContrato(contratoFiltro);
       return;
     }
-    if (contractsDoCc.length === 1) {
-      irParaNovoNoContrato(contractsDoCc[0].id);
+    if (contractsComOrcamento.length === 1) {
+      irParaNovoNoContrato(contractsComOrcamento[0].id);
       return;
     }
     setActionContratoId('');
@@ -621,7 +583,7 @@ export default function OrcamentosPage() {
   // Importação vai para o centro de custo do contrato escolhido.
   const importContractOptions = useMemo(
     () =>
-      contractsDoCc
+      contractsComOrcamento
         .filter((c) => Boolean(c.costCenterId))
         .map((c) => ({
           id: c.id,
@@ -629,7 +591,7 @@ export default function OrcamentosPage() {
           label: (c.name || c.number || c.id).trim(),
           orcafascioClientId: c.orcafascioClientId?.trim() || null,
         })),
-    [contractsDoCc]
+    [contractsComOrcamento]
   );
 
   const confirmarExclusao = async () => {
@@ -707,21 +669,6 @@ export default function OrcamentosPage() {
 
           <Card className="w-full">
             <CardHeader className="border-b-0 pb-1">
-              {ccOptions.length > 0 ? (
-                <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-gray-200 pb-4 dark:border-gray-700">
-                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Centro de custo</span>
-                  <StringSingleSelectDropdown
-                    value={ccFiltro}
-                    onChange={escolherCc}
-                    options={ccOptions}
-                    allowEmpty={false}
-                    placeholder="Selecione o centro de custo"
-                    searchPlaceholder="Pesquisar centro de custo..."
-                    emptyOptionsMessage="Nenhum centro de custo disponível."
-                    className="w-full max-w-xs"
-                  />
-                </div>
-              ) : null}
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center space-x-3">
                   <div className={`rounded-lg p-2 sm:p-3 ${listHeader.iconBg}`}>
@@ -779,7 +726,7 @@ export default function OrcamentosPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={abrirFluxoImportar}
+                    onClick={() => setEscolhaImportAberta(true)}
                     disabled={isLoadingList || contractsComOrcamento.length === 0}
                     className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 active:bg-red-200/80 disabled:pointer-events-none disabled:opacity-50 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40 dark:active:bg-red-900/55"
                     title="Importar orçamento"
@@ -838,7 +785,7 @@ export default function OrcamentosPage() {
                           <th className="w-[7%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-3">
                             Revisão
                           </th>
-                          <th className="min-w-[12rem] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
+                          <th className="min-w-[12rem] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
                             Contrato
                           </th>
                           <th className="w-[8%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-3">
@@ -890,7 +837,7 @@ export default function OrcamentosPage() {
                             >
                               <OrcamentoRevisaoBadge versao={o.versao} />
                             </td>
-                            <td className="min-w-[12rem] px-3 py-3 text-left sm:px-4">
+                            <td className="min-w-[12rem] px-3 py-3 text-center sm:px-4">
                               <span className="block whitespace-normal break-words text-sm text-gray-700 dark:text-gray-300">
                                 {o.contractName}
                               </span>
@@ -1091,26 +1038,54 @@ export default function OrcamentosPage() {
             </div>
           </Modal>
 
-          {importShellOpen ? (
+          {importShell ? (
             <OrcamentoPageView
-              key={`import-shell-${contratoFiltro || 'all'}`}
+              key={`import-shell-${importShell}-${contratoFiltro || 'all'}`}
+              importarDePlanilha={importShell === 'planilha'}
               importShellOnly
               deferContractOnImport
               autoOpenImportOrcamento
               importContractOptions={importContractOptions}
               initialImportContractId={
-                contratoFiltro && contractsDoCc.some((c) => c.id === contratoFiltro)
+                contratoFiltro && contractsComOrcamento.some((c) => c.id === contratoFiltro)
                   ? contratoFiltro
-                  : contractsDoCc.length === 1
-                    ? contractsDoCc[0].id
+                  : contractsComOrcamento.length === 1
+                    ? contractsComOrcamento[0].id
                     : null
               }
               onImportShellDismiss={() => {
-                setImportShellOpen(false);
+                setImportShell(null);
                 void queryClient.invalidateQueries({ queryKey: ['orcamentos-todos'] });
               }}
             />
           ) : null}
+
+          <Modal
+            isOpen={escolhaImportAberta}
+            onClose={() => setEscolhaImportAberta(false)}
+            title="Importar orçamento"
+            size="md"
+          >
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(
+                [
+                  { origem: 'orcafascio', titulo: 'Orçafascio', texto: 'Buscar no Orçafascio', Icone: Upload, cor: 'text-red-600 dark:text-red-400' },
+                  { origem: 'planilha', titulo: 'Planilha', texto: 'Enviar um arquivo Excel', Icone: FileSpreadsheet, cor: 'text-green-600 dark:text-green-400' },
+                ] as const
+              ).map(({ origem, titulo, texto, Icone, cor }) => (
+                <button
+                  key={origem}
+                  type="button"
+                  onClick={() => abrirFluxoImportar(origem)}
+                  className="flex flex-col items-center gap-2 rounded-lg border border-gray-300 bg-white p-5 text-center transition-colors hover:border-red-400 hover:bg-red-50 dark:border-gray-600 dark:bg-gray-800 dark:hover:border-red-700 dark:hover:bg-red-950/30"
+                >
+                  <Icone className={`h-7 w-7 ${cor}`} aria-hidden />
+                  <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">{titulo}</span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">{texto}</span>
+                </button>
+              ))}
+            </div>
+          </Modal>
 
           <Modal
             isOpen={Boolean(deleteTarget)}
