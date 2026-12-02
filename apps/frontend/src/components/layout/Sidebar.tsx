@@ -1235,6 +1235,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || canAccessRelatoriosContratoPage
           },
           {
+            name: 'Relatórios mensais',
+            section: 'Contratos',
+            href: '/ponto/metricas/relatorios-mensais',
+            icon: FileSpreadsheet,
+            description: 'Respostas dos relatórios mensais de todos os contratos',
+            permission: isAdministrator || can(pk('/ponto/metricas/relatorios-mensais'))
+          },
+          {
             // key estável (legado `ponto_metricas_ocs-boleto-pix`) — href atualizado sem invalidar permissões no banco
             name: 'Pagamentos de OCs',
             section: 'Financeiro',

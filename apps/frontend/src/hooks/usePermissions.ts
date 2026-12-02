@@ -915,6 +915,7 @@ export function useRoutePermission(route: string) {
     '/ponto/metricas/pagamentos-ocs':
       isAdministrator || can(pk('/ponto/metricas/ocs-boleto-pix')),
     '/ponto/metricas/previa-folha': isAdministrator || can(pk('/ponto/metricas/previa-folha')),
+    '/ponto/metricas/relatorios-mensais': isAdministrator || can(pk('/ponto/metricas/relatorios-mensais')),
     '/ponto/pleitos-gerados': isAdministrator || can(pk('/ponto/pleitos-gerados')),
     '/ponto/aprovacao-fds': isAdministrator || can(pk('/ponto/aprovacao-fds')),
     '/ponto/cronogramas': isAdministrator || can(pk('/ponto/cronogramas')),

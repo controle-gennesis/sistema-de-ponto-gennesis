@@ -46,6 +46,7 @@ const EXTRA_PAGE_TITLES: Record<
   '/ponto/metricas/relatorios-contrato': { title: 'Relatórios de Contrato', category: 'Métricas' },
   '/ponto/metricas/pagamentos-ocs': { title: 'Pagamentos de OCs', category: 'Métricas' },
   '/ponto/metricas/previa-folha': { title: 'Prévia da Folha', category: 'Métricas' },
+  '/ponto/metricas/relatorios-mensais': { title: 'Relatórios mensais', category: 'Métricas' },
   '/ponto/seguranca-do-trabalho': {
     title: 'Segurança do Trabalho',
     category: 'Departamento Pessoal',

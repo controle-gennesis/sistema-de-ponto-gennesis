@@ -111,7 +111,7 @@ function dataIso(v: unknown): string | null {
 }
 
 /** Filtros da tela: coluna da FOLPAG correspondente (pelo nome) e rótulo. */
-type FiltroKey = 'ano' | 'mes' | 'polo' | 'cc' | 'filial' | 'nome';
+type FiltroKey = 'ano' | 'mes' | 'polo' | 'cc' | 'filial' | 'nome' | 'evento';
 const FILTROS: {
   key: FiltroKey;
   label: string;
@@ -126,6 +126,7 @@ const FILTROS: {
   { key: 'cc', label: 'Centro de custo', nomes: /^(centro_?de_?custo|centrocusto|ccusto|cc)$/i, todos: 'Todos os centros de custo' },
   { key: 'filial', label: 'Filial', nomes: /^filial$/i, todos: 'Todas as filiais' },
   { key: 'nome', label: 'Nome', nomes: /^(nome|funcionario|nome_?funcionario)$/i, todos: 'Todos os funcionários' },
+  { key: 'evento', label: 'Evento', nomes: /^evento$/i, todos: 'Todos os eventos' },
 ];
 /** Colunas que aparecem por padrão, nesta ordem; as demais ficam no botão de colunas. */
 const COLUNAS_PADRAO = ['NOME', 'CENTROCUSTO', 'COLIGADA', 'SITUACAO', 'EVENTO', 'SALARIO', 'VALOR'];
@@ -172,7 +173,7 @@ const alinhamento = (c: { key: string; somavel: boolean }) =>
 /** «01 - GENNESIS» → «GENNESIS». */
 const semCodigo = (v: string) => v.replace(/^\s*[A-Z0-9]{1,6}\s+-\s+/i, '').trim();
 
-const FILTROS_VAZIOS: Record<FiltroKey, string[]> = { ano: [], mes: [], polo: [], cc: [], filial: [], nome: [] };
+const FILTROS_VAZIOS: Record<FiltroKey, string[]> = { ano: [], mes: [], polo: [], cc: [], filial: [], nome: [], evento: [] };
 /** Polos marcados por padrão (o usuário pode trocar no filtro Polo). */
 const POLOS_PADRAO = ['DF', 'GO'];
 const valorDoFiltro = (fk: FiltroKey, v: unknown) => {
