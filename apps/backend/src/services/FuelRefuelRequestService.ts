@@ -498,7 +498,8 @@ export class FuelRefuelRequestService {
     const queueUserIds = await getFuelSuppliesQueueAccessUserIds();
     void notifyNewPendingApprovalWhatsApp(
       queueUserIds,
-      `Solicitação de abastecimento #${updated.displayNumber} · ${updated.driverName} · Contrato: ${updated.contract?.name?.trim() || updated.contract?.number || '—'}`
+      `Solicitação de abastecimento #${updated.displayNumber} · ${updated.driverName} · Contrato: ${updated.contract?.name?.trim() || updated.contract?.number || '—'}`,
+      { title: 'Nova solicitação de abastecimento pendente' }
     );
 
     return updated;

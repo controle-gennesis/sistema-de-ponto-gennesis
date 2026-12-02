@@ -177,6 +177,13 @@ import {
   type SegmentoFormulaVisivel,
 } from './OrcamentoMedicaoPainel';
 import { OrcamentoCronogramaPainel } from './OrcamentoCronogramaPainel';
+import {
+  OrcamentoMedicoesBoletimPainel,
+  MEDICOES_VAZIAS,
+  type ItemMedivel,
+  type ResumoMedicao,
+  type MedicoesOrcamento,
+} from './OrcamentoMedicoesBoletimPainel';
 import { TabelaJanelaSpacer, useOrcamentoTabelaJanela } from './useOrcamentoTabelaJanela';
 import {
   CotacaoEmpreitaPainel,
@@ -3683,6 +3690,8 @@ type OrcamentoMeta = {
   historicoMovimentos?: OrcamentoMovimento[];
   /** Rascunho da associação itens da FD → materiais do cadastro (1 item → N materiais). */
   fdMaterialMap?: FdMaterialMap;
+  /** Boletins de medição (BM) do contrato — aba Medições (Confea). */
+  medicoes?: MedicoesOrcamento;
 };
 
 export type AparenciaAbaOrcamento = 'montagem' | 'memorial' | 'analitico' | 'fichaDemanda' | 'cronograma';
@@ -3974,6 +3983,32 @@ function aparenciaAbasComTituloFundo(cor: string): AparenciaAbasOrcamento | unde
     out[aba] = aparenciaCamposDaAba(aba, { ...aparenciaPadraoDaAba(aba), tituloFundo });
   }
   return out;
+}
+
+/** Lê as medições (BMs) gravadas no orçamento; descarta o que não tiver o formato esperado. */
+function parseMedicoesOrcamento(raw: unknown): MedicoesOrcamento | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const boletins = Array.isArray(r.boletins)
+    ? r.boletins
+        .filter((b): b is Record<string, unknown> => !!b && typeof b === 'object' && typeof (b as { id?: unknown }).id === 'string')
+        .map((b) => ({
+          id: String(b.id),
+          numero: typeof b.numero === 'number' ? b.numero : 1,
+          periodo: typeof b.periodo === 'string' ? b.periodo : '',
+          fechado: b.fechado === true ? true : undefined,
+          fechadoPor: typeof b.fechadoPor === 'string' ? b.fechadoPor : undefined,
+          fechadoEm: typeof b.fechadoEm === 'string' ? b.fechadoEm : undefined,
+        }))
+    : [];
+  const objeto = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, never>) : {});
+  if (boletins.length === 0) return undefined;
+  return {
+    boletins,
+    qtd: objeto(r.qtd) as MedicoesOrcamento['qtd'],
+    tipo: objeto(r.tipo) as MedicoesOrcamento['tipo'],
+    obs: objeto(r.obs) as MedicoesOrcamento['obs'],
+  };
 }
 
 function draftAparenciaAbasFromMeta(meta: {
@@ -5166,6 +5201,7 @@ function loadSessaoOrcamento(centroCustoId: string | null, orcamentoId: string |
           gradeTravada: metaRaw.gradeTravada === true ? true : undefined,
           historicoMovimentos: parseHistoricoMovimentos(metaRaw.historicoMovimentos),
           fdMaterialMap: parseFdMaterialMap(metaRaw.fdMaterialMap),
+          medicoes: parseMedicoesOrcamento(metaRaw.medicoes),
         totaisOrcafascio: (() => {
           const t = metaRaw.totaisOrcafascio;
           if (!t || typeof t !== 'object') return undefined;
@@ -5586,6 +5622,7 @@ function parseOrcamentoDetailRaw(d: {
         gradeTravada: metaRaw.gradeTravada === true ? true : undefined,
         historicoMovimentos: parseHistoricoMovimentos(metaRaw.historicoMovimentos),
         fdMaterialMap: parseFdMaterialMap(metaRaw.fdMaterialMap),
+          medicoes: parseMedicoesOrcamento(metaRaw.medicoes),
         totaisOrcafascio: (() => {
           const t = metaRaw.totaisOrcafascio;
           if (!t || typeof t !== 'object') return undefined;
@@ -8682,6 +8719,7 @@ export function OrcamentoPageView({
     | 'planilhaAnalitica'
     | 'eap'
     | 'cronograma'
+    | 'medicoes'
   >(cronogramaOnly ? 'cronograma' : fichaDemandaOnly ? 'planilhaAnalitica' : 'montagem');
 
   useEffect(() => {
@@ -14507,6 +14545,51 @@ export function OrcamentoPageView({
    * e total geral (com desconto e BDI).
    */
   const rodapeConfea = ehContratoConfea(nomeContratoBreadcrumb);
+  const [resumoMedicao, setResumoMedicao] = useState<ResumoMedicao | null>(null);
+  const naMedicao = orcamentoViewTab === 'medicoes' && rodapeConfea;
+
+  /** Itens da planilha que podem ser medidos (aba Medições): preço já com desconto, sem e com BDI. */
+  const itensMedicao = useMemo<ItemMedivel[]>(() => {
+    if (!rodapeConfea) return [];
+    const out: ItemMedivel[] = [];
+    const servicoNumero = numerarServicos(subtitulosAdicionados, meta.numeracaoPlanilha);
+    for (let blocoIndex = 0; blocoIndex < subtitulosAdicionados.length; blocoIndex++) {
+      const bloco = subtitulosAdicionados[blocoIndex];
+      const rows = itensCalculadosPorBlocoNome.get(`${bloco.servicoNome}\0${bloco.subtituloNome}`) ?? [];
+      const main = servicoNumero.get(bloco.servicoNome) ?? 0;
+      const subIdx = subtitulosAdicionados
+        .slice(0, blocoIndex + 1)
+        .filter((b) => b.servicoNome === bloco.servicoNome).length;
+      const numeroBloco = numeroDoBloco(meta.numeracaoPlanilha, bloco.key, main, subIdx);
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const comp = composicaoResolvidaDoItemServico(row.item, mapaComposicoes);
+        const fator = fatorDescontoLinha(row);
+        out.push({
+          key: row.key,
+          numero: numeroDoItem(meta.numeracaoPlanilha, row.key, numeroBloco, main, i + 1),
+          codigo: row.item.codigo ?? '',
+          descricao: row.item.descricao || '',
+          und: (row.unidadeComposicao || comp?.unidade || row.item.unidade || '').trim() || '—',
+          qtd: row.quantidade || 0,
+          puDesc: row.precoUnitario * fator,
+          puBdiDesc: row.precoUnitarioComBdi * fator,
+          servico: bloco.servicoNome,
+          servicoNumero: String(main),
+          subtitulo: bloco.subtituloNome,
+          subtituloNumero: numeroBloco,
+        });
+      }
+    }
+    return out;
+  }, [
+    rodapeConfea,
+    subtitulosAdicionados,
+    itensCalculadosPorBlocoNome,
+    mapaComposicoes,
+    meta.numeracaoPlanilha,
+    fatorDescontoLinha,
+  ]);
 
   /** Colunas de unitário com desconto: só no CONFEA 508/516 e no que veio da planilha deles. */
   const comColunasDesconto = colunasDaPlanilha || (meta.requerConfigDesconto === true && rodapeConfea);
@@ -17866,6 +17949,7 @@ export function OrcamentoPageView({
       ...(mapaCotacaoDisponivel
         ? [{ value: 'mapaCotacao' as const, label: 'Mapa de Cotação' }]
         : []),
+      ...(rodapeConfea ? [{ value: 'medicoes' as const, label: 'Medições' }] : []),
       ...(analiticoDisponivel
         ? [
             { value: 'analitico' as const, label: 'Analítico' },
@@ -17896,6 +17980,7 @@ export function OrcamentoPageView({
     analiticoDisponivel,
     statusAprovacaoAtivo,
     meta.requerConfigDesconto,
+    rodapeConfea,
   ]);
 
   // Orçamento detalhado desligado (Dados) com a aba aberta: volta para o Orçamento.
@@ -20866,6 +20951,28 @@ export function OrcamentoPageView({
                     salvandoRascunho={salvandoRascunhoCotacao}
                   />
                 )}
+                {!loadingFromApi && orcamentoViewTab === 'medicoes' && rodapeConfea && (
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <OrcamentoMedicoesBoletimPainel
+                      itens={itensMedicao}
+                      medicoes={meta.medicoes ?? MEDICOES_VAZIAS}
+                      onChange={(next) => setMeta((prev) => ({ ...prev, medicoes: next }))}
+                      bdiPercentual={parsePercentualMeta(meta.bdiPercentual) * 100}
+                      descontoPercentual={descontoRodapePct * 100}
+                      somenteLeitura={versaoCongelada || meta.congelado === true}
+                      usuarioNome={currentUserName}
+                      onResumo={setResumoMedicao}
+                      estiloTitulo={{
+                        className: clsTituloOrc(aparenciaMontagem),
+                        style: estiloLinhaTituloOrc(aparenciaMontagem, isDark)
+                      }}
+                      estiloSubtitulo={{
+                        className: clsSubtituloOrc(aparenciaMontagem),
+                        style: estiloLinhaSubtituloOrc(aparenciaMontagem, isDark)
+                      }}
+                    />
+                  </div>
+                )}
                 {!loadingFromApi && orcamentoViewTab === 'eap' && (
                   <div className="flex min-h-0 flex-1 flex-col overflow-auto">
                     {resumoEap.linhas.length === 0 || !resumoEap.total ? (
@@ -23826,7 +23933,21 @@ export function OrcamentoPageView({
                 <div className="flex min-w-0 shrink-0 flex-wrap items-end gap-x-5 gap-y-1 sm:gap-x-8">
                   {subtitulosAdicionados.length > 0 ? (
                     <>
-                  {!naFichaDemanda && (resumoFinanceiro.descontoPct > 0 || resumoFinanceiro.bdiPct > 0) && (
+                  {naMedicao && resumoMedicao && (
+                    <>
+                      {[
+                        { t: 'Valor do orçamento', v: formatarBRLExport(resumoMedicao.contratoBdi), cls: 'text-gray-900 dark:text-gray-100' },
+                        { t: `BM ${resumoMedicao.numero ?? ''}`, v: formatarBRLExport(resumoMedicao.nesteBdi), cls: 'text-green-600 dark:text-green-400' },
+                        { t: 'Executado', v: `${(resumoMedicao.pctExecutado * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% (${formatarBRLExport(resumoMedicao.acumBdi)})`, cls: 'text-gray-900 dark:text-gray-100' },
+                      ].map((c) => (
+                        <div key={c.t} className="shrink-0">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{c.t}</p>
+                          <p className={`mt-0.5 text-sm font-bold tabular-nums tracking-tight sm:text-base whitespace-nowrap ${c.cls}`}>{c.v}</p>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                  {!naMedicao && !naFichaDemanda && (resumoFinanceiro.descontoPct > 0 || resumoFinanceiro.bdiPct > 0) && (
                   <div className="shrink-0">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                       {rodapeConfea ? 'Total' : resumoFinanceiro.descontoPct > 0 ? 'Orçamento sem desconto' : 'Orçamento'}
@@ -23836,7 +23957,7 @@ export function OrcamentoPageView({
                     </p>
                   </div>
                   )}
-                  {!naFichaDemanda && !rodapeConfea && resumoFinanceiro.descontoPct > 0 && (
+                  {!naMedicao && !naFichaDemanda && !rodapeConfea && resumoFinanceiro.descontoPct > 0 && (
                     <>
                       <div className="shrink-0">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
@@ -23859,7 +23980,7 @@ export function OrcamentoPageView({
                       </div>
                     </>
                   )}
-                  {!naFichaDemanda && resumoFinanceiro.bdiPct > 0 && (
+                  {!naMedicao && !naFichaDemanda && resumoFinanceiro.bdiPct > 0 && (
                     <div className="shrink-0">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                         {`BDI (${(resumoFinanceiro.bdiPct * 100).toLocaleString('pt-BR', {
@@ -23874,7 +23995,7 @@ export function OrcamentoPageView({
                       </p>
                     </div>
                   )}
-                  {!naFichaDemanda && (
+                  {!naMedicao && !naFichaDemanda && (
                   <div className="shrink-0">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                       {rodapeConfea ? 'Total geral (desc. e BDI)' : 'Total geral'}

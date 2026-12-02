@@ -156,11 +156,12 @@ function pushBodyFromSubjectLine(subjectLine: string): string {
  */
 export async function notifyNewPendingApprovalWhatsApp(
   userIds: string[],
-  subjectLine: string
+  subjectLine: string,
+  options?: { title?: string }
 ): Promise<void> {
   // Push no app: independe do interruptor do WhatsApp.
   void sendPushToUsers(userIds, {
-    title: 'Nova solicitação para aprovar',
+    title: options?.title ?? 'Nova solicitação para aprovar',
     body: pushBodyFromSubjectLine(subjectLine),
     data: { kind: 'approval-pending' },
   });
@@ -308,6 +309,56 @@ export async function getFuelApprovalNotifyUserIds(contractId: string): Promise<
     select: { userId: true },
   });
   return [...new Set(rows.map((r) => r.userId))];
+}
+
+/** Todo mundo com acesso a uma página de fila do Suprimentos/Frota: quem tem o módulo + administradores. */
+async function getQueueAccessUserIds(moduleKey: string): Promise<string[]> {
+  const [permitted, admins] = await Promise.all([
+    userIdsWithModule(moduleKey),
+    prisma.employee.findMany({
+      where: { position: { equals: 'administrador', mode: 'insensitive' } },
+      select: { userId: true },
+    }),
+  ]);
+  return [...new Set([...permitted, ...admins.map((a) => a.userId)])];
+}
+
+/** Aviso no celular de quem gerencia a fila: pedido novo esperando análise (Suprimentos / Frota). */
+async function notifyQueueManagers(moduleKey: string, title: string, subjectLine: string): Promise<void> {
+  try {
+    const ids = await getQueueAccessUserIds(moduleKey);
+    if (ids.length === 0) return;
+    await notifyNewPendingApprovalWhatsApp(ids, subjectLine, { title });
+  } catch (err) {
+    console.error('[ApprovalWhatsAppNotify] Falha ao avisar a fila de gerenciamento:', err);
+  }
+}
+
+/** Ficha de demanda aprovada, esperando o Suprimentos gerenciar (página Fichas de Demanda). */
+export function notifyFdWaitingSupplies(subjectLine: string): Promise<void> {
+  return notifyQueueManagers(
+    pathToModuleKey('/ponto/fds-aprovadas'),
+    'Nova ficha de demanda pendente',
+    subjectLine
+  );
+}
+
+/** Pedido de ferramentas novo na fila do Suprimentos. */
+export function notifyToolRentalWaitingSupplies(subjectLine: string): Promise<void> {
+  return notifyQueueManagers(
+    pathToModuleKey('/ponto/solicitacoes-ferramentas'),
+    'Novo pedido de ferramentas pendente',
+    subjectLine
+  );
+}
+
+/** Reserva de veículo nova na fila da Gestão da Frota. */
+export function notifyFleetReservationWaiting(subjectLine: string): Promise<void> {
+  return notifyQueueManagers(
+    pathToModuleKey('/ponto/solicitacoes-reserva-veiculos'),
+    'Nova reserva de veículo pendente',
+    subjectLine
+  );
 }
 
 /** Todo mundo com acesso à página Fila de Abastecimento (mesmo gate de usePermissions.ts). */

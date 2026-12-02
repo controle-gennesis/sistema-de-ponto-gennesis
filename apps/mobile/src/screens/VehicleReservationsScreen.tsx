@@ -1,4 +1,5 @@
 import CreateListButton from '../components/CreateListButton';
+import { useAbrirItemDaNotificacao } from '../notifications/openEntityEvents';
 import { GlassBlur } from '../components/GlassBg';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -341,6 +342,8 @@ export default function VehicleReservationsScreen() {
   const [returnTarget, setReturnTarget] = useState<VehicleReservation | null>(null);
   const deferReturnToast = useDeferredToast(Boolean(returnTarget));
   const [detailTarget, setDetailTarget] = useState<VehicleReservation | null>(null);
+  // Toque numa notificação de reserva: abre a modal da reserva.
+  useAbrirItemDaNotificacao('reservation', rows, setDetailTarget);
   const [returnForm, setReturnForm] = useState({
     devolucaoAt: nowDatetimeLocal(),
     baixaFoto: '',

@@ -17,6 +17,7 @@ import { useNavigation } from '@react-navigation/native';
 import { X, Bell, CalendarClock, Fuel, FileText, Wrench, Trash2, SquareKanban } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { useNotifications } from '../notifications/NotificationsContext';
+import { requestOpenEntity } from '../notifications/openEntityEvents';
 import {
   ActivityNotification,
   activityTabRoute,
@@ -108,6 +109,8 @@ export default function NotificationsSheet() {
         return;
       }
       const screen = activityTabRoute(item.kind);
+      // Abre também a modal do item na tela de destino.
+      requestOpenEntity({ kind: item.kind, entityId: item.entityId });
       navigation.navigate('Main', { screen });
     }, 220);
   };
