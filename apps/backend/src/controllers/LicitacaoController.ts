@@ -73,7 +73,7 @@ import {
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const allowed =
       /\.(pdf|png|jpe?g|webp|gif|txt|xlsx|xls|csv|docx?)$/i.test(file.originalname) ||
@@ -1025,7 +1025,7 @@ export class LicitacaoController {
       const etapaRaw =
         typeof req.body?.etapa === 'string' ? req.body.etapa.trim().toLowerCase() : '';
       if (!isLicitacaoAnaliseEtapa(etapaRaw)) {
-        throw createError('Informe a etapa: claude, preliminar ou em_analise.', 400);
+        throw createError('Informe a etapa: claude, revisao_tecnica, preliminar ou em_analise.', 400);
       }
       const data = await licitacaoService.setAnaliseEtapa(req.params.id, etapaRaw);
       res.json({
@@ -1036,7 +1036,9 @@ export class LicitacaoController {
             ? 'Enviada para a aba Em Análise.'
             : etapaRaw === 'claude'
               ? 'Enviada para a aba Análise Claude.'
-              : 'Enviada para a aba Análise Preliminar.',
+              : etapaRaw === 'revisao_tecnica'
+                ? 'Enviada para a aba Revisão Técnica.'
+                : 'Enviada para a aba Análise Preliminar.',
       });
     } catch (error) {
       next(error instanceof Error ? createError(error.message, 400) : error);
@@ -1107,7 +1109,15 @@ export class LicitacaoController {
   async uploadDocument(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.file?.buffer) throw createError('Selecione um arquivo', 400);
-      const data = await licitacaoService.addDocument(req.params.id, req.file);
+      const categoria = typeof req.body?.categoria === 'string' ? req.body.categoria.slice(0, 60) : null;
+      const autor = req.user?.id
+        ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { name: true } })
+        : null;
+      const data = await licitacaoService.addDocument(req.params.id, req.file, {
+        categoria,
+        userId: req.user?.id ?? null,
+        userName: autor?.name ?? null,
+      });
       res.status(201).json({ success: true, data });
     } catch (error) {
       next(error instanceof Error ? createError(error.message, 400) : error);
@@ -1116,7 +1126,10 @@ export class LicitacaoController {
 
   async removeDocument(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      await licitacaoService.removeDocument(req.params.id, req.params.documentoId);
+      await licitacaoService.removeDocument(req.params.id, req.params.documentoId, {
+        userId: req.user!.id,
+        isAdmin: req.user!.isAdmin === true,
+      });
       res.json({ success: true });
     } catch (error) {
       next(error instanceof Error ? createError(error.message, 400) : error);

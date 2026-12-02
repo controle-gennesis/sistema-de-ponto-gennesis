@@ -43,6 +43,7 @@ import { LicitacaoChecklistResumo } from './LicitacaoChecklistResumo';
 import { LicitacaoAnalisePreliminarForm } from './LicitacaoAnalisePreliminarForm';
 import { LicitacaoAnalisesCarregadas } from './LicitacaoAnalisesCarregadas';
 import { LicitacaoAnaliseClaudePanel, type AnaliseClaudeData } from './LicitacaoAnaliseClaudePanel';
+import { LicitacaoRevisaoTecnicaPanel } from './LicitacaoRevisaoTecnicaPanel';
 import { LicitacaoAnaliseClaudeResumo } from './LicitacaoAnaliseClaudeResumo';
 import {
   emptyAnalisePreliminar,
@@ -89,6 +90,7 @@ const BRASIL_UFS = [
 type LicitacaoViewMode =
   | 'analise'
   | 'claude'
+  | 'revisao'
   | 'preliminar'
   | 'arquivadas'
   | 'orcamento'
@@ -98,10 +100,10 @@ type LicitacaoViewMode =
   | 'consulta-rapida-cats'
   | 'habilitacao-pendente';
 
-type LicitacaoAnaliseEtapa = 'claude' | 'preliminar' | 'em_analise';
+type LicitacaoAnaliseEtapa = 'claude' | 'revisao_tecnica' | 'preliminar' | 'em_analise';
 
 function resolveAnaliseEtapa(value: unknown): LicitacaoAnaliseEtapa {
-  return value === 'claude' || value === 'preliminar' ? value : 'em_analise';
+  return value === 'claude' || value === 'revisao_tecnica' || value === 'preliminar' ? value : 'em_analise';
 }
 
 type LicitacaoArquivadaMotivo =
@@ -532,6 +534,7 @@ export default function LicitacoesPage() {
       saved === 'regioes' ||
       saved === 'arquivadas' ||
       saved === 'claude' ||
+      saved === 'revisao' ||
       saved === 'preliminar' ||
       saved === 'banco-cats' ||
       saved === 'consulta-rapida-cats' ||
@@ -2347,6 +2350,7 @@ export default function LicitacoesPage() {
                 { id: 'arquivo' as const, label: 'Arquivo' },
                 { id: 'regioes' as const, label: 'Por Região' },
                 { id: 'claude' as const, label: 'Análise Claude' },
+                { id: 'revisao' as const, label: 'Revisão Técnica' },
                 { id: 'preliminar' as const, label: 'Análise Preliminar' },
                 { id: 'analise' as const, label: 'Em Análise' },
                 { id: 'arquivadas' as const, label: 'Análise Diretoria' },
@@ -2451,6 +2455,8 @@ export default function LicitacoesPage() {
             <LicitacoesRegiaoPanel regiaoKey={planilhaRegiaoKey} />
           ) : viewMode === 'claude' ? (
             <LicitacaoAnaliseClaudePanel />
+          ) : viewMode === 'revisao' ? (
+            <LicitacaoRevisaoTecnicaPanel />
           ) : viewMode === 'arquivo' ? (
             <LicitacaoArquivoPanel />
           ) : isCatsView ? (

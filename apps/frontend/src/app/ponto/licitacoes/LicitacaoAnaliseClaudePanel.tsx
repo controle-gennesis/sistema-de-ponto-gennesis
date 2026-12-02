@@ -9,6 +9,7 @@ import api from '@/lib/api';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
+import { LicitacaoDocumentosPanel, type DocumentoLicitacao } from './LicitacaoDocumentosPanel';
 
 const RECOMENDACOES_CLAUDE = ['Participar', 'Avaliar com cuidado', 'Não participar'];
 
@@ -42,6 +43,7 @@ type Processo = {
   createdAt?: string;
   arquivada?: boolean;
   analiseEtapa?: string | null;
+  documentos?: DocumentoLicitacao[];
   analiseJson?: {
     emArquivo?: boolean;
     linkPastaDrive?: string | null;
@@ -84,6 +86,8 @@ export function LicitacaoAnaliseClaudePanel() {
   /** Prévia ocultada pela pessoa, por processo. */
   const [previas, setPrevias] = useState<Record<string, boolean>>({});
   const uploadTargetRef = useRef<string | null>(null);
+  /** Aba aberta dentro de cada processo: análise, documentos anexados ou anexar documentos. */
+  const [secoes, setSecoes] = useState<Record<string, 'analise' | 'anexados' | 'anexar'>>({});
 
   const { data: processos = [], isLoading, isError } = useQuery({
     queryKey: ['licitacoes', 'claude'],
@@ -108,6 +112,7 @@ export function LicitacaoAnaliseClaudePanel() {
       // Abertura mais próxima primeiro; sem data no fim.
       .sort((a, b) => (a.abertura.time ?? Infinity) - (b.abertura.time ?? Infinity));
   }, [processos, search]);
+
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['licitacoes'] });
 
@@ -157,13 +162,13 @@ export function LicitacaoAnaliseClaudePanel() {
 
   const avancarMutation = useMutation({
     mutationFn: async (id: string) => {
-      await api.patch(`/licitacoes/${id}/analise-etapa`, { etapa: 'preliminar' });
+      await api.patch(`/licitacoes/${id}/analise-etapa`, { etapa: 'revisao_tecnica' });
     },
     onSuccess: () => {
-      toast.success('Enviada para a aba Análise Preliminar.');
+      toast.success('Enviada para a aba Revisão Técnica.');
       void refresh();
     },
-    onError: (err) => toast.error(apiMessage(err, 'Não foi possível passar para a Análise Preliminar.')),
+    onError: (err) => toast.error(apiMessage(err, 'Não foi possível passar para a Revisão Técnica.')),
   });
 
   const arquivarMutation = useMutation({
@@ -258,7 +263,7 @@ export function LicitacaoAnaliseClaudePanel() {
             (item): item is string => !!item,
           );
           const avisoFaltando = faltando.length
-            ? `Falta ${faltando.join(', ').replace(/, ([^,]*)$/, ' e $1')} para passar para a Preliminar.`
+            ? `Falta ${faltando.join(', ').replace(/, ([^,]*)$/, ' e $1')} para passar para a Revisão Técnica.`
             : '';
           const faltaArquivar = [!link && 'o link', !pdfUrl && 'o PDF'].filter(Boolean).join(' e ');
           const enviando = uploadMutation.isPending && uploadMutation.variables?.id === p.id;
@@ -321,6 +326,40 @@ export function LicitacaoAnaliseClaudePanel() {
               </Card>
 
               {aberto ? (
+                <>
+              <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 dark:border-gray-700">
+                {(
+                  [
+                    ['analise', 'Análise'],
+                    ['anexados', `Documentos anexados (${(p.documentos?.length ?? 0) + (pdfUrl ? 1 : 0)})`],
+                    ['anexar', 'Anexar documentos'],
+                  ] as const
+                ).map(([id, rotulo]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setSecoes((prev) => ({ ...prev, [p.id]: id }))}
+                    className={clsx(
+                      '-mb-px border-b-2 px-3 py-2 text-sm font-medium',
+                      (secoes[p.id] ?? 'analise') === id
+                        ? 'border-red-600 text-red-600'
+                        : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400',
+                    )}
+                  >
+                    {rotulo}
+                  </button>
+                ))}
+              </div>
+
+              {(secoes[p.id] ?? 'analise') !== 'analise' ? (
+                <LicitacaoDocumentosPanel
+                  licitacaoId={p.id}
+                  documentos={p.documentos ?? []}
+                  pdfClaude={analise}
+                  abaExterna={secoes[p.id] as 'anexados' | 'anexar'}
+                  onEnviado={() => setSecoes((prev) => ({ ...prev, [p.id]: 'anexados' }))}
+                />
+              ) : (
                 <>
               <Card padding="none" className="shadow-sm">
                 <CardContent className="grid grid-cols-1 gap-4 px-5 py-4 lg:grid-cols-2">
@@ -448,13 +487,13 @@ export function LicitacaoAnaliseClaudePanel() {
                       disabled={faltando.length > 0 || avancarMutation.isPending || dadosMutation.isPending}
                       title={avisoFaltando || undefined}
                       onClick={() => {
-                        if (window.confirm('Passar para a Análise Preliminar?')) {
+                        if (window.confirm('Passar para a Revisão Técnica?')) {
                           avancarMutation.mutate(p.id);
                         }
                       }}
                       className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
                     >
-                      Passar para Preliminar <ArrowRight className="h-4 w-4" />
+                      Passar para Revisão Técnica <ArrowRight className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
@@ -505,6 +544,8 @@ export function LicitacaoAnaliseClaudePanel() {
                   ) : null}
                 </Card>
               ) : null}
+                </>
+              )}
                 </>
               ) : null}
             </section>

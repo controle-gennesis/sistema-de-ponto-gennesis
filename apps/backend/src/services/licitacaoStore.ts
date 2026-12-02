@@ -20,7 +20,7 @@ export function isLicitacaoArquivadaMotivo(value: unknown): value is LicitacaoAr
   );
 }
 
-export const LICITACAO_ANALISE_ETAPAS = ['claude', 'preliminar', 'em_analise'] as const;
+export const LICITACAO_ANALISE_ETAPAS = ['claude', 'revisao_tecnica', 'preliminar', 'em_analise'] as const;
 export type LicitacaoAnaliseEtapa = (typeof LICITACAO_ANALISE_ETAPAS)[number];
 
 export function isLicitacaoAnaliseEtapa(value: unknown): value is LicitacaoAnaliseEtapa {
@@ -63,6 +63,9 @@ export type LicitacaoDocumentoRow = {
   storagePath: string;
   mimeType: string;
   size: number;
+  categoria: string | null;
+  userId: string | null;
+  userName: string | null;
   createdAt: Date;
 };
 
@@ -125,7 +128,7 @@ async function fetchDocumentos(licitacaoIds: string[]): Promise<Map<string, Lici
   if (licitacaoIds.length === 0) return map;
 
   const docs = await getPrisma().$queryRaw<LicitacaoDocumentoRow[]>`
-    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, "createdAt"
+    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, categoria, "userId", "userName", "createdAt"
     FROM licitacao_documentos
     WHERE "licitacaoId" IN (${Prisma.join(licitacaoIds)})
     ORDER BY "createdAt" ASC
@@ -290,7 +293,7 @@ export async function licitacaoStoreGetById(id: string) {
   if (!row) return null;
 
   const documentos = await getPrisma().$queryRaw<LicitacaoDocumentoRow[]>`
-    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, "createdAt"
+    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, categoria, "userId", "userName", "createdAt"
     FROM licitacao_documentos
     WHERE "licitacaoId" = ${id}
     ORDER BY "createdAt" ASC
@@ -464,7 +467,7 @@ export async function licitacaoStoreUpdate(
 
 export async function licitacaoStoreDelete(id: string) {
   const docs = await getPrisma().$queryRaw<LicitacaoDocumentoRow[]>`
-    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, "createdAt"
+    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, categoria, "userId", "userName", "createdAt"
     FROM licitacao_documentos
     WHERE "licitacaoId" = ${id}
   `;
@@ -478,12 +481,15 @@ export async function licitacaoStoreAddDocumento(data: {
   storagePath: string;
   mimeType: string;
   size: number;
+  categoria?: string | null;
+  userId?: string | null;
+  userName?: string | null;
 }) {
   const id = uuidv4();
   const now = new Date();
   await getPrisma().$executeRaw`
     INSERT INTO licitacao_documentos (
-      id, "licitacaoId", "originalName", "storagePath", "mimeType", size, "createdAt"
+      id, "licitacaoId", "originalName", "storagePath", "mimeType", size, categoria, "userId", "userName", "createdAt"
     ) VALUES (
       ${id},
       ${data.licitacaoId},
@@ -491,6 +497,9 @@ export async function licitacaoStoreAddDocumento(data: {
       ${data.storagePath},
       ${data.mimeType},
       ${data.size},
+      ${data.categoria ?? null},
+      ${data.userId ?? null},
+      ${data.userName ?? null},
       ${now}
     )
   `;
@@ -501,13 +510,16 @@ export async function licitacaoStoreAddDocumento(data: {
     storagePath: data.storagePath,
     mimeType: data.mimeType,
     size: data.size,
+    categoria: data.categoria ?? null,
+    userId: data.userId ?? null,
+    userName: data.userName ?? null,
     createdAt: now,
   };
 }
 
 export async function licitacaoStoreFindDocumento(licitacaoId: string, documentoId: string) {
   const rows = await getPrisma().$queryRaw<LicitacaoDocumentoRow[]>`
-    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, "createdAt"
+    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, categoria, "userId", "userName", "createdAt"
     FROM licitacao_documentos
     WHERE id = ${documentoId} AND "licitacaoId" = ${licitacaoId}
     LIMIT 1
@@ -523,7 +535,7 @@ export async function licitacaoStoreDeleteDocumento(documentoId: string) {
 
 export async function licitacaoStoreListDocumentos(licitacaoId: string) {
   return getPrisma().$queryRaw<LicitacaoDocumentoRow[]>`
-    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, "createdAt"
+    SELECT id, "licitacaoId", "originalName", "storagePath", "mimeType", size, categoria, "userId", "userName", "createdAt"
     FROM licitacao_documentos
     WHERE "licitacaoId" = ${licitacaoId}
     ORDER BY "createdAt" ASC
