@@ -518,32 +518,20 @@ function ListaMensagens({
               className={`relative ${
                 ehImg
                   ? `w-[320px] max-w-[85%] p-0 ${doCliente ? 'text-gray-900 dark:text-gray-100' : 'text-white'}`
-                  : `rounded-lg px-3.5 py-2 shadow-sm max-w-[85%] sm:max-w-[70%] ${
+                  : `rounded-xl px-3.5 py-2 shadow-sm max-w-[85%] sm:max-w-[70%] ${
                       doCliente
-                        ? `bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 ${primeira ? 'rounded-tl-none' : ''}`
-                        : `bg-red-600 text-white dark:bg-red-500 ${primeira ? 'rounded-tr-none' : ''}`
+                        ? `bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 ${primeira ? 'rounded-tl-[4px]' : ''}`
+                        : `bg-red-600 text-white dark:bg-red-500 ${primeira ? 'rounded-tr-[4px]' : ''}`
                     }`
               }`}
             >
-              {/* Pontinha estilo WhatsApp no canto superior */}
-              {primeira && (
-              <svg
-                aria-hidden
-                viewBox="0 0 8 12"
-                className={`absolute top-0 h-3 w-2 ${
-                  doCliente ? '-left-2 fill-white dark:fill-gray-800' : '-right-2 fill-red-600 dark:fill-red-500'
-                }`}
-              >
-                <path d={doCliente ? 'M8 0 L8 12 L0 0 Z' : 'M0 0 L0 12 L8 0 Z'} />
-              </svg>
-              )}
               <div
                 className={
                   ehImg
-                    ? `overflow-hidden rounded-lg shadow-sm ${
+                    ? `overflow-hidden rounded-xl shadow-sm ${
                         doCliente
-                          ? `bg-white dark:bg-gray-800 ${primeira ? 'rounded-tl-none' : ''}`
-                          : `bg-red-600 dark:bg-red-500 ${primeira ? 'rounded-tr-none' : ''}`
+                          ? `bg-white dark:bg-gray-800 ${primeira ? 'rounded-tl-[4px]' : ''}`
+                          : `bg-red-600 dark:bg-red-500 ${primeira ? 'rounded-tr-[4px]' : ''}`
                       }`
                     : 'contents'
                 }
