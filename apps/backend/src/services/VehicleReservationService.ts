@@ -1,6 +1,7 @@
 import { Prisma, VehicleReservationStatus } from '@prisma/client';
 import { createError } from '../middleware/errorHandler';
 import { prisma } from '../lib/prisma';
+import { notifyFleetReservationWaiting } from '../lib/approvalWhatsAppNotify';
 
 const PERIODO_USO_VALUES = new Set(['INTEGRAL', 'MATUTINO', 'VESPERTINO', 'NOTURNO']);
 
@@ -186,7 +187,7 @@ export class VehicleReservationService {
     const [code] = await reserveReservationCodes(1);
     if (!code) throw createError('Não foi possível gerar o código da reserva', 500);
 
-    return prisma.vehicleReservation.create({
+    const created = await prisma.vehicleReservation.create({
       data: {
         ...parsed,
         code,
@@ -196,6 +197,12 @@ export class VehicleReservationService {
       },
       include: reservationInclude,
     });
+
+    // Avisa no celular quem gerencia a frota.
+    const quem = [input.motorista, input.solicitante].find((s) => typeof s === 'string' && s.trim());
+    void notifyFleetReservationWaiting(`Reserva de veículo #${created.code} · ${quem ?? '—'}`);
+
+    return created;
   }
 
   async listApprovedForWhatsAppPhone(phone: string) {

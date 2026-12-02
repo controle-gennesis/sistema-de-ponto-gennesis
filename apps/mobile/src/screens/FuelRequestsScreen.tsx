@@ -53,6 +53,7 @@ import AppHeader from '../components/AppHeader';
 import { AppToastHost, formFooterBottomPad, showAppToast, showFormValidationToast, useDeferredToast } from '../components/AppToast';
 import DateField from '../components/DateField';
 import FormFieldLabel from '../components/FormFieldLabel';
+import { useAbrirItemDaNotificacao } from '../notifications/openEntityEvents';
 import { PersonPickerListRow, PersonSelectField } from '../components/PersonPickerUi';
 import { formatCpfDisplay } from '../lib/cpf';
 type FuelVehicleType = 'PRIVATE' | 'COMPANY';
@@ -425,6 +426,8 @@ export default function FuelRequestsScreen() {
   const [reportForm, setReportForm] = useState<ReportFormState>(EMPTY_REPORT_FORM());
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [detailTarget, setDetailTarget] = useState<FuelRequestRow | null>(null);
+  // Toque numa notificação de abastecimento: abre a modal do pedido.
+  useAbrirItemDaNotificacao('fuel', rows, setDetailTarget);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   const [contracts, setContracts] = useState<Array<{ id: string; name: string; number?: string }>>(

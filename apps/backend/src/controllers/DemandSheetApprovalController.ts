@@ -33,6 +33,7 @@ import { itensAguardandoAprovacao, type FdCorrecaoRegistro } from '../lib/rmCorr
 import {
   getFdApprovalNotifyUserIds,
   notifyApprovalDecisionWhatsApp,
+  notifyFdWaitingSupplies,
   notifyNewPendingApprovalWhatsApp,
   notifyRequesterApprovedWhatsApp,
   notifyRequesterCancelledWhatsApp,
@@ -1380,6 +1381,9 @@ export class DemandSheetApprovalController {
         usuario: await resolveActorName(req.user.id),
       });
 
+      // Liberada direto: já está esperando o Suprimentos gerenciar.
+      void notifyFdWaitingSupplies(`Ficha de demanda ${row.codFichaDemanda} · Obra: ${row.obra}`);
+
       return res.status(existing ? 200 : 201).json({ success: true, data: serializeRow(row) });
     } catch (e: unknown) {
       const err = e as { statusCode?: number; message?: string };
@@ -1656,6 +1660,9 @@ export class DemandSheetApprovalController {
         approverUserId: req.user.id,
         subjectLine: `Ficha de demanda ${row.codFichaDemanda}`,
       });
+
+      // Aprovada pelo gestor: segue para o Suprimentos gerenciar.
+      void notifyFdWaitingSupplies(`Ficha de demanda ${row.codFichaDemanda} · Obra: ${row.obra}`);
 
       const approverName = await resolveActorName(req.user.id);
       const notifyIds = await getFdApprovalNotifyUserIds(row.contratoId);
