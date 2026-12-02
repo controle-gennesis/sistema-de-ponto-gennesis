@@ -131,7 +131,7 @@ export function notifyManagersNewDpRequest(
       : null;
     const requesterName = requester?.user?.name?.trim();
     await sendPushToUsers(recipients, {
-      title: 'Nova solicitação na fila',
+      title: 'Nova solicitação interna pendente',
       body: dpPushBody(row.title, row.displayNumber, requesterName ? [requesterName] : []),
       data: { type: 'dp-request-new', kind: 'dp', entityId: row.id },
     });
