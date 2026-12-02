@@ -852,7 +852,8 @@ export class WhatsAppBotService {
         content: hasMedia ? '[Arquivo enviado]' : (text || '[sem texto]'),
         mediaUrl: savedMedia?.fileUrl || undefined,
         mediaKey: savedMedia?.fileKey,
-        fileName: savedMedia?.fileName
+        fileName: savedMedia?.fileName,
+        mimeType: savedMedia && mediaInfo?.mimeType ? mediaInfo.mimeType.split(';')[0].trim() : undefined
       }
     });
 
@@ -1132,7 +1133,8 @@ export class WhatsAppBotService {
       const nomeParaAviso = String(p.name || p.waProfileName || '').trim() || phone;
       skipInactivityTimeout = true;
       if (!jaEstavaNaFila) {
-        void notifyCentralWaiting(`Atendimento no WhatsApp · ${nomeParaAviso}`);
+        const cpfParaAviso = String(p.cpfMasked || '').trim();
+        void notifyCentralWaiting(cpfParaAviso ? `${nomeParaAviso} · ${cpfParaAviso}` : nomeParaAviso);
       }
       p.attendantRequested = true;
       if (!p.attendantRequestedAt) p.attendantRequestedAt = new Date().toISOString();
@@ -1146,7 +1148,8 @@ export class WhatsAppBotService {
         text:
           `Obrigado${primeiroNome ? `, ${primeiroNome}` : ''}! Confirmei seu cadastro e já te coloquei na fila de atendimento.\n` +
           (esperaMediaTxt ? `${esperaMediaTxt}\n` : '') +
-          'Um atendente vai responder por aqui assim que possível. Por favor, aguarde.'
+          'Enquanto isso, já pode ir adiantando o assunto: me conte aqui o que você precisa (pode enviar texto, áudio, foto ou arquivo). ' +
+          'Assim o atendente já chega sabendo e resolve mais rápido. 😊'
       };
     };
 

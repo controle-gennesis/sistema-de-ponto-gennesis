@@ -12,6 +12,8 @@ import {
   Paperclip,
   Loader2,
   Mic,
+  Pause,
+  Play,
   ArrowLeft,
   Trash2,
   PhoneOff,
@@ -25,6 +27,7 @@ import {
   Undo2,
   CheckCheck,
   Send,
+  SendHorizontal,
   Lock,
   Hand,
   Plus,
@@ -313,6 +316,110 @@ function mensagemDeErro(err: unknown, padrao: string): string {
   return e?.response?.data?.message || e?.response?.data?.error || padrao;
 }
 
+/** Tipo do arquivo da mensagem; mensagens antigas do cliente não guardaram o mimeType, então deduz pela extensão. */
+function mimeDe(m: { mimeType?: string | null; fileName?: string | null; mediaUrl?: string | null }): string {
+  if (m.mimeType) return m.mimeType.toLowerCase();
+  const ext = ((m.fileName || m.mediaUrl || '').split('?')[0].split('.').pop() || '').toLowerCase();
+  const mapa: Record<string, string> = {
+    ogg: 'audio/ogg', opus: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', amr: 'audio/amr', wav: 'audio/wav',
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif'
+  };
+  return mapa[ext] || '';
+}
+
+/** Texto da mensagem sem o marcador interno "[Arquivo enviado]" quando há arquivo. */
+function textoDe(m: { content: string; mediaUrl?: string | null }): string {
+  return m.mediaUrl && m.content === '[Arquivo enviado]' ? '' : m.content;
+}
+
+function AudioMensagem({ src, doCliente, hora }: { src: string; doCliente: boolean; hora: string }) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const [tocando, setTocando] = useState(false);
+  const [atual, setAtual] = useState(0);
+  const [dur, setDur] = useState(0);
+  const barras = useMemo(() => {
+    let h = 7;
+    for (const ch of src) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return Array.from({ length: 34 }, () => {
+      h = (h * 1664525 + 1013904223) >>> 0;
+      return 25 + ((h >>> 8) % 75);
+    });
+  }, [src]);
+  const progresso = dur > 0 ? Math.min(1, atual / dur) : 0;
+  const fmt = (n: number) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
+  const alternar = () => {
+    const a = ref.current;
+    if (!a) return;
+    if (a.paused) void a.play();
+    else a.pause();
+  };
+  const buscar = (e: React.MouseEvent<HTMLDivElement>) => {
+    const a = ref.current;
+    if (!a || !dur) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur;
+  };
+  return (
+    <div className="flex w-[260px] max-w-full items-center gap-3 py-1">
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+      <audio
+        ref={ref}
+        preload="metadata"
+        src={src}
+        onLoadedMetadata={(e) => setDur(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
+        onDurationChange={(e) => setDur(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
+        onTimeUpdate={(e) => setAtual(e.currentTarget.currentTime)}
+        onPlay={() => setTocando(true)}
+        onPause={() => setTocando(false)}
+        onEnded={() => {
+          setTocando(false);
+          setAtual(0);
+        }}
+      />
+      <button
+        type="button"
+        onClick={alternar}
+        aria-label={tocando ? 'Pausar' : 'Reproduzir'}
+        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
+          doCliente ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-white text-red-600 hover:bg-white/90'
+        }`}
+      >
+        {tocando ? <Pause className="h-5 w-5" fill="currentColor" /> : <Play className="ml-0.5 h-5 w-5" fill="currentColor" />}
+      </button>
+      <div className="min-w-0 flex-1">
+        <div className="flex h-8 cursor-pointer items-center gap-[2px]" onClick={buscar}>
+          {barras.map((alt, i) => {
+            const tocada = (i + 0.5) / barras.length <= progresso;
+            return (
+              <span
+                key={i}
+                style={{ height: `${alt}%` }}
+                className={`w-[3px] flex-1 rounded-full ${
+                  tocada
+                    ? doCliente
+                      ? 'bg-red-600'
+                      : 'bg-white'
+                    : doCliente
+                      ? 'bg-gray-300 dark:bg-gray-600'
+                      : 'bg-white/45'
+                }`}
+              />
+            );
+          })}
+        </div>
+        <div
+          className={`mt-0.5 flex items-center justify-between text-[11px] leading-none ${
+            doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'
+          }`}
+        >
+          <span>{fmt(tocando || atual > 0 ? atual : dur)}</span>
+          <span>{hora}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ListaMensagens({
   messages,
   messagesEndRef,
@@ -343,6 +450,11 @@ function ListaMensagens({
         const dia = new Date(m.createdAt);
         const novoDia = idx === 0 || !isSameDay(dia, new Date(messages[idx - 1].createdAt));
         const primeira = novoDia || messages[idx - 1].role !== m.role;
+        const ehImg = mimeDe(m).startsWith('image/') && !!m.mediaUrl;
+        const ehAudio = mimeDe(m).startsWith('audio/') && !!m.mediaUrl;
+        const texto = textoDe(m).trim();
+        const hora = format(dia, 'HH:mm', { locale: ptBR });
+        const cantoImg = primeira ? (doCliente ? 'rounded-tl-none' : 'rounded-tr-none') : '';
         return (
           <React.Fragment key={m.id}>
           {novoDia && (
@@ -354,7 +466,9 @@ function ListaMensagens({
           )}
           <div className={`flex ${doCliente ? 'justify-start' : 'justify-end'} ${idx === 0 || novoDia ? '' : primeira ? 'mt-3' : 'mt-1'}`}>
             <div
-              className={`relative max-w-[85%] rounded-lg px-3.5 py-2 shadow-sm sm:max-w-[70%] ${
+              className={`relative rounded-lg shadow-sm ${
+                ehImg ? 'w-[320px] max-w-[85%] p-0' : 'max-w-[85%] px-3.5 py-2 sm:max-w-[70%]'
+              } ${
                 doCliente
                   ? `bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 ${primeira ? 'rounded-tl-none' : ''}`
                   : `bg-red-600 text-white dark:bg-red-500 ${primeira ? 'rounded-tr-none' : ''}`
@@ -372,41 +486,41 @@ function ListaMensagens({
                 <path d={doCliente ? 'M8 0 L8 12 L0 0 Z' : 'M0 0 L0 12 L8 0 Z'} />
               </svg>
               )}
-              {m.mimeType?.startsWith('image/') && m.mediaUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={absoluteUploadUrl(m.mediaUrl)}
-                  alt={m.fileName || 'Imagem'}
-                  onClick={() => onPreviewAttachment(m.mediaUrl!, m.fileName)}
-                  className="mb-1 max-h-72 w-auto max-w-full cursor-zoom-in rounded-md object-cover"
-                />
+              {ehImg && (
+                <div className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={absoluteUploadUrl(m.mediaUrl!)}
+                    alt={m.fileName || 'Imagem'}
+                    onClick={() => onPreviewAttachment(m.mediaUrl!, m.fileName)}
+                    className={`block max-h-96 w-full cursor-zoom-in rounded-lg object-cover ${cantoImg} ${texto ? 'rounded-b-none' : ''}`}
+                  />
+                  {!texto && (
+                    <span className="absolute bottom-1.5 right-2 rounded-md bg-black/45 px-1.5 py-0.5 text-[11px] leading-none text-white">
+                      {hora}
+                    </span>
+                  )}
+                </div>
               )}
-              {m.mimeType?.startsWith('audio/') && m.mediaUrl ? (
-                // eslint-disable-next-line jsx-a11y/media-has-caption
-                <audio
-                  controls
-                  preload="metadata"
-                  src={absoluteUploadUrl(m.mediaUrl)}
-                  className="mt-1 h-10 w-[240px] max-w-full"
-                />
-              ) : m.content.trim() ? (
-                <p className="whitespace-pre-wrap break-words text-sm">
-                  {m.content}
+              {ehAudio && <AudioMensagem src={absoluteUploadUrl(m.mediaUrl!)} doCliente={doCliente} hora={hora} />}
+              {!ehAudio && texto && (
+                <p className={`whitespace-pre-wrap break-words text-sm ${ehImg ? 'px-3.5 py-2' : ''}`}>
+                  {textoDe(m)}
                   <span
                     className={`float-right ml-3 mt-2 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
                   >
-                    {format(dia, 'HH:mm', { locale: ptBR })}
+                    {hora}
                   </span>
                 </p>
-              ) : null}
-              {((m.mimeType?.startsWith('audio/') && m.mediaUrl) || !m.content.trim()) && (
+              )}
+              {!ehAudio && !ehImg && !texto && (
                 <span
                   className={`block text-right text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
                 >
-                  {format(dia, 'HH:mm', { locale: ptBR })}
+                  {hora}
                 </span>
               )}
-              {!m.mimeType?.startsWith('audio/') && (m.mediaUrl || m.content === '[Arquivo enviado]') && (
+              {!ehAudio && !ehImg && (m.mediaUrl || m.content === '[Arquivo enviado]') && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {m.mediaUrl ? (
                     <>
@@ -632,7 +746,8 @@ function ConversasWhatsAppPageContent() {
       ...wa(
         (c) =>
           (c.status === 'COMPLETED' || c.status === 'CANCELLED') &&
-          (!isOnlyAtestadoQueue(c) || !!c.attendantHandoffEver),
+          // Só as que realmente pediram atendente (Central), não todo chat do bot.
+          !!(c.attendantRequestedAt || c.attendantInProgressAt || c.attendantHandoffEver),
       ),
       ...sp((t) => t.status === 'RESOLVED' || t.status === 'CLOSED'),
     ]
@@ -1540,11 +1655,11 @@ function ConversasWhatsAppPageContent() {
                   type="button"
                   onClick={() => void handleEnviar()}
                   disabled={isSending}
-                  className="flex size-11 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 transition-colors hover:bg-red-100 disabled:opacity-70 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
+                  className="flex size-14 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 transition-colors hover:bg-red-100 disabled:opacity-70 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
                   title="Enviar"
                   aria-label="Enviar"
                 >
-                  {isSending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
+                  {isSending ? <Loader2 className="h-6 w-6 animate-spin" /> : <SendHorizontal className="h-6 w-6" />}
                 </button>
               </div>
             </div>
@@ -1838,7 +1953,7 @@ function ConversasWhatsAppPageContent() {
             ) : detail ? (
               <div className="flex min-h-0 flex-1 flex-col">
                 {/* Cabeçalho do chat */}
-                <div className="flex flex-wrap items-center gap-3 bg-white px-4 py-3 dark:bg-gray-900">
+                <div className="flex flex-wrap items-center gap-3 border-b border-gray-200 bg-white px-5 py-3.5 dark:border-gray-800 dark:bg-gray-900">
                   <button
                     type="button"
                     onClick={() => setSelectedId(null)}
@@ -1850,16 +1965,16 @@ function ConversasWhatsAppPageContent() {
                   <Avatar
                     nome={headerName ?? formatPhone(detail.phone)}
                     chave={detail.phone}
-                    size="lg"
+                    size="md"
                     fotoUrl={selectedSummary?.requesterPhotoUrl}
                   />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-gray-900 dark:text-gray-100">
+                  <div className="min-w-0 flex-1 leading-tight">
+                    <p className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
                       {headerName ?? formatPhone(detail.phone)}
                     </p>
-                    <p className="flex items-center gap-1 truncate text-sm text-gray-500 dark:text-gray-400">
+                    <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-gray-500 dark:text-gray-400">
                       {selectedSummary?.requesterCpf ? (
-                        <span>CPF {selectedSummary.requesterCpf}</span>
+                        <span>{selectedSummary.requesterCpf}</span>
                       ) : (
                         <>
                           <Phone className="h-3.5 w-3.5" />
@@ -2045,7 +2160,7 @@ function ConversasWhatsAppPageContent() {
                           title="Enviar áudio"
                           aria-label="Enviar áudio"
                         >
-                          {isSending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
+                          {isSending ? <Loader2 className="h-5 w-5 animate-spin" /> : <SendHorizontal className="h-5 w-5" />}
                         </button>
                       </div>
                     )}
@@ -2170,7 +2285,7 @@ function ConversasWhatsAppPageContent() {
                             {isSending ? (
                               <Loader2 className="absolute h-5 w-5 animate-spin" />
                             ) : (
-                              <Send
+                              <SendHorizontal
                                 className={`absolute h-5 w-5 transition-all duration-200 ease-out ${
                                   temTexto ? 'rotate-0 scale-100 opacity-100' : '-rotate-90 scale-50 opacity-0'
                                 }`}

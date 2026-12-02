@@ -401,9 +401,12 @@ export class MetaWhatsAppService {
       'audio/mpeg': '.mp3',
       'audio/ogg': '.ogg',
       'audio/aac': '.aac',
-      'audio/mp4': '.m4a'
+      'audio/mp4': '.m4a',
+      'audio/amr': '.amr',
+      'audio/opus': '.ogg',
+      'video/mp4': '.mp4'
     };
-    return map[mime.toLowerCase()] ?? null;
+    return map[mime.split(';')[0].trim().toLowerCase()] ?? null;
   }
 
   /**
