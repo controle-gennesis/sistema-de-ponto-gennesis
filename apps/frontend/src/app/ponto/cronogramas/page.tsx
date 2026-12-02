@@ -467,21 +467,6 @@ export default function CronogramasPage() {
 
           <Card className="w-full">
             <CardHeader className="border-b-0 pb-1">
-              {ccOptions.length > 0 ? (
-                <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-gray-200 pb-4 dark:border-gray-700">
-                  <span className="text-xs font-medium text-gray-500 dark:text-gray-400">Centro de custo</span>
-                  <StringSingleSelectDropdown
-                    value={ccFiltro}
-                    onChange={escolherCc}
-                    options={ccOptions}
-                    allowEmpty={false}
-                    placeholder="Selecione o centro de custo"
-                    searchPlaceholder="Pesquisar centro de custo..."
-                    emptyOptionsMessage="Nenhum centro de custo disponível."
-                    className="w-full max-w-xs"
-                  />
-                </div>
-              ) : null}
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center space-x-3">
                   <div className={`rounded-lg p-2 sm:p-3 ${listHeader.iconBg}`}>
@@ -521,6 +506,20 @@ export default function CronogramasPage() {
                       </button>
                     ) : null}
                   </div>
+                  {ccOptions.length > 0 ? (
+                    <div className="w-full sm:w-80">
+                    <StringSingleSelectDropdown
+                      value={ccFiltro}
+                      onChange={escolherCc}
+                      options={ccOptions}
+                      allowEmpty={false}
+                      placeholder="Selecione o centro de custo"
+                      searchPlaceholder="Pesquisar centro de custo..."
+                      emptyOptionsMessage="Nenhum centro de custo disponível."
+                      className="w-full sm:w-80"
+                    />
+                    </div>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => setIsFiltersModalOpen(true)}
