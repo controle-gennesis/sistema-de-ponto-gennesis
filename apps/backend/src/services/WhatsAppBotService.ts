@@ -350,7 +350,7 @@ const FAQ_TOPICS: FaqTopic[] = [
 const pick = <T>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
 type SendAction =
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; then?: string[] }
   | { type: 'buttons'; body: string; buttons: Array<{ id: string; title: string }> }
   | {
       type: 'list';
@@ -752,6 +752,11 @@ export class WhatsAppBotService {
 
     if (sendAction.type === 'text') {
       await metaWhatsApp.sendText(phone, sendAction.text);
+      for (const extra of sendAction.then ?? []) {
+        await new Promise((r) => setTimeout(r, 1200));
+        await prisma.whatsAppMessage.create({ data: { conversationId, role: 'assistant', content: extra } });
+        await metaWhatsApp.sendText(phone, extra);
+      }
     } else if (sendAction.type === 'buttons') {
       await metaWhatsApp.sendButtons(phone, sendAction.body, sendAction.buttons);
     } else {
@@ -1146,10 +1151,12 @@ export class WhatsAppBotService {
       return {
         type: 'text',
         text:
-          `Obrigado${primeiroNome ? `, ${primeiroNome}` : ''}! Confirmei seu cadastro e já te coloquei na fila de atendimento.\n` +
-          (esperaMediaTxt ? `${esperaMediaTxt}\n` : '') +
-          'Enquanto isso, já pode ir adiantando o assunto: me conte aqui o que você precisa (pode enviar texto, áudio, foto ou arquivo). ' +
-          'Assim o atendente já chega sabendo e resolve mais rápido. 😊'
+          `Obrigado${primeiroNome ? `, ${primeiroNome}` : ''}! Confirmei seu cadastro e já te coloquei na fila de atendimento.` +
+          (esperaMediaTxt ? `\n${esperaMediaTxt}` : ''),
+        then: [
+          'Enquanto isso, já pode ir adiantando o assunto: me conte aqui o que você precisa. ' +
+            'Assim o atendente já chega sabendo e resolve mais rápido. 😊'
+        ]
       };
     };
 
@@ -1173,7 +1180,7 @@ export class WhatsAppBotService {
       newStatus = 'ATENDANT_ASK_CPF';
       return {
         type: 'buttons',
-        body: 'Perfeito! Para te encaminhar a um atendente, preciso confirmar seu cadastro. Me informe seu CPF (somente números).',
+        body: 'Perfeito! Para te encaminhar a um atendente, preciso confirmar seu cadastro. Me informe seu CPF.',
         buttons: [
           { id: 'MENU', title: 'Voltar' },
           { id: 'END', title: 'Encerrar' }

@@ -3538,12 +3538,17 @@ model WhatsAppMessage {
   mediaKey       String?
   fileName       String?
   mimeType       String?
+  /// Id da mensagem na Meta (wamid), para acompanhar entregue/lida.
+  waMessageId    String?
+  /// sent | delivered | read | failed (só mensagens enviadas pela Central).
+  deliveryStatus String?
   createdAt      DateTime @default(now())
 
   conversation WhatsAppConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId])
   @@index([createdAt])
+  @@index([waMessageId])
   @@map("whatsapp_messages")
 }
 

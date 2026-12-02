@@ -58,7 +58,11 @@ export class MetaWhatsAppService {
   /**
    * Faz POST genérico para o endpoint /messages.
    */
-  private async sendMessage(phone: string, payload: Record<string, unknown>): Promise<boolean> {
+  private async sendMessage(
+    phone: string,
+    payload: Record<string, unknown>,
+    out?: { id?: string }
+  ): Promise<boolean> {
     if (!this.isConfigured()) {
       console.warn(
         '[MetaWhatsApp] Não configurado. Configure WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN.'
@@ -86,6 +90,7 @@ export class MetaWhatsAppService {
         }
       );
 
+      if (out) out.id = (response.data as { messages?: { id?: string }[] })?.messages?.[0]?.id;
       return response.status >= 200 && response.status < 300;
     } catch (err: unknown) {
       const ax = err as {
@@ -108,11 +113,15 @@ export class MetaWhatsAppService {
   /**
    * Envia mensagem de texto via WhatsApp Cloud API.
    */
-  async sendText(phone: string, text: string): Promise<boolean> {
-    return this.sendMessage(phone, {
-      type: 'text',
-      text: { body: text }
-    });
+  async sendText(phone: string, text: string, out?: { id?: string }): Promise<boolean> {
+    return this.sendMessage(
+      phone,
+      {
+        type: 'text',
+        text: { body: text }
+      },
+      out
+    );
   }
 
   /**
@@ -288,7 +297,8 @@ export class MetaWhatsAppService {
     buffer: Buffer,
     mimeType: string,
     fileName: string,
-    caption?: string
+    caption?: string,
+    out?: { id?: string }
   ): Promise<boolean> {
     if (!this.isConfigured()) {
       console.warn('[MetaWhatsApp] Não configurado. Configure WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN.');
@@ -323,7 +333,7 @@ export class MetaWhatsAppService {
       const media: Record<string, unknown> = { id: upJson.id };
       if (caption && kind !== 'audio') media.caption = caption.slice(0, 1000);
       if (kind === 'document') media.filename = fileName || 'arquivo';
-      return this.sendMessage(phone, { type: kind, [kind]: media });
+      return this.sendMessage(phone, { type: kind, [kind]: media }, out);
     } catch (err) {
       console.error('[MetaWhatsApp] Erro ao enviar arquivo:', err);
       return false;
@@ -331,7 +341,7 @@ export class MetaWhatsAppService {
   }
 
   /** Envia um áudio (MP3/OGG/AAC...) enviando antes o arquivo para a Meta. */
-  async sendAudio(phone: string, buffer: Buffer, mimeType: string): Promise<boolean> {
+  async sendAudio(phone: string, buffer: Buffer, mimeType: string, out?: { id?: string }): Promise<boolean> {
     if (!this.isConfigured()) {
       console.warn('[MetaWhatsApp] Não configurado. Configure WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN.');
       return false;
@@ -351,7 +361,7 @@ export class MetaWhatsAppService {
         console.error('[MetaWhatsApp] Falha ao subir áudio:', up.status, JSON.stringify(upJson).slice(0, 300));
         return false;
       }
-      return this.sendMessage(phone, { type: 'audio', audio: { id: upJson.id } });
+      return this.sendMessage(phone, { type: 'audio', audio: { id: upJson.id } }, out);
     } catch (err) {
       console.error('[MetaWhatsApp] Erro ao enviar áudio:', err);
       return false;

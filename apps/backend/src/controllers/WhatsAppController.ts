@@ -76,6 +76,28 @@ export class WhatsAppController {
         const changes = Array.isArray(entry.changes) ? entry.changes : [];
         for (const change of changes) {
           const value = change.value || {};
+
+          // Confirmações da Meta: entregue / lida / falhou (mensagens enviadas pela Central).
+          const statuses = Array.isArray(value.statuses) ? value.statuses : [];
+          for (const st of statuses as { id?: string; status?: string }[]) {
+            const status = String(st.status || '');
+            if (!st.id || !['sent', 'delivered', 'read', 'failed'].includes(status)) continue;
+            try {
+              await prisma.whatsAppMessage.updateMany({
+                where: {
+                  waMessageId: st.id,
+                  ...(status === 'sent'
+                    ? { deliveryStatus: null }
+                    : status === 'delivered'
+                      ? { OR: [{ deliveryStatus: null }, { deliveryStatus: 'sent' }] }
+                      : {})
+                },
+                data: { deliveryStatus: status }
+              });
+            } catch (e) {
+              console.error('[WhatsApp Webhook] Falha ao atualizar status da mensagem:', e);
+            }
+          }
           const contacts = Array.isArray(value.contacts) ? value.contacts : [];
           const profileByWaDigits = new Map<string, string>();
           for (const c of contacts) {
@@ -374,6 +396,7 @@ export class WhatsAppController {
             mediaUrl,
             fileName: m.fileName,
             mimeType: m.mimeType,
+            deliveryStatus: m.deliveryStatus,
             createdAt: m.createdAt
           };
         })
@@ -484,14 +507,17 @@ export class WhatsAppController {
       }
 
       // Envia via Meta
-      await metaWhatsApp.sendText(conversation.phone, content.trim());
+      const out: { id?: string } = {};
+      await metaWhatsApp.sendText(conversation.phone, content.trim(), out);
 
       // Salva a mensagem no histórico do sistema
       await prisma.whatsAppMessage.create({
         data: {
           conversationId: conversation.id,
           role: 'assistant',
-          content: content.trim()
+          content: content.trim(),
+          waMessageId: out.id ?? null,
+          deliveryStatus: out.id ? 'sent' : null
         }
       });
 
@@ -550,7 +576,8 @@ export class WhatsAppController {
         throw createError('Assuma o atendimento para responder.', 409);
       }
 
-      const ok = await metaWhatsApp.sendAudio(conversation.phone, file.buffer, mime);
+      const out: { id?: string } = {};
+      const ok = await metaWhatsApp.sendAudio(conversation.phone, file.buffer, mime, out);
       if (!ok) throw createError('Não foi possível enviar o áudio pelo WhatsApp.', 502);
 
       const saved = await metaWhatsApp.saveOutgoingMedia(file.buffer, mime, conversation.id, 'audio.mp3');
@@ -562,7 +589,9 @@ export class WhatsAppController {
           mediaUrl: saved.fileUrl || null,
           mediaKey: saved.fileKey ?? null,
           fileName: saved.fileName,
-          mimeType: mime
+          mimeType: mime,
+          waMessageId: out.id ?? null,
+          deliveryStatus: out.id ? 'sent' : null
         }
       });
       await prisma.whatsAppConversation.update({
@@ -598,7 +627,8 @@ export class WhatsAppController {
       }
 
       const mime = file.mimetype || 'application/octet-stream';
-      const ok = await metaWhatsApp.sendMediaFile(conversation.phone, file.buffer, mime, nome, caption);
+      const out: { id?: string } = {};
+      const ok = await metaWhatsApp.sendMediaFile(conversation.phone, file.buffer, mime, nome, caption, out);
       if (!ok) throw createError('Não foi possível enviar o arquivo pelo WhatsApp (tipo ou tamanho não aceito).', 502);
 
       const saved = await metaWhatsApp.saveOutgoingMedia(file.buffer, mime, conversation.id, nome);
@@ -610,7 +640,9 @@ export class WhatsAppController {
           mediaUrl: saved.fileUrl || null,
           mediaKey: saved.fileKey ?? null,
           fileName: nome,
-          mimeType: mime
+          mimeType: mime,
+          waMessageId: out.id ?? null,
+          deliveryStatus: out.id ? 'sent' : null
         }
       });
       await prisma.whatsAppConversation.update({
@@ -671,10 +703,12 @@ export class WhatsAppController {
 
       // Avisa a pessoa no WhatsApp que alguém assumiu (não derruba o atendimento se falhar).
       if (!jaEra) {
-        const primeiroNome = (actorName || '').trim().split(/\s+/)[0];
-        const aviso = primeiroNome
-          ? `Olá! Aqui é ${primeiroNome}, da Gennesis. Vou te atender agora 😊`
-          : 'Olá! Um atendente da Gennesis vai te atender agora 😊';
+        const nomePessoa = String((payload as any)?.name || (payload as any)?.requesterName || '')
+          .trim()
+          .split(/\s+/)[0];
+        const aviso = nomePessoa
+          ? `Olá, ${nomePessoa}! Já estou com a sua conversa aqui e vou te ajudar agora 😊`
+          : 'Olá! Já estou com a sua conversa aqui e vou te ajudar agora 😊';
         try {
           await metaWhatsApp.sendText(conversation.phone, aviso);
           await prisma.whatsAppMessage.create({

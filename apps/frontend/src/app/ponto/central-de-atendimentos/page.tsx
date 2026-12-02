@@ -12,6 +12,7 @@ import {
   Paperclip,
   Loader2,
   Mic,
+  Check,
   Pause,
   Play,
   ArrowLeft,
@@ -79,6 +80,7 @@ interface Message {
   mediaUrl?: string | null;
   fileName?: string | null;
   mimeType?: string | null;
+  deliveryStatus?: string | null;
   createdAt: string;
 }
 
@@ -331,7 +333,26 @@ function textoDe(m: { content: string; mediaUrl?: string | null }): string {
   return m.mediaUrl && m.content === '[Arquivo enviado]' ? '' : m.content;
 }
 
-function AudioMensagem({ src, doCliente, hora }: { src: string; doCliente: boolean; hora: string }) {
+/** Tique de envio: ✓ enviada, ✓✓ entregue, ✓✓ azul lida. */
+function Ticks({ status, className = '' }: { status?: string | null; className?: string }) {
+  if (status === 'failed') return <span className={`text-[11px] font-semibold text-amber-200 ${className}`}>!</span>;
+  const lida = status === 'read';
+  const dupla = status === 'delivered' || lida;
+  const Icone = dupla ? CheckCheck : Check;
+  return <Icone className={`h-3.5 w-3.5 ${lida ? 'text-sky-300' : 'text-white/80'} ${className}`} aria-label={lida ? 'Lida' : dupla ? 'Entregue' : 'Enviada'} />;
+}
+
+function AudioMensagem({
+  src,
+  doCliente,
+  hora,
+  status
+}: {
+  src: string;
+  doCliente: boolean;
+  hora: string;
+  status?: string | null;
+}) {
   const ref = useRef<HTMLAudioElement>(null);
   const [tocando, setTocando] = useState(false);
   const [atual, setAtual] = useState(0);
@@ -412,7 +433,10 @@ function AudioMensagem({ src, doCliente, hora }: { src: string; doCliente: boole
           }`}
         >
           <span>{fmt(tocando || atual > 0 ? atual : dur)}</span>
-          <span>{hora}</span>
+          <span className="inline-flex items-center gap-1">
+            {hora}
+            {!doCliente && <Ticks status={status} />}
+          </span>
         </div>
       </div>
     </div>
@@ -453,7 +477,6 @@ function ListaMensagens({
         const ehAudio = mimeDe(m).startsWith('audio/') && !!m.mediaUrl;
         const texto = textoDe(m).trim();
         const hora = format(dia, 'HH:mm', { locale: ptBR });
-        const cantoImg = primeira ? (doCliente ? 'rounded-tl-none' : 'rounded-tr-none') : '';
         return (
           <React.Fragment key={m.id}>
           {novoDia && (
@@ -466,7 +489,7 @@ function ListaMensagens({
           <div className={`flex ${doCliente ? 'justify-start' : 'justify-end'} ${idx === 0 || novoDia ? '' : primeira ? 'mt-3' : 'mt-1'}`}>
             <div
               className={`relative rounded-lg shadow-sm ${
-                ehImg ? 'w-[320px] max-w-[85%] p-0' : 'max-w-[85%] px-3.5 py-2 sm:max-w-[70%]'
+                ehImg ? 'w-[320px] max-w-[85%] overflow-hidden p-0' : 'max-w-[85%] px-3.5 py-2 sm:max-w-[70%]'
               } ${
                 doCliente
                   ? `bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 ${primeira ? 'rounded-tl-none' : ''}`
@@ -474,7 +497,7 @@ function ListaMensagens({
               }`}
             >
               {/* Pontinha estilo WhatsApp no canto superior */}
-              {primeira && (
+              {primeira && !ehImg && (
               <svg
                 aria-hidden
                 viewBox="0 0 8 12"
@@ -492,31 +515,37 @@ function ListaMensagens({
                     src={absoluteUploadUrl(m.mediaUrl!)}
                     alt={m.fileName || 'Imagem'}
                     onClick={() => onPreviewAttachment(m.mediaUrl!, m.fileName)}
-                    className={`block max-h-96 w-full cursor-zoom-in rounded-lg object-cover ${cantoImg} ${texto ? 'rounded-b-none' : ''}`}
+                    className={`block max-h-96 w-full cursor-zoom-in object-cover`}
                   />
                   {!texto && (
-                    <span className="absolute bottom-1.5 right-2 rounded-md bg-black/45 px-1.5 py-0.5 text-[11px] leading-none text-white">
-                      {hora}
-                    </span>
+                    <>
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/55 to-transparent" />
+                      <span className="absolute bottom-1.5 right-2.5 inline-flex items-center gap-1 text-[11px] leading-none text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.8)]">
+                        {hora}
+                        {!doCliente && <Ticks status={m.deliveryStatus} />}
+                      </span>
+                    </>
                   )}
                 </div>
               )}
-              {ehAudio && <AudioMensagem src={absoluteUploadUrl(m.mediaUrl!)} doCliente={doCliente} hora={hora} />}
+              {ehAudio && <AudioMensagem src={absoluteUploadUrl(m.mediaUrl!)} doCliente={doCliente} hora={hora} status={m.deliveryStatus} />}
               {!ehAudio && texto && (
                 <p className={`whitespace-pre-wrap break-words text-sm ${ehImg ? 'px-3.5 py-2' : ''}`}>
                   {textoDe(m)}
                   <span
-                    className={`float-right ml-3 mt-2 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
+                    className={`float-right ml-3 mt-2 inline-flex items-center gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
                   >
                     {hora}
+                    {!doCliente && <Ticks status={m.deliveryStatus} />}
                   </span>
                 </p>
               )}
               {!ehAudio && !ehImg && !texto && (
                 <span
-                  className={`block text-right text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
+                  className={`flex items-center justify-end gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
                 >
                   {hora}
+                  {!doCliente && <Ticks status={m.deliveryStatus} />}
                 </span>
               )}
               {!ehAudio && !ehImg && (m.mediaUrl || m.content === '[Arquivo enviado]') && (
@@ -1241,13 +1270,24 @@ function ConversasWhatsAppPageContent() {
     if (!detail) return [] as Message[];
     const p = detail.payload as Record<string, unknown> | null | undefined;
     const inicioRaw =
-      (typeof p?.attendantFlowStartedAt === 'string' && p.attendantFlowStartedAt) ||
       (typeof p?.attendantRequestedAt === 'string' && p.attendantRequestedAt) ||
       selectedSummary?.attendantRequestedAt ||
+      (typeof p?.attendantFlowStartedAt === 'string' && p.attendantFlowStartedAt) ||
       null;
     const inicio = inicioRaw ? new Date(inicioRaw).getTime() : NaN;
-    if (!Number.isFinite(inicio)) return detail.messages;
-    return detail.messages.filter((m) => new Date(m.createdAt).getTime() >= inicio);
+    const assumidoRaw =
+      (typeof p?.attendantInProgressAt === 'string' && p.attendantInProgressAt) ||
+      selectedSummary?.attendantInProgressAt ||
+      null;
+    const assumido = assumidoRaw ? new Date(assumidoRaw).getTime() : NaN;
+    // Só o que a pessoa escreveu depois de pedir atendente (adiantando o assunto) e, depois que
+    // alguém assume, a conversa normal. As respostas automáticas do bot e o CPF não aparecem.
+    return detail.messages.filter((m) => {
+      const quando = new Date(m.createdAt).getTime();
+      if (Number.isFinite(inicio) && quando < inicio) return false;
+      if (m.role === 'user') return true;
+      return Number.isFinite(assumido) && quando >= assumido;
+    });
   })();
 
   const headerName = (() => {
@@ -1286,7 +1326,7 @@ function ConversasWhatsAppPageContent() {
   podeAnexarRef.current = situacao === 'minha';
 
   const abas: { id: Aba; label: string; total: number }[] = [
-    { id: 'aguardando', label: 'Na fila', total: aguardando.length },
+    { id: 'aguardando', label: 'Pendente', total: aguardando.length },
     { id: 'andamento', label: 'Atendendo', total: andamento.length },
     { id: 'encerradas', label: 'Encerradas', total: encerradas.length },
   ];
@@ -1767,7 +1807,7 @@ function ConversasWhatsAppPageContent() {
                 <div className="w-full space-y-6">
                   <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
                     {[
-                      { rotulo: 'Na fila', valor: String(resumoDia.naFila), Icone: Inbox, destaque: resumoDia.naFila > 0, aba: 'aguardando' as Aba },
+                      { rotulo: 'Pendente', valor: String(resumoDia.naFila), Icone: Inbox, destaque: resumoDia.naFila > 0, aba: 'aguardando' as Aba },
                       { rotulo: 'Atendendo agora', valor: String(resumoDia.emAtendimento), Icone: UserCheck, destaque: false, aba: 'andamento' as Aba },
                       { rotulo: 'Encerradas hoje', valor: String(resumoDia.atendidas), Icone: CheckCheck, destaque: false, aba: 'encerradas' as Aba },
                       {
@@ -1986,27 +2026,11 @@ function ConversasWhatsAppPageContent() {
                           {selectedSummary?.attendantName || 'Outra pessoa'}
                         </span>
                       )}
-                      {situacao === 'encerrada' && (
-                        <span className="ml-2 inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-200">
-                          <CheckCheck className="h-3 w-3" />
-                          Encerrada
-                        </span>
-                      )}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     {situacao === 'minha' && (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => handleDevolver(detail.id)}
-                          disabled={acaoEmCurso === `release:${detail.id}`}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                          title="Devolver à fila"
-                          aria-label="Devolver à fila"
-                        >
-                          <Undo2 className="h-4 w-4" />
-                        </button>
                         <button
                           type="button"
                           onClick={() => handleEncerrar(detail.id)}
