@@ -212,10 +212,11 @@ export function TopNavbar({
       return Number.isFinite(n) && n > 0 ? n : 0;
     },
     enabled: canSeeCentralAtendimentos && !!user?.id,
-    staleTime: 15_000,
+    staleTime: 0,
+    // Quase ao vivo: a contagem é leve e só roda com a aba visível.
     refetchInterval: () => {
-      if (typeof document === 'undefined') return 30_000;
-      return document.hidden ? false : 30_000;
+      if (typeof document === 'undefined') return 3_000;
+      return document.hidden ? false : 3_000;
     },
     refetchOnWindowFocus: true,
   });

@@ -335,6 +335,7 @@ function textoDe(m: { content: string; mediaUrl?: string | null }): string {
 
 /** Tique de envio: ✓ enviada, ✓✓ entregue, ✓✓ azul lida. */
 function Ticks({ status, className = '' }: { status?: string | null; className?: string }) {
+  if (status === 'pending') return <Clock className={`h-3 w-3 text-white/80 ${className}`} aria-label="Enviando" />;
   if (status === 'failed') return <span className={`text-[11px] font-semibold text-amber-200 ${className}`}>!</span>;
   const lida = status === 'read';
   const dupla = status === 'delivered' || lida;
@@ -443,6 +444,24 @@ function AudioMensagem({
   );
 }
 
+/**
+ * Prévia da conversa na lista: segue a mesma regra da tela do chat. Respostas automáticas do bot e o que
+ * veio antes de pedir atendente não contam; sem nada visível aparece "Nenhuma mensagem ainda.".
+ */
+function previaCentral(c: ConversationSummary): { texto: string; voce: boolean } {
+  const vazio = { texto: 'Nenhuma mensagem ainda.', voce: false };
+  if (!c.lastMessage) return vazio;
+  const quando = c.lastMessageAt ? new Date(c.lastMessageAt).getTime() : NaN;
+  const inicio = c.attendantRequestedAt ? new Date(c.attendantRequestedAt).getTime() : NaN;
+  const assumido = c.attendantInProgressAt ? new Date(c.attendantInProgressAt).getTime() : NaN;
+  if (c.lastMessageRole === 'assistant') {
+    if (!Number.isFinite(assumido) || !Number.isFinite(quando) || quando < assumido) return vazio;
+    return { texto: c.lastMessage, voce: true };
+  }
+  if (Number.isFinite(inicio) && Number.isFinite(quando) && quando < inicio) return vazio;
+  return { texto: c.lastMessage, voce: false };
+}
+
 function ListaMensagens({
   messages,
   messagesEndRef,
@@ -457,6 +476,14 @@ function ListaMensagens({
   onDownloadAttachment: (url: string, fileName: string | null | undefined) => void;
 }) {
   const userLabel = clientDisplayName?.trim() || 'Cliente';
+  // Links assinados mudam a cada atualização da lista; manter o primeiro evita o áudio/imagem recarregar.
+  const urlsRef = useRef<Map<string, string>>(new Map());
+  const urlEstavel = (id: string, url: string) => {
+    const guardada = urlsRef.current.get(id);
+    if (guardada) return guardada;
+    urlsRef.current.set(id, url);
+    return url;
+  };
 
   if (messages.length === 0) {
     return (
@@ -512,7 +539,7 @@ function ListaMensagens({
                 <div className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={absoluteUploadUrl(m.mediaUrl!)}
+                    src={urlEstavel(m.id, absoluteUploadUrl(m.mediaUrl!))}
                     alt={m.fileName || 'Imagem'}
                     onClick={() => onPreviewAttachment(m.mediaUrl!, m.fileName)}
                     className={`block max-h-96 w-full cursor-zoom-in object-cover`}
@@ -528,7 +555,7 @@ function ListaMensagens({
                   )}
                 </div>
               )}
-              {ehAudio && <AudioMensagem src={absoluteUploadUrl(m.mediaUrl!)} doCliente={doCliente} hora={hora} status={m.deliveryStatus} />}
+              {ehAudio && <AudioMensagem src={urlEstavel(m.id, absoluteUploadUrl(m.mediaUrl!))} doCliente={doCliente} hora={hora} status={m.deliveryStatus} />}
               {!ehAudio && texto && (
                 <p className={`whitespace-pre-wrap break-words text-sm ${ehImg ? 'px-3.5 py-2' : ''}`}>
                   {textoDe(m)}
@@ -605,6 +632,9 @@ function ConversasWhatsAppPageContent() {
   const [supportResolutionNote, setSupportResolutionNote] = useState('');
   const [replyText, setReplyText] = useState('');
   const [isSending, setIsSending] = useState(false);
+  // Mensagens que já aparecem na tela enquanto o servidor ainda está enviando.
+  const [pendentes, setPendentes] = useState<(Message & { convId: string })[]>([]);
+  const filaEnvioRef = useRef<Promise<void>>(Promise.resolve());
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [aba, setAba] = useState<Aba>('aguardando');
   const [busca, setBusca] = useState('');
@@ -1171,38 +1201,68 @@ function ConversasWhatsAppPageContent() {
     }
   };
 
-  const handleEnviar = async () => {
+  const handleEnviar = () => {
     if (!selectedId) return;
     const content = replyText.trim();
-    if ((!content && anexos.length === 0) || isSending) return;
-    try {
-      setIsSending(true);
-      if (anexos.length > 0) {
-        for (let i = 0; i < anexos.length; i++) {
-          const form = new FormData();
-          form.append('file', anexos[i]);
-          if (i === 0 && content) form.append('caption', content);
-          await api.post(`/whatsapp/conversations/${selectedId}/attachment`, form, {
-            headers: { 'Content-Type': 'multipart/form-data' },
-            timeout: 120000
-          });
+    const files = anexos;
+    if (!content && files.length === 0) return;
+    const convId = selectedId;
+    const agora = new Date().toISOString();
+    const base = Date.now();
+    const criados: (Message & { convId: string })[] =
+      files.length > 0
+        ? files.map((f, i) => ({
+            id: `tmp-${base}-${i}`,
+            convId,
+            role: 'assistant',
+            content: i === 0 ? content : '',
+            mediaUrl: URL.createObjectURL(f),
+            fileName: f.name,
+            mimeType: f.type || null,
+            createdAt: agora,
+            deliveryStatus: 'pending'
+          }))
+        : [{ id: `tmp-${base}`, convId, role: 'assistant', content, createdAt: agora, deliveryStatus: 'pending' }];
+    setPendentes((prev) => [...prev, ...criados]);
+    setReplyText('');
+    setAnexos([]);
+    setAnexoIdx(0);
+    setConfirmarDescarte(false);
+    if (campoRef.current) campoRef.current.style.height = 'auto';
+
+    const ids = new Set(criados.map((c) => c.id));
+    const limpar = () => {
+      setPendentes((prev) => prev.filter((p) => !ids.has(p.id)));
+      criados.forEach((c) => c.mediaUrl?.startsWith('blob:') && URL.revokeObjectURL(c.mediaUrl));
+    };
+
+    // Uma de cada vez, na ordem em que foram escritas.
+    filaEnvioRef.current = filaEnvioRef.current.then(async () => {
+      try {
+        if (files.length > 0) {
+          for (let i = 0; i < files.length; i++) {
+            const form = new FormData();
+            form.append('file', files[i]);
+            if (i === 0 && content) form.append('caption', content);
+            await api.post(`/whatsapp/conversations/${convId}/attachment`, form, {
+              headers: { 'Content-Type': 'multipart/form-data' },
+              timeout: 120000
+            });
+          }
+        } else {
+          await api.post(`/whatsapp/conversations/${convId}/messages`, { content });
         }
-        setAnexos([]);
-        setAnexoIdx(0);
-        setReplyText('');
-        if (campoRef.current) campoRef.current.style.height = 'auto';
-        await refrescar(selectedId);
-        return;
+        await queryClient.invalidateQueries({ queryKey: ['whatsapp-conversation', convId] });
+        void queryClient.invalidateQueries({ queryKey: ['whatsapp-conversations'] });
+      } catch (err) {
+        alert(mensagemDeErro(err, 'Erro ao enviar mensagem.'));
+        // Devolve o texto/anexos ao campo se a pessoa ainda não escreveu outra coisa.
+        setReplyText((prev) => prev || content);
+        if (files.length > 0) setAnexos((prev) => (prev.length ? prev : files));
+      } finally {
+        limpar();
       }
-      await api.post(`/whatsapp/conversations/${selectedId}/messages`, { content });
-      setReplyText('');
-      await refrescar(selectedId);
-    } catch (err) {
-      alert(mensagemDeErro(err, 'Erro ao enviar mensagem.'));
-      await refrescar(selectedId);
-    } finally {
-      setIsSending(false);
-    }
+    });
   };
 
   const atualizarChamado = async (id: string, status: string, resolutionNote?: string) => {
@@ -1266,7 +1326,7 @@ function ConversasWhatsAppPageContent() {
   }, [filePreview]);
 
   // Na Central só aparece a conversa a partir do pedido de atendimento (sem o histórico anterior).
-  const mensagensVisiveis = (() => {
+  const mensagensDoServidor = (() => {
     if (!detail) return [] as Message[];
     const p = detail.payload as Record<string, unknown> | null | undefined;
     const inicioRaw =
@@ -1288,6 +1348,23 @@ function ConversasWhatsAppPageContent() {
       if (m.role === 'user') return true;
       return Number.isFinite(assumido) && quando >= assumido;
     });
+  })();
+
+  const mensagensVisiveis = (() => {
+    const meus = pendentes.filter((p) => p.convId === selectedId);
+    if (meus.length === 0) return mensagensDoServidor;
+    // Some o rascunho assim que a mensagem real chega na lista.
+    const aindaPendentes = meus.filter(
+      (p) =>
+        !mensagensDoServidor.some(
+          (r) =>
+            r.role === 'assistant' &&
+            (r.content || '').trim() === (p.content || '').trim() &&
+            (r.fileName || '') === (p.fileName || '') &&
+            new Date(r.createdAt).getTime() >= new Date(p.createdAt).getTime() - 3000
+        )
+    );
+    return [...mensagensDoServidor, ...aindaPendentes];
   })();
 
   const headerName = (() => {
@@ -1494,8 +1571,8 @@ function ConversasWhatsAppPageContent() {
                                 )}
                               </div>
                               <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                                {c.lastMessageRole === 'assistant' && 'Você: '}
-                                {c.lastMessage || 'Sem mensagens'}
+                                {previaCentral(c).voce && 'Você: '}
+                                {previaCentral(c).texto}
                               </p>
                             </div>
                           </button>
@@ -1901,7 +1978,7 @@ function ConversasWhatsAppPageContent() {
                                 item.kind === 'whatsapp'
                                   ? painel.modo === 'andamento' && item.data.attendantName
                                     ? `Com ${item.data.attendantUserId === meuId ? 'você' : item.data.attendantName}`
-                                    : item.data.lastMessage || 'Sem mensagens'
+                                    : previaCentral(item.data).texto
                                   : `Chamado #${item.data.displayNumber}`;
                               return (
                                 <li key={item.kind === 'whatsapp' ? item.data.id : `s-${item.data.id}`}>

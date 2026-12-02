@@ -277,9 +277,11 @@ export class WhatsAppController {
 
   async centralPendingCount(req: AuthRequest, res: Response, next: NextFunction) {
     try {
+      // Leve de propósito: o painel consulta isto a cada poucos segundos.
       const [waRows, supportRows] = await Promise.all([
         prisma.whatsAppConversation.findMany({
-          select: { id: true, status: true, payload: true },
+          where: { status: 'PENDING' },
+          select: { payload: true },
         }),
         prisma.supportTicket.findMany({
           where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
@@ -287,13 +289,18 @@ export class WhatsAppController {
         }),
       ]);
 
-      const waIds = new Set(waRows.map((c) => c.id));
       const waHumanCount = waRows.filter((c) => {
-        if (c.status !== 'PENDING') return false;
         const payload = (c.payload as Record<string, unknown> | null) || {};
         return !!payload.attendantRequested || !!payload.attendantInProgress;
       }).length;
 
+      const linkedIds = [
+        ...new Set(supportRows.map((r) => r.whatsAppConversationId).filter((v): v is string => !!v)),
+      ];
+      const existing = linkedIds.length
+        ? await prisma.whatsAppConversation.findMany({ where: { id: { in: linkedIds } }, select: { id: true } })
+        : [];
+      const waIds = new Set(existing.map((c) => c.id));
       const supportCount = supportRows.filter(
         (t) => !t.whatsAppConversationId || !waIds.has(t.whatsAppConversationId),
       ).length;
@@ -506,42 +513,49 @@ export class WhatsAppController {
         );
       }
 
-      // Envia via Meta
-      const out: { id?: string } = {};
-      await metaWhatsApp.sendText(conversation.phone, content.trim(), out);
-
-      // Salva a mensagem no histórico do sistema
-      await prisma.whatsAppMessage.create({
-        data: {
-          conversationId: conversation.id,
-          role: 'assistant',
-          content: content.trim(),
-          waMessageId: out.id ?? null,
-          deliveryStatus: out.id ? 'sent' : null
-        }
-      });
-
       // Responder uma conversa que ainda estava na fila equivale a assumi-la (compatibilidade).
       const shouldTransitionToInProgress = !!currentPayload?.attendantRequested;
-      const actorName = shouldTransitionToInProgress && actorId ? await resolveActorName(actorId) : null;
-      await prisma.whatsAppConversation.update({
-        where: { id: conversation.id },
-        data: {
-          status: 'PENDING' as any,
-          payload: {
-            ...currentPayload,
-            attendantRequested: shouldTransitionToInProgress ? false : currentPayload?.attendantRequested,
-            attendantInProgress: shouldTransitionToInProgress ? true : currentPayload?.attendantInProgress,
-            attendantInProgressAt: shouldTransitionToInProgress
-              ? new Date().toISOString()
-              : currentPayload?.attendantInProgressAt ?? null,
-            ...(shouldTransitionToInProgress && actorId
-              ? { attendantUserId: actorId, attendantName: actorName }
-              : {})
-          } as any,
-          updatedAt: new Date()
-        } as any
-      });
+      // O nome de quem responde é buscado enquanto a Meta recebe a mensagem (em paralelo).
+      const actorNamePromise =
+        shouldTransitionToInProgress && actorId ? resolveActorName(actorId) : Promise.resolve(null);
+
+      // Envia via Meta
+      const out: { id?: string } = {};
+      const [, actorName] = await Promise.all([
+        metaWhatsApp.sendText(conversation.phone, content.trim(), out),
+        actorNamePromise
+      ]);
+
+      // Salva a mensagem e atualiza a conversa ao mesmo tempo.
+      await Promise.all([
+        prisma.whatsAppMessage.create({
+          data: {
+            conversationId: conversation.id,
+            role: 'assistant',
+            content: content.trim(),
+            waMessageId: out.id ?? null,
+            deliveryStatus: out.id ? 'sent' : null
+          }
+        }),
+        prisma.whatsAppConversation.update({
+          where: { id: conversation.id },
+          data: {
+            status: 'PENDING' as any,
+            payload: {
+              ...currentPayload,
+              attendantRequested: shouldTransitionToInProgress ? false : currentPayload?.attendantRequested,
+              attendantInProgress: shouldTransitionToInProgress ? true : currentPayload?.attendantInProgress,
+              attendantInProgressAt: shouldTransitionToInProgress
+                ? new Date().toISOString()
+                : currentPayload?.attendantInProgressAt ?? null,
+              ...(shouldTransitionToInProgress && actorId
+                ? { attendantUserId: actorId, attendantName: actorName }
+                : {})
+            } as any,
+            updatedAt: new Date()
+          } as any
+        })
+      ]);
 
       // Garante encerramento automático caso a pessoa não responda.
       whatsAppBot.scheduleInactivityTimeoutForConversation(conversation.id, conversation.phone);
@@ -628,27 +642,32 @@ export class WhatsAppController {
 
       const mime = file.mimetype || 'application/octet-stream';
       const out: { id?: string } = {};
-      const ok = await metaWhatsApp.sendMediaFile(conversation.phone, file.buffer, mime, nome, caption, out);
+      // Enviar para a Meta e guardar a cópia do arquivo acontecem ao mesmo tempo.
+      const [ok, saved] = await Promise.all([
+        metaWhatsApp.sendMediaFile(conversation.phone, file.buffer, mime, nome, caption, out),
+        metaWhatsApp.saveOutgoingMedia(file.buffer, mime, conversation.id, nome)
+      ]);
       if (!ok) throw createError('Não foi possível enviar o arquivo pelo WhatsApp (tipo ou tamanho não aceito).', 502);
 
-      const saved = await metaWhatsApp.saveOutgoingMedia(file.buffer, mime, conversation.id, nome);
-      await prisma.whatsAppMessage.create({
-        data: {
-          conversationId: conversation.id,
-          role: 'assistant',
-          content: caption,
-          mediaUrl: saved.fileUrl || null,
-          mediaKey: saved.fileKey ?? null,
-          fileName: nome,
-          mimeType: mime,
-          waMessageId: out.id ?? null,
-          deliveryStatus: out.id ? 'sent' : null
-        }
-      });
-      await prisma.whatsAppConversation.update({
-        where: { id: conversation.id },
-        data: { updatedAt: new Date() }
-      });
+      await Promise.all([
+        prisma.whatsAppMessage.create({
+          data: {
+            conversationId: conversation.id,
+            role: 'assistant',
+            content: caption,
+            mediaUrl: saved.fileUrl || null,
+            mediaKey: saved.fileKey ?? null,
+            fileName: nome,
+            mimeType: mime,
+            waMessageId: out.id ?? null,
+            deliveryStatus: out.id ? 'sent' : null
+          }
+        }),
+        prisma.whatsAppConversation.update({
+          where: { id: conversation.id },
+          data: { updatedAt: new Date() }
+        })
+      ]);
 
       res.json({ success: true, message: 'Arquivo enviado com sucesso' });
     } catch (error) {
@@ -709,14 +728,24 @@ export class WhatsAppController {
         const aviso = nomePessoa
           ? `Olá, ${nomePessoa}! Já estou com a sua conversa aqui e vou te ajudar agora 😊`
           : 'Olá! Já estou com a sua conversa aqui e vou te ajudar agora 😊';
-        try {
-          await metaWhatsApp.sendText(conversation.phone, aviso);
-          await prisma.whatsAppMessage.create({
-            data: { conversationId: conversation.id, role: 'assistant', content: aviso }
-          });
-        } catch (err) {
-          console.error('[WhatsApp] Falha ao avisar que o atendimento começou:', err);
-        }
+        // Em segundo plano: quem clicou em Atender não precisa esperar a Meta.
+        void (async () => {
+          try {
+            const out: { id?: string } = {};
+            await metaWhatsApp.sendText(conversation.phone, aviso, out);
+            await prisma.whatsAppMessage.create({
+              data: {
+                conversationId: conversation.id,
+                role: 'assistant',
+                content: aviso,
+                waMessageId: out.id ?? null,
+                deliveryStatus: out.id ? 'sent' : null
+              }
+            });
+          } catch (err) {
+            console.error('[WhatsApp] Falha ao avisar que o atendimento começou:', err);
+          }
+        })();
       }
 
       whatsAppBot.scheduleInactivityTimeoutForConversation(conversation.id, conversation.phone);
@@ -845,8 +874,8 @@ export class WhatsAppController {
         }
       });
 
-      // Envia aviso ao usuário no WhatsApp.
-      await metaWhatsApp.sendText(conversation.phone, endText);
+      // Aviso ao usuário no WhatsApp, em segundo plano (quem encerrou não precisa esperar a Meta).
+      void metaWhatsApp.sendText(conversation.phone, endText);
 
       res.json({
         success: true,

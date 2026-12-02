@@ -145,7 +145,13 @@ export async function notifyRequesterCancelledWhatsApp(params: {
 function pushBodyFromSubjectLine(subjectLine: string): string {
   return subjectLine
     .split(/\s+[·—–]\s+/)
-    .map((part) => part.replace(/^(Motorista|Solicitante|Obra|Fornecedor|Contrato):\s*/i, '').trim())
+    .map((part) =>
+      part
+        .replace(/^(Motorista|Solicitante|Obra|Fornecedor|Contrato):\s*/i, '')
+        // O título da notificação já diz que é uma ficha de demanda.
+        .replace(/^Ficha de demanda\s+/i, '')
+        .trim()
+    )
     .filter(Boolean)
     .join('\n');
 }
