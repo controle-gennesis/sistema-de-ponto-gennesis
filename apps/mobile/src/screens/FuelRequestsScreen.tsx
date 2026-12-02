@@ -53,6 +53,7 @@ import AppHeader from '../components/AppHeader';
 import { AppToastHost, formFooterBottomPad, showAppToast, showFormValidationToast, useDeferredToast } from '../components/AppToast';
 import DateField from '../components/DateField';
 import FormFieldLabel from '../components/FormFieldLabel';
+import { useAbrirItemDaNotificacao } from '../notifications/openEntityEvents';
 import { PersonPickerListRow, PersonSelectField } from '../components/PersonPickerUi';
 import { formatCpfDisplay } from '../lib/cpf';
 type FuelVehicleType = 'PRIVATE' | 'COMPANY';
@@ -425,6 +426,8 @@ export default function FuelRequestsScreen() {
   const [reportForm, setReportForm] = useState<ReportFormState>(EMPTY_REPORT_FORM());
   const [reportSubmitting, setReportSubmitting] = useState(false);
   const [detailTarget, setDetailTarget] = useState<FuelRequestRow | null>(null);
+  // Toque numa notificação de abastecimento: abre a modal do pedido.
+  useAbrirItemDaNotificacao('fuel', rows, setDetailTarget);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   const [contracts, setContracts] = useState<Array<{ id: string; name: string; number?: string }>>(
@@ -512,7 +515,7 @@ export default function FuelRequestsScreen() {
     try {
       const [driversRes, vehiclesRes, contractsRes] = await Promise.all([
         api.get('/api/fuel-refuel-requests/driver-options'),
-        api.get('/api/vehicles?isActive=true&limit=100&page=1'),
+        api.get('/api/vehicles?isActive=true&limit=500&page=1'),
         api.get('/api/fuel-refuel-requests/contracts'),
       ]);
       const driversJson = await driversRes.json();
@@ -537,7 +540,15 @@ export default function FuelRequestsScreen() {
         });
       }
       if (vehiclesRes.ok) {
-        setVehicles((vehiclesJson?.data || []) as FleetVehicle[]);
+        // A frota pode passar de uma página: busca o restante.
+        const all = (vehiclesJson?.data || []) as FleetVehicle[];
+        const totalPages = Number(vehiclesJson?.pagination?.totalPages) || 1;
+        for (let page = 2; page <= totalPages && page <= 20; page += 1) {
+          const res = await api.get(`/api/vehicles?isActive=true&limit=500&page=${page}`);
+          if (!res.ok) break;
+          all.push(...(((await res.json())?.data || []) as FleetVehicle[]));
+        }
+        setVehicles(all);
       }
     } catch {
       showAppToast({ type: 'error', text1: 'Erro ao carregar opções do formulário' });

@@ -115,6 +115,11 @@ function contractLabel(item: ReviewItem) {
   return item.contratoNome || item.empreiteiro?.contratoNome || '—';
 }
 
+/** Contrato do sistema (obra); `contractLabel` é o nome do contrato de serviço da empreita. */
+function obraLabel(item: ReviewItem) {
+  return item.obraContratoNome || '—';
+}
+
 export function MedicaoApprovalsSection() {
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<ReviewPhase>('PENDING');
@@ -154,6 +159,7 @@ export function MedicaoApprovalsSection() {
           row.empreiteiro?.name,
           row.description,
           contractLabel(row),
+          row.obraContratoNome,
           row.centroCustoNome,
           row.confirmedBy,
           row.approvedBy,
@@ -340,6 +346,9 @@ export function MedicaoApprovalsSection() {
                 <table className="w-full text-sm">
                   <thead className="border-b border-gray-200 dark:border-gray-700">
                     <tr>
+                      <th className="px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
+                        ID
+                      </th>
                       {['Empreita', 'Serviço', 'Contrato', 'Data', 'Valor', APPROVAL_STATUS_COLUMN_TITLE, 'Ação'].map(
                         (label) => (
                           <th
@@ -363,6 +372,9 @@ export function MedicaoApprovalsSection() {
                         className={getListTableRowClassName(true)}
                         onClick={() => openDetail(item)}
                       >
+                        <td className="whitespace-nowrap px-3 py-3 text-center align-middle text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
+                          {item.displayNumber != null ? item.displayNumber : '—'}
+                        </td>
                         <td className="px-3 py-3 align-middle text-sm sm:px-6">
                           <ListRowNavigableLabel className="font-medium">
                             {item.empreiteiro?.name || '—'}
@@ -373,12 +385,15 @@ export function MedicaoApprovalsSection() {
                           title={item.description}
                         >
                           {item.description || '—'}
+                          <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
+                            {contractLabel(item)}
+                          </span>
                         </td>
                         <td
                           className="max-w-[200px] truncate px-3 py-3 align-middle text-sm text-gray-700 dark:text-gray-300 sm:px-6"
-                          title={contractLabel(item)}
+                          title={obraLabel(item)}
                         >
-                          {contractLabel(item)}
+                          {obraLabel(item)}
                         </td>
                         <td className="whitespace-nowrap px-3 py-3 align-middle text-sm text-gray-700 dark:text-gray-300 sm:px-6">
                           {formatDateBr(item.workDate)}
@@ -518,6 +533,7 @@ export function MedicaoApprovalsSection() {
             ) : null}
 
             <div className="grid grid-cols-1 gap-x-6 gap-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700 sm:grid-cols-2">
+              <DetailField label="Contrato" value={obraLabel(detail)} />
               <DetailField label="Confirmado por" value={detail.confirmedBy || '—'} />
               <DetailField
                 label="Equipe"

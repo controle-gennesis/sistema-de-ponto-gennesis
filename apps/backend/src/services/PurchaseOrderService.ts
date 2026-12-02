@@ -40,6 +40,7 @@ import {
   TOTVS_OC_PAYMENT_AVISTA,
 } from '../lib/ocTotvsRm';
 import { TotvsLoginRecusadoError, totvsRmMovimentoService } from './TotvsRmMovimentoService';
+import { comOrigemTotvs } from '../lib/totvsRequestLog';
 import { userTotvsCredentialService } from './UserTotvsCredentialService';
 import { ensurePurchaseOrderTotvsFields } from '../lib/ensureProductionSchema';
 
@@ -2700,7 +2701,7 @@ export class PurchaseOrderService {
   /** Envia a OC ao TOTVS; se falhar, grava o motivo na OC (mostrado em "TOTVS - OC's não enviadas"). */
   async sendToTotvs(id: string, userId: string) {
     try {
-      return await this.sendToTotvsSemRegistro(id, userId);
+      return await comOrigemTotvs({ origem: 'envio_oc', userId }, () => this.sendToTotvsSemRegistro(id, userId));
     } catch (err) {
       await registrarErroEnvioTotvs(id, err instanceof Error ? err.message : String(err));
       throw err;

@@ -431,11 +431,20 @@ export default function SolicitacoesReservaVeiculosPage() {
 
   const { data: vehiclesData, isLoading: loadingVehicles } = useQuery({
     queryKey: ['vehicle-reservation-supplies-vehicles'],
+    // Todas as páginas: a frota passa de 100 e os veículos mais novos ficavam de fora.
     queryFn: async () => {
-      const res = await api.get('/vehicles', {
-        params: { isActive: 'true', limit: 100, page: 1 }
-      });
-      return (res.data?.data || []) as VehicleOption[];
+      const all: VehicleOption[] = [];
+      let page = 1;
+      let totalPages = 1;
+      while (page <= totalPages && page <= 20) {
+        const res = await api.get('/vehicles', {
+          params: { isActive: 'true', limit: 500, page }
+        });
+        all.push(...((res.data?.data || []) as VehicleOption[]));
+        totalPages = Number(res.data?.pagination?.totalPages) || 1;
+        page += 1;
+      }
+      return all;
     },
     enabled: Boolean(
       selected?.status === 'PENDING_SUPPLIES' &&

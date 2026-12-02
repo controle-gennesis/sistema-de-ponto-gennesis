@@ -5,6 +5,7 @@ dotenv.config({ path: path.join(__dirname, '../../.env') });
 
 import axios, { AxiosError } from 'axios';
 import https from 'https';
+import { registrarChamadaTotvs } from '../lib/totvsRequestLog';
 import { isNaturezaExcludedFromContractPaidTotal, shouldCountInGastosOperacionaisTotal } from '../constants/contractPaidNaturezaExclusions';
 import {
   getGastosOperacionaisNaturezaAggKey,
@@ -983,6 +984,7 @@ export class TotvsRmRelatorioFinService {
       headers.Authorization = basic;
     }
 
+    const inicioRm = Date.now();
     const res = await axios.get<unknown>(url, {
       headers,
       timeout,
@@ -1003,6 +1005,16 @@ export class TotvsRmRelatorioFinService {
           }
         },
       ],
+    }).catch((err: unknown) => {
+      registrarChamadaTotvs({
+        metodo: 'GET',
+        url,
+        status: (err as AxiosError)?.response?.status ?? null,
+        ok: false,
+        duracaoMs: Date.now() - inicioRm,
+        erro: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
     });
 
     if (res.status < 200 || res.status >= 300) {
@@ -1012,10 +1024,27 @@ export class TotvsRmRelatorioFinService {
           : res.data == null
             ? ''
             : JSON.stringify(res.data).slice(0, 500);
+      registrarChamadaTotvs({
+        metodo: 'GET',
+        url,
+        status: res.status,
+        ok: false,
+        duracaoMs: Date.now() - inicioRm,
+        erro: `HTTP ${res.status}`,
+      });
       throw new Error(`RM consulta HTTP ${res.status}: ${msg}`);
     }
 
-    return normalizeTotvsRows(res.data);
+    const linhasRm = normalizeTotvsRows(res.data);
+    registrarChamadaTotvs({
+      metodo: 'GET',
+      url,
+      status: res.status,
+      ok: true,
+      duracaoMs: Date.now() - inicioRm,
+      linhas: linhasRm.length,
+    });
+    return linhasRm;
   }
 
   async fetchRelatorioRows(): Promise<Record<string, unknown>[]> {

@@ -11,6 +11,7 @@ import multer from 'multer';
 import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { fixMulterOriginalName } from '../lib/fixUploadFileName';
 import { licitacaoService } from '../services/LicitacaoService';
 import {
   isLicitacaoArquivadaMotivo,
@@ -72,7 +73,7 @@ import {
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
+  limits: { fileSize: 50 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const allowed =
       /\.(pdf|png|jpe?g|webp|gif|txt|xlsx|xls|csv|docx?)$/i.test(file.originalname) ||
@@ -1024,7 +1025,7 @@ export class LicitacaoController {
       const etapaRaw =
         typeof req.body?.etapa === 'string' ? req.body.etapa.trim().toLowerCase() : '';
       if (!isLicitacaoAnaliseEtapa(etapaRaw)) {
-        throw createError('Informe a etapa: preliminar ou em_analise.', 400);
+        throw createError('Informe a etapa: claude, revisao_tecnica, preliminar ou em_analise.', 400);
       }
       const data = await licitacaoService.setAnaliseEtapa(req.params.id, etapaRaw);
       res.json({
@@ -1033,8 +1034,64 @@ export class LicitacaoController {
         message:
           etapaRaw === 'em_analise'
             ? 'Enviada para a aba Em Análise.'
-            : 'Enviada para a aba Análise Preliminar.',
+            : etapaRaw === 'claude'
+              ? 'Enviada para a aba Análise Claude.'
+              : etapaRaw === 'revisao_tecnica'
+                ? 'Enviada para a aba Revisão Técnica.'
+                : 'Enviada para a aba Análise Preliminar.',
       });
+    } catch (error) {
+      next(error instanceof Error ? createError(error.message, 400) : error);
+    }
+  }
+
+  async uploadPdfAnaliseClaude(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.file?.buffer) throw createError('Selecione o PDF da análise', 400);
+      const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { name: true } });
+      const data = await licitacaoService.salvarPdfAnaliseClaude(
+        req.params.id,
+        { ...req.file, originalname: fixMulterOriginalName(req.file.originalname) },
+        user?.name ?? null
+      );
+      res.status(201).json({ success: true, data });
+    } catch (error) {
+      next(error instanceof Error ? createError(error.message, 400) : error);
+    }
+  }
+
+  async salvarDadosAnaliseClaude(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const body = req.body ?? {};
+      const dados: Parameters<typeof licitacaoService.salvarDadosAnaliseClaude>[1] = {};
+      if (body.recomendacao !== undefined) {
+        dados.recomendacao = String(body.recomendacao ?? '').trim().slice(0, 4000) || null;
+      }
+      if (body.linkClaude !== undefined) {
+        const link = String(body.linkClaude ?? '').trim();
+        if (link && !/^https?:\/\/\S+$/i.test(link)) throw createError('Informe um link válido', 400);
+        dados.linkClaude = link.slice(0, 2000) || null;
+      }
+      if (body.analise !== undefined) {
+        dados.analise = String(body.analise ?? '').trim().slice(0, 20000) || null;
+      }
+      if (body.linkPastaDrive !== undefined) {
+        dados.linkPastaDrive = String(body.linkPastaDrive ?? '').trim().slice(0, 2000) || null;
+      }
+      const data = await licitacaoService.salvarDadosAnaliseClaude(req.params.id, dados);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error instanceof Error ? createError(error.message, 400) : error);
+    }
+  }
+
+  async arquivarNaAnaliseClaude(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo : '';
+      const status = req.body?.status || 'declinada';
+      if (!isLicitacaoArquivadaMotivo(status)) throw createError('Status inválido', 400);
+      const data = await licitacaoService.arquivarNaAnaliseClaude(req.params.id, status, motivo);
+      res.json({ success: true, data });
     } catch (error) {
       next(error instanceof Error ? createError(error.message, 400) : error);
     }
@@ -1052,7 +1109,15 @@ export class LicitacaoController {
   async uploadDocument(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.file?.buffer) throw createError('Selecione um arquivo', 400);
-      const data = await licitacaoService.addDocument(req.params.id, req.file);
+      const categoria = typeof req.body?.categoria === 'string' ? req.body.categoria.slice(0, 60) : null;
+      const autor = req.user?.id
+        ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { name: true } })
+        : null;
+      const data = await licitacaoService.addDocument(req.params.id, req.file, {
+        categoria,
+        userId: req.user?.id ?? null,
+        userName: autor?.name ?? null,
+      });
       res.status(201).json({ success: true, data });
     } catch (error) {
       next(error instanceof Error ? createError(error.message, 400) : error);
@@ -1061,7 +1126,10 @@ export class LicitacaoController {
 
   async removeDocument(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      await licitacaoService.removeDocument(req.params.id, req.params.documentoId);
+      await licitacaoService.removeDocument(req.params.id, req.params.documentoId, {
+        userId: req.user!.id,
+        isAdmin: req.user!.isAdmin === true,
+      });
       res.json({ success: true });
     } catch (error) {
       next(error instanceof Error ? createError(error.message, 400) : error);

@@ -40,6 +40,7 @@ import {
   presentSystemNotifications,
   syncAppIconBadge,
 } from './systemNotifications';
+import { requestOpenEntity } from './openEntityEvents';
 const POLL_MS = 40_000;
 
 type NotificationsContextValue = {
@@ -432,6 +433,7 @@ ${i.preview}` : ''}`,
       }
       // Nova solicitação para aprovar: abre o início, onde está o cartão de Aprovações.
       if (data?.kind === 'approval-pending' && navigationRef.isReady()) {
+        requestOpenEntity({ kind: 'approvals' });
         navigationRef.navigate('Main', { screen: 'Home' });
         return;
       }
@@ -446,6 +448,9 @@ ${i.preview}` : ''}`,
                 ? 'GestaoOs'
                 : null;
       if (route && navigationRef.isReady()) {
+        if (typeof data?.entityId === 'string' && data.entityId && data.kind) {
+          requestOpenEntity({ kind: data.kind as 'fuel' | 'reservation' | 'dp' | 'workorder', entityId: data.entityId });
+        }
         navigationRef.navigate('Main', { screen: route });
         return;
       }

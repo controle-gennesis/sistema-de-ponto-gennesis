@@ -1,3 +1,4 @@
+import { decodeUploadFileName } from '../lib/fixUploadFileName';
 import { Prisma, TaskPriority, KanbanBoardSharePermission } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import {
@@ -33,6 +34,7 @@ import {
   type TrelloExportBoard,
 } from '../lib/kanbanTrelloTransfer';
 import { ChatService } from './ChatService';
+import { savePersistentUpload, deletePersistentUpload } from '../lib/persistentUpload';
 
 const chatUploadService = new ChatService();
 
@@ -246,6 +248,8 @@ function formatCard(card: {
   workHours?: { toNumber?: () => number } | number | null;
   coverColor?: string | null;
   coverSize?: string | null;
+  coverImageUrl?: string | null;
+  coverThumbUrl?: string | null;
   assignee?: { id: string; name: string; profilePhotoUrl: string | null } | null;
   members?: Array<{ user: { id: string; name: string; profilePhotoUrl: string | null } }>;
   checklistItems?: Array<{
@@ -294,6 +298,8 @@ function formatCard(card: {
     workHours: card.workHours != null ? Number(card.workHours) : null,
     coverColor: card.coverColor ?? null,
     coverSize: card.coverSize === 'FULL' ? 'FULL' : 'NORMAL',
+    coverImageUrl: card.coverImageUrl ?? null,
+    coverThumbUrl: card.coverThumbUrl ?? null,
     ...(card.checklistItems
       ? { checklistItems: card.checklistItems.map((item) => formatChecklistItem(item)) }
       : {}),
@@ -1129,6 +1135,7 @@ export class KanbanService {
     const archivedWhere = archived ? { archivedAt: { not: null } } : { archivedAt: null };
 
     const boardSelect = {
+      shares: { where: { userId }, select: { canManage: true } },
       id: true,
       name: true,
       slug: true,
@@ -1136,6 +1143,8 @@ export class KanbanService {
       departmentLabel: true,
       isCustom: true,
       createdById: true,
+      creator: { select: { name: true } },
+      createdAt: true,
       archivedAt: true,
       updatedAt: true,
       _count: { select: { columns: true } },
@@ -1155,6 +1164,9 @@ export class KanbanService {
       isOwner: boolean;
       canManageShares: boolean;
       sharedWithMe: boolean;
+      /** Só nos quadros criados manualmente. */
+      createdByName?: string | null;
+      createdAt?: string;
     }> = [];
 
     const pushBoard = (b: {
@@ -1165,8 +1177,11 @@ export class KanbanService {
       departmentLabel: string;
       isCustom: boolean;
       createdById: string | null;
+      creator?: { name: string } | null;
+      createdAt?: Date;
       updatedAt: Date;
       _count: { columns: number };
+      shares?: Array<{ canManage: boolean }>;
     }) => {
       if (seen.has(b.id)) return;
       seen.add(b.id);
@@ -1181,8 +1196,11 @@ export class KanbanService {
         isOwnDepartment: !b.isCustom && b.departmentKey === ownKey,
         isCustom: b.isCustom,
         isOwner: b.isCustom && b.createdById === userId,
-        canManageShares: b.isCustom && b.createdById === userId,
+        canManageShares:
+          b.isCustom && (b.createdById === userId || isAdmin || b.shares?.[0]?.canManage === true),
         sharedWithMe: b.isCustom && b.createdById !== userId,
+        createdByName: b.isCustom ? (b.creator?.name ?? null) : null,
+        createdAt: b.createdAt?.toISOString(),
       });
     };
 
@@ -1344,6 +1362,8 @@ export class KanbanService {
                 workHours: true,
                 coverColor: true,
                 coverSize: true,
+                coverImageUrl: true,
+                coverThumbUrl: true,
                 checklistItems: {
                   orderBy: { position: 'asc' },
                   select: { title: true, isDone: true, dueDate: true },
@@ -1403,6 +1423,8 @@ export class KanbanService {
           workHours: card.workHours,
           coverColor: card.coverColor,
           coverSize: card.coverSize,
+          coverImageUrl: card.coverImageUrl,
+          coverThumbUrl: card.coverThumbUrl,
           completedAt: card.completedAt,
           position: cardIndex,
         });
@@ -1545,13 +1567,34 @@ export class KanbanService {
     return { departmentKey: board.departmentKey };
   }
 
-  async listBoardShares(boardId: string, requesterId: string) {
+  /**
+   * Quem mexe nos acessos de um quadro criado manualmente: o dono e o administrador (que também
+   * escolhem os gerentes) ou um convidado marcado como gerente.
+   */
+  private async assertShareManagement(boardId: string, requesterId: string) {
     const board = await prisma.kanbanBoard.findUnique({
       where: { id: boardId },
-      select: { ...this.boardAccessSelect, isCustom: true },
+      select: {
+        id: true,
+        isCustom: true,
+        createdById: true,
+        creator: { select: { id: true, name: true, email: true, profilePhotoUrl: true } },
+      },
     });
     if (!board || !board.isCustom) throw new Error('Quadro não encontrado');
-    if (board.createdById !== requesterId) throw new Error(KANBAN_FORBIDDEN);
+    const canGrantManager = board.createdById === requesterId || (await userIsAdministrator(requesterId));
+    if (!canGrantManager) {
+      const share = await prisma.kanbanBoardShare.findUnique({
+        where: { boardId_userId: { boardId, userId: requesterId } },
+        select: { canManage: true },
+      });
+      if (!share?.canManage) throw new Error(KANBAN_FORBIDDEN);
+    }
+    return { board, canGrantManager };
+  }
+
+  async listBoardShares(boardId: string, requesterId: string) {
+    const { board, canGrantManager } = await this.assertShareManagement(boardId, requesterId);
 
     const shares = await prisma.kanbanBoardShare.findMany({
       where: { boardId },
@@ -1569,19 +1612,24 @@ export class KanbanService {
       orderBy: { createdAt: 'asc' },
     });
 
-    return shares
-      .filter((s) => !isKanbanHiddenPickerUser(s.user))
-      .map((s) => ({
-        id: s.id,
-        userId: s.userId,
-        permission: s.permission,
-        user: {
-          id: s.user.id,
-          name: s.user.name,
-          email: s.user.email,
-          profilePhotoUrl: s.user.profilePhotoUrl,
-        },
-      }));
+    return {
+      owner: board.creator,
+      canGrantManager,
+      shares: shares
+        .filter((s) => !isKanbanHiddenPickerUser(s.user))
+        .map((s) => ({
+          id: s.id,
+          userId: s.userId,
+          permission: s.permission,
+          canManage: s.canManage,
+          user: {
+            id: s.user.id,
+            name: s.user.name,
+            email: s.user.email,
+            profilePhotoUrl: s.user.profilePhotoUrl,
+          },
+        })),
+    };
   }
 
   async addBoardShare(
@@ -1594,12 +1642,10 @@ export class KanbanService {
       throw new Error('Não é possível compartilhar consigo mesmo');
     }
 
-    const board = await prisma.kanbanBoard.findUnique({
-      where: { id: boardId },
-      select: { ...this.boardAccessSelect, isCustom: true },
-    });
-    if (!board || !board.isCustom) throw new Error('Quadro não encontrado');
-    if (board.createdById !== requesterId) throw new Error(KANBAN_FORBIDDEN);
+    const { board } = await this.assertShareManagement(boardId, requesterId);
+    if (targetUserId === board.createdById) {
+      throw new Error('Essa pessoa já é a criadora do quadro');
+    }
 
     const target = await prisma.user.findFirst({
       where: { id: targetUserId, isActive: true },
@@ -1641,24 +1687,41 @@ export class KanbanService {
   async updateBoardShare(
     boardId: string,
     targetUserId: string,
-    permission: 'READ' | 'WRITE',
+    changes: { permission?: 'READ' | 'WRITE'; canManage?: boolean },
     requesterId: string,
   ) {
-    const board = await prisma.kanbanBoard.findUnique({
-      where: { id: boardId },
-      select: { ...this.boardAccessSelect, isCustom: true },
+    const { canGrantManager } = await this.assertShareManagement(boardId, requesterId);
+    const current = await prisma.kanbanBoardShare.findUnique({
+      where: { boardId_userId: { boardId, userId: targetUserId } },
+      select: { canManage: true },
     });
-    if (!board || !board.isCustom) throw new Error('Quadro não encontrado');
-    if (board.createdById !== requesterId) throw new Error(KANBAN_FORBIDDEN);
-
-    const perm =
-      permission === 'WRITE'
-        ? KanbanBoardSharePermission.WRITE
-        : KanbanBoardSharePermission.READ;
+    if (!current) throw new Error('Quadro não encontrado');
+    // Gerente não promove ninguém nem mexe em outro gerente.
+    if (!canGrantManager && (changes.canManage !== undefined || current.canManage)) {
+      throw new Error(KANBAN_FORBIDDEN);
+    }
 
     const share = await prisma.kanbanBoardShare.update({
       where: { boardId_userId: { boardId, userId: targetUserId } },
-      data: { permission: perm },
+      data: {
+        ...(changes.permission
+          ? {
+              permission:
+                changes.permission === 'WRITE'
+                  ? KanbanBoardSharePermission.WRITE
+                  : KanbanBoardSharePermission.READ,
+            }
+          : {}),
+        // Gerente precisa poder editar; quem passa a só ver deixa de ser gerente.
+        ...(changes.canManage !== undefined
+          ? {
+              canManage: changes.canManage,
+              ...(changes.canManage ? { permission: KanbanBoardSharePermission.WRITE } : {}),
+            }
+          : changes.permission === 'READ'
+            ? { canManage: false }
+            : {}),
+      },
       include: {
         user: { select: { id: true, name: true, email: true, profilePhotoUrl: true } },
       },
@@ -1668,17 +1731,20 @@ export class KanbanService {
       id: share.id,
       userId: share.userId,
       permission: share.permission,
+      canManage: share.canManage,
       user: share.user,
     };
   }
 
   async removeBoardShare(boardId: string, targetUserId: string, requesterId: string) {
-    const board = await prisma.kanbanBoard.findUnique({
-      where: { id: boardId },
-      select: { ...this.boardAccessSelect, isCustom: true },
-    });
-    if (!board || !board.isCustom) throw new Error('Quadro não encontrado');
-    if (board.createdById !== requesterId) throw new Error(KANBAN_FORBIDDEN);
+    const { canGrantManager } = await this.assertShareManagement(boardId, requesterId);
+    if (!canGrantManager && targetUserId !== requesterId) {
+      const target = await prisma.kanbanBoardShare.findUnique({
+        where: { boardId_userId: { boardId, userId: targetUserId } },
+        select: { canManage: true },
+      });
+      if (target?.canManage) throw new Error(KANBAN_FORBIDDEN);
+    }
 
     await prisma.kanbanBoardShare.delete({
       where: { boardId_userId: { boardId, userId: targetUserId } },
@@ -1734,7 +1800,11 @@ export class KanbanService {
     const formattedBoard = formatBoardResponse(board, {
       canWrite: access.canWrite,
       isOwner: access.isOwner,
-      canManageShares: board.isCustom && access.isOwner,
+      canManageShares:
+        board.isCustom &&
+        (access.isOwner ||
+          (await userIsAdministrator(userId)) ||
+          (await prisma.kanbanBoardShare.count({ where: { boardId: board.id, userId, canManage: true } })) > 0),
     });
     const counts = await this.countMaterialsByCard(
       formattedBoard.columns.flatMap((c) => c.cards.map((card) => card.id)),
@@ -2323,10 +2393,30 @@ export class KanbanService {
       totalTasks,
     );
     const targetColumnId = data.columnId ?? existing.columnId;
+    // Marcar como concluído (sem mover de coluna) manda o card para o fim da fila;
+    // desmarcar devolve ao lugar de onde ele saiu.
+    const sameColumn = targetColumnId === existing.columnId;
+    const markedDone =
+      data.completedAt !== undefined && !!completedAt && !existing.completedAt && sameColumn;
+    const unmarkedDone =
+      data.completedAt !== undefined && completedAt === null && !!existing.completedAt && sameColumn;
+    // undefined = não mexe no valor guardado.
+    let positionBeforeDone: number | null | undefined;
+    if (markedDone) {
+      positionBeforeDone = await prisma.kanbanCard.count({
+        where: { columnId: existing.columnId, position: { lt: existing.position } },
+      });
+    } else if (unmarkedDone || !sameColumn) {
+      positionBeforeDone = null;
+    }
     const requestedPosition =
       data.position != null && Number.isFinite(data.position)
         ? Math.max(0, Math.trunc(data.position))
-        : undefined;
+        : markedDone
+          ? Number.MAX_SAFE_INTEGER // a reordenação limita à última posição
+          : unmarkedDone && existing.positionBeforeDone != null
+            ? existing.positionBeforeDone
+            : undefined;
     const hasOrderChange =
       targetColumnId !== existing.columnId || requestedPosition !== undefined;
 
@@ -2356,12 +2446,16 @@ export class KanbanService {
         ? { attachmentsEnabled: data.attachmentsEnabled }
         : {}),
       ...(completedAt !== undefined ? { completedAt } : {}),
+      ...(positionBeforeDone !== undefined ? { positionBeforeDone } : {}),
       ...(archivedAt !== undefined ? { archivedAt } : {}),
       ...(data.workHours !== undefined
         ? { workHours: data.workHours == null ? null : data.workHours }
         : {}),
       ...(data.coverColor !== undefined
         ? { coverColor: normalizeCoverColor(data.coverColor) }
+        : {}),
+      ...(data.coverColor !== undefined && normalizeCoverColor(data.coverColor)
+        ? { coverImageUrl: null, coverThumbUrl: null }
         : {}),
       ...(data.coverSize !== undefined ? { coverSize: data.coverSize === 'FULL' ? 'FULL' : 'NORMAL' } : {}),
     };
@@ -2389,6 +2483,9 @@ export class KanbanService {
       await logUpdate();
       if (data.assigneeUserId && data.assigneeUserId !== existing.assigneeUserId) {
         notifyCardAssigned(userId, id, [data.assigneeUserId]);
+      }
+      if (existing.coverImageUrl && !card.coverImageUrl) {
+        await this.removeUnusedCoverFiles(existing.coverImageUrl, existing.coverThumbUrl);
       }
       return formatCard(card);
     }
@@ -2699,6 +2796,8 @@ export class KanbanService {
           workHours: source.workHours,
           coverColor: source.coverColor,
           coverSize: source.coverSize,
+          coverImageUrl: source.coverImageUrl,
+          coverThumbUrl: source.coverThumbUrl,
           completedAt: null,
           position: 0,
           ...(source.members.length > 0
@@ -2743,6 +2842,62 @@ export class KanbanService {
     });
 
     return formatCard(duplicated);
+  }
+
+  /** Grava a foto de capa (imagem + miniatura já reduzidas pelo navegador). */
+  async setCardCoverImage(
+    userId: string,
+    cardId: string,
+    image: { buffer: Buffer; mimetype: string },
+    thumb: { buffer: Buffer; mimetype: string },
+  ) {
+    await this.assertCardAccess(userId, cardId);
+    const previous = await prisma.kanbanCard.findUnique({
+      where: { id: cardId },
+      select: { coverImageUrl: true, coverThumbUrl: true },
+    });
+    if (!previous) throw new Error('Card não encontrado');
+
+    const save = (file: { buffer: Buffer; mimetype: string }) =>
+      savePersistentUpload({
+        folder: 'kanban-covers',
+        buffer: file.buffer,
+        originalName: 'capa.jpg',
+        mimeType: file.mimetype,
+      });
+    const [savedImage, savedThumb] = await Promise.all([save(image), save(thumb)]);
+
+    const card = await prisma.kanbanCard.update({
+      where: { id: cardId },
+      data: { coverImageUrl: savedImage.url, coverThumbUrl: savedThumb.url, coverColor: null },
+      include: boardListCardInclude,
+    });
+    await this.removeUnusedCoverFiles(previous.coverImageUrl, previous.coverThumbUrl);
+    return formatCard(card);
+  }
+
+  async removeCardCoverImage(userId: string, cardId: string) {
+    await this.assertCardAccess(userId, cardId);
+    const previous = await prisma.kanbanCard.findUnique({
+      where: { id: cardId },
+      select: { coverImageUrl: true, coverThumbUrl: true },
+    });
+    if (!previous) throw new Error('Card não encontrado');
+    const card = await prisma.kanbanCard.update({
+      where: { id: cardId },
+      data: { coverImageUrl: null, coverThumbUrl: null, coverSize: 'NORMAL' },
+      include: boardListCardInclude,
+    });
+    await this.removeUnusedCoverFiles(previous.coverImageUrl, previous.coverThumbUrl);
+    return formatCard(card);
+  }
+
+  /** Apaga os arquivos de uma capa antiga, se nenhum outro card (cópia) ainda usa. */
+  private async removeUnusedCoverFiles(imageUrl: string | null, thumbUrl: string | null) {
+    if (!imageUrl) return;
+    const inUse = await prisma.kanbanCard.count({ where: { coverImageUrl: imageUrl } });
+    if (inUse > 0) return;
+    await Promise.all([deletePersistentUpload(imageUrl), deletePersistentUpload(thumbUrl)]);
   }
 
   async deleteCard(userId: string, id: string) {
@@ -3243,6 +3398,7 @@ export class KanbanService {
 
   /** Nome do arquivo vindo do upload: o multer lê o nome como latin1 e "ção" vira "Ã§Ã£o". Desfaz isso. */
   private fixUploadedFileName(name: string): string {
+    name = decodeUploadFileName(name);
     if (!name || !Array.from(name).some((ch) => ch.charCodeAt(0) > 127)) return name;
     const decoded = Buffer.from(name, 'latin1').toString('utf8');
     return decoded.includes(String.fromCharCode(0xfffd)) ? name : decoded;

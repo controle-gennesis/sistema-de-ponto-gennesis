@@ -2,6 +2,7 @@ import express from 'express';
 import { authenticate, requireAdministrator, AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { ensureFluigRequestLogTable } from '../lib/ensureFluigDatasetMirrorSchema';
+import { inicioDoPeriodoChamadas } from '../lib/periodoChamadas';
 import { comOrigemFluig, type OrigemChamadaFluig } from '../lib/fluigRequestLog';
 import { createError } from '../middleware/errorHandler';
 import {
@@ -62,8 +63,7 @@ router.get('/documents/:documentId/file', downloadDocument);
 router.get('/request-logs/summary', requireAdministrator, async (req, res, next) => {
   try {
     await ensureFluigRequestLogTable(prisma);
-    const dias = Math.min(365, Math.max(1, Number(req.query.days) || 30));
-    const desde = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+    const { desde, dias } = inicioDoPeriodoChamadas(req.query);
     const where = { createdAt: { gte: desde } };
     const [total, comErro, porOrigem, porTipo, porDia] = await Promise.all([
       prisma.fluigRequestLog.count({ where }),

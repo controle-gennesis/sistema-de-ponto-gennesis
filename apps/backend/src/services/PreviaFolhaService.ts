@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import { prisma } from '../lib/prisma';
 import { getTotvsRmRelatorioFinService } from './TotvsRmRelatorioFinService';
+import { comOrigemTotvs } from '../lib/totvsRequestLog';
 
 /**
  * Prévia da Folha (Métricas) — SOMENTE CONSULTA.
@@ -92,7 +93,9 @@ async function consultarTotvs(trigger: 'cron' | 'manual', usuarioNome: string | 
   if (!(process.env.TOTVS_RM_BASE_URL || '').trim()) throw new Error('TOTVS RM não configurado no servidor.');
   try {
     // Leitura única (GET) da consulta FOLPAG com o login próprio da folha — nenhuma escrita no TOTVS.
-    const rows = await rm.fetchRowsForPath(folpagPath(), auth);
+    const rows = await comOrigemTotvs({ origem: 'previa_folha', detalhe: trigger }, () =>
+      rm.fetchRowsForPath(folpagPath(), auth)
+    );
     await prisma.$executeRawUnsafe(
       `INSERT INTO "metricas_previa_folha_snapshot"
          ("id", "fetchedAt", "trigger", "fetchedByName", "rows", "rowCount", "lastError", "lastErrorAt")

@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { agendarSincronizacaoTotvs } from '../lib/totvsSyncSchedule';
+import { comOrigemTotvs } from '../lib/totvsRequestLog';
 import { getTotvsRmRelatorioFinService } from './TotvsRmRelatorioFinService';
 
 const DEFAULT_PATH = '/api/framework/v1/consultaSQLServer/RealizaConsulta/FORNECEDORES/1/G';
@@ -246,7 +247,9 @@ export async function runSupplierTotvsSync(
 
   try {
     console.log(`[supplier-totvs] iniciando sync (${trigger})…`);
-    const rows = await rm.fetchRowsForPath(fornecedoresPath());
+    const rows = await comOrigemTotvs({ origem: 'fornecedores', detalhe: trigger }, () =>
+      rm.fetchRowsForPath(fornecedoresPath())
+    );
     const mapped: MappedSupplier[] = [];
     const seenCodes = new Set<string>();
     const seenCnpjDigits = new Set<string>();

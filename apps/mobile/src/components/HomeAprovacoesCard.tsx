@@ -10,6 +10,7 @@ import {
   fetchEmpreiteiroPendingCount,
 } from '../services/approvals';
 import ApprovalsSheet from './ApprovalsSheet';
+import { useAbrirPorNotificacao } from '../notifications/openEntityEvents';
 
 export default function HomeAprovacoesCard() {
   const { colors, isDark } = useTheme();
@@ -32,6 +33,8 @@ export default function HomeAprovacoesCard() {
     canApproveEmpreiteiroDaily;
 
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Toque numa notificação de aprovação pendente: abre a modal de aprovações.
+  useAbrirPorNotificacao('approvals', () => setSheetOpen(true));
 
   const countsQuery = useQuery({
     queryKey: ['approvals', 'notification-counts'],

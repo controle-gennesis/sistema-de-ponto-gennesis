@@ -37,6 +37,7 @@ import {
   FileText,
 } from 'lucide-react-native';
 import AppHeader from '../components/AppHeader';
+import { useAbrirItemDaNotificacao } from '../notifications/openEntityEvents';
 import { AppToastHost, formFooterBottomPad, showAppToast, showFormValidationToast, useDeferredToast } from '../components/AppToast';
 import DateField from '../components/DateField';
 import FormFieldLabel from '../components/FormFieldLabel';
@@ -579,6 +580,8 @@ export default function DpRequestsScreen() {
   });
 
   const list = listQuery.data ?? [];
+  // Toque numa notificação de solicitação: abre a modal da solicitação.
+  useAbrirItemDaNotificacao('dp', list, setDetail);
   const costCenters = costCentersQuery.data ?? [];
   const employees = employeesQuery.data ?? [];
 

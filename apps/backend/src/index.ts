@@ -108,6 +108,8 @@ import orcamentoRoutes from './routes/orcamento';
 import pleitoRoutes from './routes/pleitos';
 import demandSheetApprovalRoutes from './routes/demandSheetApprovals';
 import fluigRoutes from './routes/fluig';
+import totvsRequestLogRoutes from './routes/totvsRequestLogs';
+import { contextoTotvsDoPedido } from './lib/totvsRequestLog';
 import { orcafascioService } from './controllers/OrcafascioController';
 import { fluigService } from './controllers/FluigController';
 import whatsappRoutes from './routes/whatsapp';
@@ -270,7 +272,9 @@ const corsOptions = {
   ],
   exposedHeaders: ['Content-Range', 'X-Content-Range', 'X-Skipped-Order-Numbers'],
   optionsSuccessStatus: 204,
-  preflightContinue: false
+  preflightContinue: false,
+  // O navegador guarda a checagem prévia (OPTIONS) em vez de repetir antes de cada requisição.
+  maxAge: 86400
 };
 
 // Aplicar CORS ANTES de qualquer outro middleware
@@ -485,6 +489,8 @@ app.use('/api/vacations', vacationRoutes);
 app.use('/api/overtime', overtimeRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/company', companyRoutes);
+// Guarda o pedido atual para o registro de chamadas ao TOTVS saber a origem e o usuário.
+app.use('/api', contextoTotvsDoPedido);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/bank-hours', bankHoursRoutes);
 app.use('/api/medical-certificates', medicalCertificateRoutes);
@@ -539,6 +545,7 @@ app.use('/api/orcamento', orcamentoRoutes);
 app.use('/api/pleitos', pleitoRoutes);
 app.use('/api/demand-sheet-approvals', demandSheetApprovalRoutes);
 app.use('/api/fluig', fluigRoutes);
+app.use('/api/totvs-chamadas', totvsRequestLogRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/permissions', permissionRoutes);
 app.use('/api/stock', stockRoutes);

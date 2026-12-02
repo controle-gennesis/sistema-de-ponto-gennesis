@@ -1,5 +1,6 @@
 import { prisma } from '../lib/prisma';
 import { agendarSincronizacaoTotvs } from '../lib/totvsSyncSchedule';
+import { comOrigemTotvs } from '../lib/totvsRequestLog';
 import { ensureStockLocationsTable } from '../lib/ensureProductionSchema';
 import { fetchRmConsultaRows, pickRmField } from '../lib/totvsRmConsulta';
 
@@ -32,7 +33,9 @@ function newId(): string {
 
 async function runSync(): Promise<StockLocationSyncResult> {
   await ensureStockLocationsTable(prisma);
-  const rows = await fetchRmConsultaRows('LOCAISESTOQUE', 'TOTVS_RM_LOCAISESTOQUE_PATH');
+  const rows = await comOrigemTotvs({ origem: 'locais_estoque' }, () =>
+    fetchRmConsultaRows('LOCAISESTOQUE', 'TOTVS_RM_LOCAISESTOQUE_PATH')
+  );
 
   let created = 0;
   let updated = 0;

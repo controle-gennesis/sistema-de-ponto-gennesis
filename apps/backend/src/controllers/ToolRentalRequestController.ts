@@ -18,6 +18,7 @@ import {
   getLiberadoContractAccessForUser,
 } from '../lib/contractAccess';
 import { findUserIdsMatchingSearch } from '../lib/normalizeSearchText';
+import { notifyToolRentalWaitingSupplies } from '../lib/approvalWhatsAppNotify';
 import { savePersistentUpload } from '../lib/persistentUpload';
 import { fixMulterOriginalName } from '../lib/fixUploadFileName';
 
@@ -764,6 +765,7 @@ export class ToolRentalRequestController {
         });
       });
       await persistEquipamentos(created.id, equipamentos);
+      void notifyToolRentalWaitingSupplies(`Pedido de ferramentas #${created.code} · ${created.titulo} · Contrato: ${created.contrato}`);
       if (fdAttachments.length > 0) {
         await prisma.$executeRaw`
           UPDATE "tool_rental_requests"
@@ -1202,6 +1204,7 @@ export class ToolRentalRequestController {
         });
       });
       await persistEquipamentos(created.id, equipamentos);
+      void notifyToolRentalWaitingSupplies(`Renovação de ferramentas #${created.code} · ${created.titulo} · Contrato: ${created.contrato}`);
 
       res.status(201).json({
         success: true,
@@ -1318,6 +1321,7 @@ export class ToolRentalRequestController {
         });
       });
       await persistEquipamentos(created.id, equipamentos);
+      void notifyToolRentalWaitingSupplies(`Devolução de ferramentas #${created.code} · ${created.titulo} · Contrato: ${created.contrato}`);
 
       res.status(201).json({
         success: true,

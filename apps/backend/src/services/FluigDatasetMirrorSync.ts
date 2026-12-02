@@ -1,7 +1,7 @@
 import cron from 'node-cron';
 import { prisma } from '../lib/prisma';
 import { ensureFluigDatasetMirrorSchema } from '../lib/ensureFluigDatasetMirrorSchema';
-import { FluigService, type FluigDatasetValues } from './FluigService';
+import { FLUIG_CONSULTAS_SUSPENSAS, FluigService, type FluigDatasetValues } from './FluigService';
 import { comOrigemFluig } from '../lib/fluigRequestLog';
 
 const fluigForMirror = new FluigService();
@@ -282,6 +282,7 @@ export async function getFluigDatasetMirrorPayload(
 
 /** Horário automático só no site no ar. Localhost não busca o Fluig sozinho. */
 function shouldScheduleFluigMirror(): boolean {
+  if (FLUIG_CONSULTAS_SUSPENSAS) return false;
   if (process.env.NODE_ENV !== 'production') return false;
   const db = process.env.DATABASE_URL || '';
   if (/localhost|127\.0\.0\.1/i.test(db)) return false;

@@ -19,6 +19,7 @@ import api from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { OrcamentoRevisaoBadge } from '@/components/orcamento/OrcamentoRevisaoBadge';
 import { sincronizarCronogramasRecentes } from '@/lib/cronogramaNovos';
+import { chaveNumeroOrcamento, numerarOrcamentos } from '@/lib/orcamentoNumeracao';
 import { authService } from '@/lib/auth';
 import {
   getListTableRowClassName,
@@ -30,12 +31,15 @@ type ContractRow = {
   name?: string;
   number?: string;
   costCenterId?: string | null;
+  costCenter?: { name?: string | null; code?: string | null } | null;
 };
 
 type OrcamentoListaRow = {
   id: string;
   nome: string;
   updatedAt: string;
+  createdAt?: string;
+  numeroPasta?: string;
   statusAprovacao?: string;
   versao?: number;
   familiaId?: string;
@@ -46,11 +50,13 @@ type OrcamentoListaRow = {
 };
 
 type CronogramaListItem = {
+  costCenterId: string;
   contractId: string;
   contractName: string;
   orcamentoId: string;
   nome: string;
   codigo: string;
+  numeroPasta: string;
   updatedAt: string;
   familiaId: string;
   revisao: number;
@@ -58,6 +64,8 @@ type CronogramaListItem = {
   concluido?: number;
   totalEtapas?: number;
   atrasado?: number;
+  /** Mesmo ID da tela de Orçamentos. */
+  numero?: number;
 };
 
 const ITEMS_PER_PAGE = 20;
@@ -179,15 +187,61 @@ export default function CronogramasPage() {
       );
   }, [contractsData, isAdministrator, canAccessContract]);
 
+  /** Centros de custo dos contratos liberados, em ordem alfabética (como na tela de Orçamentos). */
+  const ccOptions = useMemo(() => {
+    const porId = new Map<string, string>();
+    for (const c of contractsLiberados) {
+      const id = String(c.costCenterId || '');
+      if (!id || porId.has(id)) continue;
+      const nome = (c.costCenter?.name || '').trim();
+      const codigo = (c.costCenter?.code || '').trim();
+      porId.set(id, nome || codigo || (c.name || c.number || id).trim());
+    }
+    return Array.from(porId.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }));
+  }, [contractsLiberados]);
+
+  const [ccFiltroEscolhido, setCcFiltroEscolhido] = useState('');
+  const ccFiltro = ccOptions.some((o) => o.value === ccFiltroEscolhido)
+    ? ccFiltroEscolhido
+    : ccOptions[0]?.value ?? '';
+
+  const contractsDoCc = useMemo(
+    () =>
+      ccFiltro
+        ? contractsLiberados.filter((c) => String(c.costCenterId) === ccFiltro)
+        : contractsLiberados,
+    [contractsLiberados, ccFiltro]
+  );
+
+  // Contrato do filtro fora do centro escolhido: o que veio pela URL leva ao centro dele; o resto é limpo.
+  useEffect(() => {
+    if (!contratoFiltro || loadingContracts) return;
+    if (contractsDoCc.some((c) => c.id === contratoFiltro)) return;
+    const contrato = contractsLiberados.find((c) => c.id === contratoFiltro);
+    if (contrato && contratoFiltro === contratoFromUrl) {
+      setCcFiltroEscolhido(String(contrato.costCenterId));
+      return;
+    }
+    setContratoFiltro('');
+  }, [contratoFiltro, contractsDoCc, contractsLiberados, contratoFromUrl, loadingContracts]);
+
+  const escolherCc = (valor: string) => {
+    setCcFiltroEscolhido(valor);
+    setContratoFiltro('');
+    setCurrentPage(1);
+  };
+
   const contratoFilterOptions = useMemo(
     () =>
       labeledToSelectOptions(
-        contractsLiberados.map((c) => ({
+        contractsDoCc.map((c) => ({
           value: c.id,
           label: (c.name || c.number || c.id).trim(),
         }))
       ),
-    [contractsLiberados]
+    [contractsDoCc]
   );
 
   const hasActiveFilters = Boolean(contratoFiltro);
@@ -195,16 +249,25 @@ export default function CronogramasPage() {
   const { data: cronogramasData, isLoading: loadingOrcamentos } = useQuery({
     queryKey: [
       'cronogramas-todos',
-      'v2',
+      'v3',
       contractsLiberados.map((c) => c.id).sort().join(','),
     ],
     queryFn: async () => {
+      // Todos os orçamentos (com ou sem cronograma) entram na numeração, como na tela de Orçamentos.
+      const paraNumerar: Array<{ costCenterId: string; familiaId: string; createdAt: string }> = [];
       const settled = await Promise.allSettled(
         contractsLiberados.map(async (c) => {
           const res = await api.get(`/orcamento/${c.costCenterId}`, { timeout: 60000 });
           const orcs = (Array.isArray(res.data?.orcamentos)
             ? res.data.orcamentos
             : []) as OrcamentoListaRow[];
+          for (const o of orcs) {
+            paraNumerar.push({
+              costCenterId: String(c.costCenterId),
+              familiaId: (o.familiaId || '').trim() || o.id,
+              createdAt: o.createdAt || o.updatedAt || '',
+            });
+          }
           return orcs
             .filter((o) => {
               const status = String(o.statusAprovacao || '').trim().toLowerCase();
@@ -223,11 +286,13 @@ export default function CronogramasPage() {
               const revisao = Number.isFinite(versao) && versao >= 1 ? Math.floor(versao) : 1;
               const nomeBase = nomeOrcamentoSemCodigo(o.nome) || o.nome;
               return {
+              costCenterId: String(c.costCenterId),
               contractId: c.id,
               contractName: (c.name || c.number || c.id).trim(),
               orcamentoId: o.id,
               nome: nomeBase,
               codigo: codigoFromNomeOrcamento(o.nome),
+              numeroPasta: typeof o.numeroPasta === 'string' ? o.numeroPasta.trim() : '',
               updatedAt: o.updatedAt || '',
               familiaId: (o.familiaId || '').trim() || o.id,
               revisao,
@@ -257,7 +322,8 @@ export default function CronogramasPage() {
       for (const r of settled) {
         if (r.status !== 'fulfilled') continue;
         for (const item of r.value) {
-          const key = `${item.contractId}|${item.familiaId}`;
+          // Por centro de custo: dois contratos no mesmo centro não repetem o orçamento.
+          const key = chaveNumeroOrcamento(item.costCenterId, item.familiaId);
           const atual = maisRecentePorFamilia.get(key);
           if (!atual || item.revisao > atual.revisao) maisRecentePorFamilia.set(key, item);
         }
@@ -268,7 +334,11 @@ export default function CronogramasPage() {
         const tb = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
         return tb - ta;
       });
-      return items;
+      const numeros = numerarOrcamentos(paraNumerar);
+      return items.map((item) => ({
+        ...item,
+        numero: numeros.get(chaveNumeroOrcamento(item.costCenterId, item.familiaId)),
+      }));
     },
     enabled: !loadingContracts && !loadingPermissions && contractsLiberados.length > 0,
   });
@@ -281,7 +351,7 @@ export default function CronogramasPage() {
 
   const stats = useMemo(() => {
     const list = (Array.isArray(cronogramasData) ? cronogramasData : []).filter(
-      (o) => !contratoFiltro || o.contractId === contratoFiltro
+      (o) => (!ccFiltro || o.costCenterId === ccFiltro) && (!contratoFiltro || o.contractId === contratoFiltro)
     );
     return {
       total: list.length,
@@ -289,32 +359,31 @@ export default function CronogramasPage() {
       atrasados: list.filter((o) => matchesStatusCard(o, 'atrasados')).length,
       concluidos: list.filter((o) => matchesStatusCard(o, 'concluidos')).length,
     };
-  }, [cronogramasData, contratoFiltro]);
+  }, [cronogramasData, ccFiltro, contratoFiltro]);
 
   const listHeader = STATUS_LIST_HEADER[statusCard];
   const ListHeaderIcon = listHeader.Icon;
 
-  // Numeração em sequência (o mais recente tem o maior número), mantida ao filtrar/buscar.
-  const numeroPorOrcamento = useMemo(() => {
-    const list = Array.isArray(cronogramasData) ? cronogramasData : [];
-    const map = new Map<string, number>();
-    list.forEach((o, i) => map.set(o.orcamentoId, list.length - i));
-    return map;
-  }, [cronogramasData]);
-
   const cronogramas = useMemo(() => {
     const list = Array.isArray(cronogramasData) ? cronogramasData : [];
     const q = searchTerm.trim().toLowerCase();
-    return list.filter((o) => {
+    const filtrados = list.filter((o) => {
+      if (ccFiltro && o.costCenterId !== ccFiltro) return false;
       if (contratoFiltro && o.contractId !== contratoFiltro) return false;
       if (!matchesStatusCard(o, statusCard)) return false;
       if (!q) return true;
       const nome = (o.nome || '').toLowerCase();
       const codigo = (o.codigo || '').toLowerCase();
+      const pasta = (o.numeroPasta || '').toLowerCase();
       const contrato = (o.contractName || '').toLowerCase();
-      return nome.includes(q) || codigo.includes(q) || contrato.includes(q);
+      return nome.includes(q) || pasta.includes(q) || codigo.includes(q) || contrato.includes(q);
     });
-  }, [cronogramasData, searchTerm, contratoFiltro, statusCard]);
+    return filtrados.sort(
+      (a, b) =>
+        a.contractName.localeCompare(b.contractName, 'pt-BR', { sensitivity: 'base' }) ||
+        (b.numero ?? 0) - (a.numero ?? 0),
+    );
+  }, [cronogramasData, searchTerm, ccFiltro, contratoFiltro, statusCard]);
 
   const totalFiltered = cronogramas.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / ITEMS_PER_PAGE));
@@ -415,7 +484,7 @@ export default function CronogramasPage() {
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
                     <input
                       type="text"
-                      placeholder="Buscar por orçamento ou código..."
+                      placeholder="Buscar por orçamento, código ou pasta..."
                       value={searchTerm}
                       onChange={(e) => {
                         setSearchTerm(e.target.value);
@@ -437,6 +506,20 @@ export default function CronogramasPage() {
                       </button>
                     ) : null}
                   </div>
+                  {ccOptions.length > 0 ? (
+                    <div className="w-full sm:w-80">
+                    <StringSingleSelectDropdown
+                      value={ccFiltro}
+                      onChange={escolherCc}
+                      options={ccOptions}
+                      allowEmpty={false}
+                      placeholder="Selecione o centro de custo"
+                      searchPlaceholder="Pesquisar centro de custo..."
+                      emptyOptionsMessage="Nenhum centro de custo disponível."
+                      className="w-full sm:w-80"
+                    />
+                    </div>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => setIsFiltersModalOpen(true)}
@@ -468,7 +551,7 @@ export default function CronogramasPage() {
                       ? 'Tente ajustar os filtros'
                       : contractsLiberados.length === 0
                         ? 'Você não tem contratos liberados'
-                        : 'Não há orçamentos nos contratos liberados'}
+                        : 'Não há cronogramas neste centro de custo'}
                   </p>
                 </div>
               ) : (
@@ -482,6 +565,9 @@ export default function CronogramasPage() {
                           </th>
                           <th className="w-[10%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
                             Código
+                          </th>
+                          <th className="w-[7%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
+                            Pasta
                           </th>
                           <th className="px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
                             Orçamento
@@ -517,10 +603,13 @@ export default function CronogramasPage() {
                             aria-label={`Abrir cronograma de ${o.nome}`}
                           >
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
-                              {numeroPorOrcamento.get(o.orcamentoId) ?? '—'}
+                              {o.numero ?? '—'}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 font-mono text-sm text-gray-900 dark:text-gray-100 sm:px-6">
                               {formatCadastroListId(o.codigo || null)}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-6">
+                              {o.numeroPasta || '—'}
                             </td>
                             <td className="max-w-0 px-3 py-3 sm:px-6">
                               <ListRowNavigableLabel className="block whitespace-normal break-words font-medium">

@@ -55,11 +55,23 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import { ObraSelectField } from '@/components/engenharia/ObraSelectField';
+import { ObraSelectField, ObraLocalField, localAposEscolherObra } from '@/components/engenharia/ObraSelectField';
 import toast from 'react-hot-toast';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { usePermissions } from '@/hooks/usePermissions';
 import * as XLSX from 'xlsx';
+import {
+  ehContratoConfea,
+  lerOrcamentoCpu,
+  numerarServicos,
+  numeroDoBloco,
+  numeroDoItem,
+  padraoConfea,
+  parseNumeracaoPlanilha,
+  planilhaTemFormatoCpu,
+  type NumeracaoPlanilha,
+  type OrcamentoCpuImportado,
+} from './orcamentoImportCpu';
 import { BRAZIL_STATE_LABELS } from '@/lib/brazilStates';
 import { useCostCenters } from '@/hooks/useCostCenters';
 import { useBreadcrumbEntity } from '@/hooks/useBreadcrumbEntity';
@@ -165,6 +177,13 @@ import {
   type SegmentoFormulaVisivel,
 } from './OrcamentoMedicaoPainel';
 import { OrcamentoCronogramaPainel } from './OrcamentoCronogramaPainel';
+import {
+  OrcamentoMedicoesBoletimPainel,
+  MEDICOES_VAZIAS,
+  type ItemMedivel,
+  type ResumoMedicao,
+  type MedicoesOrcamento,
+} from './OrcamentoMedicoesBoletimPainel';
 import { TabelaJanelaSpacer, useOrcamentoTabelaJanela } from './useOrcamentoTabelaJanela';
 import {
   CotacaoEmpreitaPainel,
@@ -284,6 +303,8 @@ export type OrcamentoPageProps = {
   initialImportContractId?: string | null;
   /** Só renderiza os modais de importação (overlay na lista global). */
   importShellOnly?: boolean;
+  /** A importação aberta automaticamente é a de planilha Excel (o padrão é o Orçafascio). */
+  importarDePlanilha?: boolean;
   /** Chamado ao cancelar/fechar o fluxo de importação no modo shell. */
   onImportShellDismiss?: () => void;
   /** Só a aba Cronograma (página dedicada `/ponto/cronogramas/...`). */
@@ -3618,6 +3639,8 @@ type OrcamentoMeta = {
   usarMemoriaCalculo?: boolean;
   /** `false` = planilha sem aba/dados analíticos — esconde Analítico e Ficha de demanda. */
   temAnalitico?: boolean;
+  /** Numeração dos serviços, subtítulos e itens como vieram na planilha importada. */
+  numeracaoPlanilha?: NumeracaoPlanilha;
   /**
    * «Requer configuração de desconto?» (importação / Dados): o desconto do contrato vale por insumo
    * (aba Orçamento detalhado) e entra embutido nos preços — sem linha de desconto separada.
@@ -3667,6 +3690,8 @@ type OrcamentoMeta = {
   historicoMovimentos?: OrcamentoMovimento[];
   /** Rascunho da associação itens da FD → materiais do cadastro (1 item → N materiais). */
   fdMaterialMap?: FdMaterialMap;
+  /** Boletins de medição (BM) do contrato — aba Medições (Confea). */
+  medicoes?: MedicoesOrcamento;
 };
 
 export type AparenciaAbaOrcamento = 'montagem' | 'memorial' | 'analitico' | 'fichaDemanda' | 'cronograma';
@@ -3958,6 +3983,32 @@ function aparenciaAbasComTituloFundo(cor: string): AparenciaAbasOrcamento | unde
     out[aba] = aparenciaCamposDaAba(aba, { ...aparenciaPadraoDaAba(aba), tituloFundo });
   }
   return out;
+}
+
+/** Lê as medições (BMs) gravadas no orçamento; descarta o que não tiver o formato esperado. */
+function parseMedicoesOrcamento(raw: unknown): MedicoesOrcamento | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const boletins = Array.isArray(r.boletins)
+    ? r.boletins
+        .filter((b): b is Record<string, unknown> => !!b && typeof b === 'object' && typeof (b as { id?: unknown }).id === 'string')
+        .map((b) => ({
+          id: String(b.id),
+          numero: typeof b.numero === 'number' ? b.numero : 1,
+          periodo: typeof b.periodo === 'string' ? b.periodo : '',
+          fechado: b.fechado === true ? true : undefined,
+          fechadoPor: typeof b.fechadoPor === 'string' ? b.fechadoPor : undefined,
+          fechadoEm: typeof b.fechadoEm === 'string' ? b.fechadoEm : undefined,
+        }))
+    : [];
+  const objeto = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, never>) : {});
+  if (boletins.length === 0) return undefined;
+  return {
+    boletins,
+    qtd: objeto(r.qtd) as MedicoesOrcamento['qtd'],
+    tipo: objeto(r.tipo) as MedicoesOrcamento['tipo'],
+    obs: objeto(r.obs) as MedicoesOrcamento['obs'],
+  };
 }
 
 function draftAparenciaAbasFromMeta(meta: {
@@ -4689,24 +4740,34 @@ const ORC_CORES_PINTURA: { hex: string; label: string }[] = [
 const ORC_COL_DESC_ID = 'totalBdiDesc';
 const ORC_COL_DESC_ON = `${ORC_COL_DESC_ID}:on`;
 
-/** Colunas opcionais da grade Orçamento (sel/item/descrição ficam sempre visíveis). */
-const ORC_COLUNAS_MONTAGEM_TOGGLE: { id: string; label: string }[] = [
+/**
+ * Colunas opcionais da grade Orçamento (sel/item/descrição ficam sempre visíveis), na ordem e com os
+ * títulos da grade. `planilha` é o título nos orçamentos importados; `comDesconto` só existe com as
+ * colunas de unitário com desconto.
+ */
+const ORC_COLUNAS_MONTAGEM_TOGGLE: { id: string; label: string; planilha?: string; comDesconto?: boolean }[] = [
   { id: 'codigo', label: 'Código' },
   { id: 'banco', label: 'Banco' },
   { id: 'und', label: 'Unidade' },
   { id: 'qtd', label: 'Quantidade' },
   { id: 'mo', label: 'Mão de obra' },
   { id: 'mat', label: 'Material' },
-  { id: 'pu', label: 'Valor unitário sem BDI' },
-  { id: 'puBdi', label: 'Valor unitário com BDI' },
+  { id: 'pu', label: 'Valor unitário sem BDI', planilha: 'Preço unit. (MAT+MO)' },
+  { id: 'puDesc', label: 'Valor unitário com desconto', planilha: 'Preço unit. com desconto', comDesconto: true },
+  { id: 'puBdi', label: 'Valor unitário com BDI', planilha: 'Preço com BDI' },
+  { id: 'puBdiDesc', label: 'Valor unitário com BDI e desconto', planilha: 'Preço com BDI e desconto', comDesconto: true },
   { id: 'subMo', label: 'Sub mão de obra' },
   { id: 'subMat', label: 'Sub material' },
-  { id: 'total', label: 'Valor total sem BDI' },
-  { id: 'totalBdi', label: 'Valor total com BDI' },
-  { id: ORC_COL_DESC_ID, label: 'Valor total com desconto' },
+  { id: 'total', label: 'Valor total sem BDI', planilha: 'Total sem BDI' },
+  { id: 'totalDesc', label: 'Valor total com desconto sem BDI' },
+  { id: 'totalBdi', label: 'Valor total com BDI', planilha: 'Total com BDI' },
+  { id: ORC_COL_DESC_ID, label: 'Valor total com desconto', planilha: 'Total com BDI e desconto' },
   { id: 'peso', label: 'Peso' },
-  { id: 'obs', label: 'Observação' },
+  { id: 'obs', label: 'Observação', planilha: 'Observações' },
 ];
+
+/** Colunas da grade que não existem na planilha importada. */
+const ORC_COLUNAS_FORA_DA_PLANILHA = ['mo', 'mat', 'subMo', 'subMat', 'totalDesc', 'peso'];
 
 /** Colunas “com BDI”: ocultas por padrão quando o BDI da meta é 0%. */
 const ORC_COLUNAS_COM_BDI = ['puBdi', 'totalBdi'] as const;
@@ -4870,7 +4931,9 @@ function temValorManual(
 
 type FonteCalculoOrc =
   | ValoresManuaisCampoOrc
-  | 'qtd';
+  | 'qtd'
+  | 'puDesc'
+  | 'puBdiDesc';
 
 type RowValoresOrcFormula = {
   maoDeObraUnitario: number;
@@ -4996,6 +5059,17 @@ function formulaEFontesCelulaOrc(
   }
 }
 
+/** Operando de fórmula com a precisão do cálculo (a planilha não arredonda o unitário com BDI). */
+function fmtOperandoPlanilha(n: number): string {
+  return Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+}
+
+/** `=unitário*quantidade`, como nas colunas de total da planilha; null quando não reproduz o valor. */
+function formulaUnitarioVezesQtd(unitario: number, quantidade: number, valor: number): string | null {
+  if (Math.abs(unitario * quantidade - valor) >= 0.02) return null;
+  return `=${fmtOperandoPlanilha(unitario)}*${fmtOperandoPlanilha(quantidade)}`;
+}
+
 function sessaoVazia(): SessaoOrcamentoPersist {
   return {
     subtitulosNoOrcamento: [],
@@ -5080,6 +5154,7 @@ function loadSessaoOrcamento(centroCustoId: string | null, orcamentoId: string |
           usarMemoriaCalculo:
             typeof metaRaw.usarMemoriaCalculo === 'boolean' ? metaRaw.usarMemoriaCalculo : undefined,
           temAnalitico: typeof metaRaw.temAnalitico === 'boolean' ? metaRaw.temAnalitico : undefined,
+          numeracaoPlanilha: parseNumeracaoPlanilha(metaRaw.numeracaoPlanilha),
           requerConfigDesconto: metaRaw.requerConfigDesconto === true ? true : undefined,
           descontoConfigFinalizada:
             metaRaw.descontoConfigFinalizada &&
@@ -5126,6 +5201,7 @@ function loadSessaoOrcamento(centroCustoId: string | null, orcamentoId: string |
           gradeTravada: metaRaw.gradeTravada === true ? true : undefined,
           historicoMovimentos: parseHistoricoMovimentos(metaRaw.historicoMovimentos),
           fdMaterialMap: parseFdMaterialMap(metaRaw.fdMaterialMap),
+          medicoes: parseMedicoesOrcamento(metaRaw.medicoes),
         totaisOrcafascio: (() => {
           const t = metaRaw.totaisOrcafascio;
           if (!t || typeof t !== 'object') return undefined;
@@ -5500,6 +5576,7 @@ function parseOrcamentoDetailRaw(d: {
         usarMemoriaCalculo:
           typeof metaRaw.usarMemoriaCalculo === 'boolean' ? metaRaw.usarMemoriaCalculo : undefined,
         temAnalitico: typeof metaRaw.temAnalitico === 'boolean' ? metaRaw.temAnalitico : undefined,
+        numeracaoPlanilha: parseNumeracaoPlanilha(metaRaw.numeracaoPlanilha),
         requerConfigDesconto: metaRaw.requerConfigDesconto === true ? true : undefined,
         descontoConfigFinalizada:
           metaRaw.descontoConfigFinalizada &&
@@ -5545,6 +5622,7 @@ function parseOrcamentoDetailRaw(d: {
         gradeTravada: metaRaw.gradeTravada === true ? true : undefined,
         historicoMovimentos: parseHistoricoMovimentos(metaRaw.historicoMovimentos),
         fdMaterialMap: parseFdMaterialMap(metaRaw.fdMaterialMap),
+          medicoes: parseMedicoesOrcamento(metaRaw.medicoes),
         totaisOrcafascio: (() => {
           const t = metaRaw.totaisOrcafascio;
           if (!t || typeof t !== 'object') return undefined;
@@ -6155,6 +6233,8 @@ type ParsePlanilhaOrcamentoPerfeitoResult =
       metaPlanilha: MetaPlanilhaImportada;
       observacoesPorRotulo: Record<string, string>;
       memorialPorRotulo: Record<string, DimensoesItem>;
+      /** Planilha com abas de CPU: traz numeração, quantidades, memória e desconto prontos. */
+      cpu?: OrcamentoCpuImportado;
     }
   | { ok: false; message: string };
 
@@ -6864,6 +6944,25 @@ async function parsePlanilhaOrcamentoPerfeito(file: File): Promise<ParsePlanilha
   try {
     const data = await file.arrayBuffer();
     const workbook = XLSX.read(data, { type: 'array' });
+    if (planilhaTemFormatoCpu(workbook)) {
+      const cpu = lerOrcamentoCpu(workbook);
+      if (cpu.servicos.length > 0) {
+        return {
+          ok: true,
+          servicos: cpu.servicos,
+          composicoesAnaliticas: [],
+          temAnalitico: true,
+          temMemorial: Object.keys(cpu.dimensoesPorItem).length > 0,
+          metaPlanilha: {
+            ...(cpu.descricao ? { descricao: cpu.descricao } : {}),
+            bdiPercentual: cpu.bdiPercentual,
+          },
+          observacoesPorRotulo: {},
+          memorialPorRotulo: {},
+          cpu
+        };
+      }
+    }
     const aba = encontrarPrimeiraPlanilhaOrcamentoNoArquivo(workbook);
     if (!aba) {
       return {
@@ -8208,7 +8307,7 @@ const ORCAFASCIO_META_EXTRA_VAZIO = {
 
 const ABA_ROTULO_PRESENCA: Record<string, string> = {
   dados: 'Dados',
-  detalhado: 'Orçamento detalhado',
+  detalhado: 'Orçamento Detalhado',
   montagem: 'Orçamento',
   memorial: 'Memória de Cálculo',
   mapaCotacao: 'Mapa de Cotação',
@@ -8336,6 +8435,7 @@ export function OrcamentoPageView({
   importContractOptions = [],
   initialImportContractId = null,
   importShellOnly = false,
+  importarDePlanilha = false,
   onImportShellDismiss,
   cronogramaOnly = false,
   listaGlobalEntry = false,
@@ -8423,12 +8523,6 @@ export function OrcamentoPageView({
   const [coresCelulaPorKey, setCoresCelulaPorKey] = useState<Record<string, string>>({});
   const [colunasOcultasMontagem, setColunasOcultasMontagem] = useState<string[]>([]);
   const bdiPctMetaAnteriorRef = useRef<number | null>(null);
-  // Lista de colunas realmente escondidas: a de desconto só aparece quando o marcador «:on» está ligado.
-  const colunasOcultasEfetivas = useMemo(() => {
-    const base = colunasOcultasMontagem.filter((id) => id !== ORC_COL_DESC_ON && id !== ORC_COL_DESC_ID);
-    if (!colunasOcultasMontagem.includes(ORC_COL_DESC_ON)) base.push(ORC_COL_DESC_ID);
-    return base;
-  }, [colunasOcultasMontagem]);
   const [menuColunasMontagem, setMenuColunasMontagem] = useState<{
     top: number;
     left: number;
@@ -8454,7 +8548,7 @@ export function OrcamentoPageView({
   /** Total de título/subtítulo clicado: mostra a conta e pinta as células que entram nela. */
   const [somaOrc, setSomaOrc] = useState<{
     chave: string;
-    coluna: 'total' | 'totalBdi' | 'peso';
+    coluna: 'total' | 'totalBdi' | 'totalBdiDesc' | 'peso';
     ancora: HTMLElement;
   } | null>(null);
   useEffect(() => {
@@ -8574,6 +8668,8 @@ export function OrcamentoPageView({
   const [importOrcamentoModalOpen, setImportOrcamentoModalOpen] = useState(false);
   const [importOrcamentoModalFile, setImportOrcamentoModalFile] = useState<File | null>(null);
   const [importOrcamentoModalDragging, setImportOrcamentoModalDragging] = useState(false);
+  /** «Requer configuração de desconto?» na importação de planilha (null = ainda não respondeu). */
+  const [importPlanilhaRequerDesconto, setImportPlanilhaRequerDesconto] = useState<boolean | null>(null);
   const [importPlanilhaOsDraft, setImportPlanilhaOsDraft] = useState<OrcamentoOsDraft>(() => ({
     ...ORCAMENTO_OS_DRAFT_VAZIO,
   }));
@@ -8623,6 +8719,7 @@ export function OrcamentoPageView({
     | 'planilhaAnalitica'
     | 'eap'
     | 'cronograma'
+    | 'medicoes'
   >(cronogramaOnly ? 'cronograma' : fichaDemandaOnly ? 'planilhaAnalitica' : 'montagem');
 
   useEffect(() => {
@@ -9374,11 +9471,29 @@ export function OrcamentoPageView({
       return;
     }
     setImportOrcamentoModalFile(null);
+    setImportPlanilhaRequerDesconto(null);
     setImportPlanilhaOsDraft({ ...ORCAMENTO_OS_DRAFT_VAZIO });
     setImportPlanilhaOsCodigo('');
     setImportPlanilhaNumeroPasta('');
     setImportPlanilhaObra('');
     setImportOrcamentoModalOpen(true);
+  };
+
+  const fecharImportPlanilha = () => {
+    if (isImportandoOrcamento) return;
+    setImportOrcamentoModalOpen(false);
+    setImportOrcamentoModalFile(null);
+    resetImportPlanilhaOsDraft();
+    dismissImportShellIfNeeded();
+  };
+
+  const escolherArquivoImportPlanilha = (arquivo: File | undefined) => {
+    if (!arquivo) return;
+    if (!/\.(xlsx|xls|csv)$/i.test(arquivo.name)) {
+      toast.error('Apenas arquivos .xlsx, .xls ou .csv');
+      return;
+    }
+    setImportOrcamentoModalFile(arquivo);
   };
 
   const resetImportPlanilhaOsDraft = () => {
@@ -9411,10 +9526,22 @@ export function OrcamentoPageView({
       toast.error('Selecione um contrato antes de importar.');
       return;
     }
-    abrirModalImportarOrcafascioOrcamentos();
+    if (importarDePlanilha) abrirModalImportarOrcamentoExcel();
+    else abrirModalImportarOrcafascioOrcamentos();
   };
 
   const [meta, setMeta] = useState<OrcamentoMeta>(sessaoVazia().meta!);
+
+  /** Importado de planilha: a grade fica com as colunas dela. */
+  const colunasDaPlanilha = !!meta.numeracaoPlanilha;
+  // Lista de colunas realmente escondidas: a de desconto só aparece quando o marcador «:on» está ligado.
+  const colunasOcultasEfetivas = useMemo(() => {
+    const base = colunasOcultasMontagem.filter((id) => id !== ORC_COL_DESC_ON && id !== ORC_COL_DESC_ID);
+    if (colunasDaPlanilha) base.push(...ORC_COLUNAS_FORA_DA_PLANILHA);
+    if (!colunasOcultasMontagem.includes(ORC_COL_DESC_ON)) base.push(ORC_COL_DESC_ID);
+    for (const id of ['pu', 'puBdi']) if (base.includes(id)) base.push(`${id}Desc`);
+    return base;
+  }, [colunasOcultasMontagem, colunasDaPlanilha]);
   const aparenciaMontagem = aparenciaDaAba(meta, 'montagem');
   const aparenciaMemorial = aparenciaDaAba(meta, 'memorial');
   const aparenciaAnalitico = aparenciaDaAba(meta, 'analitico');
@@ -10842,7 +10969,9 @@ export function OrcamentoPageView({
       osCodigo = split.osCodigo;
       numeroPasta = split.numeroPasta;
     }
-    const padraoContrato = padraoBdiDescontoDoContrato();
+    // Orçamento de planilha: valem o BDI e o desconto dela, não os do cadastro do contrato.
+    const padraoContrato =
+      meta.numeracaoPlanilha && !meta.orcafascioBudgetId ? null : padraoBdiDescontoDoContrato();
     setEditarDadosDraft({
       ...meta,
       ...(padraoContrato?.bdiPercentual ? { bdiPercentual: padraoContrato.bdiPercentual } : {}),
@@ -11831,6 +11960,10 @@ export function OrcamentoPageView({
       toast.error('Informe a obra do orçamento.');
       return false;
     }
+    if (importPlanilhaRequerDesconto === null) {
+      toast.error('Informe se o orçamento requer configuração de desconto.');
+      return false;
+    }
     const target = resolveImportTarget();
     if (!target) return false;
     const { contractId: importContractIdRaw, costCenterId: ccId } = target;
@@ -11853,7 +11986,7 @@ export function OrcamentoPageView({
       if (parsed.composicoesAnaliticas.length > 0) {
         setComposicoes(parsed.composicoesAnaliticas);
         await saveComposicoesGeralToApi(parsed.composicoesAnaliticas);
-      } else {
+      } else if (!parsed.cpu) {
         toast.loading('Buscando analítico das composições (SINAPI e Orçafascio)…', { id: 'analitico-planilha' });
         const enriq = await enriquecerServicosComAnaliticoOrcafascio(
           servicosImportados,
@@ -11922,6 +12055,15 @@ export function OrcamentoPageView({
         }
       }
 
+      const cpu = parsed.cpu;
+      if (cpu) {
+        Object.assign(quantidadesPorItem, cpu.quantidadesPorItem);
+        Object.assign(dimensoesPorItemImport, cpu.dimensoesPorItem);
+        Object.assign(observacoesPorItemImport, cpu.observacoesPorItem);
+      }
+      const colunasImport = cpu ? [ORC_COL_DESC_ON] : [];
+      const insumosSemDescontoImport = cpu?.insumosSemDesconto ?? [];
+
       const base = sessaoVazia();
       const osNumeroPasta = composeOsNumeroPasta(osCodigo, numeroPasta);
       const descricaoServicoOs =
@@ -11944,8 +12086,10 @@ export function OrcamentoPageView({
         prazoExecucaoDias: parsed.metaPlanilha.prazoExecucaoDias || '',
         responsavelOrcamento: parsed.metaPlanilha.responsavelOrcamento || '',
         orcamentoRealizadoPor: parsed.metaPlanilha.orcamentoRealizadoPor || currentUserName || '',
-        descontoPercentual: '0',
+        descontoPercentual: cpu?.descontoPercentual ?? '0',
         bdiPercentual: parsed.metaPlanilha.bdiPercentual || '0',
+        ...(cpu ? { numeracaoPlanilha: cpu.numeracao } : {}),
+        ...(importPlanilhaRequerDesconto ? { requerConfigDesconto: true } : {}),
         reajustes: [],
         importadoPlanilha: true,
         usarMemoriaCalculo: parsed.temMemorial,
@@ -11973,6 +12117,8 @@ export function OrcamentoPageView({
         quantidadesPorItem,
         dimensoesPorItem: dimensoesPorItemImport,
         observacoesPorItem: observacoesPorItemImport,
+        insumosSemDesconto: insumosSemDescontoImport,
+        colunasOcultasMontagem: colunasImport,
         meta,
         servicosDocumento: servicosParaApi
       };
@@ -12029,6 +12175,8 @@ export function OrcamentoPageView({
       setQuantidadesPorItem(quantidadesPorItem);
       setDimensoesPorItem(dimensoesPorItemImport);
       setObservacoesPorItem(observacoesPorItemImport);
+      setInsumosSemDesconto(insumosSemDescontoImport);
+      setColunasOcultasMontagem(colunasImport);
       setMeta(meta);
       sessaoRef.current = {
         ...base,
@@ -12036,6 +12184,8 @@ export function OrcamentoPageView({
         quantidadesPorItem,
         dimensoesPorItem: dimensoesPorItemImport,
         observacoesPorItem: observacoesPorItemImport,
+        insumosSemDesconto: insumosSemDescontoImport,
+        colunasOcultasMontagem: colunasImport,
         meta,
         servicosDocumento: servicosParaApi
       };
@@ -12049,6 +12199,8 @@ export function OrcamentoPageView({
           parsed.temMemorial ? ' Memória de cálculo importada.' : ''
         }${temAnaliticoImport ? ' Analítico preenchido pelas composições.' : ''}`
       );
+      // Divergências encontradas na própria planilha: ficam na tela até fechar.
+      cpu?.avisos.forEach((aviso) => toast(aviso, { icon: '⚠️', duration: 30000 }));
       return true;
     } catch (err) {
       toast.dismiss('analitico-planilha');
@@ -12204,6 +12356,30 @@ export function OrcamentoPageView({
       ).slice(0, 120);
 
       const entry = await criarOrcamentoApi(ccId, nomeLista);
+      // CONFEA 508 e 516: o orçamento sai no mesmo padrão da importação por planilha.
+      const nomeContratoImp =
+        (importContractOptions ?? []).find((c) => c.id === importContractIdRaw || c.id === importContractId)?.label ||
+        String(embeddedContractName ?? '').trim() ||
+        rotuloContratoListaOrcamentos ||
+        '';
+      const confea = ehContratoConfea(nomeContratoImp)
+        ? (() => {
+            // Mesmas linhas (e na mesma ordem) que a grade vai mostrar, para as marcações baterem.
+            const mapa: Record<string, ComposicaoItem> = {};
+            for (const c of [...composicoes, ...compsNovas]) {
+              for (const k of chavesParaBusca(c.codigo, c.banco, c.chave)) {
+                if (k) mapa[k] = mapa[k] ? escolherComposicaoParaChaveMapa(mapa[k]!, c) : c;
+              }
+            }
+            return padraoConfea(
+              servicosImportados,
+              (item) => composicaoResolvidaDoItemServico(item, mapa)?.analiticoLinhas ?? []
+            );
+          })()
+        : null;
+      const insumosSemDescontoImport =
+        confea && orcafascioRequerConfigDesconto === true ? confea.insumosSemDesconto : [];
+      const colunasImport = confea ? [ORC_COL_DESC_ON] : [];
       const usarMemoriaCalculo = true;
       const modoArredondamento = orcafascioImportModoArredondamento;
       const subtitulosNoOrcamento: string[] = [];
@@ -12254,6 +12430,7 @@ export function OrcamentoPageView({
         bdiPercentual,
         reajustes: reajustesImportacao,
         ...(orcafascioRequerConfigDesconto === true ? { requerConfigDesconto: true } : {}),
+        ...(confea ? { numeracaoPlanilha: confea.numeracao } : {}),
         ...(padraoImp?.tituloFundo
           ? { aparenciaAbas: aparenciaAbasComTituloFundo(padraoImp.tituloFundo) }
           : {}),
@@ -12309,6 +12486,8 @@ export function OrcamentoPageView({
         ...base,
         subtitulosNoOrcamento,
         quantidadesPorItem,
+        insumosSemDesconto: insumosSemDescontoImport,
+        colunasOcultasMontagem: colunasImport,
         meta,
         servicosDocumento: servicosParaApi,
       };
@@ -12359,13 +12538,7 @@ export function OrcamentoPageView({
       seedOrcamentoDetailCache(ccId, entry.id, {
         servicos: servicosParaApi,
         imports: importsMesclados,
-        sessaoOrcamento: {
-          ...base,
-          subtitulosNoOrcamento,
-          quantidadesPorItem,
-          meta,
-          servicosDocumento: servicosParaApi,
-        },
+        sessaoOrcamento: { ...sessaoSalvar, meta },
       });
 
       const bdiPtsImport = parsePercentualMeta(bdiPercentual) * 100;
@@ -13687,6 +13860,19 @@ export function OrcamentoPageView({
       : parsePercentualMeta(meta.descontoPercentual);
   void totalSemDescontoDetalhadoGeral;
 
+  /** Fração do valor da linha que sobra com o desconto: no detalhado é a de cada item, não a média. */
+  const fatorDescontoLinha = useCallback(
+    (row: { total: number; descontoDetalhado: number }) =>
+      meta.requerConfigDesconto === true
+        ? row.total > 0
+          ? 1 - row.descontoDetalhado / row.total
+          : 1
+        : 1 - descontoRodapePct,
+    [meta.requerConfigDesconto, descontoRodapePct]
+  );
+  const somarTotalComDesconto = (linhas: Array<{ total: number; totalComBdi: number; descontoDetalhado: number }>) =>
+    linhas.reduce((s, r) => s + r.totalComBdi * fatorDescontoLinha(r), 0);
+
   const itensCalculadosPorBlocoNome = useMemo(() => {
     const m = new Map<string, typeof itensCalculados>();
     for (const r of itensCalculados) {
@@ -13869,6 +14055,7 @@ export function OrcamentoPageView({
           key: string;
           main: number;
           subIdx: number;
+          numero: string;
           texto: string;
         }
       | {
@@ -13928,13 +14115,7 @@ export function OrcamentoPageView({
     const insumosSemDescontoSet = new Set(insumosSemDesconto);
     const itensPorBlocoNome = itensCalculadosPorBlocoNome;
 
-    const servicoNumero = new Map<string, number>();
-    let nextMain = 0;
-    for (const b of subtitulosAdicionados) {
-      if (!servicoNumero.has(b.servicoNome)) {
-        servicoNumero.set(b.servicoNome, ++nextMain);
-      }
-    }
+    const servicoNumero = numerarServicos(subtitulosAdicionados, meta.numeracaoPlanilha);
 
     for (let blocoIndex = 0; blocoIndex < subtitulosAdicionados.length; blocoIndex++) {
       const bloco = subtitulosAdicionados[blocoIndex];
@@ -13959,18 +14140,22 @@ export function OrcamentoPageView({
           servicoNome: bloco.servicoNome
         });
       }
-      out.push({
-        kind: 'subtituloBloco',
-        key: `sub|${bloco.key}`,
-        main,
-        subIdx,
-        /** Sempre exibir o rótulo do bloco; se serviço = subtítulo (ex.: Canteiro), ainda assim aparece na aba Orçamento. */
-        texto: (bloco.subtituloNome && bloco.subtituloNome.trim()) || bloco.servicoNome
-      });
+      const numeroBloco = numeroDoBloco(meta.numeracaoPlanilha, bloco.key, main, subIdx);
+      if (numeroBloco !== '') {
+        out.push({
+          kind: 'subtituloBloco',
+          key: `sub|${bloco.key}`,
+          main,
+          subIdx,
+          numero: numeroBloco,
+          /** Sempre exibir o rótulo do bloco; se serviço = subtítulo (ex.: Canteiro), ainda assim aparece na aba Orçamento. */
+          texto: (bloco.subtituloNome && bloco.subtituloNome.trim()) || bloco.servicoNome
+        });
+      }
 
       for (let compIdx = 0; compIdx < rowsDoBloco.length; compIdx++) {
         const row = rowsDoBloco[compIdx];
-        const itemComp = `${main}.${subIdx}.${compIdx + 1}`;
+        const itemComp = numeroDoItem(meta.numeracaoPlanilha, row.key, numeroBloco, main, compIdx + 1);
         const comp = composicaoResolvidaDoItemServico(row.item, mapaComposicoes);
         const und = (row.unidadeComposicao || comp?.unidade || row.item.unidade || '').trim() || '—';
         const key = row.key;
@@ -14075,7 +14260,7 @@ export function OrcamentoPageView({
         continue;
       }
       if (l.kind === 'subtituloBloco') {
-        const linha = { kind: 'subtitulo' as const, key: l.key, numero: `${l.main}.${l.subIdx}`, texto: l.texto, semDesconto: 0, desconto: 0 };
+        const linha = { kind: 'subtitulo' as const, key: l.key, numero: l.numero, texto: l.texto, semDesconto: 0, desconto: 0 };
         linhas.push(linha);
         subtitulo = linha;
         continue;
@@ -14257,7 +14442,6 @@ export function OrcamentoPageView({
   const linhasCronograma = useMemo((): CronogramaLinhaServico[] => {
     type Acc = CronogramaLinhaServico & { blocosMap: Map<string, CronogramaLinhaSubtitulo> };
     const map = new Map<string, Acc>();
-    const descontoPct = descontoRodapePct;
     for (const row of itensCalculados) {
       const blocoKey = row.blocoKey;
       const sep = blocoKey.lastIndexOf('|');
@@ -14269,7 +14453,7 @@ export function OrcamentoPageView({
         subtituloNome: row.subtituloNome,
         quantidade: row.quantidade,
         unidade: unidadeComposicaoParaExibicao(row.unidadeComposicao, row.tipoUnidade),
-        valorTotal: row.totalComBdi * (1 - descontoPct)
+        valorTotal: row.totalComBdi * fatorDescontoLinha(row)
       };
       let linha = map.get(servicoKey);
       if (!linha) {
@@ -14307,7 +14491,7 @@ export function OrcamentoPageView({
       ...linha,
       subtitulos: Array.from(blocosMap.values())
     }));
-  }, [itensCalculados, descontoRodapePct]);
+  }, [itensCalculados, fatorDescontoLinha]);
 
   const resumoCronograma = useMemo(
     () => calcularResumoCronograma(linhasCronograma, cronograma),
@@ -14355,6 +14539,60 @@ export function OrcamentoPageView({
     if (fromProp) return fromProp;
     return rotuloContratoListaOrcamentos ?? '';
   }, [embeddedContractName, rotuloContratoListaOrcamentos]);
+
+  /**
+   * CONFEA 508 e 516: o rodapé traz só os três valores da planilha deles — total, BDI sobre esse total
+   * e total geral (com desconto e BDI).
+   */
+  const rodapeConfea = ehContratoConfea(nomeContratoBreadcrumb);
+  const [resumoMedicao, setResumoMedicao] = useState<ResumoMedicao | null>(null);
+  const naMedicao = orcamentoViewTab === 'medicoes' && rodapeConfea;
+
+  /** Itens da planilha que podem ser medidos (aba Medições): preço já com desconto, sem e com BDI. */
+  const itensMedicao = useMemo<ItemMedivel[]>(() => {
+    if (!rodapeConfea) return [];
+    const out: ItemMedivel[] = [];
+    const servicoNumero = numerarServicos(subtitulosAdicionados, meta.numeracaoPlanilha);
+    for (let blocoIndex = 0; blocoIndex < subtitulosAdicionados.length; blocoIndex++) {
+      const bloco = subtitulosAdicionados[blocoIndex];
+      const rows = itensCalculadosPorBlocoNome.get(`${bloco.servicoNome}\0${bloco.subtituloNome}`) ?? [];
+      const main = servicoNumero.get(bloco.servicoNome) ?? 0;
+      const subIdx = subtitulosAdicionados
+        .slice(0, blocoIndex + 1)
+        .filter((b) => b.servicoNome === bloco.servicoNome).length;
+      const numeroBloco = numeroDoBloco(meta.numeracaoPlanilha, bloco.key, main, subIdx);
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const comp = composicaoResolvidaDoItemServico(row.item, mapaComposicoes);
+        const fator = fatorDescontoLinha(row);
+        out.push({
+          key: row.key,
+          numero: numeroDoItem(meta.numeracaoPlanilha, row.key, numeroBloco, main, i + 1),
+          codigo: row.item.codigo ?? '',
+          descricao: row.item.descricao || '',
+          und: (row.unidadeComposicao || comp?.unidade || row.item.unidade || '').trim() || '—',
+          qtd: row.quantidade || 0,
+          puDesc: row.precoUnitario * fator,
+          puBdiDesc: row.precoUnitarioComBdi * fator,
+          servico: bloco.servicoNome,
+          servicoNumero: String(main),
+          subtitulo: bloco.subtituloNome,
+          subtituloNumero: numeroBloco,
+        });
+      }
+    }
+    return out;
+  }, [
+    rodapeConfea,
+    subtitulosAdicionados,
+    itensCalculadosPorBlocoNome,
+    mapaComposicoes,
+    meta.numeracaoPlanilha,
+    fatorDescontoLinha,
+  ]);
+
+  /** Colunas de unitário com desconto: só no CONFEA 508/516 e no que veio da planilha deles. */
+  const comColunasDesconto = colunasDaPlanilha || (meta.requerConfigDesconto === true && rodapeConfea);
 
   /** Remove sufixo « (código) » do nome — código fica só no subtítulo / coluna Código. */
   const nomeOrcamentoSemCodigo = useMemo(
@@ -15474,7 +15712,7 @@ export function OrcamentoPageView({
         continue;
       }
       if (l.kind === 'subtituloBloco') {
-        subetapa = `${l.main}.${l.subIdx} ${l.texto}`;
+        subetapa = `${l.numero} ${l.texto}`.trim();
         continue;
       }
       if (l.kind === 'composicao') {
@@ -16988,6 +17226,9 @@ export function OrcamentoPageView({
     if (!somaOrc) return null;
     const { chave, coluna } = somaOrc;
     const campo = coluna === 'total' ? 'total' : 'totalComBdi';
+    // No detalhado cada linha tem o seu desconto.
+    const fatorDaLinha = (r: (typeof itensCalculados)[number]) =>
+      coluna === 'totalBdiDesc' ? fatorDescontoLinha(r) : 1;
     const somar = (lista: typeof itensCalculados, c: 'total' | 'totalComBdi') =>
       lista.reduce((acc, r) => acc + r[c], 0);
     let partes: Array<{ valor: number; fonte: string | null }> = [];
@@ -17007,12 +17248,15 @@ export function OrcamentoPageView({
     } else if (chave.startsWith('s:')) {
       const b = subtitulosAdicionados.find((x) => `s:${x.key}` === chave);
       const rowsBloco = b ? itensCalculadosPorBlocoNome.get(`${b.servicoNome}\0${b.subtituloNome}`) ?? [] : [];
-      partes = rowsBloco.map((r) => ({ valor: r[campo], fonte: `${r.key}|${coluna}` }));
+      partes = rowsBloco.map((r) => ({ valor: r[campo] * fatorDaLinha(r), fonte: `${r.key}|${coluna}` }));
     } else {
       const servico = chave.slice(2);
       const blocosDoTitulo = subtitulosAdicionados.filter((b) => b.servicoNome === servico);
       partes = blocosDoTitulo.map((b) => ({
-        valor: somar(itensCalculadosPorBlocoNome.get(`${b.servicoNome}\0${b.subtituloNome}`) ?? [], campo),
+        valor: (itensCalculadosPorBlocoNome.get(`${b.servicoNome}\0${b.subtituloNome}`) ?? []).reduce(
+          (acc, r) => acc + r[campo] * fatorDaLinha(r),
+          0
+        ),
         fonte: `s:${b.key}|${coluna}`,
       }));
     }
@@ -17050,7 +17294,7 @@ export function OrcamentoPageView({
     return idx == null ? '' : PALETA_FORMULA[idx]!.celula;
   };
   /** Dentro da própria célula clicada: a fórmula colorida no lugar do valor. */
-  const conteudoSomaOrc = (chave: string, coluna: 'total' | 'totalBdi' | 'peso'): React.ReactNode | null => {
+  const conteudoSomaOrc = (chave: string, coluna: 'total' | 'totalBdi' | 'totalBdiDesc' | 'peso'): React.ReactNode | null => {
     if (!somaOrc || !somaOrcInfo || somaOrc.chave !== chave || somaOrc.coluna !== coluna) return null;
     // Fundo escuro (texto da linha claro) usa os tons claros; fundo claro usa os tons escuros.
     const rgb = /\d+(\.\d+)?/g;
@@ -17089,7 +17333,7 @@ export function OrcamentoPageView({
   const alternarSomaOrc = (
     e: React.MouseEvent<HTMLElement>,
     chave: string,
-    coluna: 'total' | 'totalBdi' | 'peso'
+    coluna: 'total' | 'totalBdi' | 'totalBdiDesc' | 'peso'
   ) => {
     e.stopPropagation();
     const ancora = e.currentTarget;
@@ -17141,13 +17385,7 @@ export function OrcamentoPageView({
     const subsDoTitulo = new Map<number, number[]>();
     const itensDoSub = new Map<number, number[]>();
     let tituloIdxAtual = -1;
-    const servicoNumero = new Map<string, number>();
-    let nextMain = 0;
-    for (const b of subtitulosAdicionados) {
-      if (!servicoNumero.has(b.servicoNome)) {
-        servicoNumero.set(b.servicoNome, ++nextMain);
-      }
-    }
+    const servicoNumero = numerarServicos(subtitulosAdicionados, meta.numeracaoPlanilha);
 
     for (let blocoIndex = 0; blocoIndex < subtitulosAdicionados.length; blocoIndex++) {
       const bloco = subtitulosAdicionados[blocoIndex];
@@ -17177,7 +17415,7 @@ export function OrcamentoPageView({
         values[11] = '';
         values[12] = arredondarMoeda2(resumo.custoDir);
         values[13] = arredondarMoeda2(resumo.totalComBdi);
-        values[14] = arredondarMoeda2(resumo.totalComBdi * fatorDesc);
+        values[14] = arredondarMoeda2(somarTotalComDesconto(rowsDoTitulo));
         values[15] = resumo.pesoPct;
         tituloIdxAtual = rows.length;
         titulosIdx.push(tituloIdxAtual);
@@ -17187,7 +17425,8 @@ export function OrcamentoPageView({
 
       const resumoSub = somarLinhas(rowsDoBloco);
       const subValues = empty();
-      subValues[0] = `${main}.${subIdx}`;
+      const numeroBloco = numeroDoBloco(meta.numeracaoPlanilha, bloco.key, main, subIdx);
+      subValues[0] = numeroBloco;
       subValues[3] = String(bloco.subtituloNome || bloco.servicoNome || '').toUpperCase();
       subValues[6] = '';
       subValues[7] = '';
@@ -17197,7 +17436,7 @@ export function OrcamentoPageView({
       subValues[11] = '';
       subValues[12] = arredondarMoeda2(resumoSub.custoDir);
       subValues[13] = arredondarMoeda2(resumoSub.totalComBdi);
-      subValues[14] = arredondarMoeda2(resumoSub.totalComBdi * fatorDesc);
+      subValues[14] = arredondarMoeda2(somarTotalComDesconto(rowsDoBloco));
       subValues[15] = resumoSub.pesoPct;
       const subIdxLinha = rows.length;
       subsDoTitulo.get(tituloIdxAtual)?.push(subIdxLinha);
@@ -17244,7 +17483,7 @@ export function OrcamentoPageView({
         if (formulas[12] && bate(r2(totSem * fatorBdi), totCom)) {
           formulas[13] = `M{r}*${fatorBdiTxt}`;
         }
-        if (bate(r2(totCom * fatorDesc), r2(row.totalComBdi * fatorDesc))) formulas[14] = `N{r}*${fatorDescTxt}`;
+        if (bate(r2(totCom * fatorDesc), r2(row.totalComBdi * fatorDescontoLinha(row)))) formulas[14] = `N{r}*${fatorDescTxt}`;
         // Cores que o usuário pintou na grade (célula ou linha inteira) vão junto para o Excel.
         const coresPintura: NonNullable<OrcamentoExcelRow['cores']> = {};
         ORC_COLUNAS_EXPORT.forEach((colId, idx) => {
@@ -17256,7 +17495,7 @@ export function OrcamentoPageView({
           formulas,
           ...(Object.keys(coresPintura).length ? { cores: coresPintura } : {}),
           values: [
-            `${main}.${subIdx}.${itemIdx + 1}`,
+            numeroDoItem(meta.numeracaoPlanilha, row.key, numeroBloco, main, itemIdx + 1),
             row.item.codigo,
             nomeBancoParaExibicao(row.item.banco),
             row.item.descricao || '',
@@ -17273,7 +17512,7 @@ export function OrcamentoPageView({
             subMat,
             totSem,
             totCom,
-            arredondarMoeda2(row.totalComBdi * fatorDesc),
+            arredondarMoeda2(row.totalComBdi * fatorDescontoLinha(row)),
             totalGeralComBdi > 0 ? (row.totalComBdi / totalGeralComBdi) * 100 : 0,
             observacoesPorItem[row.key]?.trim() || row.dimensoes?.observacao?.trim() || '',
           ],
@@ -17701,7 +17940,7 @@ export function OrcamentoPageView({
     return [
       { value: 'dados' as const, label: 'Dados' },
       ...(meta.requerConfigDesconto === true
-        ? [{ value: 'detalhado' as const, label: 'Orçamento detalhado' }]
+        ? [{ value: 'detalhado' as const, label: 'Orçamento Detalhado' }]
         : []),
       { value: 'montagem' as const, label: 'Orçamento' },
       ...(memorialDisponivel
@@ -17710,6 +17949,7 @@ export function OrcamentoPageView({
       ...(mapaCotacaoDisponivel
         ? [{ value: 'mapaCotacao' as const, label: 'Mapa de Cotação' }]
         : []),
+      ...(rodapeConfea ? [{ value: 'medicoes' as const, label: 'Medições' }] : []),
       ...(analiticoDisponivel
         ? [
             { value: 'analitico' as const, label: 'Analítico' },
@@ -17740,6 +17980,7 @@ export function OrcamentoPageView({
     analiticoDisponivel,
     statusAprovacaoAtivo,
     meta.requerConfigDesconto,
+    rodapeConfea,
   ]);
 
   // Orçamento detalhado desligado (Dados) com a aba aberta: volta para o Orçamento.
@@ -17946,7 +18187,7 @@ export function OrcamentoPageView({
       if (l.kind === 'subtituloBloco') {
         rows.push({
           kind: 'subtitulo',
-          values: [`${l.main}.${l.subIdx}`, '', '', '', l.texto, '', '', '', '', ''],
+          values: [l.numero, '', '', '', l.texto, '', '', '', '', ''],
         });
         continue;
       }
@@ -18043,7 +18284,7 @@ export function OrcamentoPageView({
       if (l.kind === 'subtituloBloco') {
         rows.push({
           kind: 'subtitulo',
-          values: [`${l.main}.${l.subIdx}`, '', '', l.texto, '', '', '', '', '', '', '', '', '', '', '', '', '', ''],
+          values: [l.numero, '', '', l.texto, '', '', '', '', '', '', '', '', '', '', '', '', '', ''],
         });
         continue;
       }
@@ -19746,6 +19987,16 @@ export function OrcamentoPageView({
                       </button>
                       <button
                         type="button"
+                        onClick={abrirModalImportarOrcamentoExcel}
+                        disabled={carregandoListaOrcamentos || !centroCustoId}
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 transition-colors hover:bg-gray-50 active:bg-gray-100 disabled:pointer-events-none disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 dark:active:bg-gray-600"
+                        title="Importar planilha"
+                        aria-label="Importar planilha"
+                      >
+                        <FileSpreadsheet className="h-4 w-4" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
                         onClick={criarNovoOrcamento}
                         disabled={carregandoListaOrcamentos}
                         className="inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 active:bg-red-200/80 disabled:pointer-events-none disabled:opacity-50 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40 dark:active:bg-red-900/55"
@@ -20482,6 +20733,18 @@ export function OrcamentoPageView({
                     />
                   ) : (
                     <OrcamentoDetalhadoPainel
+                      faixaTitulo={{
+                        className: clsTituloOrc(aparenciaMontagem),
+                        style: estiloLinhaTituloOrc(aparenciaMontagem, isDark),
+                      }}
+                      faixaSubtitulo={{
+                        className: clsSubtituloOrc(aparenciaMontagem),
+                        style: estiloLinhaSubtituloOrc(aparenciaMontagem, isDark),
+                      }}
+                      faixaComposicao={{
+                        className: clsComposicaoOrc(aparenciaAnalitico),
+                        style: estiloLinhaComposicaoOrc(aparenciaAnalitico, isDark),
+                      }}
                       linhas={orcamentoDetalhado.linhas}
                       descontoPct={descontoDetalhadoPct}
                       editavel={!gradeTravada && !meta.descontoConfigFinalizada}
@@ -20574,7 +20837,7 @@ export function OrcamentoPageView({
                                   style={estiloLinhaSubtituloOrc(aparenciaAnalitico, isDark)}
                                 >
                                   <td className="w-[6.5rem] min-w-[6.5rem] max-w-[6.5rem] px-3 py-2.5 align-middle text-center text-sm font-bold tabular-nums text-gray-800 dark:text-gray-200">
-                                    {`${l.main}.${l.subIdx}`}
+                                    {l.numero}
                                   </td>
                                   <td colSpan={9} className="px-3 py-2.5 align-middle">
                                     <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-800 dark:text-gray-200 sm:text-xs">
@@ -20687,6 +20950,28 @@ export function OrcamentoPageView({
                     onSalvarRascunho={() => void salvarRascunhoCotacao()}
                     salvandoRascunho={salvandoRascunhoCotacao}
                   />
+                )}
+                {!loadingFromApi && orcamentoViewTab === 'medicoes' && rodapeConfea && (
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <OrcamentoMedicoesBoletimPainel
+                      itens={itensMedicao}
+                      medicoes={meta.medicoes ?? MEDICOES_VAZIAS}
+                      onChange={(next) => setMeta((prev) => ({ ...prev, medicoes: next }))}
+                      bdiPercentual={parsePercentualMeta(meta.bdiPercentual) * 100}
+                      descontoPercentual={descontoRodapePct * 100}
+                      somenteLeitura={versaoCongelada || meta.congelado === true}
+                      usuarioNome={currentUserName}
+                      onResumo={setResumoMedicao}
+                      estiloTitulo={{
+                        className: clsTituloOrc(aparenciaMontagem),
+                        style: estiloLinhaTituloOrc(aparenciaMontagem, isDark)
+                      }}
+                      estiloSubtitulo={{
+                        className: clsSubtituloOrc(aparenciaMontagem),
+                        style: estiloLinhaSubtituloOrc(aparenciaMontagem, isDark)
+                      }}
+                    />
+                  </div>
                 )}
                 {!loadingFromApi && orcamentoViewTab === 'eap' && (
                   <div className="flex min-h-0 flex-1 flex-col overflow-auto">
@@ -21295,7 +21580,7 @@ export function OrcamentoPageView({
                                         title={PLANILHA_ANALITICA_TOOLTIP.item}
                                         className={`${itemW} text-xs font-semibold text-gray-800 dark:text-gray-200`}
                                       >
-                                        {`${l.main}.${l.subIdx}`}
+                                        {l.numero}
                                       </td>
                                       <td title={PLANILHA_ANALITICA_TOOLTIP.subtituloBloco} colSpan={7} className="px-3 py-2.5 align-middle">
                                         {l.texto ? (
@@ -22592,11 +22877,17 @@ export function OrcamentoPageView({
                             <th data-orc-col="qtd" className={`${GRADE_TH_STICKY} min-w-[6.5rem] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Quantidade</th>
                             <th data-orc-col="mo" className={`${GRADE_TH_STICKY} min-w-[9.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>MÃO DE OBRA</th>
                             <th data-orc-col="mat" className={`${GRADE_TH_STICKY} min-w-[9.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>MATERIAL</th>
-                            <th data-orc-col="pu" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Valor unitário sem BDI</th>
-                            <th data-orc-col="puBdi" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Valor unitário com BDI</th>
+                            <th data-orc-col="pu" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço unit. (MAT+MO)' : 'Valor unitário sem BDI'}</th>
+                            {comColunasDesconto && (
+                              <th data-orc-col="puDesc" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço unit. com desconto' : 'Valor unitário com desconto'}</th>
+                            )}
+                            <th data-orc-col="puBdi" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço com BDI' : 'Valor unitário com BDI'}</th>
+                            {comColunasDesconto && (
+                              <th data-orc-col="puBdiDesc" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço com BDI e desconto' : 'Valor unitário com BDI e desconto'}</th>
+                            )}
                             <th data-orc-col="subMo" className={`${GRADE_TH_STICKY} min-w-[9.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Sub mão de obra</th>
                             <th data-orc-col="subMat" className={`${GRADE_TH_STICKY} min-w-[9.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Sub material</th>
-                            <th data-orc-col="total" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Valor total sem BDI</th>
+                            <th data-orc-col="total" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Total sem BDI' : 'Valor total sem BDI'}</th>
                             {meta.requerConfigDesconto === true && (
                               <th
                                 data-orc-col="totalDesc"
@@ -22606,10 +22897,10 @@ export function OrcamentoPageView({
                                 Valor total com desconto sem BDI
                               </th>
                             )}
-                            <th data-orc-col="totalBdi" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Valor total com BDI</th>
-                            <th data-orc-col="totalBdiDesc" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`} title="Valor total com BDI já com o desconto do orçamento">Valor total com desconto</th>
+                            <th data-orc-col="totalBdi" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Total com BDI' : 'Valor total com BDI'}</th>
+                            <th data-orc-col="totalBdiDesc" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`} title="Valor total com BDI já com o desconto do orçamento">{colunasDaPlanilha ? 'Total com BDI e desconto' : 'Valor total com desconto'}</th>
                             <th data-orc-col="peso" className={`${GRADE_TH_STICKY} w-[72px] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide border-l border-gray-300 dark:border-gray-600`}>Peso</th>
-                            <th data-orc-col="obs" className={`${GRADE_TH_STICKY} min-w-[16rem] w-[16rem] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide border-l border-gray-300 dark:border-gray-600`}>Observação</th>
+                            <th data-orc-col="obs" className={`${GRADE_TH_STICKY} min-w-[16rem] w-[16rem] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Observações' : 'Observação'}</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-200/80 dark:divide-gray-700">
@@ -22650,13 +22941,7 @@ export function OrcamentoPageView({
                                 pesoPct: totalGeralComBdi > 0 ? (totalComBdi / totalGeralComBdi) * 100 : 0
                               };
                             };
-                            const servicoNumero = new Map<string, number>();
-                            let nextMain = 0;
-                            for (const b of subtitulosAdicionados) {
-                              if (!servicoNumero.has(b.servicoNome)) {
-                                servicoNumero.set(b.servicoNome, ++nextMain);
-                              }
-                            }
+                            const servicoNumero = numerarServicos(subtitulosAdicionados, meta.numeracaoPlanilha);
                             return subtitulosAdicionados.map((bloco, blocoIndex) => {
                         const rowsDoBloco =
                           itensCalculadosPorBlocoNome.get(`${bloco.servicoNome}\0${bloco.subtituloNome}`) ?? [];
@@ -22761,7 +23046,13 @@ export function OrcamentoPageView({
                               <td data-orc-col="mo" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderTitulo}`} />
                               <td data-orc-col="mat" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderTitulo}`} />
                               <td data-orc-col="pu" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderTitulo}`} />
+                              {comColunasDesconto && (
+                                <td data-orc-col="puDesc" className={`px-3 py-2.5 ${borderTitulo}`} />
+                              )}
                               <td data-orc-col="puBdi" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderTitulo}`} />
+                              {comColunasDesconto && (
+                                <td data-orc-col="puBdiDesc" className={`px-3 py-2.5 ${borderTitulo}`} />
+                              )}
                               <td data-orc-col="subMo" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderTitulo}`} />
                               <td data-orc-col="subMat" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderTitulo}`} />
                               <td
@@ -22791,8 +23082,16 @@ export function OrcamentoPageView({
                                   <MoedaCelula valor={resumoTitulo.totalComBdi} className="text-sm text-white font-semibold" valorClassName="font-semibold" />
                                 )}
                               </td>
-                              <td data-orc-col="totalBdiDesc" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderTitulo}`}>
-                                <MoedaCelula valor={resumoTitulo.totalComBdi * (1 - descontoRodapePct)} className="text-sm text-white font-semibold" valorClassName="font-semibold" />
+                              <td
+                                ref={refTextoSomaOrc(`t:${bloco.servicoNome}`, 'totalBdiDesc')}
+                                data-orc-col="totalBdiDesc"
+                                className={`cursor-pointer px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderTitulo} ${classeCelulaSomaOrc(`t:${bloco.servicoNome}`, 'totalBdiDesc')}`}
+                                title="Clique para ver de onde vem este valor"
+                                onClick={e => alternarSomaOrc(e, `t:${bloco.servicoNome}`, 'totalBdiDesc')}
+                              >
+                                {conteudoSomaOrc(`t:${bloco.servicoNome}`, 'totalBdiDesc') ?? (
+                                  <MoedaCelula valor={somarTotalComDesconto(rowsDoTitulo)} className="text-sm text-white font-semibold" valorClassName="font-semibold" />
+                                )}
                               </td>
                               <td
                                 data-orc-col="peso"
@@ -22807,6 +23106,7 @@ export function OrcamentoPageView({
                             </tr>
                             )}
                             <OrcListaAnimacaoGrupo aberto={!tituloRecolhido}>
+                            {numeroDoBloco(meta.numeracaoPlanilha, bloco.key, main, subIdx) !== '' ? (
                             <tr
                               className={`${clsSubtituloOrc(aparenciaMontagem, mostrarTituloServico)} ${gradeTableRowTrCls} ${gradeTituloSubtituloRowTrCls}`}
                                   style={estiloLinhaSubtituloOrc(aparenciaMontagem, isDark)}
@@ -22830,7 +23130,7 @@ export function OrcamentoPageView({
                                 </div>
                               </td>
                               <td data-orc-col="item" className={`w-[6.5rem] min-w-[6.5rem] max-w-[6.5rem] px-3 py-2.5 align-middle text-center text-sm font-bold tabular-nums text-gray-800 dark:text-gray-200 ${borderSub}`}>
-                                {`${main}.${subIdx}`}
+                                {numeroDoBloco(meta.numeracaoPlanilha, bloco.key, main, subIdx)}
                               </td>
                               <td data-orc-col="codigo" className={`px-3 py-2.5 align-middle text-center ${borderSub}`} />
                               <td data-orc-col="banco" className={`px-3 py-2.5 align-middle text-center ${borderSub}`} />
@@ -22880,7 +23180,13 @@ export function OrcamentoPageView({
                               <td data-orc-col="mo" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderSub}`} />
                               <td data-orc-col="mat" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderSub}`} />
                               <td data-orc-col="pu" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderSub}`} />
+                              {comColunasDesconto && (
+                                <td data-orc-col="puDesc" className={`px-3 py-2.5 ${borderSub}`} />
+                              )}
                               <td data-orc-col="puBdi" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderSub}`} />
+                              {comColunasDesconto && (
+                                <td data-orc-col="puBdiDesc" className={`px-3 py-2.5 ${borderSub}`} />
+                              )}
                               <td data-orc-col="subMo" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderSub}`} />
                               <td data-orc-col="subMat" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderSub}`} />
                               <td
@@ -22910,8 +23216,16 @@ export function OrcamentoPageView({
                                   <MoedaCelula valor={resumoSubtitulo.totalComBdi} className="text-sm font-semibold text-gray-900 dark:text-gray-100" valorClassName="font-semibold" />
                                 )}
                               </td>
-                              <td data-orc-col="totalBdiDesc" className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderSub}`}>
-                                <MoedaCelula valor={resumoSubtitulo.totalComBdi * (1 - descontoRodapePct)} className="text-sm font-semibold text-gray-900 dark:text-gray-100" valorClassName="font-semibold" />
+                              <td
+                                ref={refTextoSomaOrc(`s:${bloco.key}`, 'totalBdiDesc')}
+                                data-orc-col="totalBdiDesc"
+                                className={`cursor-pointer px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums ${borderSub} ${classeCelulaSomaOrc(`s:${bloco.key}`, 'totalBdiDesc')}`}
+                                title="Clique para ver de onde vem este valor"
+                                onClick={e => alternarSomaOrc(e, `s:${bloco.key}`, 'totalBdiDesc')}
+                              >
+                                {conteudoSomaOrc(`s:${bloco.key}`, 'totalBdiDesc') ?? (
+                                  <MoedaCelula valor={somarTotalComDesconto(rowsDoBloco)} className="text-sm font-semibold text-gray-900 dark:text-gray-100" valorClassName="font-semibold" />
+                                )}
                               </td>
                               <td
                                 data-orc-col="peso"
@@ -22924,6 +23238,7 @@ export function OrcamentoPageView({
                               </td>
                               <td data-orc-col="obs" className={`min-w-[16rem] w-[16rem] px-2 py-2.5 align-middle ${borderSub}`} />
                             </tr>
+                            ) : null}
                                   <OrcListaAnimacaoGrupo aberto={!tituloRecolhido && !subRecolhido}>
                                   {rowsDoBloco.map((row, itemIdx) => {
                                     const usaDimensoes = !!row.dimensoes?.linhas?.length;
@@ -23001,7 +23316,13 @@ export function OrcamentoPageView({
                                         </div>
                                       </td>
                                       <td data-orc-col="item" style={estiloFundoPinturaOrc(row.key, 'item', coresLinhaPorKey, coresCelulaPorKey, isDark)} className="w-[6.5rem] min-w-[6.5rem] max-w-[6.5rem] px-3 py-2.5 align-middle text-center text-xs font-medium tabular-nums text-gray-700 dark:text-gray-300 border-l border-gray-200 dark:border-gray-700">
-                                        {`${main}.${subIdx}.${itemIdx + 1}`}
+                                        {numeroDoItem(
+                                          meta.numeracaoPlanilha,
+                                          row.key,
+                                          numeroDoBloco(meta.numeracaoPlanilha, bloco.key, main, subIdx),
+                                          main,
+                                          itemIdx + 1
+                                        )}
                                       </td>
                                       <td data-orc-col="codigo" style={estiloFundoPinturaOrc(row.key, 'codigo', coresLinhaPorKey, coresCelulaPorKey, isDark)} className="px-3 py-2.5 text-sm text-gray-900 dark:text-gray-100 align-middle text-center border-l border-gray-200 dark:border-gray-700">{row.item.codigo}</td>
                                       <td data-orc-col="banco" style={estiloFundoPinturaOrc(row.key, 'banco', coresLinhaPorKey, coresCelulaPorKey, isDark)} className="px-3 py-2.5 text-sm text-gray-900 dark:text-gray-100 align-middle text-center border-l border-gray-200 dark:border-gray-700">{nomeBancoParaExibicao(row.item.banco)}</td>
@@ -23130,12 +23451,27 @@ export function OrcamentoPageView({
                                           },
                                         ] as const
                                       ).map((colDef) => {
-                                        const calcInfo = formulaEFontesCelulaOrc(
+                                        let calcInfo = formulaEFontesCelulaOrc(
                                           colDef.campo,
                                           row,
                                           bdiFatorLinha,
                                           manuaisLinha
                                         );
+                                        // Orçamento importado: as contas são as da planilha (total = unitário × quantidade).
+                                        if (calcInfo.formula && colunasDaPlanilha) {
+                                          if (colDef.campo === 'pu') {
+                                            // Na planilha o preço unitário vem pronto da composição.
+                                            calcInfo = { fontes: [], formula: null };
+                                          } else if (colDef.campo === 'total' || colDef.campo === 'totalBdi') {
+                                            const base = colDef.campo === 'total' ? 'pu' : 'puBdi';
+                                            const formula = formulaUnitarioVezesQtd(
+                                              base === 'pu' ? row.precoUnitario : row.precoUnitarioComBdi,
+                                              row.quantidade,
+                                              colDef.valor
+                                            );
+                                            if (formula) calcInfo = { fontes: [base, 'qtd'], formula };
+                                          }
+                                        }
                                         const formulaFoco = calcInfo.formula ?? undefined;
                                         const autoCampo = valorAutoCampoOrc(
                                           colDef.campo,
@@ -23292,6 +23628,50 @@ export function OrcamentoPageView({
                                           />
                                         </div>
                                       </td>
+                                      {colDef.col === 'pu' && comColunasDesconto && (
+                                        <td
+                                          data-orc-col="puDesc"
+                                          className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums border-l border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-50 ${classeFonteDestacada('puDesc')}`}
+                                        >
+                                          <MoedaCelula valor={colDef.valor * fatorDescontoLinha(row)} />
+                                        </td>
+                                      )}
+                                      {colDef.col === 'puBdi' && comColunasDesconto && (() => {
+                                        // Planilha: preço unitário com desconto × (1 + BDI).
+                                        const idDesc = `orc-campo-puBdiDesc-${String(row.key).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                                        const puDesc = row.precoUnitario * fatorDescontoLinha(row);
+                                        const valor = colDef.valor * fatorDescontoLinha(row);
+                                        const bate = colunasDaPlanilha && Math.abs(puDesc * (1 + bdiFatorLinha) - valor) < 0.02;
+                                        const formula = bate
+                                          ? `=${fmtOperandoPlanilha(puDesc)}*${fmtOperandoPlanilha(1 + bdiFatorLinha)}`
+                                          : undefined;
+                                        return (
+                                          <td
+                                            data-orc-col="puBdiDesc"
+                                            className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums border-l border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-50 ${classeFonteDestacada('puBdiDesc')}`}
+                                          >
+                                            <div className="flex w-full cursor-cell items-baseline justify-between gap-1.5 px-0.5 text-sm tabular-nums">
+                                              <span className="shrink-0 opacity-80 [&:has(+div_input[data-formula=true])]:hidden">R$</span>
+                                              <FdCampoLocal
+                                                id={idDesc}
+                                                somenteLeitura
+                                                editarComDuploClique
+                                                committedValue={formatarMoedaCampoOrc(valor)}
+                                                editValueOnFocus={formula}
+                                                colorirFormula={(texto) => segmentarFormulaOrc(texto, 1)}
+                                                overlayClassName="text-right text-sm tabular-nums"
+                                                onCommit={() => {}}
+                                                onFocusExtra={() =>
+                                                  ativarDestaqueCalculoOrc(row.key, ['puDesc'], formula, document.getElementById(idDesc)?.closest('td') ?? null)
+                                                }
+                                                onBlurExtra={limparDestaqueCalculoOrc}
+                                                title={formula ? `Valor unitário com BDI e desconto — ${formula}` : 'Valor unitário com BDI e desconto'}
+                                                className="min-h-0 min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-sm tabular-nums text-gray-900 outline-none ring-0 focus:ring-0 dark:text-gray-50"
+                                              />
+                                            </div>
+                                          </td>
+                                        );
+                                      })()}
                                       {colDef.col === 'total' && meta.requerConfigDesconto === true && (
                                         <td
                                           data-orc-col="totalDesc"
@@ -23307,10 +23687,40 @@ export function OrcamentoPageView({
                                       <td
                                         data-orc-col="totalBdiDesc"
                                         style={estiloFundoPinturaOrc(row.key, 'totalBdiDesc', coresLinhaPorKey, coresCelulaPorKey, isDark)}
-                                        className="px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums border-l border-gray-200 dark:border-gray-700 font-semibold text-gray-900 dark:text-gray-50"
-                                        title={`Valor total com BDI menos o desconto do orçamento (${(descontoRodapePct * 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%)`}
+                                        className={`px-3 py-2.5 text-sm align-middle whitespace-nowrap tabular-nums border-l border-gray-200 dark:border-gray-700 font-semibold text-gray-900 dark:text-gray-50 ${classeCelulaSomaOrc(row.key, 'totalBdiDesc')}`}
+                                        onClick={(e) => e.stopPropagation()}
                                       >
-                                        <MoedaCelula valor={row.totalComBdi * (1 - descontoRodapePct)} />
+                                        {(() => {
+                                          const inputId = `orc-campo-totalBdiDesc-${String(row.key).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+                                          const descontoTxt = (1 - fatorDescontoLinha(row)).toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+                                          const valor = row.totalComBdi * fatorDescontoLinha(row);
+                                          const daPlanilha = colunasDaPlanilha
+                                            ? formulaUnitarioVezesQtd(row.precoUnitarioComBdi * fatorDescontoLinha(row), row.quantidade, valor)
+                                            : null;
+                                          const formula = daPlanilha ?? `=${formatarMoedaCampoOrc(row.totalComBdi)}*(1-${descontoTxt})`;
+                                          const fontes: FonteCalculoOrc[] = daPlanilha ? ['puBdiDesc', 'qtd'] : ['totalBdi'];
+                                          return (
+                                            <div className="flex w-full cursor-cell items-baseline justify-between gap-1.5 px-0.5 text-sm font-semibold tabular-nums">
+                                              <span className="shrink-0 opacity-80 [&:has(+div_input[data-formula=true])]:hidden">R$</span>
+                                              <FdCampoLocal
+                                                id={inputId}
+                                                somenteLeitura
+                                                editarComDuploClique
+                                                committedValue={formatarMoedaCampoOrc(valor)}
+                                                editValueOnFocus={formula}
+                                                colorirFormula={(texto) => segmentarFormulaOrc(texto, fontes.length)}
+                                                overlayClassName="text-right text-sm font-semibold tabular-nums"
+                                                onCommit={() => {}}
+                                                onFocusExtra={() =>
+                                                  ativarDestaqueCalculoOrc(row.key, fontes, formula, document.getElementById(inputId)?.closest('td') ?? null)
+                                                }
+                                                onBlurExtra={limparDestaqueCalculoOrc}
+                                                title={`Valor total com desconto — ${formula}`}
+                                                className="min-h-0 min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-sm font-semibold tabular-nums text-gray-900 outline-none ring-0 focus:ring-0 dark:text-gray-50"
+                                              />
+                                            </div>
+                                          );
+                                        })()}
                                       </td>
                                       <td data-orc-col="peso" style={estiloFundoPinturaOrc(row.key, 'peso', coresLinhaPorKey, coresCelulaPorKey, isDark)} className="px-2 py-2.5 text-sm text-center align-middle text-gray-700 dark:text-gray-300 tabular-nums whitespace-nowrap border-l border-gray-200 dark:border-gray-700">
                                         {pesoPctOrcamento.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%
@@ -23523,17 +23933,31 @@ export function OrcamentoPageView({
                 <div className="flex min-w-0 shrink-0 flex-wrap items-end gap-x-5 gap-y-1 sm:gap-x-8">
                   {subtitulosAdicionados.length > 0 ? (
                     <>
-                  {!naFichaDemanda && (resumoFinanceiro.descontoPct > 0 || resumoFinanceiro.bdiPct > 0) && (
+                  {naMedicao && resumoMedicao && (
+                    <>
+                      {[
+                        { t: 'Valor do orçamento', v: formatarBRLExport(resumoMedicao.contratoBdi), cls: 'text-gray-900 dark:text-gray-100' },
+                        { t: `BM ${resumoMedicao.numero ?? ''}`, v: formatarBRLExport(resumoMedicao.nesteBdi), cls: 'text-green-600 dark:text-green-400' },
+                        { t: 'Executado', v: `${(resumoMedicao.pctExecutado * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% (${formatarBRLExport(resumoMedicao.acumBdi)})`, cls: 'text-gray-900 dark:text-gray-100' },
+                      ].map((c) => (
+                        <div key={c.t} className="shrink-0">
+                          <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{c.t}</p>
+                          <p className={`mt-0.5 text-sm font-bold tabular-nums tracking-tight sm:text-base whitespace-nowrap ${c.cls}`}>{c.v}</p>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                  {!naMedicao && !naFichaDemanda && (resumoFinanceiro.descontoPct > 0 || resumoFinanceiro.bdiPct > 0) && (
                   <div className="shrink-0">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                      {resumoFinanceiro.descontoPct > 0 ? 'Orçamento sem desconto' : 'Orçamento'}
+                      {rodapeConfea ? 'Total' : resumoFinanceiro.descontoPct > 0 ? 'Orçamento sem desconto' : 'Orçamento'}
                     </p>
                     <p className="mt-0.5 text-sm font-bold tabular-nums tracking-tight text-gray-900 dark:text-gray-100 sm:text-base whitespace-nowrap">
                       {formatarBRLExport(resumoFinanceiro.totalBase)}
                     </p>
                   </div>
                   )}
-                  {!naFichaDemanda && resumoFinanceiro.descontoPct > 0 && (
+                  {!naMedicao && !naFichaDemanda && !rodapeConfea && resumoFinanceiro.descontoPct > 0 && (
                     <>
                       <div className="shrink-0">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
@@ -23556,7 +23980,7 @@ export function OrcamentoPageView({
                       </div>
                     </>
                   )}
-                  {!naFichaDemanda && resumoFinanceiro.bdiPct > 0 && (
+                  {!naMedicao && !naFichaDemanda && resumoFinanceiro.bdiPct > 0 && (
                     <div className="shrink-0">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
                         {`BDI (${(resumoFinanceiro.bdiPct * 100).toLocaleString('pt-BR', {
@@ -23565,14 +23989,16 @@ export function OrcamentoPageView({
                         })}%)`}
                       </p>
                       <p className="mt-0.5 text-sm font-bold tabular-nums tracking-tight text-gray-900 dark:text-gray-100 sm:text-base whitespace-nowrap">
-                        {formatarBRLExport(resumoFinanceiro.valorBdi)}
+                        {formatarBRLExport(
+                          rodapeConfea ? resumoFinanceiro.totalBase * resumoFinanceiro.bdiPct : resumoFinanceiro.valorBdi
+                        )}
                       </p>
                     </div>
                   )}
-                  {!naFichaDemanda && (
+                  {!naMedicao && !naFichaDemanda && (
                   <div className="shrink-0">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                      Total geral
+                      {rodapeConfea ? 'Total geral (desc. e BDI)' : 'Total geral'}
                     </p>
                     <p className="mt-0.5 text-sm font-bold tabular-nums tracking-tight text-green-600 dark:text-green-400 sm:text-base whitespace-nowrap">
                       {formatarBRLExport(resumoFinanceiro.totalComDescontoEBdi)}
@@ -25106,6 +25532,202 @@ export function OrcamentoPageView({
         </AppModalOverlay>
       )}
 
+      {/* ── Importar orçamento de planilha Excel ─────────────────────────── */}
+      <Modal
+        isOpen={importOrcamentoModalOpen}
+        onClose={fecharImportPlanilha}
+        title="Importar planilha"
+        size="xl"
+        contentOverflowVisible
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={fecharImportPlanilha}
+              disabled={isImportandoOrcamento}
+              className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={() => void confirmarImportOrcamentoModal()}
+              disabled={
+                isImportandoOrcamento ||
+                !importOrcamentoModalFile ||
+                (deferContractOnImport && !importContratoSelecionadoId.trim())
+              }
+              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isImportandoOrcamento ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+              {isImportandoOrcamento ? 'Importando...' : 'Importar planilha'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className={`grid grid-cols-1 gap-3 ${deferContractOnImport ? 'sm:grid-cols-2' : ''}`}>
+          {deferContractOnImport ? (
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Contrato</label>
+              <StringSingleSelectDropdown
+                value={importContratoSelecionadoId}
+                onChange={setImportContratoSelecionadoId}
+                options={importContractSelectOptions}
+                allowEmpty
+                emptyOptionLabel="Selecione o contrato"
+                placeholder="Selecione o contrato"
+                searchPlaceholder="Pesquisar contrato..."
+                emptyOptionsMessage="Nenhum contrato disponível."
+                className="w-full"
+                wrapLabel
+              />
+            </div>
+          ) : null}
+
+          <div>
+            <p className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Planilha <span className="text-red-500">*</span></p>
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                setImportOrcamentoModalDragging(true);
+              }}
+              onDragLeave={() => setImportOrcamentoModalDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setImportOrcamentoModalDragging(false);
+                escolherArquivoImportPlanilha(e.dataTransfer.files[0]);
+              }}
+              className={`flex cursor-pointer items-center gap-3 rounded-lg border border-dashed p-4 transition-colors ${
+                importOrcamentoModalDragging
+                  ? 'border-red-500 bg-red-50 dark:bg-red-950/30'
+                  : 'border-gray-300 bg-gray-50/80 hover:border-gray-400 dark:border-gray-600 dark:bg-gray-800/50'
+              }`}
+            >
+              <FileSpreadsheet className="h-5 w-5 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-gray-100">
+                {importOrcamentoModalFile?.name ?? 'Escolher ou arrastar o arquivo Excel'}
+              </span>
+              <input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                className="sr-only"
+                disabled={isImportandoOrcamento}
+                onChange={(e) => {
+                  escolherArquivoImportPlanilha(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+          </div>
+
+          <h4 className="border-b border-gray-200 pb-1.5 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:text-gray-400">Ordem de serviço</h4>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <p className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Orçamento aditivo? <span className="text-red-500">*</span></p>
+            <OrcamentoAditivoEscolha
+              value={importPlanilhaOsDraft.isAditivo}
+              disabled={isImportandoOrcamento}
+              onChange={(next) => {
+                setImportPlanilhaOsDraft((p) => ({
+                  ...p,
+                  isAditivo: next,
+                  confirmSomarAditivo: next ? p.confirmSomarAditivo : false,
+                }));
+                if (next && ehCodigoOsTemporaria(importPlanilhaOsCodigo)) setImportPlanilhaOsCodigo('');
+                else if (!next && importPlanilhaOsDraft.osTemporaria === true && !ehCodigoOsTemporaria(importPlanilhaOsCodigo)) {
+                  setImportPlanilhaOsCodigo(gerarCodigoOsTemporaria());
+                }
+              }}
+            />
+          </div>
+          {importPlanilhaOsDraft.isAditivo === false ? (
+            <div>
+              <p className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Tipo da OS <span className="text-red-500">*</span></p>
+              <OrcamentoOsTipoEscolha
+                value={importPlanilhaOsDraft.osTemporaria}
+                disabled={isImportandoOrcamento}
+                onChange={(temp) => {
+                  setImportPlanilhaOsDraft((p) => ({ ...p, osTemporaria: temp }));
+                  if (temp) {
+                    if (!ehCodigoOsTemporaria(importPlanilhaOsCodigo)) setImportPlanilhaOsCodigo(gerarCodigoOsTemporaria());
+                  } else if (ehCodigoOsTemporaria(importPlanilhaOsCodigo)) {
+                    setImportPlanilhaOsCodigo('');
+                  }
+                }}
+              />
+            </div>
+          ) : null}
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">OS <span className="text-red-500">*</span></label>
+              <input
+                value={importPlanilhaOsCodigo}
+                onChange={(e) => setImportPlanilhaOsCodigo(e.target.value)}
+                className={FORM_FIELD_INPUT_CLS}
+                placeholder="Ex: XX/2025"
+                disabled={
+                  isImportandoOrcamento ||
+                  (importPlanilhaOsDraft.isAditivo === false && importPlanilhaOsDraft.osTemporaria === true)
+                }
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Número da pasta <span className="text-red-500">*</span></label>
+              <input
+                value={importPlanilhaNumeroPasta}
+                onChange={(e) => setImportPlanilhaNumeroPasta(e.target.value)}
+                className={FORM_FIELD_INPUT_CLS}
+                placeholder="Ex: 241"
+                disabled={isImportandoOrcamento}
+              />
+            </div>
+            <ObraSelectField
+              contratoId={importObraContratoId}
+              value={importPlanilhaObra}
+              onChange={setImportPlanilhaObra}
+              disabled={isImportandoOrcamento}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Descrição do serviço</label>
+            <input
+              value={importPlanilhaOsDraft.descricaoServicoOs}
+              onChange={(e) => setImportPlanilhaOsDraft((p) => ({ ...p, descricaoServicoOs: e.target.value }))}
+              className={FORM_FIELD_INPUT_CLS}
+              placeholder="Descrição na OS do contrato"
+              disabled={isImportandoOrcamento}
+            />
+          </div>
+          {importPlanilhaOsDraft.isAditivo === true ? (
+            <Checkbox
+              checked={importPlanilhaOsDraft.confirmSomarAditivo}
+              onChange={(confirmSomarAditivo) => setImportPlanilhaOsDraft((p) => ({ ...p, confirmSomarAditivo }))}
+              disabled={isImportandoOrcamento}
+              label="Confirmo somar este aditivo à OS existente"
+            />
+          ) : null}
+
+          <div>
+            <p className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Requer configuração de desconto? <span className="text-red-500">*</span>
+            </p>
+            <OrcamentoAditivoEscolha
+              value={importPlanilhaRequerDesconto}
+              disabled={isImportandoOrcamento}
+              onChange={setImportPlanilhaRequerDesconto}
+              ariaLabel="Requer configuração de desconto"
+            />
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Sim: cria a aba Orçamento Detalhado, com o desconto de cada insumo como na planilha.
+            </p>
+          </div>
+        </div>
+      </Modal>
+
       {/* ── Modal simples: Importar orçamento (select list) ───────────────── */}
       <Modal
         isOpen={orcafascioModalOpen && orcafascioModalSoloOrcamentos}
@@ -25128,11 +25750,65 @@ export function OrcamentoPageView({
           dismissImportShellIfNeeded();
         }}
         title="Importar orçamento"
-        size="md"
+        size="xl"
         contentOverflowVisible
+        footer={
+          <>
+          <button
+            type="button"
+            onClick={() => {
+              if (isImportandoOrcamento) return;
+              setOrcafascioModalOpen(false);
+              setOrcafascioModalSoloOrcamentos(false);
+              setOrcafascioImportSelectValue('');
+              setOrcafascioImportDetalheModalOpen(false);
+              setOrcafascioOrcamentoDetalhe(null);
+              setOrcafascioOrcamentoComposicoes(null);
+              setOrcafascioOrcamentoAnalitico(null);
+              setOrcafascioOrcamentoLinhaCatalogo(null);
+              setOrcafascioOrcamentoLinhaChave(null);
+              setOrcafascioImportBdi('');
+              setOrcafascioImportDesconto('');
+              setOrcafascioRequerConfigDesconto(null);
+              setOrcafascioImportModoArredondamento('arredondar');
+              resetOrcafascioOsDraft();
+              dismissImportShellIfNeeded();
+            }}
+            disabled={isImportandoOrcamento}
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={() => void importarOrcamentoOrcafascioComoNovo()}
+            disabled={
+              isImportandoOrcamento ||
+              !orcafascioImportSelectValue ||
+              !orcafascioOrcamentoDetalhe ||
+              orcafascioOrcamentoComposicoesLoading ||
+              (deferContractOnImport && !importContratoSelecionadoId.trim()) ||
+              !orcamentoOsDraftValido(orcafascioOsDraft, orcafascioOsCodigo, orcafascioNumeroPasta, {
+                exigirValor: false,
+              })
+            }
+            className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-800"
+          >
+            {isImportandoOrcamento ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                Importando…
+              </>
+            ) : (
+              'Importar Orçamento'
+            )}
+          </button>
+          </>
+        }
       >
+        <div className={`grid grid-cols-1 gap-3 ${deferContractOnImport ? 'sm:grid-cols-2' : ''}`}>
         {deferContractOnImport ? (
-          <div className={importContratoSelecionadoId.trim() ? 'mb-4' : undefined}>
+          <div>
             <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
               Contrato
             </label>
@@ -25151,18 +25827,18 @@ export function OrcamentoPageView({
           </div>
         ) : null}
 
-        {!deferContractOnImport || importContratoSelecionadoId.trim() ? (
-          <>
+          <div>
             <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
               Orçamento
             </label>
-            {orcafascioOrcamentosLoading && orcafascioOrcamentos === null ? (
+            {orcafascioOrcamentosLoading && orcafascioOrcamentos === null && !(deferContractOnImport && !importContratoSelecionadoId.trim()) ? (
               <div className="flex items-center gap-2 py-6 text-sm text-gray-500 dark:text-gray-400">
                 <Loader2 className="h-4 w-4 animate-spin text-red-600" aria-hidden />
                 {textoCarregandoOrcamentos}
               </div>
             ) : (
               <SingleSelectSearchDropdown
+                disabled={deferContractOnImport && !importContratoSelecionadoId.trim()}
                 value={orcafascioImportSelectValue}
                 onChange={(v) => {
                   setOrcafascioImportSelectValue(v);
@@ -25188,7 +25864,9 @@ export function OrcamentoPageView({
                 options={orcafascioImportSelectOptions}
                 allowEmpty={false}
                 placeholder={
-                  orcafascioOrcamentosLoading
+                  deferContractOnImport && !importContratoSelecionadoId.trim()
+                    ? 'Selecione o contrato primeiro'
+                    : orcafascioOrcamentosLoading
                     ? textoCarregandoOrcamentos
                     : !orcafascioFilterClientId
                       ? 'Informe o cliente Orçafascio no cadastro do contrato'
@@ -25208,6 +25886,11 @@ export function OrcamentoPageView({
                 listMaxHeight={280}
               />
             )}
+          </div>
+        </div>
+
+        {!deferContractOnImport || importContratoSelecionadoId.trim() ? (
+          <>
             {orcafascioImportSelectValue && orcafascioOrcamentoComposicoesLoading ? (
               <p className="mt-4 flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -25234,9 +25917,11 @@ export function OrcamentoPageView({
 
             {orcafascioOrcamentoDetalhe && !orcafascioOrcamentoComposicoesLoading ? (
               <div className="mt-4 space-y-4">
+                <h4 className="border-b border-gray-200 pb-1.5 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:text-gray-400">Ordem de serviço</h4>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <p className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Orçamento aditivo? *
+                    Orçamento aditivo? <span className="text-red-500">*</span>
                   </p>
                   <OrcamentoAditivoEscolha
                     value={orcafascioOsDraft.isAditivo}
@@ -25256,7 +25941,7 @@ export function OrcamentoPageView({
                 </div>
                 {orcafascioOsDraft.isAditivo === false ? (
                   <div>
-                    <p className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Tipo da OS *</p>
+                    <p className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Tipo da OS <span className="text-red-500">*</span></p>
                     <OrcamentoOsTipoEscolha
                       value={orcafascioOsDraft.osTemporaria}
                       disabled={isImportandoOrcamento}
@@ -25271,10 +25956,11 @@ export function OrcamentoPageView({
                     />
                   </div>
                 ) : null}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      OS *
+                      OS <span className="text-red-500">*</span>
                     </label>
                     <input
                       value={orcafascioOsCodigo}
@@ -25294,7 +25980,7 @@ export function OrcamentoPageView({
                   </div>
                   <div>
                     <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Número da pasta *
+                      Número da pasta <span className="text-red-500">*</span>
                     </label>
                     <input
                       value={orcafascioNumeroPasta}
@@ -25304,13 +25990,20 @@ export function OrcamentoPageView({
                       disabled={isImportandoOrcamento}
                     />
                   </div>
+                  <ObraSelectField
+                    contratoId={importObraContratoId}
+                    value={orcafascioObra}
+                    onChange={setOrcafascioObra}
+                    onObraSelecionada={(obra) =>
+                      setOrcafascioMetaExtra((e) => ({
+                        ...e,
+                        unidade: obra.unidade,
+                        localObra: localAposEscolherObra(e.localObra, obra),
+                      }))
+                    }
+                    disabled={isImportandoOrcamento}
+                  />
                 </div>
-                <ObraSelectField
-                  contratoId={importObraContratoId}
-                  value={orcafascioObra}
-                  onChange={setOrcafascioObra}
-                  disabled={isImportandoOrcamento}
-                />
                 <div>
                   <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
                     Descrição do serviço
@@ -25334,7 +26027,8 @@ export function OrcamentoPageView({
                   const reajustesDoContrato = padraoImp?.reajustes ?? null;
                   return (
                     <>
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <h4 className="border-b border-gray-200 pb-1.5 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:text-gray-400">Dados da obra</h4>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
                           <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
                             Prazo estimado (dias)
@@ -25376,13 +26070,25 @@ export function OrcamentoPageView({
                             <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
                               {rotulo}
                             </label>
-                            <input
-                              value={extra[campo]}
-                              onChange={(e) => patch({ [campo]: e.target.value })}
-                              className={FORM_FIELD_INPUT_CLS}
-                              placeholder={placeholder}
-                              disabled={isImportandoOrcamento}
-                            />
+                            {campo === 'localObra' ? (
+                              <ObraLocalField
+                                contratoId={importObraContratoId}
+                                obra={orcafascioObra}
+                                value={extra.localObra}
+                                onChange={(localObra) => patch({ localObra })}
+                                disabled={isImportandoOrcamento}
+                                placeholder={placeholder}
+                                className={FORM_FIELD_INPUT_CLS}
+                              />
+                            ) : (
+                              <input
+                                value={extra[campo]}
+                                onChange={(e) => patch({ [campo]: e.target.value })}
+                                className={FORM_FIELD_INPUT_CLS}
+                                placeholder={placeholder}
+                                disabled={isImportandoOrcamento}
+                              />
+                            )}
                           </div>
                         ))}
                       </div>
@@ -25442,7 +26148,8 @@ export function OrcamentoPageView({
                   const campoTravadoCls = `${FORM_FIELD_INPUT_CLS} disabled:bg-gray-100 disabled:text-gray-700 disabled:cursor-not-allowed dark:disabled:bg-gray-700 dark:disabled:text-gray-200`;
                   return (
                     <div className="space-y-1.5">
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <h4 className="border-b border-gray-200 pb-1.5 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:text-gray-400">Valores e desconto</h4>
+                      <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
                         <div>
                           <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
                             BDI (%)
@@ -25484,7 +26191,7 @@ export function OrcamentoPageView({
                 })()}
                 <div>
                   <p className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Requer configuração de desconto? *
+                    Requer configuração de desconto? <span className="text-red-500">*</span>
                   </p>
                   <OrcamentoAditivoEscolha
                     value={orcafascioRequerConfigDesconto}
@@ -25500,58 +26207,6 @@ export function OrcamentoPageView({
             ) : null}
           </>
         ) : null}
-
-        <div className="mt-5 flex items-center justify-end gap-2 border-t border-gray-200 pt-4 dark:border-gray-700">
-          <button
-            type="button"
-            onClick={() => {
-              if (isImportandoOrcamento) return;
-              setOrcafascioModalOpen(false);
-              setOrcafascioModalSoloOrcamentos(false);
-              setOrcafascioImportSelectValue('');
-              setOrcafascioImportDetalheModalOpen(false);
-              setOrcafascioOrcamentoDetalhe(null);
-              setOrcafascioOrcamentoComposicoes(null);
-              setOrcafascioOrcamentoAnalitico(null);
-              setOrcafascioOrcamentoLinhaCatalogo(null);
-              setOrcafascioOrcamentoLinhaChave(null);
-              setOrcafascioImportBdi('');
-              setOrcafascioImportDesconto('');
-              setOrcafascioRequerConfigDesconto(null);
-              setOrcafascioImportModoArredondamento('arredondar');
-              resetOrcafascioOsDraft();
-              dismissImportShellIfNeeded();
-            }}
-            disabled={isImportandoOrcamento}
-            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={() => void importarOrcamentoOrcafascioComoNovo()}
-            disabled={
-              isImportandoOrcamento ||
-              !orcafascioImportSelectValue ||
-              !orcafascioOrcamentoDetalhe ||
-              orcafascioOrcamentoComposicoesLoading ||
-              (deferContractOnImport && !importContratoSelecionadoId.trim()) ||
-              !orcamentoOsDraftValido(orcafascioOsDraft, orcafascioOsCodigo, orcafascioNumeroPasta, {
-                exigirValor: false,
-              })
-            }
-            className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-red-700 dark:hover:bg-red-800"
-          >
-            {isImportandoOrcamento ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                Importando…
-              </>
-            ) : (
-              'Importar Orçamento'
-            )}
-          </button>
-        </div>
       </Modal>
 
       <Modal
@@ -25949,6 +26604,13 @@ export function OrcamentoPageView({
                 contratoId={embeddedContractId || ''}
                 value={editarDadosDraft.obra || ''}
                 onChange={(obra) => setEditarDadosDraft((p) => ({ ...p, obra }))}
+                onObraSelecionada={(obra) =>
+                  setEditarDadosDraft((p) => ({
+                    ...p,
+                    unidade: obra.unidade,
+                    localObra: localAposEscolherObra(p.localObra ?? '', obra),
+                  }))
+                }
                 required={false}
                 disabled={statusAprovacaoAtivo === 'aguardando_aprovacao' || statusAprovacaoAtivo === 'aprovado'}
                 hint={
@@ -26072,12 +26734,23 @@ export function OrcamentoPageView({
             ).map(([campo, rotulo, placeholder]) => (
               <div key={campo}>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{rotulo}</label>
-                <input
-                  value={editarDadosDraft[campo] ?? ''}
-                  onChange={(e) => setEditarDadosDraft((p) => ({ ...p, [campo]: e.target.value }))}
-                  placeholder={placeholder}
-                  className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100"
-                />
+                {campo === 'localObra' ? (
+                  <ObraLocalField
+                    contratoId={embeddedContractId || ''}
+                    obra={editarDadosDraft.obra || ''}
+                    value={editarDadosDraft.localObra ?? ''}
+                    onChange={(localObra) => setEditarDadosDraft((p) => ({ ...p, localObra }))}
+                    placeholder={placeholder}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100"
+                  />
+                ) : (
+                  <input
+                    value={editarDadosDraft[campo] ?? ''}
+                    onChange={(e) => setEditarDadosDraft((p) => ({ ...p, [campo]: e.target.value }))}
+                    placeholder={placeholder}
+                    className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-sm text-gray-900 dark:text-gray-100"
+                  />
+                )}
               </div>
             ))}
             <div className="sm:col-span-2">
@@ -26302,6 +26975,13 @@ export function OrcamentoPageView({
                 contratoId={embeddedContractId || ''}
                 value={novoOrcamentoMetaDraft.obra || ''}
                 onChange={(obra) => setNovoOrcamentoMetaDraft((p) => ({ ...p, obra }))}
+                onObraSelecionada={(obra) =>
+                  setNovoOrcamentoMetaDraft((p) => ({
+                    ...p,
+                    unidade: obra.unidade,
+                    localObra: localAposEscolherObra(p.localObra ?? '', obra),
+                  }))
+                }
                 disabled={isCreatingOrcamento}
               />
               <div>
@@ -26832,7 +27512,18 @@ export function OrcamentoPageView({
             </p>
           </div>
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2">
-            {ORC_COLUNAS_MONTAGEM_TOGGLE.map((col) => {
+            {ORC_COLUNAS_MONTAGEM_TOGGLE.filter((col) => {
+              if (colunasDaPlanilha && ORC_COLUNAS_FORA_DA_PLANILHA.includes(col.id)) return false;
+              // CONFEA 508 e 516: o menu lista exatamente o que a grade tem.
+              if (rodapeConfea) {
+                if (col.comDesconto) return comColunasDesconto;
+                if (col.id === 'totalDesc') return meta.requerConfigDesconto === true;
+                return true;
+              }
+              // Demais contratos: o menu de sempre.
+              if (col.comDesconto || col.id === 'totalDesc') return false;
+              return !(colunasDaPlanilha && col.id === ORC_COL_DESC_ID);
+            }).map((col) => {
               const ehDesc = col.id === ORC_COL_DESC_ID;
               const visivel = ehDesc
                 ? colunasOcultasMontagem.includes(ORC_COL_DESC_ON)
@@ -26855,7 +27546,7 @@ export function OrcamentoPageView({
                         return [...prev, col.id];
                       });
                     }}
-                    label={col.label}
+                    label={(rodapeConfea && colunasDaPlanilha && col.planilha) || col.label}
                   />
                 </div>
               );

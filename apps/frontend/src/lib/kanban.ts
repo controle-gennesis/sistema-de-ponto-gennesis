@@ -45,6 +45,9 @@ export interface KanbanCard {
   /** Capa colorida (green, yellow, orange, red, purple, blue, sky, lime, pink, black) ou null. */
   coverColor?: string | null;
   coverSize?: 'NORMAL' | 'FULL';
+  /** Foto de capa (substitui a cor): imagem grande e miniatura usada no quadro. */
+  coverImageUrl?: string | null;
+  coverThumbUrl?: string | null;
 }
 
 export interface KanbanCardCostPerson {
@@ -105,12 +108,17 @@ export interface KanbanBoardSummary {
   isOwner: boolean;
   canManageShares: boolean;
   sharedWithMe: boolean;
+  /** Só nos quadros criados manualmente. */
+  createdByName?: string | null;
+  createdAt?: string;
 }
 
 export interface KanbanBoardShare {
   id: string;
   userId: string;
   permission: 'READ' | 'WRITE';
+  /** Gerente do quadro: pode convidar e remover pessoas. */
+  canManage?: boolean;
   user: {
     id: string;
     name: string;
@@ -175,9 +183,21 @@ export async function deleteKanbanBoard(boardId: string): Promise<{ departmentKe
   return res.data.data;
 }
 
-export async function fetchKanbanBoardShares(boardId: string): Promise<KanbanBoardShare[]> {
+export interface KanbanBoardShareList {
+  shares: KanbanBoardShare[];
+  /** Quem criou o quadro. */
+  owner: KanbanBoardShare['user'] | null;
+  /** Dono ou administrador: escolhe os gerentes. */
+  canGrantManager: boolean;
+}
+
+export async function fetchKanbanBoardShares(boardId: string): Promise<KanbanBoardShareList> {
   const res = await api.get(`/kanban/boards/${boardId}/shares`);
-  return res.data.data;
+  return {
+    shares: res.data.data,
+    owner: res.data.owner ?? null,
+    canGrantManager: res.data.canGrantManager === true,
+  };
 }
 
 export async function addKanbanBoardShare(
@@ -192,9 +212,9 @@ export async function addKanbanBoardShare(
 export async function updateKanbanBoardShare(
   boardId: string,
   userId: string,
-  permission: 'READ' | 'WRITE',
+  changes: { permission?: 'READ' | 'WRITE'; canManage?: boolean },
 ): Promise<KanbanBoardShare> {
-  const res = await api.patch(`/kanban/boards/${boardId}/shares/${userId}`, { permission });
+  const res = await api.patch(`/kanban/boards/${boardId}/shares/${userId}`, changes);
   return res.data.data;
 }
 
@@ -752,6 +772,19 @@ export async function updateKanbanCard(
     ),
   );
   return run;
+}
+
+export async function uploadKanbanCardCover(cardId: string, image: Blob, thumb: Blob) {
+  const body = new FormData();
+  body.append('image', image, 'capa.jpg');
+  body.append('thumb', thumb, 'capa-mini.jpg');
+  const res = await api.post(`/kanban/cards/${cardId}/cover`, body, { timeout: 120_000 });
+  return res.data.data as KanbanCard;
+}
+
+export async function removeKanbanCardCover(cardId: string) {
+  const res = await api.delete(`/kanban/cards/${cardId}/cover`);
+  return res.data.data as KanbanCard;
 }
 
 /**

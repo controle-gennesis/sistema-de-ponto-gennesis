@@ -498,7 +498,8 @@ export class FuelRefuelRequestService {
     const queueUserIds = await getFuelSuppliesQueueAccessUserIds();
     void notifyNewPendingApprovalWhatsApp(
       queueUserIds,
-      `Solicitação de abastecimento #${updated.displayNumber} · ${updated.driverName} · Contrato: ${updated.contract?.name?.trim() || updated.contract?.number || '—'}`
+      `Solicitação de abastecimento #${updated.displayNumber} · ${updated.driverName} · Contrato: ${updated.contract?.name?.trim() || updated.contract?.number || '—'}`,
+      { title: 'Nova solicitação de abastecimento pendente' }
     );
 
     return updated;
@@ -844,6 +845,7 @@ export class FuelRefuelRequestService {
   async listForManagerApprovals(params: {
     phase: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
     contractScope: Prisma.FuelRefuelRequestWhereInput;
+    countOnly?: boolean;
   }) {
     const phaseFilter: Prisma.FuelRefuelRequestWhereInput =
       params.phase === 'PENDING'
@@ -885,6 +887,10 @@ export class FuelRefuelRequestService {
                   { status: FuelRefuelRequestStatus.CANCELLED },
                 ],
               };
+
+    if (params.countOnly) {
+      return prisma.fuelRefuelRequest.count({ where: { ...phaseFilter, ...params.contractScope } });
+    }
 
     const rows = await prisma.fuelRefuelRequest.findMany({
       where: { ...phaseFilter, ...params.contractScope },

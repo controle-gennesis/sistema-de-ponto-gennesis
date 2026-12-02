@@ -9,7 +9,114 @@ import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDr
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 
-type ObraOption = { id: string; name: string };
+type ObraOption = { id: string; name: string; address?: string; contratoNome?: string };
+
+/** Dados da obra escolhida, para preencher Unidade e Local do orçamento. */
+export type ObraSelecionada = {
+  unidade: string;
+  /** Endereços da obra escolhida (mais de um: a pessoa escolhe). */
+  enderecos: string[];
+  /** Endereços de todas as obras do contrato (para saber se o Local atual veio de outra obra). */
+  enderecosDoContrato: string[];
+};
+
+const semAcento = (v: string) =>
+  v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+
+/** Um cadastro pode ter vários endereços separados por ";" ou quebra de linha. */
+const separarEnderecos = (obras: ObraOption[]) =>
+  Array.from(
+    new Set(obras.flatMap((o) => (o.address ?? '').split(/[;\n]/).map((e) => e.trim()).filter(Boolean))),
+  );
+
+/** "SENAC - ASA NORTE" no contrato "SENAC - DF" → "ASA NORTE". */
+function unidadeDaObra(nome: string, contratoNome: string): string {
+  const separador = /\s+[-–—]\s+/;
+  const sigla = semAcento(contratoNome.split(separador)[0] ?? '');
+  const partes = nome.split(separador).filter((parte) => semAcento(parte) !== sigla);
+  return partes.join(' - ').trim() || nome.trim();
+}
+
+function dadosDaObra(obras: ObraOption[], nome: string): ObraSelecionada {
+  const doNome = obras.filter((o) => o.name === nome);
+  return {
+    unidade: nome ? unidadeDaObra(nome, doNome[0]?.contratoNome ?? obras[0]?.contratoNome ?? '') : '',
+    enderecos: separarEnderecos(doNome),
+    enderecosDoContrato: separarEnderecos(obras),
+  };
+}
+
+/** Local depois de trocar a obra: não apaga o que foi digitado à mão, só endereço de outra obra. */
+export function localAposEscolherObra(localAtual: string, obra: ObraSelecionada): string {
+  if (obra.enderecos.length === 1) return obra.enderecos[0]!;
+  if (obra.enderecos.length > 1) return obra.enderecos.includes(localAtual) ? localAtual : '';
+  return obra.enderecosDoContrato.includes(localAtual) ? '' : localAtual;
+}
+
+function useObrasDoContrato(contratoId: string) {
+  return useQuery({
+    queryKey: ['obras-fd-approval', contratoId],
+    queryFn: async () => {
+      const res = await api.get('/obras', {
+        params: { isActive: 'true', contratoId, limit: 500, page: 1 },
+      });
+      return res.data;
+    },
+    enabled: !!contratoId,
+  });
+}
+
+/** Campo "Local": lista para escolher quando a obra tem mais de um endereço; senão, texto livre. */
+export function ObraLocalField({
+  contratoId,
+  obra,
+  value,
+  onChange,
+  disabled,
+  className,
+  placeholder,
+}: {
+  contratoId: string;
+  obra: string;
+  value: string;
+  onChange: (local: string) => void;
+  disabled?: boolean;
+  className?: string;
+  placeholder?: string;
+}) {
+  const { data } = useObrasDoContrato(contratoId);
+  const enderecos = separarEnderecos(((data?.data || []) as ObraOption[]).filter((o) => o.name === obra));
+
+  if (enderecos.length > 1) {
+    return (
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        aria-label="Local"
+        className={className}
+      >
+        <option value="">Selecione o endereço</option>
+        {value && !enderecos.includes(value) ? <option value={value}>{value}</option> : null}
+        {enderecos.map((endereco) => (
+          <option key={endereco} value={endereco}>
+            {endereco}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  return (
+    <input
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      disabled={disabled}
+      placeholder={placeholder}
+      className={className}
+    />
+  );
+}
 
 /**
  * Obra do contrato (cadastro de obras), com "Criar nova obra neste contrato".
@@ -23,6 +130,7 @@ export function ObraSelectField({
   label = 'Obra',
   required = true,
   hint,
+  onObraSelecionada,
 }: {
   contratoId: string;
   value: string;
@@ -31,21 +139,19 @@ export function ObraSelectField({
   label?: string;
   required?: boolean;
   hint?: React.ReactNode;
+  /** Chamado quando a pessoa escolhe a obra (não ao apenas abrir o formulário). */
+  onObraSelecionada?: (obra: ObraSelecionada) => void;
 }) {
   const queryClient = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
   const [novaObra, setNovaObra] = useState('');
 
-  const { data: obrasData, isLoading } = useQuery({
-    queryKey: ['obras-fd-approval', contratoId],
-    queryFn: async () => {
-      const res = await api.get('/obras', {
-        params: { isActive: 'true', contratoId, limit: 500, page: 1 },
-      });
-      return res.data;
-    },
-    enabled: !!contratoId,
-  });
+  const { data: obrasData, isLoading } = useObrasDoContrato(contratoId);
+
+  const escolher = (nome: string) => {
+    onChange(nome);
+    onObraSelecionada?.(dadosDaObra((obrasData?.data || []) as ObraOption[], nome));
+  };
 
   const options = useMemo(() => {
     const obras = ((obrasData?.data || []) as ObraOption[]).filter((o) => o.id && o.name?.trim());
@@ -67,7 +173,7 @@ export function ObraSelectField({
       setShowCreate(false);
       setNovaObra('');
       await queryClient.invalidateQueries({ queryKey: ['obras-fd-approval', contratoId] });
-      if (nome) onChange(nome);
+      if (nome) escolher(nome);
     },
     onError: (err: unknown) => {
       const data = (err as { response?: { data?: { error?: string; message?: string } } })?.response?.data;
@@ -94,7 +200,7 @@ export function ObraSelectField({
       </label>
       <StringSingleSelectDropdown
         value={value}
-        onChange={onChange}
+        onChange={escolher}
         options={options}
         disabled={disabled || !contratoId || isLoading}
         placeholder={placeholder}

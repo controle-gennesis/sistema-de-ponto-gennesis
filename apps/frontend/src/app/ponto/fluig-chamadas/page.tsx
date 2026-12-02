@@ -30,12 +30,20 @@ const ROTULO_TIPO: Record<string, string> = {
   outro: 'Outros',
 };
 
+/** "Hoje" é o dia do calendário (00:00 até agora); "Últimas 24 h" volta 24 horas a partir de agora. */
 const PERIODOS = [
-  { dias: 1, rotulo: 'Hoje' },
-  { dias: 7, rotulo: '7 dias' },
-  { dias: 30, rotulo: '30 dias' },
-  { dias: 90, rotulo: '90 dias' },
+  { id: 'hoje', rotulo: 'Hoje' },
+  { id: '24h', rotulo: 'Últimas 24 h' },
+  { id: '7', rotulo: '7 dias' },
+  { id: '30', rotulo: '30 dias' },
+  { id: '90', rotulo: '90 dias' },
 ];
+
+function paramsDoPeriodo(id: string): { days?: number; hoje?: number } {
+  if (id === 'hoje') return { hoje: 1 };
+  if (id === '24h') return { days: 1 };
+  return { days: Number(id) };
+}
 
 type Resumo = {
   dias: number;
@@ -95,7 +103,7 @@ function TabelaContagem({ titulo, linhas }: { titulo: string; linhas: Array<{ ro
 
 export default function FluigChamadasPage() {
   const router = useRouter();
-  const [dias, setDias] = useState(30);
+  const [periodo, setPeriodo] = useState('30');
 
   const handleLogout = () => {
     localStorage.removeItem('token');
@@ -113,9 +121,9 @@ export default function FluigChamadasPage() {
   const user = userData?.data || { name: 'Usuário', role: 'EMPLOYEE' };
 
   const resumoQuery = useQuery({
-    queryKey: ['fluig-request-logs', 'summary', dias],
+    queryKey: ['fluig-request-logs', 'summary', periodo],
     queryFn: async () => {
-      const res = await api.get('/fluig/request-logs/summary', { params: { days: dias } });
+      const res = await api.get('/fluig/request-logs/summary', { params: paramsDoPeriodo(periodo) });
       return res.data?.data as Resumo;
     },
     retry: false,
@@ -173,11 +181,11 @@ export default function FluigChamadasPage() {
             <div className="flex flex-wrap items-center justify-center gap-2">
               {PERIODOS.map((p) => (
                 <button
-                  key={p.dias}
+                  key={p.id}
                   type="button"
-                  onClick={() => setDias(p.dias)}
+                  onClick={() => setPeriodo(p.id)}
                   className={`rounded-lg border px-4 py-2 text-sm font-semibold transition-colors ${
-                    dias === p.dias
+                    periodo === p.id
                       ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300'
                       : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
                   }`}

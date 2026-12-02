@@ -76,7 +76,7 @@ import {
 } from './licitacaoStore';
 
 const UPLOAD_SUBDIR = 'licitacoes';
-const MAX_FILE_SIZE = 15 * 1024 * 1024;
+const MAX_FILE_SIZE = 50 * 1024 * 1024;
 
 const ANALISE_COMPLETA_SYSTEM = `Você é um assistente especializado em licitações públicas brasileiras.
 Analise os trechos dos documentos fornecidos UMA ÚNICA VEZ e produza um JSON válido (sem markdown envolvendo o JSON).
@@ -185,7 +185,39 @@ export type LicitacaoAnalisePreliminar = {
   descontoMaximo?: string;
 };
 
+/** PDF da análise feita na Claude e anexado pela equipe. */
+export type LicitacaoAnaliseClaude = {
+  nome?: string | null;
+  url?: string | null;
+  enviadoEm?: string | null;
+  enviadoPorNome?: string | null;
+  /** Texto livre escrito pela equipe. */
+  recomendacao?: string | null;
+  rejeicaoMotivo?: string | null;
+  /** Conversa/projeto na Claude onde a análise foi feita. */
+  linkClaude?: string | null;
+  /** Análise em texto livre. */
+  analise?: string | null;
+};
+
+function parseAnaliseClaude(raw: unknown): LicitacaoAnaliseClaude | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+  return {
+    nome: text(o.nome),
+    url: text(o.url),
+    enviadoEm: text(o.enviadoEm),
+    enviadoPorNome: text(o.enviadoPorNome),
+    recomendacao: text(o.recomendacao),
+    rejeicaoMotivo: text(o.rejeicaoMotivo),
+    linkClaude: text(o.linkClaude),
+    analise: text(o.analise),
+  };
+}
+
 export type LicitacaoAnalisePersistida = {
+  analiseClaude?: LicitacaoAnaliseClaude | null;
   ultimaExtracao?: (LicitacaoExtracao & { extraidoEm?: string; respostaBruta?: string }) | null;
   historicoExtracoes: Array<LicitacaoExtracao & { extraidoEm: string; respostaBruta?: string }>;
   conversas: LicitacaoConversa[];
@@ -432,6 +464,7 @@ function parseAnaliseJson(raw: unknown): LicitacaoAnalisePersistida {
     linkPastaDrive: typeof o.linkPastaDrive === 'string' ? o.linkPastaDrive : null,
     checklistAnalise: parseChecklistAnalise(o.checklistAnalise),
     analisePreliminar: parseAnalisePreliminar(o.analisePreliminar),
+    analiseClaude: parseAnaliseClaude(o.analiseClaude),
     naoSeHabilita: o.naoSeHabilita === true,
     naoSeHabilitaItens: parseNaoSeHabilitaItens(o.naoSeHabilitaItens),
     analiseManualFinalizada: o.analiseManualFinalizada === true,
@@ -521,6 +554,7 @@ function mergeAnaliseJson(
 ): LicitacaoAnalisePersistida {
   const base = parseAnaliseJson(current);
   return {
+    analiseClaude: patch.analiseClaude !== undefined ? patch.analiseClaude : base.analiseClaude,
     ultimaExtracao: patch.ultimaExtracao !== undefined ? patch.ultimaExtracao : base.ultimaExtracao,
     historicoExtracoes: patch.historicoExtracoes ?? base.historicoExtracoes,
     conversas: patch.conversas ?? base.conversas,
@@ -1194,6 +1228,17 @@ export class LicitacaoService {
     if (!current) throw new Error('Licitação não encontrada');
 
     const atual = resolveAnaliseEtapa(current.analiseEtapa);
+    if (atual === 'claude' && etapa !== 'claude') {
+      if (etapa !== 'revisao_tecnica') {
+        throw new Error('Depois da Análise Claude o processo passa pela Revisão Técnica.');
+      }
+      const analise = parseAnaliseJson(current.analiseJson).analiseClaude;
+      if (!analise?.url || !analise.linkClaude || !analise.recomendacao?.trim()) {
+        throw new Error(
+          'Preencha o link da Claude, a recomendação e anexe o PDF antes de passar para a Revisão Técnica.'
+        );
+      }
+    }
     if (!current.arquivada && atual === etapa) {
       return serializeLicitacao(current);
     }
@@ -1216,6 +1261,79 @@ export class LicitacaoService {
     return serializeLicitacao(row);
   }
 
+  /** Anexa (ou troca) o PDF da análise da Claude. */
+  async salvarPdfAnaliseClaude(
+    id: string,
+    file: { buffer: Buffer; originalname: string; mimetype: string },
+    enviadoPorNome: string | null
+  ) {
+    const current = await licitacaoStoreGetById(id);
+    if (!current) throw new Error('Licitação não encontrada');
+    if (!file.buffer?.length) throw new Error('O arquivo está vazio. Escolha o PDF novamente.');
+    if (file.buffer.subarray(0, 5).toString() !== '%PDF-') throw new Error('Envie o arquivo em PDF.');
+
+    const saved = await savePersistentUpload({
+      folder: UPLOAD_SUBDIR,
+      buffer: file.buffer,
+      originalName: file.originalname,
+      mimeType: 'application/pdf',
+    });
+    const anterior = parseAnaliseJson(current.analiseJson).analiseClaude;
+    const row = await licitacaoStoreUpdate(id, {
+      analiseJson: mergeAnaliseJson(current.analiseJson, {
+        analiseClaude: {
+          ...anterior,
+          nome: saved.originalName || 'analise-claude.pdf',
+          url: saved.url,
+          enviadoEm: new Date().toISOString(),
+          enviadoPorNome,
+          rejeicaoMotivo: null,
+        },
+      }),
+    });
+    return serializeLicitacao(row);
+  }
+
+  /** Grava os campos da Análise Claude (só o que for informado). */
+  async salvarDadosAnaliseClaude(
+    id: string,
+    dados: {
+      recomendacao?: string | null;
+      linkClaude?: string | null;
+      analise?: string | null;
+      /** Mesmo campo "Pasta no Drive" usado nas fases seguintes. */
+      linkPastaDrive?: string | null;
+    }
+  ) {
+    const current = await licitacaoStoreGetById(id);
+    if (!current) throw new Error('Licitação não encontrada');
+    const anterior = parseAnaliseJson(current.analiseJson).analiseClaude;
+    const { linkPastaDrive, ...camposClaude } = dados;
+    const row = await licitacaoStoreUpdate(id, {
+      analiseJson: mergeAnaliseJson(current.analiseJson, {
+        analiseClaude: { ...anterior, ...camposClaude },
+        ...(linkPastaDrive !== undefined ? { linkPastaDrive } : {}),
+      }),
+    });
+    return serializeLicitacao(row);
+  }
+
+  /** Arquivada direto da Análise Claude, com o status escolhido: o processo não segue adiante. */
+  async arquivarNaAnaliseClaude(id: string, status: LicitacaoArquivadaMotivo, motivo: string) {
+    const current = await licitacaoStoreGetById(id);
+    if (!current) throw new Error('Licitação não encontrada');
+    const anterior = parseAnaliseJson(current.analiseJson).analiseClaude;
+    if (!anterior?.url || !anterior.linkClaude) {
+      throw new Error('Anexe o PDF e informe o link da análise da Claude antes de arquivar.');
+    }
+    await licitacaoStoreUpdate(id, {
+      analiseJson: mergeAnaliseJson(current.analiseJson, {
+        analiseClaude: { ...anterior, rejeicaoMotivo: motivo.trim().slice(0, 2000) || null },
+      }),
+    });
+    return this.enviarParaArquivo(id, status);
+  }
+
   async delete(id: string) {
     const current = await licitacaoStoreGetById(id);
     if (!current) throw new Error('Licitação não encontrada');
@@ -1236,10 +1354,13 @@ export class LicitacaoService {
 
   async addDocument(
     licitacaoId: string,
-    file: { buffer: Buffer; originalname: string; mimetype: string; size: number }
+    file: { buffer: Buffer; originalname: string; mimetype: string; size: number },
+    autor?: { categoria?: string | null; userId?: string | null; userName?: string | null }
   ) {
     if (!file.buffer?.length) throw new Error('Selecione um arquivo');
-    if (file.size > MAX_FILE_SIZE) throw new Error('Arquivo muito grande. Máximo: 15 MB');
+    if (file.size > MAX_FILE_SIZE) {
+      throw new Error('Arquivo muito grande. Máximo: 50 MB (para arquivos maiores, use o link da pasta do Drive)');
+    }
 
     const saved = await savePersistentUpload({
       folder: UPLOAD_SUBDIR,
@@ -1255,13 +1376,16 @@ export class LicitacaoService {
       storagePath,
       mimeType: file.mimetype || 'application/octet-stream',
       size: file.size,
+      categoria: autor?.categoria?.trim() || null,
+      userId: autor?.userId ?? null,
+      userName: autor?.userName ?? null,
     });
 
     const licitacao = await licitacaoStoreGetById(licitacaoId);
     const analiseAtual = parseAnaliseJson(licitacao?.analiseJson);
 
     await licitacaoStoreUpdate(licitacaoId, {
-      status: 'DOCUMENTOS_ANEXADOS',
+      ...(!licitacao?.status || licitacao.status === 'RASCUNHO' ? { status: 'DOCUMENTOS_ANEXADOS' } : {}),
       analiseJson: mergeAnaliseJson(analiseAtual, analiseCacheInvalidada()),
     });
 
@@ -1271,9 +1395,16 @@ export class LicitacaoService {
     };
   }
 
-  async removeDocument(licitacaoId: string, documentoId: string) {
+  async removeDocument(
+    licitacaoId: string,
+    documentoId: string,
+    quem?: { userId: string; isAdmin: boolean },
+  ) {
     const doc = await licitacaoStoreFindDocumento(licitacaoId, documentoId);
     if (!doc) throw new Error('Documento não encontrado');
+    if (quem && !quem.isAdmin && doc.userId !== quem.userId) {
+      throw new Error('Só quem anexou o documento ou um administrador pode excluí-lo');
+    }
 
     await licitacaoStoreDeleteDocumento(documentoId);
     try {

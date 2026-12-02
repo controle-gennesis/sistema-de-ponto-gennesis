@@ -1,3 +1,4 @@
+import { formDataFile } from '../utils/formDataFile';
 import api from './api';
 import { readApiData } from './http';
 
@@ -37,6 +38,9 @@ export type KanbanCard = {
   workHours?: number | null;
   coverColor?: string | null;
   coverSize?: 'NORMAL' | 'FULL';
+  /** Foto de capa (substitui a cor): imagem grande e miniatura usada no quadro. */
+  coverImageUrl?: string | null;
+  coverThumbUrl?: string | null;
   createdAt: string;
   completedAt?: string | null;
   checklistItems?: KanbanChecklistItem[];
@@ -90,6 +94,8 @@ export type KanbanBoardSummary = {
   isOwner: boolean;
   canManageShares?: boolean;
   sharedWithMe: boolean;
+  createdByName?: string | null;
+  createdAt?: string;
 };
 
 export type KanbanChecklistItem = {
@@ -235,6 +241,23 @@ export async function updateKanbanCard(
   return readApiData<KanbanCard>(res);
 }
 
+export async function uploadKanbanCardCover(
+  cardId: string,
+  imageUri: string,
+  thumbUri: string,
+): Promise<KanbanCard> {
+  const form = new FormData();
+  form.append('image', formDataFile({ uri: imageUri, name: 'capa.jpg', type: 'image/jpeg' }));
+  form.append('thumb', formDataFile({ uri: thumbUri, name: 'capa-mini.jpg', type: 'image/jpeg' }));
+  const res = await api.post(`/api/kanban/cards/${cardId}/cover`, form);
+  return readApiData<KanbanCard>(res);
+}
+
+export async function removeKanbanCardCover(cardId: string): Promise<KanbanCard> {
+  const res = await api.delete(`/api/kanban/cards/${cardId}/cover`);
+  return readApiData<KanbanCard>(res);
+}
+
 export async function moveKanbanCard(
   id: string,
   payload: { columnId: string; position: number },
@@ -306,11 +329,7 @@ export async function uploadKanbanAttachments(
 ): Promise<KanbanCardDetail> {
   const form = new FormData();
   for (const file of files) {
-    form.append('attachments', {
-      uri: file.uri,
-      name: file.name,
-      type: file.type,
-    } as any);
+    form.append('attachments', formDataFile(file));
   }
   const res = await api.post(`/api/kanban/cards/${cardId}/attachments`, form);
   return readApiData<KanbanCardDetail>(res);
@@ -346,12 +365,27 @@ export type KanbanBoardShare = {
   id: string;
   userId: string;
   permission: 'READ' | 'WRITE';
+  /** Gerente do quadro: pode convidar e remover pessoas. */
+  canManage?: boolean;
   user: { id: string; name: string; email: string; profilePhotoUrl: string | null };
 };
 
-export async function fetchKanbanBoardShares(boardId: string): Promise<KanbanBoardShare[]> {
+export type KanbanBoardShareList = {
+  shares: KanbanBoardShare[];
+  owner: KanbanBoardShare['user'] | null;
+  /** Dono ou administrador: escolhe os gerentes. */
+  canGrantManager: boolean;
+};
+
+export async function fetchKanbanBoardShares(boardId: string): Promise<KanbanBoardShareList> {
   const res = await api.get(`/api/kanban/boards/${boardId}/shares`);
-  return (await readApiData<KanbanBoardShare[]>(res)) || [];
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.message || 'Falha ao carregar o compartilhamento');
+  return {
+    shares: json.data ?? [],
+    owner: json.owner ?? null,
+    canGrantManager: json.canGrantManager === true,
+  };
 }
 
 export async function addKanbanBoardShare(
@@ -366,9 +400,9 @@ export async function addKanbanBoardShare(
 export async function updateKanbanBoardShare(
   boardId: string,
   userId: string,
-  permission: 'READ' | 'WRITE',
+  changes: { permission?: 'READ' | 'WRITE'; canManage?: boolean },
 ): Promise<KanbanBoardShare> {
-  const res = await api.patch(`/api/kanban/boards/${boardId}/shares/${userId}`, { permission });
+  const res = await api.patch(`/api/kanban/boards/${boardId}/shares/${userId}`, changes);
   return readApiData<KanbanBoardShare>(res);
 }
 

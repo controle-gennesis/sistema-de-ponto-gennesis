@@ -44,6 +44,7 @@ import {
   notifyRequesterApprovedWhatsApp,
   notifyRequesterCancelledWhatsApp,
 } from '../lib/approvalWhatsAppNotify';
+import { notifyManagersNewDpRequest } from '../lib/dpRequestMessages';
 
 const DP_REQUEST_TYPES = [
   'ADMISSAO',
@@ -929,6 +930,11 @@ export class DpRequestController {
         );
       }
 
+      // Pedido administrativo já nasce na fila de quem gerencia: avisa essa equipe.
+      if (initialStatus === 'PENDING_DP') {
+        notifyManagersNewDpRequest(created as never, actorUserId);
+      }
+
       return res.status(201).json({ success: true, data: created });
     } catch (e: unknown) {
       if (e instanceof z.ZodError) {
@@ -1079,7 +1085,7 @@ export class DpRequestController {
 
       const visibility = await getDpManagerApprovalVisibilityWhere(req.user.id, req.user.isAdmin);
       if (visibility === null) {
-        return res.json({ success: true, data: [] });
+        return res.json({ success: true, data: [], count: 0 });
       }
 
       const rawPhase = String(req.query.phase ?? 'PENDING').toUpperCase();
@@ -1105,10 +1111,17 @@ export class DpRequestController {
                   ],
                 };
 
+      const phaseWhere: Prisma.DpRequestWhereInput = {
+        AND: [phaseFilter, visibility as Prisma.DpRequestWhereInput, admTstManagerApprovalExclusionWhere()],
+      };
+      // Só a contagem (cartões da tela): não baixa nem monta as linhas.
+      if (String(req.query.countOnly ?? '') === '1') {
+        const count = await prisma.dpRequest.count({ where: phaseWhere });
+        return res.json({ success: true, count });
+      }
+
       const requests = await prisma.dpRequest.findMany({
-        where: {
-          AND: [phaseFilter, visibility as Prisma.DpRequestWhereInput, admTstManagerApprovalExclusionWhere()],
-        },
+        where: phaseWhere,
         include: {
           employee: {
             select: {
@@ -1212,6 +1225,9 @@ export class DpRequestController {
           true
         );
       }
+
+      // Aprovada pelo gestor: a solicitação entra na fila de quem gerencia.
+      notifyManagersNewDpRequest(updated as never, req.user.id);
 
       return res.json({ success: true, data: updated });
     } catch (e: unknown) {

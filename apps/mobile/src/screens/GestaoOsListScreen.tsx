@@ -1,4 +1,5 @@
 import CreateListButton from '../components/CreateListButton';
+import { useAbrirItemDaNotificacao } from '../notifications/openEntityEvents';
 import { GlassBlur } from '../components/GlassBg';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -213,6 +214,8 @@ export default function GestaoOsListScreen() {
     },
     [canExecuteItem, navigation]
   );
+  // Toque numa notificação de chamado: abre o chamado.
+  useAbrirItemDaNotificacao('workorder', rows, openWorkOrder);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -666,7 +669,7 @@ const getStyles = (colors: any, isDark: boolean) =>
     },
     pageSubtitle: {
       color: colors.textSecondary,
-      fontSize: 13,
+      fontSize: 14,
       fontWeight: '500',
       marginBottom: 18,
     },

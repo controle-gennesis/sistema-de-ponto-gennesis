@@ -1252,6 +1252,10 @@ async function ensureLicitacoesTables(prisma: PrismaClient): Promise<void> {
     );
   `);
 
+  await prisma.$executeRawUnsafe(`ALTER TABLE "licitacao_documentos" ADD COLUMN IF NOT EXISTS "categoria" TEXT;`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE "licitacao_documentos" ADD COLUMN IF NOT EXISTS "userId" TEXT;`);
+  await prisma.$executeRawUnsafe(`ALTER TABLE "licitacao_documentos" ADD COLUMN IF NOT EXISTS "userName" TEXT;`);
+
   await prisma.$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS "licitacoes_createdBy_idx" ON "licitacoes"("createdBy");
   `);
@@ -3202,6 +3206,9 @@ async function ensureUserContractPleitosFaturamentoColumns(prisma: PrismaClient)
   );
   await prisma.$executeRawUnsafe(
     `ALTER TABLE "user_contract_permissions" ADD COLUMN IF NOT EXISTS "accessObras" BOOLEAN NOT NULL DEFAULT false;`
+  );
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "user_contract_permissions" ADD COLUMN IF NOT EXISTS "accessEmpreiteiros" BOOLEAN NOT NULL DEFAULT false;`
   );
   await prisma.$executeRawUnsafe(
     `ALTER TABLE "user_contract_permissions" ADD COLUMN IF NOT EXISTS "accessComprador" BOOLEAN NOT NULL DEFAULT false;`
