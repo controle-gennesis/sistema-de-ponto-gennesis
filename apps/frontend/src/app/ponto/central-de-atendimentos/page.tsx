@@ -27,7 +27,6 @@ import {
   Undo2,
   CheckCheck,
   Send,
-  SendHorizontal,
   Lock,
   Hand,
   Plus,
@@ -1659,7 +1658,7 @@ function ConversasWhatsAppPageContent() {
                   title="Enviar"
                   aria-label="Enviar"
                 >
-                  {isSending ? <Loader2 className="h-6 w-6 animate-spin" /> : <SendHorizontal className="h-6 w-6" />}
+                  {isSending ? <Loader2 className="h-6 w-6 animate-spin" /> : <Send className="h-6 w-6" />}
                 </button>
               </div>
             </div>
@@ -2160,7 +2159,7 @@ function ConversasWhatsAppPageContent() {
                           title="Enviar áudio"
                           aria-label="Enviar áudio"
                         >
-                          {isSending ? <Loader2 className="h-5 w-5 animate-spin" /> : <SendHorizontal className="h-5 w-5" />}
+                          {isSending ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
                         </button>
                       </div>
                     )}
@@ -2285,7 +2284,7 @@ function ConversasWhatsAppPageContent() {
                             {isSending ? (
                               <Loader2 className="absolute h-5 w-5 animate-spin" />
                             ) : (
-                              <SendHorizontal
+                              <Send
                                 className={`absolute h-5 w-5 transition-all duration-200 ease-out ${
                                   temTexto ? 'rotate-0 scale-100 opacity-100' : '-rotate-90 scale-50 opacity-0'
                                 }`}
