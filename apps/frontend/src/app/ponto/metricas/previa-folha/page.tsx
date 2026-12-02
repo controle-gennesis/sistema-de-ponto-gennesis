@@ -112,7 +112,7 @@ function dataIso(v: unknown): string | null {
 }
 
 /** Filtros da tela: coluna da FOLPAG correspondente (pelo nome) e rótulo. */
-type FiltroKey = 'ano' | 'mes' | 'polo' | 'cc' | 'filial' | 'nome';
+type FiltroKey = 'ano' | 'mes' | 'polo' | 'cc' | 'filial' | 'nome' | 'evento';
 const FILTROS: {
   key: FiltroKey;
   label: string;
@@ -127,6 +127,7 @@ const FILTROS: {
   { key: 'cc', label: 'Centro de custo', nomes: /^(centro_?de_?custo|centrocusto|ccusto|cc)$/i, todos: 'Todos os centros de custo' },
   { key: 'filial', label: 'Filial', nomes: /^filial$/i, todos: 'Todas as filiais' },
   { key: 'nome', label: 'Nome', nomes: /^(nome|funcionario|nome_?funcionario)$/i, todos: 'Todos os funcionários' },
+  { key: 'evento', label: 'Evento', nomes: /^evento$/i, todos: 'Todos os eventos' },
 ];
 /** Colunas que começam escondidas (o usuário pode mostrar no menu "Colunas"). */
 const COLUNAS_OCULTAS_PADRAO = new Set([
@@ -145,7 +146,7 @@ const COLUNAS_OCULTAS_PADRAO = new Set([
 const normalizarChave = (k: string) => k.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const STORAGE_COLUNAS = 'previa-folha:colunas-ocultas';
 
-const FILTROS_VAZIOS: Record<FiltroKey, string[]> = { ano: [], mes: [], polo: [], cc: [], filial: [], nome: [] };
+const FILTROS_VAZIOS: Record<FiltroKey, string[]> = { ano: [], mes: [], polo: [], cc: [], filial: [], nome: [], evento: [] };
 /** Polos marcados por padrão (o usuário pode trocar no filtro Polo). */
 const POLOS_PADRAO = ['DF', 'GO'];
 const valorDoFiltro = (fk: FiltroKey, v: unknown) => {
@@ -848,7 +849,7 @@ export default function PreviaFolhaPage() {
                     ) : null}
                   </div>
                   <div
-                    className={`grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 ${aba === 'resumo' ? 'lg:grid-cols-1' : 'lg:grid-cols-3 xl:grid-cols-6'}`}
+                    className={`grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 ${aba === 'resumo' ? 'lg:grid-cols-1' : 'lg:grid-cols-4 xl:grid-cols-7'}`}
                   >
                     {FILTROS.filter((f) => colunaDoFiltro.has(f.key)).map((f) => (
                       <div key={f.key} className="min-w-0">

@@ -446,6 +446,103 @@ function normalizeReuniaoData(raw: unknown): ReuniaoData {
   };
 }
 
+/** Linha da planilha de Relatórios mensais (Métricas): uma pergunta de um relatório. */
+export interface MensalRespostaRow {
+  contractId: string;
+  contractName: string;
+  contractNumber: string;
+  costCenterCode: string;
+  entryId: string;
+  monthKey: string;
+  mes: string;
+  formularioName: string;
+  responsavel: string;
+  dataPreenchimento: string;
+  status: ReuniaoFillStatus;
+  finalizadoEm: string;
+  atualizadoEm: string;
+  ordem: number;
+  etapa: string;
+  secao: string;
+  pergunta: string;
+  tipo: string;
+  resposta: string;
+  complemento: string;
+}
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+function parseJsonSeTexto(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  const s = v.trim();
+  if (!(s.startsWith('[') || s.startsWith('{'))) return v;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return v;
+  }
+}
+
+/** Resposta em texto legível para a planilha. */
+function formatarResposta(question: ReuniaoQuestion, value: unknown): string {
+  if (value === null || value === undefined || value === '') return '';
+  const tipo = question.type;
+  if (tipo === 'signature') return typeof value === 'string' && value.trim().length > 40 ? 'Assinado' : '';
+  if (tipo === 'checkbox') return value === 'true' || value === 'SIM' || value === 1 ? 'Sim' : '';
+  if (tipo === 'attachment' || tipo === 'image') {
+    const v = parseJsonSeTexto(value);
+    const lista = Array.isArray(v) ? v : [v];
+    const nomes = lista
+      .map((a) => {
+        if (a && typeof a === 'object') {
+          const o = a as Record<string, unknown>;
+          return String(o.originalName || o.name || o.fileName || 'Arquivo');
+        }
+        const s = String(a ?? '').trim();
+        return s ? (s.split('/').pop() || 'Arquivo') : '';
+      })
+      .filter(Boolean);
+    return nomes.join(', ');
+  }
+  if (tipo === 'table') {
+    const v = parseJsonSeTexto(value);
+    const rows = (Array.isArray(v) ? v : (v as { rows?: unknown })?.rows) as
+      | Array<{ cells?: Record<string, unknown> }>
+      | undefined;
+    if (!Array.isArray(rows)) return '';
+    const cols = ((question as { tableColumns?: Array<{ id: string; title?: string }> }).tableColumns || []).map(
+      (c) => ({ id: c.id, title: (c.title || '').trim() || 'Coluna' }),
+    );
+    return rows
+      .map((row) => {
+        const cells = row?.cells || {};
+        const pares = cols.length
+          ? cols.map((c) => [c.title, cells[c.id]] as const)
+          : Object.entries(cells);
+        return pares
+          .filter(([, cel]) => cel !== null && cel !== undefined && String(cel).trim() !== '')
+          .map(([t, cel]) => `${t}: ${String(cel).trim()}`)
+          .join('; ');
+      })
+      .filter(Boolean)
+      .join(' | ');
+  }
+  if (Array.isArray(value)) return value.map((x) => String(x)).join(', ');
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value).trim();
+}
+
 export class ReuniaoService {
   private s3: S3Client | null;
   private bucketName: string;
@@ -999,6 +1096,77 @@ export class ReuniaoService {
       updatedAt: overview.updatedAt,
       totalRegistros: idx.reunioes.length,
     };
+  }
+
+  /**
+   * Métricas → Relatórios mensais: uma linha por pergunta de cada relatório mensal
+   * (todas as perguntas do formulário usado, respondidas ou não). Somente leitura.
+   */
+  async listMensalRespostas(
+    contracts: Array<{ id: string; name: string; number: string; costCenter?: { code: string } | null }>,
+  ): Promise<MensalRespostaRow[]> {
+    const porContrato = await mapLimit(contracts, 8, async (contract) => {
+      const idx = await this.getIndex(contract.id, 'mensal');
+      const linhas: MensalRespostaRow[] = [];
+      for (const entry of idx.reunioes) {
+        const data = await this.getReuniao(contract.id, 'mensal', entry.id).catch(() => null);
+        if (!data) continue;
+        const status = await this.resolveFillStatus(contract.id, 'mensal', entry);
+        const base = {
+          contractId: contract.id,
+          contractName: contract.name,
+          contractNumber: contract.number,
+          costCenterCode: contract.costCenter?.code || '',
+          entryId: entry.id,
+          monthKey: entry.monthKey || '',
+          mes: entry.monthKey ? formatMonthLabel(entry.monthKey) : entry.nome || '',
+          formularioName: data.formTemplate?.name || entry.formularioName || '',
+          responsavel: data.identificacao?.responsavelPreenchimento || entry.responsavelPreenchimento || '',
+          dataPreenchimento: data.identificacao?.data || entry.data || '',
+          status,
+          finalizadoEm: entry.submittedAt || '',
+          atualizadoEm: entry.updatedAt || '',
+        };
+        const perguntas = this.perguntasDoRelatorio(data);
+        perguntas.forEach((p, ordem) => {
+          const ans = data.answers?.[p.question.id];
+          linhas.push({
+            ...base,
+            ordem: ordem + 1,
+            etapa: p.etapa,
+            secao: p.secao,
+            pergunta: p.question.title || '',
+            tipo: p.question.type || 'text',
+            resposta: formatarResposta(p.question, ans?.value),
+            complemento: String(ans?.followUp ?? '').trim(),
+          });
+        });
+      }
+      return linhas;
+    });
+    return porContrato.flat();
+  }
+
+  private perguntasDoRelatorio(
+    data: ReuniaoData,
+  ): Array<{ etapa: string; secao: string; question: ReuniaoQuestion }> {
+    const out: Array<{ etapa: string; secao: string; question: ReuniaoQuestion }> = [];
+    const doSecoes = (etapa: string, sections: ReuniaoSection[] | undefined) => {
+      for (const s of sections || []) {
+        for (const question of s.questions || []) out.push({ etapa, secao: s.title || '', question });
+      }
+    };
+    const steps = data.formTemplate?.steps || [];
+    // Mesma regra de collectTemplateQuestions: etapas primeiro, senão seções.
+    if (steps.some((st) => (st.sections || []).some((s) => s.questions?.length))) {
+      for (const st of steps) doSecoes(st.title || '', st.sections);
+    } else if (data.formTemplate) {
+      doSecoes('', data.formTemplate.sections);
+    } else {
+      // Relatórios antigos sem snapshot do formulário: usa o template padrão.
+      doSecoes('', buildDefaultTemplate().sections);
+    }
+    return out;
   }
 
   async createReuniao(
