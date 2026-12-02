@@ -441,9 +441,9 @@ export function TopNavbar({
               href="/ponto/central-de-atendimentos"
               aria-label={`Central de Atendimentos${centralPendingCount > 0 ? `, ${centralPendingCount} pendentes` : ''}`}
               title="Central de Atendimentos"
-              className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+              className="notif-bell-btn central-headset-btn relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
             >
-              <Headphones className="h-5 w-5" />
+              <Headphones className="central-headset-btn__icon h-5 w-5" />
               <NotificationCountBadge count={centralPendingCount} rail />
             </Link>
           ) : null}

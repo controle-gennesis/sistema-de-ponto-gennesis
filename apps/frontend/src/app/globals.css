@@ -1374,6 +1374,32 @@ body::-webkit-scrollbar:vertical {
   animation: notif-bell-ring 0.7s ease-in-out;
 }
 
+.central-headset-btn:hover .central-headset-btn__icon {
+  animation: central-headset-wiggle 0.6s ease-in-out;
+}
+
+@keyframes central-headset-wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  25% {
+    transform: rotate(-12deg) translateY(-1px);
+  }
+  50% {
+    transform: rotate(10deg) translateY(-1px);
+  }
+  75% {
+    transform: rotate(-5deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .central-headset-btn:hover .central-headset-btn__icon {
+    animation: none;
+  }
+}
+
 .notif-bell-btn:active {
   transform: scale(0.94);
 }

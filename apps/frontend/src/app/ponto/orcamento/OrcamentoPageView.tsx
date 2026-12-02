@@ -16453,14 +16453,10 @@ export function OrcamentoPageView({
         empolamento: snap.C || snap.aManual || snap.vManual || snap.N ? 1 : 0,
         aManual: snap.aManual,
         vManual: snap.vManual,
-        subtotalManual: snap.subtotalManual,
-        formulas: formulaSubtotalMemoria(snap)
-          ? { subtotalManual: formulaSubtotalMemoria(snap) }
-          : undefined,
       });
     }
-    // Composições recém-vinculadas entram no topo do memorial, antes das linhas que já existiam.
-    const nextDim = { ...atual, linhas: [...novas, ...mantidas] };
+    // Composições recém-vinculadas entram no fim do memorial, depois das linhas que já existiam.
+    const nextDim = { ...atual, linhas: [...mantidas, ...novas] };
     setDimensoesPorItem((prev) => aplicarVinculosMemoria({ ...prev, [itemKey]: nextDim }));
     syncQuantidadeOrcamentoDaMemoria(itemKey, nextDim);
   };

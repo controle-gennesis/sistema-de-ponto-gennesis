@@ -263,8 +263,9 @@ export function snapshotMemoriaIncluida(
   }
   const rotulo = meta.rotulo.trim();
   const descricaoOrigem = meta.descricao.trim();
+  const unidade = tipo === 'm' ? 'M' : tipo === 'm2' ? 'M²' : tipo === 'm3' ? 'M³' : 'UN';
   return {
-    descricao: [rotulo, descricaoOrigem].filter(Boolean).join(' - '),
+    descricao: [rotulo, descricaoOrigem, unidade].filter(Boolean).join(' - '),
     origemComposicaoRotulo: rotulo,
     origemComposicaoDescricao: descricaoOrigem,
     C: tipo === 'm' ? total : 0,
@@ -302,14 +303,13 @@ export function formulaSubtotalMemoria(snap: SnapshotMemoriaIncluida): string | 
 
 function formulasVinculoDesatualizadas(ln: LinhaMedicao, snap: SnapshotMemoriaIncluida): boolean {
   const f = ln.formulas;
-  if (!f) return formulaSubtotalMemoria(snap) != null && !ln.overrideMemoria?.subtotal;
+  if (!f) return false;
   const over = ln.overrideMemoria ?? {};
   if (!over.C && f.C != null) return true;
   if (!over.L && f.L != null) return true;
   if (!over.H && f.H != null) return true;
   if (!over.N && f.N != null) return true;
   if (!over.empolamento && f.empolamento != null) return true;
-  if (!over.subtotal && (f.subtotalManual ?? '') !== (formulaSubtotalMemoria(snap) ?? '')) return true;
   if (!over.a && (f.aManual != null || f.valorManual != null)) return true;
   if (!over.v && f.vManual != null) return true;
   return false;
@@ -330,7 +330,6 @@ function linhaMemoriaIncluidaMudou(ln: LinhaMedicao, snap: SnapshotMemoriaInclui
   if (!numeroMemoriaIgual(prev.empolamento, auto.empolamento)) return true;
   if (!numeroMemoriaIgual(prev.a, auto.a)) return true;
   if (!numeroMemoriaIgual(prev.v, auto.v)) return true;
-  if (!numeroMemoriaIgual(prev.subtotal, auto.subtotal)) return true;
   if (!over.descricao && (ln.descricao ?? '') !== auto.descricao) return true;
   if (!over.C && !numeroMemoriaIgual(ln.C, auto.C)) return true;
   if (!over.L && !numeroMemoriaIgual(ln.L, auto.L)) return true;
@@ -339,7 +338,6 @@ function linhaMemoriaIncluidaMudou(ln: LinhaMedicao, snap: SnapshotMemoriaInclui
   if (!over.empolamento && !numeroMemoriaIgual(ln.empolamento, auto.empolamento)) return true;
   if (!over.a && !numeroMemoriaIgual(ln.aManual, auto.a)) return true;
   if (!over.v && !numeroMemoriaIgual(ln.vManual, auto.v)) return true;
-  if (!over.subtotal && !numeroMemoriaIgual(ln.subtotalManual, auto.subtotal)) return true;
   return formulasVinculoDesatualizadas(ln, snap);
 }
 
@@ -352,11 +350,6 @@ function aplicarSnapshotNaLinha(ln: LinhaMedicao, snap: SnapshotMemoriaIncluida)
   if (!over.H) delete formulas.H;
   if (!over.N) delete formulas.N;
   if (!over.empolamento) delete formulas.empolamento;
-  if (!over.subtotal) {
-    const esperada = formulaSubtotalMemoria(snap);
-    if (esperada) formulas.subtotalManual = esperada;
-    else delete formulas.subtotalManual;
-  }
   if (!over.a) {
     delete formulas.aManual;
     delete formulas.valorManual;
@@ -375,7 +368,8 @@ function aplicarSnapshotNaLinha(ln: LinhaMedicao, snap: SnapshotMemoriaIncluida)
     empolamento: over.empolamento ? ln.empolamento : auto.empolamento,
     aManual: over.a ? ln.aManual : auto.a,
     vManual: over.v ? ln.vManual : auto.v,
-    subtotalManual: over.subtotal ? ln.subtotalManual : auto.subtotal,
+    // O subtotal não vem preenchido: quem inclui a composição preenche.
+    subtotalManual: ln.subtotalManual,
     formulas: Object.keys(formulas).length > 0 ? formulas : undefined,
   };
 }
