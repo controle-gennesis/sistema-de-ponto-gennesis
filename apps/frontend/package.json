@@ -15,6 +15,7 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
     "@hookform/resolvers": "^3.3.2",
     "@sistema-ponto/permission-modules": "file:../../packages/permission-modules",
     "@tanstack/react-query": "^5.14.2",

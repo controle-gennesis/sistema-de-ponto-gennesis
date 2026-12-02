@@ -11,6 +11,7 @@ import {
   ArrowLeft,
   Camera,
   ChevronRight,
+  Headphones,
   Loader2,
   Lock,
   LogOut,
@@ -30,6 +31,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { usePageTitleOverride } from '@/context/PageTitleContext';
 import { CircularPhotoCropModal } from '@/components/conversas/CircularPhotoCropModal';
 import { NotificationsDropdown } from '@/components/layout/NotificationsDropdown';
+import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
 import { NavSearch } from '@/components/layout/NavSearch';
 import { dispatchOpenMobileSidebar, dispatchCloseMobileSidebar, LAYOUT_CHROME } from '@/lib/layoutChrome';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
@@ -146,8 +148,17 @@ export function TopNavbar({
 }: TopNavbarProps) {
   const queryClient = useQueryClient();
   const pathname = usePathname();
-  const { user, userDepartment, userPosition, canAccessCollaborationTools, isLinkedEmpreiteiro, isAdministrator } =
-    usePermissions();
+  const {
+    user,
+    userDepartment,
+    userPosition,
+    canAccessCollaborationTools,
+    isLinkedEmpreiteiro,
+    isAdministrator,
+    isDepartmentProjetos,
+  } = usePermissions();
+  /** Central de Atendimentos: só o setor de Projetos (e administradores). */
+  const canSeeCentralAtendimentos = !isLinkedEmpreiteiro && (isAdministrator || !!isDepartmentProjetos);
   const { isDark, toggleTheme } = useTheme();
   const { breadcrumbEntities } = usePageTitleOverride();
   /** Crumb que está recebendo um item arrastado por cima (Drive). */
@@ -191,6 +202,22 @@ export function TopNavbar({
       if (typeof document === 'undefined') return 30_000;
       return document.hidden ? false : 30_000;
     },
+  });
+
+  const { data: centralPendingCount = 0 } = useQuery({
+    queryKey: ['central-atendimentos-pending-count'],
+    queryFn: async () => {
+      const res = await api.get('/whatsapp/central-pending-count');
+      const n = Number(res.data?.data?.count ?? res.data?.count);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    },
+    enabled: canSeeCentralAtendimentos && !!user?.id,
+    staleTime: 15_000,
+    refetchInterval: () => {
+      if (typeof document === 'undefined') return 30_000;
+      return document.hidden ? false : 30_000;
+    },
+    refetchOnWindowFocus: true,
   });
 
   const uploadProfilePhotoMutation = useMutation({
@@ -408,6 +435,18 @@ export function TopNavbar({
           {/* Espaço para a página colocar um item no topo (ex.: "Tudo salvo" do orçamento); some quando vazio. */}
           <div id="app-topnav-extra" className="flex items-center empty:hidden" />
           {isLinkedEmpreiteiro ? null : <NavSearch inputRef={searchInputRef} />}
+
+          {canSeeCentralAtendimentos ? (
+            <Link
+              href="/ponto/central-de-atendimentos"
+              aria-label={`Central de Atendimentos${centralPendingCount > 0 ? `, ${centralPendingCount} pendentes` : ''}`}
+              title="Central de Atendimentos"
+              className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            >
+              <Headphones className="h-5 w-5" />
+              <NotificationCountBadge count={centralPendingCount} rail />
+            </Link>
+          ) : null}
 
           <NotificationsDropdown chatUnreadCount={chatUnreadCount} />
 

@@ -334,6 +334,21 @@ async function notifyQueueManagers(moduleKey: string, title: string, subjectLine
   }
 }
 
+/** Pessoa pediu atendimento humano no WhatsApp: avisa quem tem acesso à Central de Atendimentos. */
+export async function notifyCentralWaiting(subjectLine: string): Promise<void> {
+  try {
+    const rows = await prisma.employee.findMany({
+      where: { department: { contains: 'projetos', mode: 'insensitive' } },
+      select: { userId: true },
+    });
+    const ids = [...new Set(rows.map((r) => r.userId))];
+    if (ids.length === 0) return;
+    await notifyNewPendingApprovalWhatsApp(ids, subjectLine, { title: 'Atendimento pendente' });
+  } catch (err) {
+    console.error('[ApprovalWhatsAppNotify] Falha ao avisar a Central de Atendimentos:', err);
+  }
+}
+
 /** Ficha de demanda aprovada, esperando o Suprimentos gerenciar (página Fichas de Demanda). */
 export function notifyFdWaitingSupplies(subjectLine: string): Promise<void> {
   return notifyQueueManagers(
@@ -347,7 +362,7 @@ export function notifyFdWaitingSupplies(subjectLine: string): Promise<void> {
 export function notifyToolRentalWaitingSupplies(subjectLine: string): Promise<void> {
   return notifyQueueManagers(
     pathToModuleKey('/ponto/solicitacoes-ferramentas'),
-    'Novo pedido de ferramentas pendente',
+    'Pedido de ferramentas pendente',
     subjectLine
   );
 }

@@ -221,6 +221,7 @@ function MainLayoutShell({ children, userRole, userName, onLogout }: MainLayoutP
     pathname === '/ponto/conversas' ||
     pathname.startsWith('/ponto/conversas/') ||
     pathname === '/ponto/flow' ||
+    pathname === '/ponto/central-de-atendimentos' ||
     pathname.startsWith('/ponto/flow') ||
     isFormularioEditorRoute
   );

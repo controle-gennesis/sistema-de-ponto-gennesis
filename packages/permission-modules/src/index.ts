@@ -101,12 +101,6 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
   { key: pathToModuleKey('/ponto/solicitacoes-contabilidade'), name: 'Solicitações Contábeis', href: '/ponto/solicitacoes-contabilidade', category: 'Departamento Pessoal' },
   { key: pathToModuleKey('/ponto/dp-contabilidade'), name: 'Atendimento Contábil', href: '/ponto/dp-contabilidade', category: 'Contabilidade' },
   {
-    key: pathToModuleKey('/ponto/conversas-whatsapp'),
-    name: 'Central de Atendimentos',
-    href: '/ponto/conversas-whatsapp',
-    category: 'Departamento Pessoal',
-  },
-  {
     key: pathToModuleKey('/ponto/solicitacoes-fluig'),
     name: 'Solicitações - Fluig',
     href: '/ponto/solicitacoes-fluig',

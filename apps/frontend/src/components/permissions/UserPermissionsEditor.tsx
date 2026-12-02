@@ -414,7 +414,6 @@ function inferCategoryFromHref(href: string): string {
       '/ponto/gerenciar-solicitacoes',
       '/ponto/gerenciar-solicitacoes-dp',
       '/ponto/solicitacoes-contabilidade',
-      '/ponto/conversas-whatsapp',
       '/ponto/gerenciar-ferias',
       '/ponto/gerenciar-feriados',
       '/ponto/banco-horas',

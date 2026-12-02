@@ -468,8 +468,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
     isAdministrator || can(pk('/ponto/solicitacoes-ferramentas'));
   const canSeeEntregaLogistica =
     isAdministrator || can(pk('/ponto/entrega-logistica'));
-  const canSeeCentralAtendimentos =
-    isAdministrator || can(pk('/ponto/conversas-whatsapp'));
   const canSeeAtendimentoContabil =
     isAdministrator ||
     can(pk('/ponto/dp-contabilidade'));
@@ -487,19 +485,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
     staleTime: 15_000,
     refetchInterval: () => visibleTabRefetchInterval(30_000),
     refetchOnWindowFocus: true,
-  });
-
-  const { data: centralAtendimentosPendingCount = 0 } = useQuery({
-    queryKey: ['central-atendimentos-pending-count'],
-    queryFn: async () => {
-      const res = await api.get('/whatsapp/central-pending-count');
-      const n = Number(res.data?.data?.count ?? res.data?.count);
-      return Number.isFinite(n) && n > 0 ? n : 0;
-    },
-    enabled: canSeeCentralAtendimentos && !isLoading,
-    refetchInterval: () => visibleTabRefetchInterval(30_000),
-    refetchOnWindowFocus: true,
-    staleTime: 15_000,
   });
 
   const { data: atendimentoContabilPendingCount = 0 } = useQuery({
@@ -702,7 +687,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
     if (href === '/ponto/solicitacoes-reserva-veiculos') return vehicleReservationSuppliesPendingCount;
     if (href === '/ponto/solicitacoes-ferramentas') return toolRentalSuppliesPendingCount;
     if (href === '/ponto/entrega-logistica') return entregaLogisticaPendingCount;
-    if (href === '/ponto/conversas-whatsapp') return centralAtendimentosPendingCount;
     if (href === '/ponto/dp-contabilidade') return atendimentoContabilPendingCount + accountingUnreadMessages;
     if (href === '/ponto/solicitacoes-contabilidade') return paraEncerrarCount + accountingUnreadMessages;
     if (href === '/ponto/contratos') return mensalReportPendingCount;
@@ -1050,14 +1034,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
               isAdministrator ||
               isDepartmentPessoal ||
               can(pk('/ponto/solicitacoes-contabilidade')),
-          },
-          {
-            name: 'Central de Atendimentos',
-            section: 'Atendimento',
-            href: '/ponto/conversas-whatsapp',
-            icon: MessageSquare,
-            description: 'Conversas do chatbot WhatsApp para o pessoal ver',
-            permission: isAdministrator || can(pk('/ponto/conversas-whatsapp'))
           },
           {
             name: 'Solicitações - Fluig',

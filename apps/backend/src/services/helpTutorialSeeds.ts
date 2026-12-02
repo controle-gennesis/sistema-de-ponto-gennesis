@@ -347,7 +347,7 @@ export const HELP_TUTORIAL_SEEDS: HelpTutorialCreateInput[] = [
       'Como localizar conversas aguardando atendente, responder e encerrar o atendimento humano.',
     setor: 'Departamento Pessoal',
     keywords: ['whatsapp', 'atendente', 'central de atendimentos', 'conversa'],
-    href: '/ponto/conversas-whatsapp',
+    href: '/ponto/central-de-atendimentos',
     steps: [
       {
         title: 'Abra a Central de Atendimentos',

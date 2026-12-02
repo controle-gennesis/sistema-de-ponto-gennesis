@@ -1,12 +1,10 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth';
-import { requireAnyModuleAccess } from '../middleware/permissionAuth';
-import { pathToModuleKey } from '@sistema-ponto/permission-modules';
+import { requireCentralAtendimentos } from '../middleware/permissionAuth';
 import { supportTicketController } from '../controllers/SupportTicketController';
 
 const router = Router();
-const CENTRAL_ATENDIMENTOS_KEY = pathToModuleKey('/ponto/conversas-whatsapp');
-const requireCentral = requireAnyModuleAccess([CENTRAL_ATENDIMENTOS_KEY]);
+const requireCentral = requireCentralAtendimentos;
 
 router.use(authenticate);
 

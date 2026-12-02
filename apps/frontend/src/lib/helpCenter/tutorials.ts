@@ -87,7 +87,7 @@ export const HELP_TUTORIALS: readonly HelpTutorial[] = [
       'atestado',
       'humano',
     ],
-    href: '/ponto/conversas-whatsapp',
+    href: '/ponto/central-de-atendimentos',
     steps: [
       {
         title: 'Abra a Central de Atendimentos',

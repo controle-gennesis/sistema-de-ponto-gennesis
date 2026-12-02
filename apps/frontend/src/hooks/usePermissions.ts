@@ -892,7 +892,8 @@ export function useRoutePermission(route: string) {
     /** Parâmetros globais do ponto (cerca virtual) — apenas administradores. */
     '/ponto/configuracoes-ponto': isAdministrator,
     '/ponto/permissoes': true,
-    '/ponto/conversas-whatsapp': isAdministrator || can(pk('/ponto/conversas-whatsapp')),
+    '/ponto/conversas-whatsapp': isAdministrator || !!isDepartmentProjetos,
+    '/ponto/central-de-atendimentos': isAdministrator || !!isDepartmentProjetos,
     '/ponto/financeiro': isAdministrator || can(pk('/ponto/financeiro')),
     '/ponto/financeiro/analise-extrato':
       isAdministrator || can(pk('/ponto/financeiro/analise-extrato')),

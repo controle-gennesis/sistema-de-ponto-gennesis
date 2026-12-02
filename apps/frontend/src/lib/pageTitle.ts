@@ -8,6 +8,8 @@ const EXTRA_PAGE_TITLES: Record<
   { title: string; category?: string; href?: string; parent?: { label: string; href: string } }
 > = {
   '/ponto/home': { title: 'Início' },
+  '/ponto/central-de-atendimentos': { title: 'Central de Atendimentos' },
+  '/ponto/conversas-whatsapp': { title: 'Central de Atendimentos' },
   '/ponto/agenda': { title: 'Agenda', category: 'Principal' },
   '/ponto/cronogramas': { title: 'Cronogramas', category: 'Engenharia', href: '/ponto/cronogramas' },
   '/ponto/diario-obra': { title: 'Diários de Obra', category: 'Engenharia', href: '/ponto/diario-obra' },
