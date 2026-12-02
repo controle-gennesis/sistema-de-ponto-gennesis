@@ -529,6 +529,20 @@ export function KanbanCardModal({
   const titleSaveGenRef = useRef(0);
   const metaSaveGenRef = useRef(0);
   const titleFocusedRef = useRef(false);
+  const titleTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // O título quebra em quantas linhas precisar: a caixa cresce junto, sem cortar o texto.
+  useLayoutEffect(() => {
+    const ajustar = () => {
+      const el = titleTextareaRef.current;
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    ajustar();
+    window.addEventListener('resize', ajustar);
+    return () => window.removeEventListener('resize', ajustar);
+  });
   const titleLiveRef = useRef('');
   const checklistToggleSeqRef = useRef<Record<string, number>>({});
   /** Criações otimistas de checklist ainda sem ID real da API. */
@@ -1862,14 +1876,22 @@ export function KanbanCardModal({
             ) : null}
           </button>
         ) : null}
-        <input
-          type="text"
+        <textarea
+          ref={titleTextareaRef}
+          rows={1}
           value={title}
           onFocus={() => {
             titleFocusedRef.current = true;
           }}
+          onKeyDown={(e) => {
+            // Título é uma linha lógica: Enter confirma em vez de quebrar a linha.
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
           onChange={(e) => {
-            const nextTitle = e.target.value;
+            const nextTitle = e.target.value.replace(/\s*\n+\s*/g, ' ');
             titleLiveRef.current = nextTitle;
             setTitle(nextTitle);
             if (!isDetail || !card) return;
@@ -1885,7 +1907,7 @@ export function KanbanCardModal({
           }}
           placeholder="Título do card"
           className={clsx(
-            'w-full min-w-0 text-lg font-semibold bg-transparent border-0 px-0 py-0.5 placeholder-gray-400 focus:outline-none focus:ring-0 focus-visible:ring-0 border-b-2 border-transparent focus:border-gray-400 dark:focus:border-gray-500 hover:border-gray-300 dark:hover:border-gray-600 transition-colors',
+            'block w-full min-w-0 resize-none overflow-hidden break-words text-lg font-semibold leading-snug bg-transparent border-0 px-0 py-0.5 placeholder-gray-400 focus:outline-none focus:ring-0 focus-visible:ring-0',
             isCardCompleted && showCompleteCheck
               ? 'text-gray-500 dark:text-gray-400'
               : 'text-gray-900 dark:text-gray-100',

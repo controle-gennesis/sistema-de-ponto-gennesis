@@ -32,6 +32,7 @@ const EXTRA_PAGE_TITLES: Record<
   },
   '/ponto/conversas': { title: 'Conversas', category: 'Principal' },
   '/ponto/fluig-chamadas': { title: 'Chamadas ao Fluig', category: 'Principal' },
+  '/ponto/totvs-chamadas': { title: 'Chamadas ao TOTVS', category: 'Principal' },
   '/ponto/gestao-solicitacoes': { title: 'Gestão de Solicitações', category: 'Principal' },
   '/ponto/regioes-postos-combustivel': {
     title: 'Postos de Combustível',

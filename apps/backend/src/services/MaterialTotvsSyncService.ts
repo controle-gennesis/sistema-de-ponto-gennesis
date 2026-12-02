@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { totvsCodColigada } from '../lib/ocTotvsRm';
 import { agendarSincronizacaoTotvs } from '../lib/totvsSyncSchedule';
+import { comOrigemTotvs } from '../lib/totvsRequestLog';
 import {
   ensureConstructionMaterialTotvsAvgPaid,
   ensureConstructionMaterialTotvsIdPrd,
@@ -461,7 +462,7 @@ export async function runMaterialTotvsSync(
     await ensureConstructionMaterialTotvsAvgPaid(prisma);
     console.log(`[material-totvs] iniciando sync (${trigger})…`);
 
-    const rows = await rm.fetchProdutosAtivosRows();
+    const rows = await comOrigemTotvs({ origem: 'materiais', detalhe: trigger }, () => rm.fetchProdutosAtivosRows());
     const mapped: MappedProduct[] = [];
     const seenCodes = new Set<string>();
     const seenIdPrd = new Set<number>();

@@ -6143,6 +6143,26 @@ model FluigRequestLog {
   @@map("fluig_request_logs")
 }
 
+/// Registro de cada chamada HTTP do Conecta ao TOTVS RM (origem, status, tempo, linhas devolvidas).
+model TotvsRequestLog {
+  id         String   @id @default(cuid())
+  createdAt  DateTime @default(now())
+  origem     String
+  detalhe    String?
+  userId     String?
+  metodo     String
+  path       String
+  status     Int?
+  ok         Boolean  @default(true)
+  durationMs Int      @default(0)
+  linhas     Int?
+  erro       String?
+
+  @@index([createdAt])
+  @@index([origem, createdAt])
+  @@map("totvs_request_logs")
+}
+
 /// Nome e situação de um anexo do GED já confirmados no Fluig.
 /// A abertura da solicitação reutiliza este registro em vez de consultar o Fluig de novo.
 model FluigDocumentFileMeta {

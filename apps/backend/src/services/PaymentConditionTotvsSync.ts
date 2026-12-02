@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { agendarSincronizacaoTotvs } from '../lib/totvsSyncSchedule';
+import { comOrigemTotvs } from '../lib/totvsRequestLog';
 import { fetchRmConsultaRows, normRmKey, pickRmField } from '../lib/totvsRmConsulta';
 
 export type PaymentConditionSyncResult = {
@@ -66,7 +67,9 @@ async function marcarCondicoesTotvs(codigos: string[]): Promise<void> {
 }
 
 async function runSync(): Promise<PaymentConditionSyncResult> {
-  const rows = await fetchRmConsultaRows('CONDICOESPAGTO', 'TOTVS_RM_CONDICOESPAGTO_PATH');
+  const rows = await comOrigemTotvs({ origem: 'condicoes_pagamento' }, () =>
+    fetchRmConsultaRows('CONDICOESPAGTO', 'TOTVS_RM_CONDICOESPAGTO_PATH')
+  );
 
   let created = 0;
   let updated = 0;

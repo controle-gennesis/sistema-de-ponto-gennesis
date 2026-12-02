@@ -1,6 +1,7 @@
 import axios, { AxiosError } from 'axios';
 import { observacaoParaTotvs, TOTVS_OC_OBSERVACAO_MAX } from '../lib/ocObservacaoTotvs';
 import { prisma } from '../lib/prisma';
+import { registrarChamadaTotvs } from '../lib/totvsRequestLog';
 import https from 'https';
 import {
   TOTVS_OC_CODTMV,
@@ -426,7 +427,9 @@ export class TotvsRmMovimentoService {
     const coligada = totvsCodColigada();
     const usuario = this.credentials().user;
     const contexto = `CODCOLIGADA=${coligada};CODSISTEMA=T;CODUSUARIO=${usuario}`;
-    const response = await axios.get(`${this.restBase()}${path}`, {
+    const inicioRm = Date.now();
+    const urlRm = `${this.restBase()}${path}`;
+    const response = await axios.get(urlRm, {
       headers: {
         ...this.authHeaders(),
         Accept: 'application/json',
@@ -439,6 +442,24 @@ export class TotvsRmMovimentoService {
       timeout: 8000,
       validateStatus: () => true,
       maxRedirects: 0,
+    }).catch((err: unknown) => {
+      registrarChamadaTotvs({
+        metodo: 'GET',
+        url: urlRm,
+        status: (err as AxiosError)?.response?.status ?? null,
+        ok: false,
+        duracaoMs: Date.now() - inicioRm,
+        erro: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    });
+    registrarChamadaTotvs({
+      metodo: 'GET',
+      url: urlRm,
+      status: response.status,
+      ok: response.status < 400,
+      duracaoMs: Date.now() - inicioRm,
+      erro: response.status >= 400 ? `HTTP ${response.status}` : undefined,
     });
     // Senha recusada: para tudo na hora — cada nova tentativa conta como login errado e o RM bloqueia o usuário.
     if (response.status === 401) throw new TotvsLoginRecusadoError();
@@ -695,6 +716,7 @@ export class TotvsRmMovimentoService {
     const xml = this.buildXml(input);
     assertInsertOnlyPayload({ xml });
     const url = `${base}/wsDataServer/IwsDataServer`;
+    const inicioRm = Date.now();
     const response = await axios.post(url, this.soapEnvelope(xml), {
       headers: {
         ...this.authHeaders(),
@@ -707,6 +729,24 @@ export class TotvsRmMovimentoService {
       responseType: 'text',
       maxRedirects: 0,
       validateStatus: () => true,
+    }).catch((err: unknown) => {
+      registrarChamadaTotvs({
+        metodo: 'POST',
+        url,
+        status: (err as AxiosError)?.response?.status ?? null,
+        ok: false,
+        duracaoMs: Date.now() - inicioRm,
+        erro: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    });
+    registrarChamadaTotvs({
+      metodo: 'POST',
+      url,
+      status: response.status,
+      ok: response.status < 400,
+      duracaoMs: Date.now() - inicioRm,
+      erro: response.status >= 400 ? `HTTP ${response.status}` : undefined,
     });
     // Senha recusada no próprio SaveRecord: mesma trava do REST (não tentar de novo).
     if (response.status === 401) throw new TotvsLoginRecusadoError();
@@ -746,6 +786,7 @@ export class TotvsRmMovimentoService {
     const usuario = this.credentials().user;
     const contexto = `CODCOLIGADA=${coligada};CODSISTEMA=T;CODUSUARIO=${usuario}`;
     let response;
+    const inicioRm = Date.now();
     try {
       response = await axios.post(url, body, {
         headers: {
@@ -764,8 +805,24 @@ export class TotvsRmMovimentoService {
         validateStatus: () => true,
       });
     } catch (err) {
+      registrarChamadaTotvs({
+        metodo: 'POST',
+        url,
+        status: (err as AxiosError)?.response?.status ?? null,
+        ok: false,
+        duracaoMs: Date.now() - inicioRm,
+        erro: err instanceof Error ? err.message : String(err),
+      });
       throw new Error(formatRmError(err, url));
     }
+    registrarChamadaTotvs({
+      metodo: 'POST',
+      url,
+      status: response.status,
+      ok: response.status < 400,
+      duracaoMs: Date.now() - inicioRm,
+      erro: response.status >= 400 ? `HTTP ${response.status}` : undefined,
+    });
     const raw = this.responseText(response.data);
     console.warn(`[TOTVS OC] REST ${response.status} ${contentType} ${url} len=${raw.length} :: ${sanitizeRmSnippet(raw)}`);
     return { status: response.status, data: response.data, raw };

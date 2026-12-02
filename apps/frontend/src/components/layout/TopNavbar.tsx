@@ -545,6 +545,7 @@ export function TopNavbar({
                   <div className="py-1.5">
                     {[
                       { href: '/ponto/fluig-chamadas', label: 'Chamadas ao Fluig', Icon: Activity },
+                      { href: '/ponto/totvs-chamadas', label: 'Chamadas ao TOTVS', Icon: Activity },
                       { href: '/ponto/avaliacoes-sistema', label: 'Avaliações do Sistema', Icon: Star },
                     ].map(({ href, label, Icon }) => (
                       <Link
