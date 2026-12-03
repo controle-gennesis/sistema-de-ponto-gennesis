@@ -2649,3 +2649,54 @@ tr.orc-lista-row-enter > td {
 .recharts-rectangle.recharts-tooltip-cursor[fill="#ccc"] {
   fill: transparent;
 }
+
+/* Tema do chat (menu da conversa): cor do fundo, imagem e desenhos. */
+[data-chat-tema].app-theme-bg,
+[data-chat-tema] .app-theme-bg {
+  background-color: var(--chat-fundo);
+}
+
+html.dark [data-chat-tema].app-theme-bg,
+html.dark [data-chat-tema] .app-theme-bg {
+  background-color: var(--chat-fundo-escuro);
+}
+
+/* A imagem dos desenhos é opaca: com outra cor, ela precisa se misturar ao fundo. */
+[data-chat-cor].app-theme-bg::before,
+[data-chat-cor] .app-theme-bg::before {
+  mix-blend-mode: multiply;
+}
+
+html.dark [data-chat-cor].app-theme-bg::before,
+html.dark [data-chat-cor] .app-theme-bg::before {
+  filter: grayscale(1);
+  mix-blend-mode: screen;
+  opacity: 0.7;
+}
+
+/* Foto escolhida pela pessoa. A barra de digitação fica transparente por cima. */
+[data-chat-imagem].app-theme-bg::before,
+html.dark [data-chat-imagem].app-theme-bg::before {
+  background-image: var(--chat-imagem);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: cover;
+}
+
+html.dark [data-chat-imagem].app-theme-bg::before {
+  opacity: 0.5;
+}
+
+[data-chat-imagem] .app-theme-bg,
+html.dark [data-chat-imagem] .app-theme-bg {
+  background-color: transparent;
+}
+
+[data-chat-imagem] .app-theme-bg::before {
+  display: none;
+}
+
+[data-chat-desenhos='nao'].app-theme-bg::before,
+[data-chat-desenhos='nao'] .app-theme-bg::before {
+  display: none;
+}

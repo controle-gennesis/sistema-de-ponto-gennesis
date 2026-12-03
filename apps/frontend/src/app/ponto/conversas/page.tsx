@@ -26,6 +26,7 @@ import {
   Pencil,
   LogOut,
   Star,
+  Palette,
   Pin,
   PinOff,
   Trash2,
@@ -96,7 +97,10 @@ import { AUTH_TOKEN_REFRESHED_EVENT, hasStoredAuthToken } from '@/lib/authSessio
 import { visibleTabRefetchInterval } from '@/hooks/useVisibleTabRefetchInterval';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { Modal } from '@/components/ui/Modal';
+import { TemaConversaModal, useTemaChat } from '@/components/conversas/TemaConversa';
+import { FiltrosConversas, useListasConversas, type FiltroConversas } from '@/components/conversas/FiltrosConversas';
 import { Button } from '@/components/ui/Button';
+import { SeletorEmojis } from '@/components/conversas/SeletorEmojis';
 import { CadastroListEmpty } from '@/components/ui/CadastroListSummary';
 import { textMatchesSearch } from '@/lib/normalizeSearchText';
 
@@ -387,6 +391,19 @@ function formatMessageTime(iso: string) {
 
 
 
+/** Lista de conversas: hora se for hoje, depois "Ontem", dia da semana e, passada uma semana, a data. */
+function formatListTime(iso: string) {
+  const d = new Date(iso);
+  const hoje = new Date();
+  const inicio = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  // Arredonda para não errar a conta em dias de 23 ou 25 horas.
+  const dias = Math.round((inicio(hoje) - inicio(d)) / 86_400_000);
+  if (dias <= 0) return formatMessageTime(iso);
+  if (dias === 1) return 'Ontem';
+  if (dias < 7) return d.toLocaleDateString('pt-BR', { weekday: 'long' });
+  return d.toLocaleDateString('pt-BR');
+}
+
 function getInitials(name: string) {
   const parts = name.trim().split(/\s+/);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
@@ -574,7 +591,6 @@ const CHAT_REACTIONS_STORAGE_KEY = 'gennesis-chat-message-reactions';
 
 /** Reações rápidas (estilo WhatsApp) — persistidas por chat/mensagem no dispositivo */
 const QUICK_REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
-const EXTRA_REACTION_EMOJIS = ['🔥', '👏', '🎉', '😀', '✅', '👋', '💯', '🙌', '💖', '😍'] as const;
 
 function loadChatReactionsFromStorage(): Record<string, Record<string, string>> {
   if (typeof window === 'undefined') return {};
@@ -769,7 +785,7 @@ interface GroupPhotoCropState {
 }
 
 function ConversasContent() {
-  const MIN_LEFT_PANEL_WIDTH = 320;
+  const MIN_LEFT_PANEL_WIDTH = 360;
   const MIN_RIGHT_PANEL_WIDTH = 480;
 
   const { user: currentUser, isLoading: isLoadingUser } = usePermissions();
@@ -840,6 +856,8 @@ function ConversasContent() {
   const [reactionsByChat, setReactionsByChat] = useState<Record<string, Record<string, string>>>({});
   const [reactionPickerForMessageId, setReactionPickerForMessageId] = useState<string | null>(null);
   const [reactionPickerShowMore, setReactionPickerShowMore] = useState(false);
+  /** Espaço livre na conversa acima e abaixo do botão de reagir. */
+  const [espacoReacao, setEspacoReacao] = useState({ acima: 0, abaixo: 0 });
   const [voiceRecordingActive, setVoiceRecordingActive] = useState(false);
   const [voiceRecordingMs, setVoiceRecordingMs] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -1103,10 +1121,25 @@ function ConversasContent() {
     return () => syncConversasActiveChatId(null);
   }, [selectedChatId]);
 
-  // Auto-scroll
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [activeChat?.messages]);
+  // Ao abrir, a conversa já aparece no fim; mensagens novas descem com animação.
+  const chatRoladoRef = useRef<string | null>(null);
+  const grudadoNoFimRef = useRef(true);
+  useLayoutEffect(() => {
+    if (!selectedChatId) {
+      chatRoladoRef.current = null;
+      return;
+    }
+    const fim = messagesEndRef.current;
+    const caixa = fim?.closest('.overflow-y-auto');
+    if (!fim || !caixa || activeChat?.id !== selectedChatId) return;
+    if (chatRoladoRef.current === selectedChatId) {
+      fim.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    chatRoladoRef.current = selectedChatId;
+    grudadoNoFimRef.current = true;
+    caixa.scrollTo({ top: caixa.scrollHeight, behavior: 'instant' });
+  }, [selectedChatId, activeChat?.id, activeChat?.messages]);
 
   useEffect(() => {
     if (!showEmojiPicker) return;
@@ -2325,9 +2358,52 @@ function ConversasContent() {
       (showMsgSearch || contactDetailsUser || (activeChat?.chatType === 'GROUP' && showGroupDetails))
   );
 
+  // Filtros da lista. As conversas favoritas ficam guardadas neste navegador.
+  const [filtroLista, setFiltroLista] = useState<FiltroConversas>('tudo');
+  const { listas, salvarLista, excluirLista } = useListasConversas(currentUser?.id);
+  const {
+    geral: temaGeral,
+    proprio: temaProprio,
+    salvar: salvarTema,
+    usarGeral: usarTemaGeral,
+    atributosTema,
+  } = useTemaChat(currentUser?.id, selectedChatId);
+  const [temaAberto, setTemaAberto] = useState<'conversa' | 'geral' | null>(null);
+  const [menuListaAberto, setMenuListaAberto] = useState(false);
+  const [favoritas, setFavoritas] = useState<string[]>([]);
+  const chaveFavoritas = currentUser?.id ? 'chat-favoritas:' + currentUser.id : null;
+
+  useEffect(() => {
+    if (!chaveFavoritas) return;
+    try {
+      const salvas = JSON.parse(localStorage.getItem(chaveFavoritas) || '[]');
+      setFavoritas(Array.isArray(salvas) ? salvas : []);
+    } catch {
+      setFavoritas([]);
+    }
+  }, [chaveFavoritas]);
+
+  const alternarFavorita = (chatId: string) => {
+    const novas = favoritas.includes(chatId) ? favoritas.filter((id) => id !== chatId) : [...favoritas, chatId];
+    setFavoritas(novas);
+    try {
+      if (chaveFavoritas) localStorage.setItem(chaveFavoritas, JSON.stringify(novas));
+    } catch {
+      // Sem armazenamento disponível, vale só até recarregar.
+    }
+  };
+
   // Conversa com a IA não aparece nesta página.
-  const filteredChats = chats.filter(chat => {
-    if (isGennecyDirectChat(chat, currentUser?.id)) return false;
+  const conversasVisiveis = chats.filter((chat) => !isGennecyDirectChat(chat, currentUser?.id));
+  const totalNaoLidas = conversasVisiveis.filter((chat) => getUnreadCount(chat) > 0).length;
+  const gruposNaoLidos = conversasVisiveis.filter((chat) => chat.chatType === 'GROUP' && getUnreadCount(chat) > 0).length;
+  const filteredChats = conversasVisiveis.filter(chat => {
+    if (filtroLista === 'naoLidas' && getUnreadCount(chat) === 0) return false;
+    if (filtroLista === 'favoritas' && !favoritas.includes(chat.id)) return false;
+    if (filtroLista === 'grupos' && chat.chatType !== 'GROUP') return false;
+    if (filtroLista.startsWith('lista:') && !listas.find((l) => 'lista:' + l.id === filtroLista)?.chatIds.includes(chat.id)) {
+      return false;
+    }
     return textMatchesSearch(getChatDisplayName(chat), searchTerm);
   });
 
@@ -2408,28 +2484,84 @@ function ConversasContent() {
         >
           {/* Header */}
           <div className="px-4 py-3 bg-white dark:bg-gray-900">
-            {/* Busca + nova conversa (o título já está no topo da página) */}
-            <div className="flex items-center gap-2">
-            <div className="relative min-w-0 flex-1">
-              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
+            {/* Título e nova conversa; a busca vem embaixo. */}
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="truncate text-xl font-semibold text-gray-900 dark:text-gray-100">
+                {showUsers ? 'Nova conversa' : 'Conversas'}
+              </h2>
+              <div className="flex shrink-0 items-center gap-1">
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMenuListaAberto((v) => !v)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 outline-none transition-colors hover:bg-gray-100 focus-visible:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 dark:focus-visible:bg-gray-800"
+                  title="Mais opções"
+                  aria-label="Mais opções"
+                  aria-expanded={menuListaAberto}
+                >
+                  <MoreVertical size={20} />
+                </button>
+                {menuListaAberto && (
+                  <>
+                    <div className="fixed inset-0 z-[60]" onClick={() => setMenuListaAberto(false)} />
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-[calc(100%+6px)] z-[61] w-52 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-xl dark:border-gray-600 dark:bg-gray-800"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                        onClick={() => {
+                          setMenuListaAberto(false);
+                          setTemaAberto('geral');
+                        }}
+                      >
+                        <Palette
+                          size={16}
+                          className="shrink-0 text-slate-400 transition-colors group-hover:text-red-400"
+                          aria-hidden
+                        />
+                        <span>Tema do chat</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUsers(v => !v)}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white shadow-sm transition-colors hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-500/40 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/60"
+                title={showUsers ? 'Voltar às conversas' : 'Nova conversa'}
+                aria-label={showUsers ? 'Voltar às conversas' : 'Nova conversa'}
+              >
+                {/* O + gira e vira X quando a lista de usuários está aberta. */}
+                <Plus size={18} className={clsx('transition-transform duration-200', showUsers && 'rotate-45')} />
+              </button>
+              </div>
+            </div>
+            <div className="relative">
+              <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
               <input
                 type="text"
                 placeholder={showUsers ? 'Buscar usuário...' : 'Buscar conversa...'}
                 value={showUsers ? userSearch : searchTerm}
                 onChange={e => showUsers ? setUserSearch(e.target.value) : setSearchTerm(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder:text-gray-500 border border-transparent outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500/50"
+                className="h-10 w-full rounded-lg border border-transparent bg-gray-100 pl-11 pr-4 text-sm text-gray-900 outline-none transition-colors placeholder:text-gray-500 focus:border-red-500/50 focus:bg-white focus:ring-2 focus:ring-red-500/20 dark:bg-gray-800 dark:text-gray-100 dark:focus:bg-gray-800"
               />
             </div>
-              <button
-                type="button"
-                onClick={() => setShowUsers(v => !v)}
-                className="shrink-0 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-700 dark:text-gray-200"
-                title="Nova conversa"
-                aria-label="Nova conversa"
-              >
-                {showUsers ? <X size={18} /> : <Plus size={18} />}
-              </button>
-            </div>
+            {!showUsers && (
+              <FiltrosConversas
+                filtro={filtroLista}
+                onFiltro={setFiltroLista}
+                totalNaoLidas={totalNaoLidas}
+                gruposNaoLidos={gruposNaoLidos}
+                listas={listas}
+                onSalvarLista={salvarLista}
+                onExcluirLista={excluirLista}
+                conversas={conversasVisiveis.map((c) => ({ id: c.id, nome: getChatDisplayName(c) }))}
+              />
+            )}
           </div>
 
           {/* List */}
@@ -2517,13 +2649,25 @@ function ConversasContent() {
                 ) : filteredChats.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-40 text-gray-500 dark:text-gray-400 text-sm px-4 text-center">
                     <MessageSquare size={32} className="mb-2 opacity-40" />
-                    <p>Nenhuma conversa ainda.</p>
-                    <button
+                    <p>
+                      {filtroLista === 'naoLidas'
+                        ? 'Nenhuma conversa não lida.'
+                        : filtroLista === 'favoritas'
+                          ? 'Nenhuma conversa favorita'
+                          : filtroLista === 'grupos'
+                            ? 'Nenhum grupo.'
+                            : filtroLista.startsWith('lista:')
+                              ? 'Nenhuma conversa nesta lista.'
+                              : 'Nenhuma conversa ainda.'}
+                    </p>
+                    {filtroLista === 'tudo' && (
+                      <button
                       onClick={() => setShowUsers(true)}
                       className="mt-2 text-blue-600 dark:text-blue-400 hover:underline text-xs"
                     >
                       Iniciar uma conversa
                     </button>
+                    )}
                   </div>
                 ) : (
                   filteredChats.map(chat => {
@@ -2542,7 +2686,7 @@ function ConversasContent() {
                         key={chat.id}
                         onClick={() => setSelectedChatId(chat.id)}
                         className={clsx(
-                          'w-full flex items-center gap-3 border-l-4 px-3 py-3 transition-colors text-left',
+                          'w-full flex items-center gap-3 border-l-4 px-3 py-3 transition-colors text-left outline-none',
                           isSelected
                             ? 'border-l-red-600 bg-red-50 dark:bg-red-900/20'
                             : 'border-l-transparent hover:bg-gray-50 dark:hover:bg-gray-800'
@@ -2573,7 +2717,7 @@ function ConversasContent() {
                               )}
                             </div>
                             <span className="ml-1 flex-shrink-0 text-xs leading-5 text-gray-400">
-                              {chat.lastMessageAt ? formatMessageTime(chat.lastMessageAt) : ''}
+                              {chat.lastMessageAt ? formatListTime(chat.lastMessageAt) : ''}
                             </span>
                           </div>
                           <div className="flex items-center gap-1">
@@ -2621,6 +2765,7 @@ function ConversasContent() {
             'relative flex min-w-0 flex-1 flex-col overflow-hidden',
             'app-theme-bg',
           )}
+          {...atributosTema}
           onDragOver={attachedFiles.length > 0 ? handleComposerDragOver : undefined}
           onDragLeave={attachedFiles.length > 0 ? handleComposerDragLeave : undefined}
           onDrop={attachedFiles.length > 0 ? handleComposerDrop : undefined}
@@ -2673,7 +2818,7 @@ function ConversasContent() {
                 const other = activeChat ? getOtherUser(activeChat) : null;
                 const isGennecyChatOpen = isGennecyDirectChat(activeChat, currentUser?.id);
                 return (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-h-[62px] px-4 py-1.5 bg-white dark:bg-gray-900 flex-shrink-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-h-[62px] px-4 py-1.5 bg-white dark:bg-gray-900 flex-shrink-0 border-b border-gray-200 dark:border-gray-800">
                     {isMobileView && (
                       <button onClick={() => setSelectedChatId(null)} className="text-gray-800 dark:text-gray-200 mr-1">
                         <ChevronLeft size={20} />
@@ -2875,7 +3020,7 @@ function ConversasContent() {
                             aria-expanded={chatHeaderMenuOpen}
                             aria-haspopup="menu"
                             onClick={() => setChatHeaderMenuOpen((v) => !v)}
-                            className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+                            className="h-10 w-10 inline-flex items-center justify-center rounded-lg outline-none focus-visible:bg-gray-100 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
                           >
                             <MoreVertical size={20} />
                           </button>
@@ -2885,6 +3030,47 @@ function ConversasContent() {
                               className="absolute right-0 top-[calc(100%+4px)] z-[70] flex min-w-[260px] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-600 dark:bg-gray-800"
                             >
                               <div className="flex flex-col">
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                                  onClick={() => {
+                                    setChatHeaderMenuOpen(false);
+                                    alternarFavorita(activeChat.id);
+                                  }}
+                                >
+                                  <Star
+                                    size={16}
+                                    strokeWidth={2}
+                                    className={clsx(
+                                      'shrink-0 transition-colors group-hover:text-amber-400',
+                                      favoritas.includes(activeChat.id) ? 'fill-amber-400 text-amber-400' : 'text-slate-400'
+                                    )}
+                                    aria-hidden
+                                  />
+                                  <span>
+                                    {favoritas.includes(activeChat.id) ? 'Remover das favoritas' : 'Adicionar às favoritas'}
+                                  </span>
+                                </button>
+                                <div className="mx-4 h-px shrink-0 bg-gray-100 dark:bg-gray-700" aria-hidden role="presentation" />
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                                  onClick={() => {
+                                    setChatHeaderMenuOpen(false);
+                                    setTemaAberto('conversa');
+                                  }}
+                                >
+                                  <Palette
+                                    size={16}
+                                    strokeWidth={2}
+                                    className="shrink-0 text-slate-400 transition-colors group-hover:text-red-400"
+                                    aria-hidden
+                                  />
+                                  <span>Tema da conversa</span>
+                                </button>
+                                <div className="mx-4 h-px shrink-0 bg-gray-100 dark:bg-gray-700" aria-hidden role="presentation" />
                                 {activeChat.chatType === 'GROUP' && isCurrentUserGroupMember && (
                                   <>
                                     <button
@@ -3147,7 +3333,18 @@ function ConversasContent() {
 
               {/* Mensagens ou pré-visualização de imagem (abaixo do header) */}
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
+              <div
+                className="flex-1 overflow-y-auto px-4 py-4 space-y-1"
+                onScroll={(e) => {
+                  const c = e.currentTarget;
+                  grudadoNoFimRef.current = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
+                }}
+                // Fotos carregam depois e empurram o fim para baixo.
+                onLoadCapture={(e) => {
+                  const c = e.currentTarget;
+                  if (grudadoNoFimRef.current) c.scrollTo({ top: c.scrollHeight, behavior: 'instant' });
+                }}
+              >
                 {chatLoading && !activeChat ? (
                   <div className="flex items-center justify-center h-full">
                     <Loader2 size={28} className="animate-spin text-gray-500 dark:text-gray-400" />
@@ -3344,7 +3541,7 @@ function ConversasContent() {
                             >
                               <div
                                 className={clsx(
-                                  'relative inline-flex w-max min-w-0 max-w-full flex-col items-start overflow-hidden rounded-xl shadow-sm transition-colors duration-300 sm:max-w-[min(100%,28rem)]',
+                                  'relative inline-flex w-max min-w-0 max-w-full flex-col items-start overflow-hidden rounded-xl shadow-sm sm:max-w-[min(100%,28rem)]',
                                   isImageBubble ? 'w-80 p-1' : isFileOnly ? '!max-w-[min(100%,34rem)] min-w-[16rem] p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-3.5 py-2',
                                   msg.deletedAt
                                     ? isOwn
@@ -3604,47 +3801,59 @@ function ConversasContent() {
                                   data-reaction-picker-root
                                   onDoubleClick={(e) => e.stopPropagation()}
                                 >
-                                  {reactionPickerForMessageId === msg.id && (
-                                    <div
-                                      className="absolute bottom-full left-1/2 z-[85] mb-1.5 flex max-w-[min(18rem,calc(100vw-2rem))] -translate-x-1/2 flex-wrap items-center justify-center gap-0.5 rounded-full border border-gray-600/80 bg-[#1f2c33] px-2 py-1.5 shadow-xl dark:border-gray-500/60"
-                                      role="listbox"
-                                      aria-label="Escolher reação"
-                                    >
-                                      {QUICK_REACTION_EMOJIS.map((em) => (
-                                        <button
-                                          key={em}
-                                          type="button"
-                                          className="rounded-full p-1 text-[1.35rem] leading-none transition-colors hover:bg-white/10"
-                                          onClick={() => applyMessageReaction(msg.id, em)}
+                                  {reactionPickerForMessageId === msg.id &&
+                                    (() => {
+                                      // Abre para o lado em que há espaço, sem cortar no topo nem na borda.
+                                      const alturaCheia = Math.min(360, Math.max(espacoReacao.acima, espacoReacao.abaixo) - 12);
+                                      const paraBaixo = reactionPickerShowMore
+                                        ? espacoReacao.acima < alturaCheia + 12
+                                        : espacoReacao.acima < 56;
+                                      const posicao = clsx(
+                                        'absolute z-[85]',
+                                        paraBaixo ? 'top-full mt-1.5' : 'bottom-full mb-1.5',
+                                        isOwn ? 'left-0' : 'right-0'
+                                      );
+                                      return reactionPickerShowMore ? (
+                                        <div className={posicao} style={{ height: alturaCheia }}>
+                                          <SeletorEmojis
+                                            onEscolher={(em) => applyMessageReaction(msg.id, em)}
+                                            className="!h-full w-[min(320px,calc(100vw-4rem))]"
+                                          />
+                                        </div>
+                                      ) : (
+                                        <div
+                                          className={clsx(
+                                            posicao,
+                                            'flex w-max items-center gap-0.5 rounded-full border border-gray-200 bg-white px-2 py-1.5 shadow-xl dark:border-gray-600 dark:bg-gray-800'
+                                          )}
+                                          role="listbox"
+                                          aria-label="Escolher reação"
                                         >
-                                          {em}
-                                        </button>
-                                      ))}
-                                      {reactionPickerShowMore &&
-                                        EXTRA_REACTION_EMOJIS.map((em) => (
+                                          {QUICK_REACTION_EMOJIS.map((em) => (
+                                            <button
+                                              key={em}
+                                              type="button"
+                                              className="rounded-full p-1 text-[1.35rem] leading-none transition-colors hover:bg-gray-100 dark:hover:bg-white/10"
+                                              onClick={() => applyMessageReaction(msg.id, em)}
+                                            >
+                                              {em}
+                                            </button>
+                                          ))}
                                           <button
-                                            key={`extra-${em}`}
                                             type="button"
-                                            className="rounded-full p-1 text-[1.35rem] leading-none transition-colors hover:bg-white/10"
-                                            onClick={() => applyMessageReaction(msg.id, em)}
+                                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-white/10"
+                                            title="Mais reações"
+                                            aria-label="Mais reações"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setReactionPickerShowMore(true);
+                                            }}
                                           >
-                                            {em}
+                                            <Plus size={18} />
                                           </button>
-                                        ))}
-                                      <button
-                                        type="button"
-                                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-lg font-light text-white/90 hover:bg-white/10"
-                                        title="Mais reações"
-                                        aria-label="Mais reações"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setReactionPickerShowMore((v) => !v);
-                                        }}
-                                      >
-                                        +
-                                      </button>
-                                    </div>
-                                  )}
+                                        </div>
+                                      );
+                                    })()}
                                   <button
                                     type="button"
                                     className={clsx(
@@ -3658,6 +3867,12 @@ function ConversasContent() {
                                     aria-label="Reagir à mensagem"
                                     onClick={(e) => {
                                       e.stopPropagation();
+                                      const botao = e.currentTarget.getBoundingClientRect();
+                                      const area = e.currentTarget.closest('.overflow-y-auto')?.getBoundingClientRect();
+                                      setEspacoReacao({
+                                        acima: botao.top - (area?.top ?? 0),
+                                        abaixo: (area?.bottom ?? window.innerHeight) - botao.bottom,
+                                      });
                                       setReactionPickerShowMore(false);
                                       setReactionPickerForMessageId((id) => (id === msg.id ? null : msg.id));
                                     }}
@@ -4012,7 +4227,13 @@ function ConversasContent() {
                         </div>
                       </div>
 
-                      <div className="border-t border-gray-200 bg-white px-3 pb-4 pt-3 dark:border-gray-800 dark:bg-gray-900 sm:px-4">
+                      <div
+                        ref={editModalEmojiWrapRef}
+                        className="border-t border-gray-200 bg-white px-3 pb-4 pt-3 dark:border-gray-800 dark:bg-gray-900 sm:px-4"
+                      >
+                        {showEditModalEmojiPicker && (
+                          <SeletorEmojis onEscolher={insertEmojiInEditModal} className="mb-3 w-full !h-[300px] !shadow-none" />
+                        )}
                         {/* Mesma “pílula” do composer principal: bordas circulares, campo + emoji + salvar */}
                         <div
                           className={clsx(
@@ -4037,36 +4258,16 @@ function ConversasContent() {
                             className="min-h-[44px] min-w-0 flex-1 bg-transparent px-2 py-2 text-base leading-6 text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-0 dark:text-gray-100 dark:placeholder:text-gray-400/90"
                           />
                           <div className="flex h-11 shrink-0 items-center gap-0.5">
-                            <div ref={editModalEmojiWrapRef} className="relative flex h-11 shrink-0 items-center justify-center">
+                            <div className="flex h-11 shrink-0 items-center justify-center">
                               <button
                                 type="button"
                                 onClick={() => setShowEditModalEmojiPicker((v) => !v)}
-                                className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-600 transition-colors hover:bg-black/[0.06] dark:text-gray-200 dark:hover:bg-white/10"
+                                className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-600 transition-colors outline-none focus-visible:bg-black/[0.06] dark:focus-visible:bg-white/10 hover:bg-black/[0.06] dark:text-gray-200 dark:hover:bg-white/10"
                                 title="Emojis"
                                 aria-label="Emojis"
                               >
                                 <Smile size={22} strokeWidth={2} className="shrink-0" />
                               </button>
-                              {showEditModalEmojiPicker && (
-                                <div
-                                  className="absolute bottom-full right-0 z-[260] mb-2 flex w-[200px] flex-wrap gap-1.5 rounded-xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-[#1f2c33]"
-                                  role="listbox"
-                                >
-                                  {['👍', '😀', '😂', '❤️', '🔥', '👏', '🎉', '😮', '😢', '🙏', '✅', '👋'].map((e) => (
-                                    <button
-                                      key={e}
-                                      type="button"
-                                      className="rounded p-1 text-xl leading-none hover:bg-gray-100 dark:hover:bg-white/10"
-                                      onClick={() => {
-                                        insertEmojiInEditModal(e);
-                                        setShowEditModalEmojiPicker(false);
-                                      }}
-                                    >
-                                      {e}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
                             </div>
                             <button
                             type="button"
@@ -4175,7 +4376,7 @@ function ConversasContent() {
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={sendMutation.isPending}
-                      className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-600 transition-colors [backface-visibility:hidden] hover:bg-black/[0.06] dark:text-gray-200 dark:hover:bg-white/10 disabled:pointer-events-none disabled:opacity-40"
+                      className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-600 transition-colors outline-none focus-visible:bg-black/[0.06] dark:focus-visible:bg-white/10 [backface-visibility:hidden] hover:bg-black/[0.06] dark:text-gray-200 dark:hover:bg-white/10 disabled:pointer-events-none disabled:opacity-40"
                       title="Anexar"
                       aria-label="Anexar arquivo"
                     >
@@ -4185,31 +4386,17 @@ function ConversasContent() {
                       <button
                         type="button"
                         onClick={() => setShowEmojiPicker(s => !s)}
-                        className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-600 transition-colors hover:bg-black/[0.06] dark:text-gray-200 dark:hover:bg-white/10"
+                        className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-600 transition-colors outline-none focus-visible:bg-black/[0.06] dark:focus-visible:bg-white/10 hover:bg-black/[0.06] dark:text-gray-200 dark:hover:bg-white/10"
                         title="Emojis"
                         aria-label="Emojis"
                       >
                         <Smile size={22} strokeWidth={2} className="shrink-0" />
                       </button>
                       {showEmojiPicker && (
-                        <div
-                          className="absolute bottom-full left-0 mb-2 p-2 rounded-xl bg-white dark:bg-[#1f2c33] border border-gray-200 dark:border-gray-700 shadow-lg z-50 flex flex-wrap gap-1.5 w-[200px]"
-                          role="listbox"
-                        >
-                          {['👍', '😀', '😂', '❤️', '🔥', '👏', '🎉', '😮', '😢', '🙏', '✅', '👋'].map(e => (
-                            <button
-                              key={e}
-                              type="button"
-                              className="text-xl leading-none p-1 rounded hover:bg-gray-100 dark:hover:bg-white/10"
-                              onClick={() => {
-                                insertEmoji(e);
-                                setShowEmojiPicker(false);
-                              }}
-                            >
-                              {e}
-                            </button>
-                          ))}
-                        </div>
+                        <SeletorEmojis
+                          onEscolher={insertEmoji}
+                          className="absolute bottom-full left-0 z-50 mb-2 w-[min(380px,calc(100vw-6rem))]"
+                        />
                       )}
                     </div>
                   </div>
@@ -5261,6 +5448,16 @@ function ConversasContent() {
       )}
       </div>
     </div>
+
+    <TemaConversaModal
+      isOpen={temaAberto !== null}
+      apenasGeral={temaAberto === 'geral'}
+      onClose={() => setTemaAberto(null)}
+      geral={temaGeral}
+      proprio={temaProprio}
+      onSalvar={salvarTema}
+      onUsarGeral={usarTemaGeral}
+    />
 
     {pdfViewer && (
       <PdfViewerModal

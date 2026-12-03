@@ -33,10 +33,13 @@ export function ConversasSkeleton() {
       aria-busy="true"
       aria-label="Carregando chat"
     >
-      <div className="flex w-full shrink-0 flex-col overflow-hidden bg-white dark:bg-gray-900 md:w-80 md:border-r md:border-gray-200 md:dark:border-gray-800">
-        <div className="flex items-center gap-2 px-4 py-3">
-          <SkeletonBone className="h-[38px] flex-1 !rounded-lg" />
-          <SkeletonBone className="h-[34px] w-[34px] shrink-0 !rounded-lg" />
+      <div className="flex w-full shrink-0 flex-col overflow-hidden bg-white dark:bg-gray-900 md:w-[360px] md:border-r md:border-gray-200 md:dark:border-gray-800">
+        <div className="px-4 py-3">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <SkeletonBone className="h-6 w-32" />
+            <SkeletonBone className="h-8 w-8 shrink-0 !rounded-lg" />
+          </div>
+          <SkeletonBone className="h-10 w-full !rounded-lg" />
         </div>
         <ConversasListSkeleton />
       </div>

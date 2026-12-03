@@ -3,7 +3,7 @@
 import clsx from 'clsx';
 import type { ReactNode } from 'react';
 import { FileText } from 'lucide-react';
-import { ownChatAttachmentIconClass, ownChatMetaTextClass } from '@/components/conversas/chatBubbleTheme';
+import { ownChatActionClass, ownChatAttachmentIconClass, ownChatMetaTextClass } from '@/components/conversas/chatBubbleTheme';
 
 type ChatPdfAttachmentCardProps = {
   fileName: string;
@@ -32,7 +32,7 @@ export function ChatPdfAttachmentCard({
   const botao = clsx(
     'flex-1 py-2.5 text-center text-sm font-semibold transition-colors',
     isOwn
-      ? 'text-red-600 hover:bg-black/[0.05] dark:text-red-300 dark:hover:bg-black/20'
+      ? ownChatActionClass
       : 'text-red-600 hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-700'
   );
   const divisoria = isOwn ? 'border-black/10 dark:border-white/15' : 'border-gray-200 dark:border-gray-700';

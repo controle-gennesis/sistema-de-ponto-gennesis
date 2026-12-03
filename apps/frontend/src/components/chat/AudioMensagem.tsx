@@ -80,7 +80,11 @@ export function AudioMensagem({
         onClick={alternar}
         aria-label={tocando ? 'Pausar' : 'Reproduzir'}
         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
-          doCliente || fundoClaro ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-white text-red-600 hover:bg-white/90'
+          fundoClaro
+            ? 'bg-[var(--chat-botao,#dc2626)] text-white hover:opacity-90'
+            : doCliente
+              ? 'bg-red-600 text-white hover:bg-red-700'
+              : 'bg-white text-red-600 hover:bg-white/90'
         }`}
       >
         {tocando ? <Pause className="h-5 w-5" fill="currentColor" /> : <Play className="ml-0.5 h-5 w-5" fill="currentColor" />}
@@ -95,11 +99,13 @@ export function AudioMensagem({
                 style={{ height: `${alt}%` }}
                 className={`w-[3px] flex-1 rounded-full ${
                   tocada
-                    ? doCliente || fundoClaro
-                      ? 'bg-red-600'
-                      : 'bg-white'
+                    ? fundoClaro
+                      ? 'bg-[var(--chat-botao,#dc2626)]'
+                      : doCliente
+                        ? 'bg-red-600'
+                        : 'bg-white'
                     : fundoClaro
-                      ? 'bg-red-300 dark:bg-white/30'
+                      ? 'bg-[var(--chat-onda,#fca5a5)] dark:bg-white/30'
                       : doCliente
                       ? 'bg-gray-300 dark:bg-gray-600'
                       : 'bg-white/45'
@@ -111,7 +117,7 @@ export function AudioMensagem({
         <div
           className={`mt-0.5 flex items-center justify-between text-[11px] leading-none ${
             fundoClaro
-              ? 'text-gray-500 dark:text-gray-300'
+              ? 'text-[color:var(--chat-suave,#6b7280)] dark:text-[color:var(--chat-suave-escuro,#d1d5db)]'
               : doCliente
                 ? 'text-gray-500 dark:text-gray-400'
                 : 'text-white/80'
@@ -124,7 +130,9 @@ export function AudioMensagem({
               <Ticks
                 status={status}
                 className={
-                  fundoClaro ? (status === 'read' ? '!text-sky-500 dark:!text-sky-300' : '!text-gray-500 dark:!text-gray-300') : ''
+                  fundoClaro ? (status === 'read'
+                      ? '!text-[color:var(--chat-lida,#0ea5e9)] dark:!text-[color:var(--chat-lida-escuro,#7dd3fc)]'
+                      : '!text-[color:var(--chat-suave,#6b7280)] dark:!text-[color:var(--chat-suave-escuro,#d1d5db)]') : ''
                 }
               />
             )}
