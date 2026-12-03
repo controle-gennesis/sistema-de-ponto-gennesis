@@ -38,6 +38,8 @@ import { useAudioRecorder } from '@/hooks/useAudioRecorder';
 import { TabCountBadge } from '@/components/ui/TabCountBadge';
 import api from '@/lib/api';
 import { absoluteUploadUrl } from '@/lib/apiOrigin';
+import { AudioMensagem, Ticks } from '@/components/chat/AudioMensagem';
+import { AnexosPreview } from '@/components/chat/AnexosPreview';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { format, isSameDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -333,117 +335,6 @@ function textoDe(m: { content: string; mediaUrl?: string | null }): string {
   return m.mediaUrl && m.content === '[Arquivo enviado]' ? '' : m.content;
 }
 
-/** Tique de envio: ✓ enviada, ✓✓ entregue, ✓✓ azul lida. */
-function Ticks({ status, className = '' }: { status?: string | null; className?: string }) {
-  if (status === 'pending') return <Clock className={`h-3 w-3 text-white/80 ${className}`} aria-label="Enviando" />;
-  if (status === 'failed') return <span className={`text-[11px] font-semibold text-amber-200 ${className}`}>!</span>;
-  const lida = status === 'read';
-  const dupla = status === 'delivered' || lida;
-  const Icone = dupla ? CheckCheck : Check;
-  return <Icone className={`h-3.5 w-3.5 ${lida ? 'text-sky-300' : 'text-white/80'} ${className}`} aria-label={lida ? 'Lida' : dupla ? 'Entregue' : 'Enviada'} />;
-}
-
-function AudioMensagem({
-  src,
-  doCliente,
-  hora,
-  status
-}: {
-  src: string;
-  doCliente: boolean;
-  hora: string;
-  status?: string | null;
-}) {
-  const ref = useRef<HTMLAudioElement>(null);
-  const [tocando, setTocando] = useState(false);
-  const [atual, setAtual] = useState(0);
-  const [dur, setDur] = useState(0);
-  const barras = useMemo(() => {
-    let h = 7;
-    for (const ch of src) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    return Array.from({ length: 34 }, () => {
-      h = (h * 1664525 + 1013904223) >>> 0;
-      return 25 + ((h >>> 8) % 75);
-    });
-  }, [src]);
-  const progresso = dur > 0 ? Math.min(1, atual / dur) : 0;
-  const fmt = (n: number) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
-  const alternar = () => {
-    const a = ref.current;
-    if (!a) return;
-    if (a.paused) void a.play();
-    else a.pause();
-  };
-  const buscar = (e: React.MouseEvent<HTMLDivElement>) => {
-    const a = ref.current;
-    if (!a || !dur) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur;
-  };
-  return (
-    <div className="flex w-[260px] max-w-full items-center gap-3 py-1">
-      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-      <audio
-        ref={ref}
-        preload="metadata"
-        src={src}
-        onLoadedMetadata={(e) => setDur(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
-        onDurationChange={(e) => setDur(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
-        onTimeUpdate={(e) => setAtual(e.currentTarget.currentTime)}
-        onPlay={() => setTocando(true)}
-        onPause={() => setTocando(false)}
-        onEnded={() => {
-          setTocando(false);
-          setAtual(0);
-        }}
-      />
-      <button
-        type="button"
-        onClick={alternar}
-        aria-label={tocando ? 'Pausar' : 'Reproduzir'}
-        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-colors ${
-          doCliente ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-white text-red-600 hover:bg-white/90'
-        }`}
-      >
-        {tocando ? <Pause className="h-5 w-5" fill="currentColor" /> : <Play className="ml-0.5 h-5 w-5" fill="currentColor" />}
-      </button>
-      <div className="min-w-0 flex-1">
-        <div className="flex h-8 cursor-pointer items-center gap-[2px]" onClick={buscar}>
-          {barras.map((alt, i) => {
-            const tocada = (i + 0.5) / barras.length <= progresso;
-            return (
-              <span
-                key={i}
-                style={{ height: `${alt}%` }}
-                className={`w-[3px] flex-1 rounded-full ${
-                  tocada
-                    ? doCliente
-                      ? 'bg-red-600'
-                      : 'bg-white'
-                    : doCliente
-                      ? 'bg-gray-300 dark:bg-gray-600'
-                      : 'bg-white/45'
-                }`}
-              />
-            );
-          })}
-        </div>
-        <div
-          className={`mt-0.5 flex items-center justify-between text-[11px] leading-none ${
-            doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'
-          }`}
-        >
-          <span>{fmt(tocando || atual > 0 ? atual : dur)}</span>
-          <span className="inline-flex items-center gap-1">
-            {hora}
-            {!doCliente && <Ticks status={status} />}
-          </span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 /**
  * Prévia da conversa na lista: segue a mesma regra da tela do chat. Respostas automáticas do bot e o que
  * veio antes de pedir atendente não contam; sem nada visível aparece "Nenhuma mensagem ainda.".
@@ -528,11 +419,7 @@ function ListaMensagens({
               <div
                 className={
                   ehImg
-                    ? `overflow-hidden rounded-xl shadow-sm ${
-                        doCliente
-                          ? `bg-white dark:bg-gray-800 ${primeira ? 'rounded-tl-[4px]' : ''}`
-                          : `bg-red-600 dark:bg-red-500 ${primeira ? 'rounded-tr-[4px]' : ''}`
-                      }`
+                    ? `overflow-hidden rounded-xl shadow-sm ${primeira ? (doCliente ? 'rounded-tl-[4px]' : 'rounded-tr-[4px]') : ''}`
                     : 'contents'
                 }
               >
@@ -558,7 +445,11 @@ function ListaMensagens({
               )}
               {ehAudio && <AudioMensagem src={urlEstavel(m.id, absoluteUploadUrl(m.mediaUrl!))} doCliente={doCliente} hora={hora} status={m.deliveryStatus} />}
               {!ehAudio && texto && (
-                <p className={`whitespace-pre-wrap break-words text-sm ${ehImg ? 'px-3.5 py-2' : ''}`}>
+                <p
+                  className={`whitespace-pre-wrap break-words text-sm ${
+                    ehImg ? `px-3.5 py-2 ${doCliente ? 'bg-white dark:bg-gray-800' : 'bg-red-600 dark:bg-red-500'}` : ''
+                  }`}
+                >
                   {textoDe(m)}
                   <span
                     className={`float-right ml-3 mt-2 inline-flex items-center gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
@@ -853,7 +744,6 @@ function ConversasWhatsAppPageContent() {
     setMenuAberto(null);
     gravador.cancel();
     setAnexos([]);
-    setConfirmarDescarte(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
@@ -1129,14 +1019,7 @@ function ConversasWhatsAppPageContent() {
   const [anexos, setAnexos] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [anexoIdx, setAnexoIdx] = useState(0);
-  const [confirmarDescarte, setConfirmarDescarte] = useState(false);
   const [arrastando, setArrastando] = useState(false);
-  const previewsAnexos = useMemo(
-    () => anexos.map((f) => ({ f, url: f.type.startsWith('image/') ? URL.createObjectURL(f) : null })),
-    [anexos]
-  );
-  useEffect(() => () => previewsAnexos.forEach((x) => x.url && URL.revokeObjectURL(x.url)), [previewsAnexos]);
-
   const podeAnexarRef = useRef(false);
   const adicionarAnexosRef = useRef<(l: FileList | File[] | null | undefined) => void>(() => {});
   const adicionarAnexos = (lista: FileList | File[] | null | undefined) => {
@@ -1151,19 +1034,6 @@ function ConversasWhatsAppPageContent() {
     campoRef.current?.focus();
   };
   adicionarAnexosRef.current = adicionarAnexos;
-
-  // Esc com anexos: pede confirmação para descartar, sem sair da conversa.
-  useEffect(() => {
-    if (anexos.length === 0) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      setConfirmarDescarte((v) => !v);
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [anexos.length]);
 
   const formatarTempo = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -1229,7 +1099,6 @@ function ConversasWhatsAppPageContent() {
     setReplyText('');
     setAnexos([]);
     setAnexoIdx(0);
-    setConfirmarDescarte(false);
     if (campoRef.current) campoRef.current.style.height = 'auto';
 
     const ids = new Set(criados.map((c) => c.id));
@@ -1630,162 +1499,26 @@ function ConversasWhatsAppPageContent() {
                 </div>
               </div>
             )}
-        {situacao === 'minha' && previewsAnexos.length > 0 && !gravador.recording && (() => {
-          const idx = Math.min(anexoIdx, previewsAnexos.length - 1);
-          const atual = previewsAnexos[idx];
-          const kb = atual.f.size / 1024;
-          const tamanho = kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(kb))} KB`;
-          return (
-            <div className="absolute inset-0 z-40 flex flex-col bg-gray-100 dark:bg-gray-950">
-              {confirmarDescarte && typeof document !== 'undefined' && createPortal(
-                <div
-                  role="alertdialog"
-                  aria-label="Descartar anexos"
-                  className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
-                >
-                  <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl dark:bg-gray-800">
-                    <p className="text-base font-semibold text-gray-900 dark:text-gray-100">
-                      Descartar {previewsAnexos.length === 1 ? 'este anexo' : 'estes anexos'}?
-                    </p>
-                    <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                      Nada será enviado e você volta para a conversa.
-                    </p>
-                    <div className="mt-4 flex justify-end gap-2">
-                      <button
-                        type="button"
-                        autoFocus
-                        onClick={() => setConfirmarDescarte(false)}
-                        className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 outline-none hover:bg-gray-50 focus:outline-none dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
-                      >
-                        Continuar editando
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAnexos([]);
-                          setAnexoIdx(0);
-                          setConfirmarDescarte(false);
-                        }}
-                        className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-                      >
-                        Descartar
-                      </button>
-                    </div>
-                  </div>
-                </div>,
-                document.body
-              )}
-              <div className="flex items-center gap-3 px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => setConfirmarDescarte(true)}
-                  className="rounded-full p-2 text-gray-600 transition-colors hover:bg-black/[0.06] dark:text-gray-300 dark:hover:bg-white/10"
-                  title="Cancelar"
-                  aria-label="Cancelar envio"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-                <span className="min-w-0 truncate text-sm font-medium text-gray-700 dark:text-gray-200">
-                  {atual.f.name}
-                </span>
-              </div>
-
-              <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-2">
-                {atual.url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={atual.url}
-                    alt={atual.f.name}
-                    className="max-h-full max-w-full rounded-lg object-contain shadow-lg"
-                  />
-                ) : (
-                  <div className="flex w-64 flex-col items-center gap-3 rounded-lg bg-white p-8 text-center shadow-lg dark:bg-gray-800">
-                    <span className="inline-flex h-16 w-16 items-center justify-center rounded-xl bg-red-50 dark:bg-red-900/20">
-                      <Paperclip className="h-8 w-8 text-red-600 dark:text-red-400" />
-                    </span>
-                    <p className="w-full break-words text-sm font-medium text-gray-900 dark:text-gray-100">
-                      {atual.f.name}
-                    </p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">{tamanho}</p>
-                  </div>
-                )}
-              </div>
-
-              <div className="mx-auto w-full max-w-xl px-4 pb-4 pt-3">
-                <input
-                  autoFocus
-                  type="text"
-                  value={replyText}
-                  onChange={(e) => setReplyText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      void handleEnviar();
-                    }
-                  }}
-                  disabled={isSending}
-                  placeholder="Adicione uma legenda"
-                  className="h-11 w-full rounded-lg border-0 bg-white px-4 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-red-500 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-400"
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-3 bg-white px-4 py-3 dark:bg-gray-900">
-                <div className="flex min-w-0 flex-1 items-center justify-center gap-2 overflow-x-auto px-2 py-2">
-                  {previewsAnexos.map(({ f, url }, i) => (
-                    <div key={`${f.name}-${i}`} className="group relative shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setAnexoIdx(i)}
-                        className={`flex h-14 w-14 items-center justify-center overflow-hidden rounded-lg bg-gray-100 transition dark:bg-gray-800 ${
-                          i === idx ? 'ring-2 ring-red-600' : 'opacity-70 hover:opacity-100'
-                        }`}
-                        title={f.name}
-                      >
-                        {url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={url} alt={f.name} className="h-full w-full object-cover" />
-                        ) : (
-                          <Paperclip className="h-5 w-5 text-gray-500 dark:text-gray-300" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAnexos((prev) => prev.filter((_, k) => k !== i));
-                          setAnexoIdx((v) => Math.max(0, v >= i ? v - 1 : v));
-                        }}
-                        className="absolute -right-1 -top-1 hidden rounded-full bg-black/70 p-0.5 text-white group-hover:block"
-                        title="Remover"
-                        aria-label="Remover anexo"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-gray-300 text-gray-600 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
-                    title="Adicionar mais"
-                    aria-label="Adicionar mais arquivos"
-                  >
-                    <Plus className="h-5 w-5" />
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void handleEnviar()}
-                  disabled={isSending}
-                  className="flex size-14 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 transition-colors hover:bg-red-100 disabled:opacity-70 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
-                  title="Enviar"
-                  aria-label="Enviar"
-                >
-                  {isSending ? <Loader2 className="h-6 w-6 animate-spin" /> : <Send className="h-6 w-6" />}
-                </button>
-              </div>
-            </div>
-          );
-        })()}
+        {situacao === 'minha' && anexos.length > 0 && !gravador.recording && (
+          <AnexosPreview
+            files={anexos}
+            index={anexoIdx}
+            onIndex={setAnexoIdx}
+            caption={replyText}
+            onCaption={setReplyText}
+            onSend={() => void handleEnviar()}
+            onAdd={() => fileInputRef.current?.click()}
+            onRemove={(i) => {
+              setAnexos((prev) => prev.filter((_, k) => k !== i));
+              setAnexoIdx((v) => Math.max(0, v >= i ? v - 1 : v));
+            }}
+            onDiscard={() => {
+              setAnexos([]);
+              setAnexoIdx(0);
+            }}
+            sending={isSending}
+          />
+        )}
             {selectedSupport ? (
               <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex items-center gap-3 bg-white px-4 py-3 dark:bg-gray-900">

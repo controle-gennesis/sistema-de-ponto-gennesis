@@ -32,7 +32,7 @@ const EXTRA_PAGE_TITLES: Record<
     title: 'Gerenciar Solicitações',
     category: 'Departamento Pessoal',
   },
-  '/ponto/conversas': { title: 'Conversas', category: 'Principal' },
+  '/ponto/conversas': { title: 'Chat', category: 'Principal' },
   '/ponto/fluig-chamadas': { title: 'Chamadas ao Fluig', category: 'Principal' },
   '/ponto/totvs-chamadas': { title: 'Chamadas ao TOTVS', category: 'Principal' },
   '/ponto/gestao-solicitacoes': { title: 'Gestão de Solicitações', category: 'Principal' },

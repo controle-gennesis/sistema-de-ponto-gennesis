@@ -39,10 +39,10 @@ import {
   MinusCircle,
   XCircle,
   CornerUpLeft,
-  Bot,
+  Hash,
+  Copy,
   Video,
   Phone,
-  Square,
   Play,
   Pause,
 } from 'lucide-react';
@@ -51,18 +51,14 @@ import { clsx } from 'clsx';
 import { CircularPhotoCropModal } from '@/components/conversas/CircularPhotoCropModal';
 import { ChatMentionPicker } from '@/components/conversas/ChatMentionPicker';
 import { ChatComposerField } from '@/components/conversas/ChatComposerField';
-import { ChatComposerAttachments } from '@/components/conversas/ChatComposerAttachments';
 import { ChatPdfAttachmentCard } from '@/components/conversas/ChatPdfAttachmentCard';
+import { ChatCallCard, parseCallContent } from '@/components/conversas/ChatCallCard';
+import { ConversasListSkeleton } from '@/components/conversas/ConversasSkeleton';
+import { PdfViewerModal } from '@/components/conversas/PdfViewerModal';
 import {
   incomingChatBubbleClass,
   ownChatAttachmentCardClass,
   ownChatAttachmentIconClass,
-  ownChatAudioFocusClass,
-  ownChatAudioPlayBtnClass,
-  ownChatAudioThumbClass,
-  ownChatAudioTimeClass,
-  ownChatAudioTrackBgClass,
-  ownChatAudioTrackFillClass,
   ownChatBubbleClass,
   ownChatBubbleDeletedClass,
   ownChatBubbleMenuBtnClass,
@@ -76,7 +72,8 @@ import {
   ownChatStarClass,
   ownChatUnreadCheckClass,
 } from '@/components/conversas/chatBubbleTheme';
-import { ChatImageComposePanel } from '@/components/conversas/ChatImageComposePanel';
+import { AudioMensagem } from '@/components/chat/AudioMensagem';
+import { AnexosPreview } from '@/components/chat/AnexosPreview';
 import { ChatTopicsSidebar, fetchChatTopics } from '@/components/conversas/ChatTopicsSidebar';
 import { MentionHighlightedText } from '@/components/conversas/MentionHighlightedText';
 import {
@@ -236,11 +233,6 @@ const openDirectChat = async (recipientId: string): Promise<DirectChat> => {
   return res.data.data;
 };
 
-const openGennecyDirectChat = async (): Promise<DirectChat> => {
-  const res = await api.post('/chats/direct/gennecy');
-  return res.data.data;
-};
-
 const createGroupChat = async ({
   groupName,
   groupDescription,
@@ -376,18 +368,6 @@ function formatMessageTime(iso: string) {
 
 
 
-function formatChatDate(iso: string | null) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const now = new Date();
-  const diff = now.getTime() - d.getTime();
-  const days = Math.floor(diff / 86400000);
-  if (days === 0) return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  if (days === 1) return 'Ontem';
-  if (days < 7) return d.toLocaleDateString('pt-BR', { weekday: 'short' });
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-}
-
 function getInitials(name: string) {
   const parts = name.trim().split(/\s+/);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
@@ -469,208 +449,6 @@ function formatVoiceRecordingTime(ms: number) {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${r.toString().padStart(2, '0')}`;
-}
-
-function formatAudioSeconds(sec: number) {
-  if (!Number.isFinite(sec) || sec < 0) return '0:00';
-  const s = Math.floor(sec);
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${m}:${r.toString().padStart(2, '0')}`;
-}
-
-/** Player de voz: play + barra linear + tempo (sem controles nativos). */
-function ChatInlineAudioPlayer({
-  src,
-  isOwn,
-  reserveCornerForMeta,
-}: {
-  src: string;
-  isOwn: boolean;
-  reserveCornerForMeta?: boolean;
-}) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [duration, setDuration] = useState(0);
-  const [current, setCurrent] = useState(0);
-
-  const syncDuration = useCallback(() => {
-    const el = audioRef.current;
-    if (!el) return;
-    const d = el.duration;
-    if (Number.isFinite(d) && d > 0) setDuration(d);
-  }, []);
-
-  const toggle = useCallback(() => {
-    const el = audioRef.current;
-    if (!el) return;
-    if (el.paused) void el.play().catch(() => {});
-    else el.pause();
-  }, []);
-
-  useEffect(() => {
-    const el = audioRef.current;
-    if (!el) return;
-    const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
-    const onEnded = () => {
-      setPlaying(false);
-      setCurrent(0);
-    };
-    const onTime = () => setCurrent(el.currentTime);
-    const onMeta = () => syncDuration();
-    const onDurChange = () => syncDuration();
-    el.addEventListener('play', onPlay);
-    el.addEventListener('pause', onPause);
-    el.addEventListener('ended', onEnded);
-    el.addEventListener('timeupdate', onTime);
-    el.addEventListener('loadedmetadata', onMeta);
-    el.addEventListener('durationchange', onDurChange);
-    el.addEventListener('loadeddata', onMeta);
-    syncDuration();
-    return () => {
-      el.removeEventListener('play', onPlay);
-      el.removeEventListener('pause', onPause);
-      el.removeEventListener('ended', onEnded);
-      el.removeEventListener('timeupdate', onTime);
-      el.removeEventListener('loadedmetadata', onMeta);
-      el.removeEventListener('durationchange', onDurChange);
-      el.removeEventListener('loadeddata', onMeta);
-    };
-  }, [src, syncDuration]);
-
-  const progressPct = duration > 0 ? Math.min(100, (current / duration) * 100) : 0;
-
-  const seekFromClientX = useCallback(
-    (clientX: number, bar: HTMLDivElement) => {
-      const el = audioRef.current;
-      if (!el) return;
-      const d = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration;
-      if (!d) return;
-      const rect = bar.getBoundingClientRect();
-      const pct = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-      el.currentTime = pct * d;
-    },
-    [duration]
-  );
-
-  const onBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
-    seekFromClientX(e.clientX, e.currentTarget);
-  };
-  const onBarPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    seekFromClientX(e.clientX, e.currentTarget);
-  };
-  const onBarPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      /* already released */
-    }
-  };
-
-  const durationLabel = duration > 0 ? formatAudioSeconds(duration) : '0:00';
-
-  return (
-    <div
-      className={clsx(
-        'min-w-[220px] max-w-[min(100%,320px)]',
-        reserveCornerForMeta ? 'pb-4 pr-12 pt-0.5' : 'py-0.5',
-        isOwn ? '' : 'rounded-lg bg-gray-100/80 px-2 py-2 dark:bg-gray-800/60'
-      )}
-    >
-      <audio ref={audioRef} src={src} preload="metadata" className="hidden" aria-hidden />
-      {/* Grid: play e barra na mesma linha (alinhados ao centro); tempo só sob a barra */}
-      <div className="grid w-full grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1">
-        <button
-          type="button"
-          onClick={toggle}
-          className={clsx(
-            'col-start-1 row-start-1 flex size-10 items-center justify-center rounded-full border transition-colors active:scale-[0.98]',
-            isOwn
-              ? ownChatAudioPlayBtnClass
-              : 'border-red-600/40 text-red-600 hover:bg-red-600/10 dark:border-red-500/50 dark:text-red-400'
-          )}
-          aria-label={playing ? 'Pausar áudio' : 'Reproduzir áudio'}
-        >
-          {playing ? (
-            <Pause size={18} strokeWidth={2} className="shrink-0" />
-          ) : (
-            <Play size={18} strokeWidth={2} className="shrink-0 translate-x-[1px]" />
-          )}
-        </button>
-        <div
-          role="slider"
-          tabIndex={0}
-          aria-valuemin={0}
-          aria-valuemax={Math.round(duration) || 0}
-          aria-valuenow={Math.round(current)}
-          aria-label="Posição do áudio"
-          className={clsx(
-            'col-start-2 row-start-1 flex w-full min-w-0 cursor-pointer items-center py-2 outline-none focus-visible:ring-2 focus-visible:ring-offset-1 rounded-sm',
-            isOwn
-              ? ownChatAudioFocusClass
-              : 'focus-visible:ring-red-500/50 focus-visible:ring-offset-gray-100 dark:focus-visible:ring-offset-gray-800'
-          )}
-          onPointerDown={onBarPointerDown}
-          onPointerMove={onBarPointerMove}
-          onPointerUp={onBarPointerUp}
-          onPointerCancel={onBarPointerUp}
-          onKeyDown={(e) => {
-            const el = audioRef.current;
-            if (!el) return;
-            const d = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration;
-            if (!d) return;
-            const step = Math.max(1, d / 20);
-            if (e.key === 'ArrowRight') {
-              e.preventDefault();
-              el.currentTime = Math.min(d, el.currentTime + step);
-            } else if (e.key === 'ArrowLeft') {
-              e.preventDefault();
-              el.currentTime = Math.max(0, el.currentTime - step);
-            }
-          }}
-        >
-          <div className="relative h-2 w-full shrink-0 overflow-visible rounded-full">
-            <div
-              className={clsx(
-                'absolute inset-0 rounded-full',
-                isOwn ? ownChatAudioTrackBgClass : 'bg-gray-300 dark:bg-gray-600'
-              )}
-              aria-hidden
-            />
-            <div
-              className={clsx(
-                'absolute left-0 top-0 h-full rounded-full transition-[width] duration-100',
-                isOwn ? ownChatAudioTrackFillClass : 'bg-red-600 dark:bg-red-500'
-              )}
-              style={{ width: `${progressPct}%` }}
-              aria-hidden
-            />
-            <div
-              className={clsx(
-                'absolute top-1/2 z-[1] h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-sm transition-[left] duration-100',
-                isOwn ? ownChatAudioThumbClass : 'border-white bg-red-600 dark:bg-red-500'
-              )}
-              style={{ left: `${progressPct}%` }}
-              aria-hidden
-            />
-          </div>
-        </div>
-        <p
-          className={clsx(
-            'col-start-2 row-start-2 text-left tabular-nums text-[11px] font-medium leading-none',
-            isOwn ? ownChatAudioTimeClass : 'text-gray-600 dark:text-gray-400'
-          )}
-        >
-          {formatAudioSeconds(current)}
-          <span className="mx-1 opacity-45">/</span>
-          {durationLabel}
-        </p>
-      </div>
-    </div>
-  );
 }
 
 function formatCallDurationPt(sec: number): string {
@@ -822,6 +600,18 @@ function getMessageSearchPreview(m: Message) {
   return 'Mensagem';
 }
 
+/** Na lista, troca o emoji de foto/áudio por ícone, que alinha direito com o texto. */
+function previewComIcone(texto: string) {
+  const Icone = texto.startsWith('📷 ') ? ImageIcon : texto.startsWith('🎤 ') ? Mic : null;
+  if (!Icone) return texto;
+  return (
+    <>
+      <Icone size={13} strokeWidth={2.2} className="mr-1 inline-block shrink-0 align-[-2px]" aria-hidden />
+      {texto.slice(texto.indexOf(' ') + 1)}
+    </>
+  );
+}
+
 const AVATAR_COLORS = [
   'bg-blue-500',
   'bg-purple-500',
@@ -969,6 +759,8 @@ function ConversasContent() {
 
   const [selectedChatId, setSelectedChatId] = useState<string | null>(null);
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+  /** Painel de tópicos: fechado por padrão, abre pelo botão do topo. */
+  const [showTopics, setShowTopics] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [showUsers, setShowUsers] = useState(false);
   const [groupMembers, setGroupMembers] = useState<string[]>([]);
@@ -989,17 +781,7 @@ function ConversasContent() {
   } | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const [composeImageIndex, setComposeImageIndex] = useState(0);
-  const imageAttachInputRef = useRef<HTMLInputElement>(null);
 
-  const imageAttachmentIndices = useMemo(
-    () =>
-      attachedFiles
-        .map((f, index) => (f.type.startsWith('image/') ? index : -1))
-        .filter((index) => index >= 0),
-    [attachedFiles],
-  );
-
-  const hasImageCompose = imageAttachmentIndices.length > 0;
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [isMobileView, setIsMobileView] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -1097,6 +879,8 @@ function ConversasContent() {
 
   const [groupAvatarMenu, setGroupAvatarMenu] = useState(false);
   const [showGroupAvatarViewer, setShowGroupAvatarViewer] = useState(false);
+  const [pdfViewer, setPdfViewer] = useState<{ url: string; name: string } | null>(null);
+  const fecharPdfViewer = useCallback(() => setPdfViewer(null), []);
   const [messageImageViewer, setMessageImageViewer] = useState<{ src: string; name: string } | null>(null);
   const groupAvatarMenuRef = useRef<HTMLDivElement>(null);
 
@@ -1202,10 +986,10 @@ function ConversasContent() {
 
   useEffect(() => {
     if (!selectedChatId || chatsLoading) return;
-    if (!chats.some((chat) => chat.id === selectedChatId)) {
+    if (!chats.some((chat) => chat.id === selectedChatId && !isGennecyDirectChat(chat, currentUser?.id))) {
       setSelectedChatId(null);
     }
-  }, [chats, chatsLoading, selectedChatId]);
+  }, [chats, chatsLoading, selectedChatId, currentUser?.id]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -1383,6 +1167,39 @@ function ConversasContent() {
     return () => window.removeEventListener('keydown', onKey);
   }, [contactDetailsUser]);
 
+  // Esc fecha o que estiver aberto por cima e, sem nada aberto, fecha a conversa (como na Central).
+  useEffect(() => {
+    if (!selectedChatId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      // Estes já tratam o próprio Esc (ou não podem ser descartados por engano).
+      if (
+        contactDetailsUser || showAddGroupMembers || editingMessageId || messageContextMenu || mentionMenu ||
+        showNewGroupModal || groupPhotoCrop || voiceRecordingActive || attachedFiles.length > 0 ||
+        document.querySelector('[role="dialog"]')
+      ) return;
+      if (messageImageViewer) return setMessageImageViewer(null);
+      if (showGroupAvatarViewer) return setShowGroupAvatarViewer(false);
+      if (reactionPickerForMessageId) return setReactionPickerForMessageId(null);
+      if (showEmojiPicker) return setShowEmojiPicker(false);
+      if (chatHeaderMenuOpen) return setChatHeaderMenuOpen(false);
+      if (groupAvatarMenu) return setGroupAvatarMenu(false);
+      if (showMsgSearch) return setShowMsgSearch(false);
+      if (showStarredMsgSidebar) return setShowStarredMsgSidebar(false);
+      if (showGroupDetails) return setShowGroupDetails(false);
+      if (replyingTo) return setReplyingTo(null);
+      setSelectedChatId(null);
+    };
+    // Na captura, antes que os outros atalhos fechem o que está aberto.
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [
+    selectedChatId, contactDetailsUser, showAddGroupMembers, editingMessageId, messageContextMenu, mentionMenu,
+    showNewGroupModal, groupPhotoCrop, voiceRecordingActive, attachedFiles.length, messageImageViewer,
+    showGroupAvatarViewer, reactionPickerForMessageId, showEmojiPicker, chatHeaderMenuOpen, groupAvatarMenu,
+    showMsgSearch, showStarredMsgSidebar, showGroupDetails, replyingTo
+  ]);
+
   // Mark as read
   useEffect(() => {
     if (!selectedChatId || !activeChat || !currentUser) return;
@@ -1407,35 +1224,6 @@ function ConversasContent() {
     },
     onError: () => toast.error('Erro ao abrir conversa'),
   });
-
-  const openGennecyChatMutation = useMutation({
-    mutationFn: openGennecyDirectChat,
-    onSuccess: (chat) => {
-      queryClient.invalidateQueries({ queryKey: ['directChats'] });
-      setSelectedChatId(chat.id);
-      setShowUsers(false);
-      setUserSearch('');
-      setSearchTerm('');
-    },
-    onError: () => toast.error('Erro ao abrir conversa com a Gennecy'),
-  });
-
-  const handleOpenGennecyChat = useCallback(() => {
-    const existing = chats.find((c) => {
-      if (c.chatType === 'GROUP' || c.chatType === 'GROUP_CALL') return false;
-      const other =
-        currentUser && c.initiatorId === currentUser.id ? c.recipient : c.initiator;
-      return isGennecyBotUser(other);
-    });
-    if (existing) {
-      setSelectedChatId(existing.id);
-      setShowUsers(false);
-      setUserSearch('');
-      setSearchTerm('');
-      return;
-    }
-    openGennecyChatMutation.mutate();
-  }, [chats, currentUser, openGennecyChatMutation]);
 
   const closeNewGroupModal = useCallback(() => {
     setShowNewGroupModal(false);
@@ -1891,16 +1679,10 @@ function ConversasContent() {
   }, [selectedChatId]);
 
   useEffect(() => {
-    if (composeImageIndex >= imageAttachmentIndices.length) {
-      setComposeImageIndex(Math.max(0, imageAttachmentIndices.length - 1));
+    if (composeImageIndex >= attachedFiles.length) {
+      setComposeImageIndex(Math.max(0, attachedFiles.length - 1));
     }
-  }, [composeImageIndex, imageAttachmentIndices.length]);
-
-  const clearImageAttachments = useCallback(() => {
-    setAttachedFiles((prev) => prev.filter((f) => !f.type.startsWith('image/')));
-    setComposeImageIndex(0);
-    setShowEmojiPicker(false);
-  }, []);
+  }, [composeImageIndex, attachedFiles.length]);
 
   const mentionableUsers = useMemo((): UserBasic[] => {
     if (!activeChat || !currentUser) return [];
@@ -1985,6 +1767,33 @@ function ConversasContent() {
     } catch (error) {
       console.error('Falha ao baixar anexo:', error);
       toast.error('Não foi possível baixar o anexo.');
+    }
+  }, []);
+
+  /** Copia a imagem para a área de transferência (o navegador só aceita PNG). */
+  const copyImageToClipboard = useCallback(async (url: string, fileName: string) => {
+    const png = async (): Promise<Blob> => {
+      const response = await api.get('/chats/direct/attachments/download', {
+        params: { url, fileName },
+        responseType: 'blob',
+        timeout: 30000,
+      });
+      const bitmap = await createImageBitmap(response.data as Blob);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+      return new Promise((resolve, reject) =>
+        canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('png'))), 'image/png')
+      );
+    };
+    try {
+      // A promessa vai dentro do ClipboardItem para não perder o clique enquanto baixa.
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]);
+      toast.success('Imagem copiada');
+    } catch (error) {
+      console.error('Falha ao copiar imagem:', error);
+      toast.error('Não foi possível copiar a imagem.');
     }
   }, []);
 
@@ -2352,6 +2161,7 @@ function ConversasContent() {
     setReplyingTo(null);
     setAttachedFiles([]);
     setSelectedTopicId(null);
+    setShowTopics(false);
     closeEditModal();
   }, [selectedChatId, closeEditModal]);
 
@@ -2413,6 +2223,20 @@ function ConversasContent() {
       return !msgTopic;
     });
   }, [activeChat, selectedTopicId]);
+
+  // Com o resultado da ligação na tela, o aviso de "iniciada" fica de fora.
+  const mensagensNaTela = useMemo(() => {
+    const encerradas = new Set(
+      topicFilteredMessages.map((m) => {
+        const call = parseCallContent(m.content);
+        return call && !call.started ? call.callId : undefined;
+      })
+    );
+    return topicFilteredMessages.filter((m) => {
+      const call = parseCallContent(m.content);
+      return !(call?.started && call.callId && encerradas.has(call.callId));
+    });
+  }, [topicFilteredMessages]);
 
   const selectedTopicTitle =
     selectedTopicId != null
@@ -2483,13 +2307,16 @@ function ConversasContent() {
     [contactDetailsUser, showGroupDetails, activeChat?.chatType]
   );
 
+  // Conversa com a IA não aparece nesta página.
   const filteredChats = chats.filter(chat => {
+    if (isGennecyDirectChat(chat, currentUser?.id)) return false;
     return textMatchesSearch(getChatDisplayName(chat), searchTerm);
   });
 
-  const filteredUsers = users.filter(u =>
-    textMatchesSearch(u.name, userSearch) ||
-    textMatchesSearch(u.employee?.department, userSearch)
+  const filteredUsers = users.filter(
+    u =>
+      !isGennecyBotUser(u) &&
+      (textMatchesSearch(u.name, userSearch) || textMatchesSearch(u.employee?.department, userSearch))
   );
 
   const usersByLetter = useMemo(() => {
@@ -2562,33 +2389,10 @@ function ConversasContent() {
           )}
         >
           {/* Header */}
-          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
-            <div className="flex items-center justify-between mb-3">
-              <h1 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Conversas</h1>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={handleOpenGennecyChat}
-                  disabled={openGennecyChatMutation.isPending}
-                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-700 dark:text-gray-200 disabled:opacity-50"
-                  title="Conversar com a Gennecy"
-                  aria-label="Conversar com a Gennecy"
-                >
-                  <Bot size={18} strokeWidth={2} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowUsers(v => !v)}
-                  className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-700 dark:text-gray-200"
-                  title="Nova conversa"
-                >
-                  {showUsers ? <X size={18} /> : <Plus size={18} />}
-                </button>
-              </div>
-            </div>
-
-            {/* Search bar */}
-            <div className="relative">
+          <div className="px-4 py-3 bg-white dark:bg-gray-900">
+            {/* Busca + nova conversa (o título já está no topo da página) */}
+            <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
               <input
                 type="text"
@@ -2597,6 +2401,16 @@ function ConversasContent() {
                 onChange={e => showUsers ? setUserSearch(e.target.value) : setSearchTerm(e.target.value)}
                 className="w-full pl-9 pr-3 py-2 text-sm rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder:text-gray-500 border border-transparent outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500/50"
               />
+            </div>
+              <button
+                type="button"
+                onClick={() => setShowUsers(v => !v)}
+                className="shrink-0 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-700 dark:text-gray-200"
+                title="Nova conversa"
+                aria-label="Nova conversa"
+              >
+                {showUsers ? <X size={18} /> : <Plus size={18} />}
+              </button>
             </div>
           </div>
 
@@ -2670,9 +2484,7 @@ function ConversasContent() {
               /* ── Chat list ── */
               <>
                 {chatsListLoading ? (
-                  <div className="flex items-center justify-center h-40">
-                    <Loader2 size={24} className="animate-spin text-[hsl(var(--muted-foreground))]" />
-                  </div>
+                  <ConversasListSkeleton />
                 ) : chatsError ? (
                   <div className="flex flex-col items-center justify-center h-40 px-4 text-center text-sm text-gray-500 dark:text-gray-400">
                     <p>Não foi possível carregar as conversas.</p>
@@ -2712,10 +2524,10 @@ function ConversasContent() {
                         key={chat.id}
                         onClick={() => setSelectedChatId(chat.id)}
                         className={clsx(
-                          'w-full flex items-center gap-3 px-4 py-3 transition-colors text-left border-b border-gray-100 dark:border-gray-800',
+                          'w-full flex items-center gap-3 border-l-4 px-3 py-3 transition-colors text-left',
                           isSelected
-                            ? 'bg-red-50 dark:bg-red-900/20 border-l-2 border-l-red-600 dark:border-l-red-400'
-                            : 'hover:bg-gray-50 dark:hover:bg-gray-800'
+                            ? 'border-l-red-600 bg-red-50 dark:bg-red-900/20'
+                            : 'border-l-transparent hover:bg-gray-50 dark:hover:bg-gray-800'
                         )}
                       >
                         <div className="relative">
@@ -2742,8 +2554,8 @@ function ConversasContent() {
                                 </span>
                               )}
                             </div>
-                            <span className="text-[11px] text-gray-500 dark:text-gray-400 flex-shrink-0 ml-1">
-                              {formatChatDate(chat.lastMessageAt)}
+                            <span className="ml-1 flex-shrink-0 text-xs leading-5 text-gray-400">
+                              {chat.lastMessageAt ? formatMessageTime(chat.lastMessageAt) : ''}
                             </span>
                           </div>
                           <div className="flex items-center gap-1">
@@ -2751,7 +2563,7 @@ function ConversasContent() {
                               <CheckCheck size={14} strokeWidth={2.4} className={clsx('flex-shrink-0', lastMsg.isRead ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-300')} />
                             )}
                             <p className={clsx('text-xs truncate', unread > 0 ? 'font-medium text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400')}>
-                              {lastMsg ? getMessageSearchPreview(lastMsg) : getChatSubtitle(chat)}
+                              {lastMsg ? previewComIcone(getMessageSearchPreview(lastMsg)) : getChatSubtitle(chat)}
                             </p>
                           </div>
                         </div>
@@ -2770,10 +2582,17 @@ function ConversasContent() {
           role="separator"
           aria-orientation="vertical"
           onMouseDown={handleResizeStart}
-          className="group relative z-10 -mx-1 w-3 flex-shrink-0 cursor-col-resize bg-transparent"
+          className="group relative z-10 w-px flex-shrink-0 cursor-col-resize bg-gray-200 dark:bg-gray-800"
           title="Arrastar para redimensionar"
         >
-          <div className="pointer-events-none absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-gray-200 dark:bg-gray-800 group-hover:bg-red-500/60 group-active:bg-red-500/80 transition-colors" />
+          {/* mesma divisória da Central de Atendimentos: área de captura maior que a linha */}
+          <div className="absolute inset-y-0 -left-1.5 w-3" />
+          <div
+            className={clsx(
+              'pointer-events-none absolute inset-y-0 -left-px w-[3px] bg-gray-300 dark:bg-gray-600 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-100',
+              isResizing ? 'opacity-100' : 'opacity-0'
+            )}
+          />
         </div>
       )}
 
@@ -2784,17 +2603,40 @@ function ConversasContent() {
             'relative flex min-w-0 flex-1 flex-col overflow-hidden',
             'app-theme-bg',
           )}
-          onDragOver={hasImageCompose ? handleComposerDragOver : undefined}
-          onDragLeave={hasImageCompose ? handleComposerDragLeave : undefined}
-          onDrop={hasImageCompose ? handleComposerDrop : undefined}
+          onDragOver={attachedFiles.length > 0 ? handleComposerDragOver : undefined}
+          onDragLeave={attachedFiles.length > 0 ? handleComposerDragLeave : undefined}
+          onDrop={attachedFiles.length > 0 ? handleComposerDrop : undefined}
         >
+          {selectedChatId && attachedFiles.length > 0 && (
+            <AnexosPreview
+              files={attachedFiles}
+              index={composeImageIndex}
+              onIndex={setComposeImageIndex}
+              caption={messageInput}
+              onCaption={setMessageInput}
+              onSend={() => {
+                if (!sendMutation.isPending) handleSend();
+              }}
+              onAdd={() => fileInputRef.current?.click()}
+              onRemove={(i) => {
+                removeFile(i);
+                setComposeImageIndex((v) => Math.max(0, v >= i ? v - 1 : v));
+              }}
+              onDiscard={() => {
+                setAttachedFiles([]);
+                setComposeImageIndex(0);
+              }}
+              onPaste={handleComposerPaste}
+              sending={sendMutation.isPending}
+            />
+          )}
           {!selectedChatId ? (
             /* Empty state */
             <div className="flex-1 flex flex-col items-center justify-center text-gray-500 dark:text-gray-400 select-none">
               <div className="w-24 h-24 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-6">
                 <MessageSquare size={40} className="opacity-40" />
               </div>
-              <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-2">Conversas internas</h2>
+              <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-2">Chat interno</h2>
               <p className="text-sm text-center max-w-xs">
                 Selecione uma conversa na lista ou inicie uma nova clicando no ícone de usuários.
               </p>
@@ -2806,7 +2648,7 @@ function ConversasContent() {
                 const other = activeChat ? getOtherUser(activeChat) : null;
                 const isGennecyChatOpen = isGennecyDirectChat(activeChat, currentUser?.id);
                 return (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 flex-shrink-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-h-[62px] px-4 py-1.5 bg-white dark:bg-gray-900 flex-shrink-0">
                     {isMobileView && (
                       <button onClick={() => setSelectedChatId(null)} className="text-gray-800 dark:text-gray-200 mr-1">
                         <ChevronLeft size={20} />
@@ -2818,7 +2660,7 @@ function ConversasContent() {
                           <button
                             type="button"
                             onClick={() => setShowGroupDetails(true)}
-                            className="flex-1 min-w-0 flex items-start gap-3 text-left rounded-lg px-1 py-0.5 transition-colors"
+                            className="flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg px-1 transition-colors"
                             title="Abrir dados do grupo"
                           >
                             <GroupChatAvatar avatarUrl={activeChat.groupAvatarUrl} />
@@ -2856,7 +2698,7 @@ function ConversasContent() {
                             type="button"
                             onClick={() => other && setContactDetailsUser(other)}
                             disabled={!other}
-                            className="flex flex-1 min-w-0 items-center gap-3 rounded-lg px-1 py-0.5 text-left disabled:cursor-default disabled:opacity-60"
+                            className="flex flex-1 min-w-0 items-center gap-3 rounded-lg px-1 text-left disabled:cursor-default disabled:opacity-60"
                             title={other ? 'Ver dados do contato' : undefined}
                           >
                             {other && <Avatar user={other} />}
@@ -2915,7 +2757,7 @@ function ConversasContent() {
                               </button>
                             </div>
                           )}
-                        <div ref={chatHeaderMenuRef} className="relative ml-auto flex shrink-0 items-center gap-0.5">
+                        <div ref={chatHeaderMenuRef} className="relative ml-auto flex shrink-0 items-center gap-1.5">
                           {!isGennecyChatOpen && (
                             <>
                               <button
@@ -2938,9 +2780,9 @@ function ConversasContent() {
                                   }
                                   void nativeCall.startOutgoing(activeChat.id, other.id, other.name || 'Contato', true);
                                 }}
-                                className="h-9 w-9 inline-flex flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+                                className="h-10 w-10 inline-flex flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
                               >
-                                <Video size={18} />
+                                <Video size={20} />
                               </button>
                               <button
                                 type="button"
@@ -2962,24 +2804,45 @@ function ConversasContent() {
                                   }
                                   void nativeCall.startOutgoing(activeChat.id, other.id, other.name || 'Contato', false);
                                 }}
-                                className="h-9 w-9 inline-flex flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+                                className="h-10 w-10 inline-flex flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
                               >
-                                <Phone size={18} />
+                                <Phone size={20} />
                               </button>
                             </>
+                          )}
+                          {topicsEnabled && !isMobileView && (
+                            <button
+                              type="button"
+                              title={showTopics ? 'Fechar tópicos' : 'Abrir tópicos'}
+                              aria-label={showTopics ? 'Fechar tópicos' : 'Abrir tópicos'}
+                              aria-pressed={showTopics}
+                              onClick={() => {
+                                // Ao fechar, volta para a conversa geral.
+                                if (showTopics) setSelectedTopicId(null);
+                                setShowTopics(!showTopics);
+                              }}
+                              className={clsx(
+                                'h-10 w-10 inline-flex flex-shrink-0 items-center justify-center rounded-lg transition-colors',
+                                showTopics
+                                  ? 'bg-red-600 text-white'
+                                  : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800'
+                              )}
+                            >
+                              <Hash size={20} />
+                            </button>
                           )}
                           <button
                             type="button"
                             title="Pesquisar mensagens"
                             onClick={() => setShowMsgSearch(v => !v)}
                             className={clsx(
-                              'h-9 w-9 inline-flex items-center justify-center rounded-lg transition-colors flex-shrink-0',
+                              'h-10 w-10 inline-flex items-center justify-center rounded-lg transition-colors flex-shrink-0',
                               showMsgSearch
                                 ? 'bg-red-600 text-white'
                                 : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800'
                             )}
                           >
-                            <Search size={18} />
+                            <Search size={20} />
                           </button>
                           <button
                             type="button"
@@ -2987,9 +2850,9 @@ function ConversasContent() {
                             aria-expanded={chatHeaderMenuOpen}
                             aria-haspopup="menu"
                             onClick={() => setChatHeaderMenuOpen((v) => !v)}
-                            className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+                            className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
                           >
-                            <MoreVertical size={18} />
+                            <MoreVertical size={20} />
                           </button>
                           {chatHeaderMenuOpen && (
                             <div
@@ -3162,7 +3025,7 @@ function ConversasContent() {
                                     type="button"
                                     role="menuitem"
                                     disabled={leaveGroupMutation.isPending}
-                                    className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-medium text-white hover:bg-white/5 disabled:opacity-50"
+                                    className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-red-50 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-red-900/20"
                                     onClick={() => {
                                       setChatHeaderMenuOpen(false);
                                       if (!activeChat?.id) return;
@@ -3171,7 +3034,7 @@ function ConversasContent() {
                                     }}
                                   >
                                     <LogOut
-                                      size={19}
+                                      size={16}
                                       strokeWidth={2}
                                       className="shrink-0 text-slate-400 transition-colors group-hover:text-red-500"
                                       aria-hidden
@@ -3192,7 +3055,7 @@ function ConversasContent() {
               })()}
 
               <div className="flex min-h-0 flex-1 overflow-hidden">
-                {topicsEnabled && selectedChatId ? (
+                {showTopics && topicsEnabled && selectedChatId ? (
                   <ChatTopicsSidebar
                     chatId={selectedChatId}
                     selectedTopicId={selectedTopicId}
@@ -3259,32 +3122,6 @@ function ConversasContent() {
 
               {/* Mensagens ou pré-visualização de imagem (abaixo do header) */}
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {hasImageCompose ? (
-                <ChatImageComposePanel
-                  files={attachedFiles}
-                  fileIndices={imageAttachmentIndices}
-                  activeIndex={composeImageIndex}
-                  caption={messageInput}
-                  sending={sendMutation.isPending}
-                  showEmojiPicker={showEmojiPicker}
-                  onCaptionChange={setMessageInput}
-                  onCaptionKeyDown={handleKeyDown}
-                  onActiveIndexChange={setComposeImageIndex}
-                  onRemoveAt={(fileIndex) => {
-                    removeFile(fileIndex);
-                    setComposeImageIndex((i) => Math.max(0, i - 1));
-                  }}
-                  onDiscard={clearImageAttachments}
-                  onSend={handleSend}
-                  onAddImages={() => imageAttachInputRef.current?.click()}
-                  onPaste={handleComposerPaste}
-                  onToggleEmojiPicker={() => setShowEmojiPicker((s) => !s)}
-                  onPickEmoji={(e) => {
-                    setMessageInput((v) => v + e);
-                    setShowEmojiPicker(false);
-                  }}
-                />
-              ) : (
               <div className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
                 {chatLoading && !activeChat ? (
                   <div className="flex items-center justify-center h-full">
@@ -3299,7 +3136,7 @@ function ConversasContent() {
                     </p>
                   </div>
                 ) : (
-                  topicFilteredMessages.map((msg, idx) => {
+                  mensagensNaTela.map((msg, idx) => {
                     const isOwn = Boolean(
                       currentUser?.id &&
                         (msg.senderId === currentUser.id || msg.sender?.id === currentUser.id)
@@ -3309,37 +3146,119 @@ function ConversasContent() {
                       activeChat?.chatType === 'GROUP' || activeChat?.chatType === 'GROUP_CALL';
                     const showSenderColumn =
                       !isOwn && (isGroupChat || isGennecyMsg);
-                    const prevMsg = topicFilteredMessages[idx - 1];
+                    const prevMsg = mensagensNaTela[idx - 1];
                     const showDate = !prevMsg || new Date(msg.createdAt).toDateString() !== new Date(prevMsg.createdAt).toDateString();
                     const isClusterStart =
                       !prevMsg ||
                       showDate ||
-                      messageIsSystemLike(prevMsg) ||
+                      // Ligação é balão como os outros; só avisos centralizados quebram o grupo.
+                      (messageIsSystemLike(prevMsg) && !parseCallContent(prevMsg.content)) ||
                       prevMsg.senderId !== msg.senderId;
                     const hasAttachments = msg.attachments.length > 0;
                     const hasVisibleText = !!(msg.content && msg.content !== '📎');
                     const hasImageAttachment = msg.attachments.some(
                       (att) => isImageMime(att.mimeType) && !!resolveApiMediaUrl(att.fileUrl ?? null)
                     );
-                    const hasPdfAttachment = msg.attachments.some(
+                    // Qualquer arquivo que não seja foto nem áudio usa o mesmo cartão.
+                    const hasFileAttachment = msg.attachments.some(
                       (att) =>
-                        isPdfMime(att.mimeType, normalizeAttachmentName(att.fileName)) &&
+                        !isImageMime(att.mimeType) &&
+                        !isAudioMime(att.mimeType) &&
                         !!resolveApiMediaUrl(att.fileUrl ?? null)
                     );
                     const shouldOverlayMeta = !msg.deletedAt && hasAttachments && !hasVisibleText;
                     const useTightMediaPadding =
-                      hasImageAttachment || hasPdfAttachment || shouldOverlayMeta;
+                      hasImageAttachment || hasFileAttachment || shouldOverlayMeta;
+                    // Mesmo desenho da Central: foto de ponta a ponta, áudio com a hora dentro do player.
+                    const isImageBubble =
+                      !msg.deletedAt &&
+                      hasAttachments &&
+                      msg.attachments.every(
+                        (att) => isImageMime(att.mimeType) && !!resolveApiMediaUrl(att.fileUrl ?? null)
+                      );
+                    const isImageOnly = isImageBubble && !hasVisibleText;
+                    const isAudioOnly =
+                      shouldOverlayMeta &&
+                      msg.attachments.every(
+                        (att) => isAudioMime(att.mimeType) && !!resolveApiMediaUrl(att.fileUrl ?? null)
+                      );
+                    const isFileOnly =
+                      shouldOverlayMeta &&
+                      msg.attachments.length === 1 &&
+                      hasFileAttachment;
+                    const metaClass = isOwn ? ownChatMetaTextClass : 'text-gray-500 dark:text-gray-400';
+                    const metaItems = (
+                      <>
+                        {activeChat?.pinnedMessageId === msg.id && !msg.deletedAt && (
+                          <Pin
+                            size={11}
+                            className={clsx('flex-shrink-0 rotate-45', isOwn ? ownChatPinClass : 'text-blue-400 dark:text-blue-300')}
+                            aria-label="Fixada"
+                          />
+                        )}
+                        {isMessageFavorited(msg) && !msg.deletedAt && (
+                          <Star
+                            size={12}
+                            className={clsx('flex-shrink-0', isOwn ? ownChatStarClass : 'text-amber-500 fill-amber-500 dark:text-amber-400')}
+                            aria-label="Favoritada"
+                          />
+                        )}
+                        {msg.editedAt && !msg.deletedAt && <span>(editada)</span>}
+                        <span>{formatMessageTime(msg.createdAt)}</span>
+                        {isOwn && !msg.deletedAt && (
+                          <CheckCheck
+                            size={14}
+                            strokeWidth={2.4}
+                            className={
+                              // Sobre a foto os tiques ficam brancos, como a hora.
+                              isImageOnly
+                                ? msg.isRead ? 'text-sky-300' : 'text-white'
+                                : msg.isRead ? ownChatReadCheckClass : ownChatUnreadCheckClass
+                            }
+                          />
+                        )}
+                      </>
+                    );
 
                     return (
                       <React.Fragment key={msg.id}>
                         {showDate && (
                           <div className="flex justify-center my-3">
-                            <span className="text-xs bg-white dark:bg-gray-900 text-gray-500 dark:text-gray-400 px-3 py-1 rounded-full shadow-sm border border-gray-200 dark:border-gray-800">
+                            <span className="rounded-lg bg-white px-4 py-1 text-sm text-gray-700 shadow-sm dark:bg-gray-800 dark:text-gray-200">
                               {new Date(msg.createdAt).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}
                             </span>
                           </div>
                         )}
-                        {messageIsSystemLike(msg) ? (
+                        {parseCallContent(msg.content) ? (
+                          (() => {
+                            const call = parseCallContent(msg.content)!;
+                            return (
+                              <div
+                                ref={(el) => {
+                                  if (el) msgRefs.current.set(msg.id, el);
+                                  else msgRefs.current.delete(msg.id);
+                                }}
+                                className={clsx(
+                                  'flex msg-item',
+                                  isOwn ? 'justify-end' : 'justify-start',
+                                  isClusterStart && !showDate && idx > 0 && '!mt-3'
+                                )}
+                              >
+                                {showSenderColumn && <span className="mr-2 block w-8 shrink-0" aria-hidden />}
+                                <div
+                                  className={clsx(
+                                    'max-w-[75%] overflow-hidden rounded-xl shadow-sm',
+                                    isOwn
+                                      ? clsx(ownChatBubbleClass, isClusterStart && 'rounded-tr-[4px]')
+                                      : clsx(incomingChatBubbleClass, isClusterStart && 'rounded-tl-[4px]')
+                                  )}
+                                >
+                                  <ChatCallCard call={call} isOwn={isOwn} meta={metaItems} />
+                                </div>
+                              </div>
+                            );
+                          })()
+                        ) : messageIsSystemLike(msg) ? (
                           <div
                             ref={(el) => {
                               if (el) msgRefs.current.set(msg.id, el);
@@ -3357,7 +3276,7 @@ function ConversasContent() {
                           className={clsx(
                             'group flex msg-item items-start',
                             isOwn ? 'justify-end' : 'justify-start',
-                            !isClusterStart && '-mt-0.5'
+                            isClusterStart && !showDate && idx > 0 && '!mt-3'
                           )}
                           onContextMenu={e => {
                             if (msg.deletedAt) return;
@@ -3387,7 +3306,7 @@ function ConversasContent() {
                           )}
                           <div
                             className={clsx(
-                              'flex min-w-0 flex-col',
+                              'flex min-w-0 max-w-[75%] flex-col',
                               isOwn ? 'items-end' : 'items-start'
                             )}
                           >
@@ -3399,20 +3318,20 @@ function ConversasContent() {
                             >
                               <div
                                 className={clsx(
-                                  'relative inline-flex w-max min-w-0 max-w-[75vw] flex-col items-start overflow-hidden rounded-2xl shadow-sm transition-colors duration-300 sm:max-w-[min(75%,28rem)]',
-                                  useTightMediaPadding ? 'p-2' : 'px-4 py-2',
+                                  'relative inline-flex w-max min-w-0 max-w-full flex-col items-start overflow-hidden rounded-xl shadow-sm transition-colors duration-300 sm:max-w-[min(100%,28rem)]',
+                                  isImageBubble ? 'w-80 p-1' : isFileOnly ? '!max-w-[min(100%,34rem)] min-w-[16rem] p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-3.5 py-2',
                                   msg.deletedAt
                                     ? isOwn
                                       ? ownChatBubbleDeletedClass
                                       : 'bg-white/70 dark:bg-gray-800/75 text-gray-500 dark:text-gray-400 border border-gray-200 dark:border-gray-700'
                                     : isOwn
-                                      ? clsx(ownChatBubbleClass, isClusterStart && 'rounded-br-sm')
-                                      : clsx(incomingChatBubbleClass, isClusterStart && 'rounded-tl-sm')
+                                      ? clsx(ownChatBubbleClass, isClusterStart && 'rounded-tr-[4px]')
+                                      : clsx(incomingChatBubbleClass, isClusterStart && 'rounded-tl-[4px]')
                                 )}
                               >
                             {showSenderColumn && isClusterStart && (
                               isGennecyMsg ? (
-                                <p className="mb-1 block w-full text-left text-[11px] font-semibold text-red-600 dark:text-red-400">
+                                <p className={clsx('mb-1 block w-full text-left text-[13px] font-semibold text-red-600 dark:text-red-400', (isImageBubble || isFileOnly) && 'px-3.5 pt-2')}>
                                   Gennecy
                                 </p>
                               ) : isGroupChat ? (
@@ -3420,7 +3339,8 @@ function ConversasContent() {
                                   type="button"
                                   onClick={() => setContactDetailsUser(msg.sender)}
                                   className={clsx(
-                                    'mb-1 block w-full text-left text-[11px] font-semibold underline-offset-2 hover:underline',
+                                    'mb-1 block w-full text-left text-[13px] font-semibold underline-offset-2 hover:underline',
+                                    (isImageBubble || isFileOnly) && 'px-3.5 pt-2',
                                     getNameColorClass(
                                       String(msg.senderId || msg.sender?.id || msg.sender?.name || 'sender'),
                                     ),
@@ -3451,9 +3371,12 @@ function ConversasContent() {
                                   className={clsx(
                                     'absolute right-2 top-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-md transition-opacity',
                                     'opacity-0 group-hover:opacity-100 focus:opacity-100',
-                                    isOwn
-                                      ? ownChatBubbleMenuBtnClass
-                                      : 'bg-gray-200/80 text-gray-700 hover:bg-gray-300 dark:bg-gray-800/80 dark:text-gray-200 dark:hover:bg-gray-700'
+                                    // Sem fundo: sobre foto/PDF, branca com sombra (como a hora).
+                                      isImageBubble
+                                        ? 'text-white [filter:drop-shadow(0_1px_3px_rgba(0,0,0,0.8))]'
+                                        : isOwn
+                                          ? ownChatBubbleMenuBtnClass
+                                          : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100'
                                   )}
                                   title="Abrir ações da mensagem"
                                   aria-label="Abrir ações da mensagem"
@@ -3465,23 +3388,30 @@ function ConversasContent() {
                                     type="button"
                                     onClick={() => scrollToMessage(msg.replyTo!.id)}
                                     className={clsx(
-                                      'relative z-0 mb-2 flex min-w-0 max-w-full items-stretch gap-2 rounded-md py-1.5 pl-2 pr-2 text-left transition-opacity hover:opacity-90',
-                                      shouldOverlayMeta ? '' : '-mx-2',
+                                      'relative z-0 mb-1.5 flex min-w-[14rem] items-stretch self-stretch overflow-hidden rounded-lg text-left transition-opacity hover:opacity-90',
+                                      // Quase encostado na borda do balão, qualquer que seja o respiro dele.
+                                      isImageBubble
+                                        ? ''
+                                        : isFileOnly
+                                          ? 'mx-1 mt-1'
+                                          : useTightMediaPadding && !isAudioOnly
+                                            ? '-mx-1 -mt-1'
+                                            : '-mx-2.5 -mt-1',
                                       isOwn ? ownChatReplyBoxClass : 'bg-sky-50/90 dark:bg-sky-950/35'
                                     )}
                                     title="Ir à mensagem original"
                                   >
                                     <span
                                       className={clsx(
-                                        'w-0.5 shrink-0 self-stretch rounded-full',
+                                        'w-1 shrink-0 self-stretch',
                                         isOwn ? ownChatReplyAccentClass : 'bg-sky-500 dark:bg-sky-400'
                                       )}
                                       aria-hidden
                                     />
-                                    <span className="min-w-0 flex-1">
+                                    <span className="min-w-0 flex-1 px-2.5 py-1.5">
                                       <p
                                         className={clsx(
-                                          'text-[11px] font-semibold leading-tight',
+                                          'text-[13px] font-semibold leading-tight',
                                           isOwn
                                             ? ownChatReplyTitleClass
                                             : getNameColorClass(
@@ -3497,11 +3427,11 @@ function ConversasContent() {
                                       </p>
                                       <p
                                         className={clsx(
-                                          'line-clamp-2 text-xs leading-snug',
+                                          'mt-0.5 line-clamp-2 text-[13px] leading-snug [overflow-wrap:anywhere]',
                                           isOwn ? ownChatMetaTextClass : 'text-gray-600 dark:text-gray-400'
                                         )}
                                       >
-                                        {getReplyQuoteSnippet(msg.replyTo)}
+                                        {previewComIcone(getReplyQuoteSnippet(msg.replyTo))}
                                       </p>
                                     </span>
                                   </button>
@@ -3513,40 +3443,47 @@ function ConversasContent() {
                                   const isImageAttachment = isImageMime(att.mimeType) && !!resolvedFileUrl;
                                   const isAudioAttachment = isAudioMime(att.mimeType) && !!resolvedFileUrl;
                                   const isPdfAttachment = isPdfMime(att.mimeType, normalizedFileName) && !!resolvedFileUrl;
+                                  const isFileAttachment =
+                                    !isImageMime(att.mimeType) && !isAudioMime(att.mimeType) && !!resolvedFileUrl;
                                   const typeLabel = getAttachmentTypeLabel(normalizedFileName, att.mimeType);
                                   return (
-                                    <div key={att.id} className={hasVisibleText ? 'mb-2' : ''}>
+                                    <div key={att.id} className={isImageBubble || isFileOnly ? 'w-full min-w-0' : hasVisibleText ? 'mb-2' : ''}>
                                       {isImageAttachment ? (
                                         <button
                                           type="button"
                                           onClick={() => setMessageImageViewer({ src: resolvedFileUrl!, name: normalizedFileName })}
-                                          className="block max-w-full rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+                                          className={clsx(isImageBubble && 'w-full', 'rounded-lg block max-w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400')}
                                           title="Abrir imagem"
                                         >
                                           <img
                                             src={resolvedFileUrl!}
                                             alt={normalizedFileName}
-                                            className="max-w-full rounded-lg max-h-64 object-cover cursor-zoom-in"
+                                            className={clsx(isImageBubble ? 'block max-h-96 w-full rounded-lg' : 'max-h-64 max-w-full rounded-lg', 'object-cover cursor-zoom-in')}
                                           />
                                         </button>
                                       ) : isAudioAttachment ? (
-                                        <ChatInlineAudioPlayer
+                                        <AudioMensagem
                                           src={resolvedFileUrl!}
-                                          isOwn={isOwn}
-                                          reserveCornerForMeta={shouldOverlayMeta}
+                                          doCliente={!isOwn}
+                                          fundoClaro={isOwn}
+                                          foto={<Avatar user={msg.sender} size="list" />}
+                                          hora={formatMessageTime(msg.createdAt)}
+                                          status={msg.isRead ? 'read' : 'delivered'}
                                         />
-                                      ) : isPdfAttachment ? (
+                                      ) : isFileAttachment ? (
                                         <ChatPdfAttachmentCard
-                                          src={resolvedFileUrl!}
                                           fileName={normalizedFileName}
-                                          fileKey={att.fileKey}
                                           fileSize={att.fileSize}
                                           typeLabel={typeLabel}
                                           isOwn={isOwn}
-                                          reserveCornerForMeta={shouldOverlayMeta}
-                                          onOpen={() =>
-                                            window.open(resolvedFileUrl!, '_blank', 'noopener,noreferrer')
+                                          preencher={isFileOnly}
+                                          meta={isFileOnly ? metaItems : undefined}
+                                          onOpen={
+                                            isPdfAttachment
+                                              ? () => setPdfViewer({ url: resolvedFileUrl!, name: normalizedFileName })
+                                              : undefined
                                           }
+                                          onSave={() => void downloadAttachmentFile(resolvedFileUrl!, normalizedFileName)}
                                         />
                                       ) : (
                                         <div
@@ -3588,7 +3525,7 @@ function ConversasContent() {
                                 })}
                                 {/* Conteúdo */}
                                 {hasVisibleText && (
-                                    <p className="text-sm whitespace-pre-wrap break-words leading-relaxed [overflow-wrap:anywhere]">
+                                    <p className={clsx('w-full text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]', isImageBubble && 'px-2.5 pb-1 pt-2')}>
                                       <MentionHighlightedText
                                         text={
                                           isGennecyMsg
@@ -3601,62 +3538,33 @@ function ConversasContent() {
                                             : 'font-medium text-red-600 dark:text-red-400'
                                         }
                                       />
+                                      <span className={clsx('float-right ml-3 mt-2 inline-flex items-center gap-1 text-[11px] leading-none', metaClass)}>
+                                        {metaItems}
+                                      </span>
                                     </p>
                                   )}
                               </>
                             )}
-                            {/* Time + read status + ícones de estado */}
-                            {shouldOverlayMeta ? (
-                              <div className="absolute bottom-2 right-2 flex items-center gap-1 rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] text-white/90 backdrop-blur-[1px]">
-                                <span>{formatMessageTime(msg.createdAt)}</span>
-                                {isOwn && !msg.deletedAt && (
-                                  <CheckCheck
-                                    size={12}
-                                    strokeWidth={2.4}
-                                    className={msg.isRead ? 'text-blue-300' : 'text-white/75'}
-                                  />
+                            {/* Time + read status + ícones de estado (com texto, ficam na linha dele) */}
+                            {isAudioOnly || isFileOnly || (hasVisibleText && !msg.deletedAt) ? null : shouldOverlayMeta ? (
+                              <>
+                                {isImageOnly && (
+                                  <div className="pointer-events-none absolute inset-x-1 bottom-1 h-14 rounded-b-lg bg-gradient-to-t from-black/55 to-transparent" />
                                 )}
-                              </div>
-                            ) : (
-                            <div className={clsx('mt-0.5 inline-flex items-center gap-1 self-end')}>
-                              {activeChat?.pinnedMessageId === msg.id && !msg.deletedAt && (
-                                <Pin
-                                  size={11}
+                                <div
                                   className={clsx(
-                                    'flex-shrink-0 rotate-45',
-                                    isOwn ? ownChatPinClass : 'text-blue-400 dark:text-blue-300'
+                                    'pointer-events-none absolute flex items-center gap-1 text-[11px] leading-none',
+                                    isImageOnly ? 'bottom-2.5 right-3' : 'bottom-1.5 right-2.5',
+                                    isImageOnly ? 'text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.8)]' : metaClass
                                   )}
-                                  aria-label="Fixada"
-                                />
-                              )}
-                              {isMessageFavorited(msg) && !msg.deletedAt && (
-                                <Star
-                                  size={12}
-                                  className={clsx(
-                                    'flex-shrink-0',
-                                    isOwn ? ownChatStarClass : 'text-amber-500 fill-amber-500 dark:text-amber-400'
-                                  )}
-                                  aria-label="Favoritada"
-                                />
-                              )}
-                              {msg.editedAt && !msg.deletedAt && (
-                                <span
-                                  className={clsx('text-[10px]', isOwn ? ownChatMetaTextClass : 'text-gray-500 dark:text-gray-400')}
                                 >
-                                  (editada)
-                                </span>
-                              )}
-                              <span className={clsx('text-[10px]', isOwn ? ownChatMetaTextClass : 'text-gray-500 dark:text-gray-400')}>
-                                {formatMessageTime(msg.createdAt)}
-                              </span>
-                              {isOwn && !msg.deletedAt && (
-                                <CheckCheck
-                                  size={14}
-                                  strokeWidth={2.4}
-                                  className={msg.isRead ? ownChatReadCheckClass : ownChatUnreadCheckClass}
-                                />
-                              )}
-                            </div>
+                                  {metaItems}
+                                </div>
+                              </>
+                            ) : (
+                              <div className={clsx('mt-0.5 inline-flex items-center gap-1 self-end text-[11px] leading-none', metaClass)}>
+                                {metaItems}
+                              </div>
                             )}
                               </div>
                               {!msg.deletedAt && (
@@ -3761,7 +3669,6 @@ function ConversasContent() {
                 )}
                 <div ref={messagesEndRef} />
               </div>
-              )}
               </div>
 
               {typeof document !== 'undefined' && messageContextMenu
@@ -3857,6 +3764,30 @@ function ConversasContent() {
                           </button>
                         </>
                       )}
+
+                      {(() => {
+                        const imagem = contextMenuMessage?.attachments?.find(
+                          (att) => isImageMime(att.mimeType) && !!resolveApiMediaUrl(att.fileUrl ?? null)
+                        );
+                        if (!imagem) return null;
+                        return (
+                          <>
+                            <div className="mx-4 h-px bg-gray-100 dark:bg-gray-700" role="separator" aria-hidden />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                              onClick={() => {
+                                void copyImageToClipboard(resolveApiMediaUrl(imagem.fileUrl ?? null)!, imagem.fileName || 'imagem.png');
+                                setMessageContextMenu(null);
+                              }}
+                            >
+                              <Copy size={16} className="flex-shrink-0 text-slate-400 transition-colors group-hover:text-sky-500" />
+                              <span className="font-medium">Copiar imagem</span>
+                            </button>
+                          </>
+                        );
+                      })()}
 
                       {contextMenuMessage?.attachments?.some((att) => !!resolveApiMediaUrl(att.fileUrl ?? null)) && (
                         <>
@@ -4128,66 +4059,81 @@ function ConversasContent() {
                   document.body
                 )}
 
-              <input
-                ref={imageAttachInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={handleFileChange}
-              />
-
-              {/* Input area — oculto enquanto compõe imagem (legenda fica no painel) */}
-              {!hasImageCompose && (
+              {/* Barra de digitação, no mesmo estilo da Central */}
               <div
-                className="flex-shrink-0 bg-transparent border-0 px-3 pt-2 pb-3 sm:px-4"
+                className="app-theme-bg flex-shrink-0 px-3 pb-3 pt-2"
                 onDragOver={handleComposerDragOver}
                 onDragLeave={handleComposerDragLeave}
                 onDrop={handleComposerDrop}
               >
-                {replyingTo && (
-                  <div className="mb-2 flex min-w-0 items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-800/90">
-                    <div className="min-w-0 flex-1 border-l-[3px] border-red-500 pl-2.5">
-                      <p className="text-[11px] font-semibold text-gray-800 dark:text-gray-100">
-                        {replyingTo.sender?.name || 'Usuário'}
-                      </p>
-                      <p className="truncate text-xs text-gray-500 dark:text-gray-400">
-                        {getMessageSearchPreview(replyingTo)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-200 dark:hover:bg-gray-700 dark:text-gray-400"
-                      aria-label="Cancelar resposta"
-                      onClick={() => setReplyingTo(null)}
-                    >
-                      <X size={18} strokeWidth={2} />
-                    </button>
-                  </div>
-                )}
                 {isDraggingFiles && (
                   <div className="mb-2 rounded-lg border border-dashed border-red-400/70 bg-red-50/70 px-3 py-2 text-xs font-medium text-red-700 dark:border-red-500/60 dark:bg-red-900/20 dark:text-red-300">
                     Solte os arquivos aqui para anexar
                   </div>
                 )}
-                {voiceRecordingActive && (
-                  <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm dark:border-red-800 dark:bg-red-950/50">
-                    <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-500" aria-hidden />
-                    <span className="font-medium text-red-800 dark:text-red-200">
-                      Gravando {formatVoiceRecordingTime(voiceRecordingMs)}
-                    </span>
-                    <span className="text-xs text-red-700/90 dark:text-red-300/90">
-                      Toque no quadrado vermelho para parar e enviar
-                    </span>
+                {/* A mensagem respondida fica dentro da própria barra. */}
+                <div className="rounded-[26px] bg-white dark:bg-gray-800">
+                {replyingTo && (
+                  <div className="px-2 pt-2">
+                    <div className="flex min-w-0 items-center overflow-hidden rounded-[18px] bg-gray-100 dark:bg-gray-900/60">
+                      <span className="w-1 shrink-0 self-stretch bg-red-500" aria-hidden />
+                      <div className="min-w-0 flex-1 px-3 py-2">
+                        <p className="truncate text-[13px] font-semibold text-red-600 dark:text-red-400">
+                          {replyingTo.sender?.name || 'Usuário'}
+                        </p>
+                        <p className="mt-0.5 truncate text-[13px] text-gray-500 dark:text-gray-400">
+                          {previewComIcone(getMessageSearchPreview(replyingTo))}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="mr-1 flex size-10 shrink-0 items-center justify-center rounded-lg text-gray-600 transition-colors hover:text-red-600 dark:text-gray-200 dark:hover:text-red-400"
+                        aria-label="Cancelar resposta"
+                        onClick={() => setReplyingTo(null)}
+                      >
+                        <X size={20} strokeWidth={2} />
+                      </button>
+                    </div>
                   </div>
                 )}
-                <ChatComposerAttachments files={attachedFiles} onRemove={removeFile} />
+                {voiceRecordingActive && (
+                  <div className="flex min-h-[52px] w-full min-w-0 items-center gap-2 px-1.5 py-1.5">
+                    <button
+                      type="button"
+                      onClick={abortVoiceRecording}
+                      className="flex size-11 shrink-0 items-center justify-center rounded-full text-gray-600 transition-colors hover:bg-black/[0.06] dark:text-gray-200 dark:hover:bg-white/10"
+                      title="Cancelar gravação"
+                      aria-label="Cancelar gravação"
+                    >
+                      <Trash2 size={20} strokeWidth={2} />
+                    </button>
+                    <div className="flex min-w-0 flex-1 items-center gap-3 px-1">
+                      <span className="relative flex h-2.5 w-2.5">
+                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-60" />
+                        <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-600" />
+                      </span>
+                      <span className="text-sm font-medium tabular-nums text-gray-800 dark:text-gray-100">
+                        {formatVoiceRecordingTime(voiceRecordingMs)}
+                      </span>
+                      <span className="truncate text-sm text-gray-500 dark:text-gray-400">Gravando áudio…</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => stopVoiceRecordingAndSend()}
+                      disabled={sendMutation.isPending}
+                      className="flex size-11 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 transition-colors hover:bg-red-100 disabled:opacity-70 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
+                      title="Enviar áudio"
+                      aria-label="Enviar áudio"
+                    >
+                      <Send className="h-5 w-5" />
+                    </button>
+                  </div>
+                )}
 
                 <div
                   className={clsx(
-                    'flex min-h-[52px] w-full min-w-0 flex-nowrap items-center gap-1 rounded-full px-1.5 py-1.5',
-                    'border border-gray-200/80 dark:border-gray-600/50',
-                    'bg-white dark:bg-gray-900'
+                    voiceRecordingActive ? 'hidden' : 'flex',
+                    'min-h-[52px] w-full min-w-0 flex-nowrap items-center gap-1 px-1.5 py-1.5'
                   )}
                 >
                   <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileChange} />
@@ -4265,48 +4211,36 @@ function ConversasContent() {
 
                   {/* Bloco fixo à direita: sempre h-11 alinhado ao esquerdo */}
                   <div className="flex h-11 shrink-0 items-center justify-center">
-                    {voiceRecordingActive ? (
-                      <button
-                        type="button"
-                        onClick={() => stopVoiceRecordingAndSend()}
-                        disabled={sendMutation.isPending}
-                        className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent bg-red-600 text-white shadow-sm transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-                        title="Parar e enviar áudio"
-                        aria-label="Parar gravação e enviar"
-                      >
-                        <Square size={20} strokeWidth={2.5} className="shrink-0 fill-current" />
-                      </button>
-                    ) : messageInput.trim() || attachedFiles.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={handleSend}
-                        disabled={sendMutation.isPending}
-                        className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent bg-red-600 text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
-                        title="Enviar"
-                        aria-label="Enviar mensagem"
-                      >
-                        {sendMutation.isPending ? (
-                          <Loader2 size={22} className="animate-spin shrink-0" />
-                        ) : (
-                          <Send size={22} strokeWidth={2} className="shrink-0" />
-                        )}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-600 transition-colors hover:bg-gray-200/80 dark:text-gray-300 dark:hover:bg-white/10 disabled:opacity-50"
-                        title="Gravar mensagem de voz"
-                        aria-label="Gravar mensagem de voz"
-                        disabled={!selectedChatId || sendMutation.isPending}
-                        onClick={() => void startVoiceRecording()}
-                      >
-                        <Mic size={22} strokeWidth={2} className="shrink-0" />
-                      </button>
-                    )}
+                    {(() => {
+                      const temTexto = !!messageInput.trim() || attachedFiles.length > 0 || sendMutation.isPending;
+                      return (
+                        <button
+                          type="button"
+                          onClick={temTexto ? handleSend : () => void startVoiceRecording()}
+                          disabled={!selectedChatId || sendMutation.isPending}
+                          className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-70 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
+                          title={temTexto ? 'Enviar (Enter)' : 'Gravar áudio'}
+                          aria-label={temTexto ? 'Enviar mensagem' : 'Gravar áudio'}
+                        >
+                          <Mic
+                            size={20}
+                            strokeWidth={2}
+                            className={clsx('absolute transition-all duration-200 ease-out', temTexto ? 'rotate-90 scale-50 opacity-0' : 'rotate-0 scale-100 opacity-100')}
+                          />
+                          {sendMutation.isPending ? (
+                            <Loader2 className="absolute h-5 w-5 animate-spin" />
+                          ) : (
+                            <Send
+                              className={clsx('absolute h-5 w-5 transition-all duration-200 ease-out', temTexto ? 'rotate-0 scale-100 opacity-100' : '-rotate-90 scale-50 opacity-0')}
+                            />
+                          )}
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
+                </div>
               </div>
-              )}
 
                 </div>
               </div>
@@ -5274,6 +5208,15 @@ function ConversasContent() {
       )}
       </div>
     </div>
+
+    {pdfViewer && (
+      <PdfViewerModal
+        url={pdfViewer.url}
+        fileName={pdfViewer.name}
+        onClose={fecharPdfViewer}
+        onDownload={() => void downloadAttachmentFile(pdfViewer.url, pdfViewer.name)}
+      />
+    )}
 
     {/* ── Lightbox: foto do grupo ────────────────────────────────── */}
     {showGroupAvatarViewer && activeChat && resolveApiMediaUrl(activeChat.groupAvatarUrl) && typeof document !== 'undefined' && createPortal(

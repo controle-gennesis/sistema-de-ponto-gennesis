@@ -24,7 +24,7 @@ function buildComposerMirrorHtml(text: string): string {
 }
 
 const LAYER_CLASS =
-  'chat-composer-layer block w-full min-h-[44px] max-h-[120px] min-w-0 resize-none border-0 bg-transparent px-1.5 py-2 text-base font-normal leading-6';
+  'chat-composer-layer block w-full min-h-[44px] max-h-[120px] min-w-0 resize-none border-0 bg-transparent px-1.5 py-2.5 text-base font-normal leading-6';
 
 export interface ChatComposerFieldProps {
   value: string;

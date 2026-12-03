@@ -16,6 +16,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  MessageCircle,
   Moon,
   Settings,
   Star,
@@ -446,6 +447,18 @@ export function TopNavbar({
             >
               <Headphones className="central-headset-btn__icon h-5 w-5" />
               <NotificationCountBadge count={centralPendingCount} rail />
+            </Link>
+          ) : null}
+
+          {canAccessCollaborationTools ? (
+            <Link
+              href="/ponto/conversas"
+              aria-label={`Chat${chatUnreadCount > 0 ? `, ${chatUnreadCount} não lidas` : ''}`}
+              title="Chat"
+              className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 transition-colors hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            >
+              <MessageCircle className="h-5 w-5" />
+              <NotificationCountBadge count={chatUnreadCount} rail />
             </Link>
           ) : null}
 

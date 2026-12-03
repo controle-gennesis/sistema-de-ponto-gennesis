@@ -1073,7 +1073,7 @@ function SolicitacoesCombustivelPageContent() {
                   title="Nenhuma solicitação encontrada"
                   hint={
                     cardFilter === 'all' || cardFilter === 'analysis'
-                      ? 'Colaboradores podem solicitar em Abastecimento ou via Conversas → Gennecy → opção 1'
+                      ? 'Colaboradores podem solicitar em Abastecimento ou via Chat → Gennecy → opção 1'
                       : undefined
                   }
                 />

@@ -587,7 +587,7 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
     if (chatUnreadCount > 0) {
       list.push({
         id: 'chat',
-        title: 'Conversas',
+        title: 'Chat',
         description: 'Mensagens não lidas',
         count: chatUnreadCount,
         href: '/ponto/conversas',

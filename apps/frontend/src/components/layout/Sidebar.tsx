@@ -37,7 +37,6 @@ import {
   Wallet,
   CalendarX2,
   MailPlus,
-  MessageCircle,
   MessageSquare,
   FileCheck,
   DollarSign,
@@ -473,19 +472,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
     can(pk('/ponto/dp-contabilidade'));
   const canSeeSolicitacoesContabilidade =
     isAdministrator || can(pk('/ponto/solicitacoes-contabilidade'));
-
-  const { data: chatUnreadCount = 0 } = useQuery({
-    queryKey: ['chat-unread-count', user?.id],
-    queryFn: async () => {
-      const res = await api.get('/chats/direct/unread/count');
-      const n = Number(res.data?.data?.count ?? res.data?.count);
-      return Number.isFinite(n) && n > 0 ? n : 0;
-    },
-    enabled: canAccessCollaborationTools && !!user?.id,
-    staleTime: 15_000,
-    refetchInterval: () => visibleTabRefetchInterval(30_000),
-    refetchOnWindowFocus: true,
-  });
 
   const { data: atendimentoContabilPendingCount = 0 } = useQuery({
     queryKey: ['dp-contabilidade-pending-count'],
@@ -1888,15 +1874,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
     [
       canAccessCollaborationTools
         ? {
-            href: '/ponto/conversas' as const,
-            label: 'Conversas',
-            popId: 'footer:conversas',
-            Icon: MessageCircle,
-            badge: chatUnreadCount,
-          }
-        : null,
-      canAccessCollaborationTools
-        ? {
             href: '/ponto/kanban' as const,
             label: 'Tasks',
             popId: 'footer:kanban',
@@ -1962,7 +1939,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
 
   const favoritosHrefSet = new Set(railFavoritosVisiveis.map((i) => i.href));
   const atalhosBadgeOculto =
-    (favoritosHrefSet.has('/ponto/conversas') ? 0 : chatUnreadCount) +
     (canSeeAprovacoesAtalho && !favoritosHrefSet.has('/ponto/aprovacoes')
       ? approvalCounts.total
       : 0);
@@ -2335,8 +2311,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
       bumpRailPop(railModuleActiveId);
       return;
     }
-    if (isFooterShortcutActive('/ponto/conversas')) bumpRailPop('footer:conversas');
-    else if (isFooterShortcutActive('/ponto/kanban')) bumpRailPop('footer:kanban');
+    if (isFooterShortcutActive('/ponto/kanban')) bumpRailPop('footer:kanban');
     else if (isFooterShortcutActive('/ponto/agenda')) bumpRailPop('footer:agenda');
     else if (isFooterShortcutActive('/ponto/flow')) bumpRailPop('footer:flow');
     else if (isFooterShortcutActive('/ponto/drive')) bumpRailPop('footer:drive');

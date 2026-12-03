@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { GripVertical, Hash, Loader2, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lucide-react';
+import { Hash, MessageSquare, Loader2, Pencil, Pin, PinOff, Plus, Search, Trash2, X } from 'lucide-react';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
@@ -288,103 +288,94 @@ export function ChatTopicsSidebar({
           handleDropOnTopic(topic.id, section, section === 'pinned' ? pinnedTopics : unpinnedTopics);
         }}
         className={clsx(
-          'group flex items-stretch gap-0.5 rounded-lg transition-colors',
+          'group relative rounded-lg transition-colors',
           isDragging && 'opacity-50',
           isDropTarget && 'ring-2 ring-red-400/60 ring-inset'
         )}
       >
         <button
           type="button"
-          className="flex w-5 shrink-0 cursor-grab items-center justify-center text-gray-300 opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing dark:text-gray-600"
-          aria-label="Arrastar para reordenar"
-          tabIndex={-1}
-        >
-          <GripVertical size={14} />
-        </button>
-
-        <button
-          type="button"
           onClick={() => onSelectTopic(topic.id)}
           className={clsx(
-            'min-w-0 flex-1 rounded-lg px-2 py-2 text-left transition-colors',
-            active
-              ? 'bg-red-50 dark:bg-red-950/40 ring-1 ring-red-200 dark:ring-red-900/50'
-              : 'hover:bg-gray-100 dark:hover:bg-gray-800/80'
+            'flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors',
+            active ? 'bg-red-50 dark:bg-red-950/40' : 'group-hover:bg-gray-100 dark:group-hover:bg-gray-800/80'
           )}
           title={topic.title}
         >
-          <div className="flex items-start gap-2">
-            <Hash
-              size={14}
-              className={clsx(
-                'mt-0.5 shrink-0',
-                active ? 'text-red-600 dark:text-red-400' : 'text-gray-400'
-              )}
-            />
-            <div className="min-w-0 flex-1">
-              <p
+          <span
+            className={clsx(
+              'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+              active
+                ? 'bg-red-600 text-white'
+                : 'bg-gray-100 text-gray-500 group-hover:bg-white dark:bg-gray-800 dark:text-gray-400 dark:group-hover:bg-gray-700'
+            )}
+          >
+            <Hash size={16} />
+          </span>
+          <span className={clsx("min-w-0 flex-1", canDeleteTopics ? "group-hover:pr-[5.25rem]" : "group-hover:pr-14")}>
+            <span className="flex items-center gap-1">
+              <span
                 className={clsx(
-                  'text-sm font-medium truncate',
+                  'truncate text-sm font-medium',
                   active ? 'text-red-700 dark:text-red-300' : 'text-gray-900 dark:text-gray-100'
                 )}
               >
                 {topic.title}
-              </p>
-              <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                {topic.messageCount} msg · {topic.createdBy.name}
-                {topic.lastMessageAt ? ` · ${formatTopicDate(topic.lastMessageAt)}` : ''}
-              </p>
-            </div>
-          </div>
+              </span>
+              {topic.isPinned ? <Pin size={11} className="shrink-0 rotate-45 text-gray-400" aria-label="Fixado" /> : null}
+            </span>
+            <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
+              {topic.messageCount === 0
+                ? 'Sem mensagens'
+                : `${topic.messageCount} ${topic.messageCount === 1 ? 'mensagem' : 'mensagens'}`}
+              {topic.lastMessageAt ? ` · ${formatTopicDate(topic.lastMessageAt)}` : ` · ${topic.createdBy.name}`}
+            </span>
+          </span>
         </button>
 
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setRenameTopic(topic);
-            setRenameTitle(topic.title);
-          }}
-          className="flex w-7 shrink-0 items-center justify-center rounded-lg text-gray-400 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-gray-100 dark:hover:bg-gray-800"
-          title="Renomear tópico"
-          aria-label="Renomear tópico"
-        >
-          <Pencil size={14} />
-        </button>
-
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            pinMutation.mutate({ topicId: topic.id, isPinned: !topic.isPinned });
-          }}
-          disabled={pinMutation.isPending}
-          className={clsx(
-            'flex w-7 shrink-0 items-center justify-center rounded-lg transition-colors',
-            topic.isPinned
-              ? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/30'
-              : 'text-gray-400 opacity-0 group-hover:opacity-100 hover:bg-gray-100 dark:hover:bg-gray-800'
-          )}
-          title={topic.isPinned ? 'Desafixar tópico' : 'Fixar no topo'}
-          aria-label={topic.isPinned ? 'Desafixar tópico' : 'Fixar no topo'}
-        >
-          {topic.isPinned ? <Pin size={14} className="rotate-45" /> : <PinOff size={14} />}
-        </button>
-
-        {canDeleteTopics ? (
+        {/* Ações flutuam por cima só ao passar o mouse, sem apertar o nome. */}
+        <div className="pointer-events-none absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center opacity-0 transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setDeleteTopic(topic);
+              setRenameTopic(topic);
+              setRenameTitle(topic.title);
             }}
-            className="flex w-7 shrink-0 items-center justify-center rounded-lg text-red-500 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-red-50 dark:hover:bg-red-950/30"
-            title="Excluir tópico"
-            aria-label="Excluir tópico"
+            className="flex h-7 w-7 items-center justify-center text-gray-400 transition-colors hover:text-gray-800 dark:hover:text-gray-100"
+            title="Renomear tópico"
+            aria-label="Renomear tópico"
           >
-            <Trash2 size={14} />
+            <Pencil size={14} />
           </button>
-        ) : null}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              pinMutation.mutate({ topicId: topic.id, isPinned: !topic.isPinned });
+            }}
+            disabled={pinMutation.isPending}
+            className="flex h-7 w-7 items-center justify-center text-gray-400 transition-colors hover:text-gray-800 dark:hover:text-gray-100"
+            title={topic.isPinned ? 'Desafixar tópico' : 'Fixar no topo'}
+            aria-label={topic.isPinned ? 'Desafixar tópico' : 'Fixar no topo'}
+          >
+            {topic.isPinned ? <PinOff size={14} /> : <Pin size={14} />}
+          </button>
+          {canDeleteTopics ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setDeleteTopic(topic);
+              }}
+              className="flex h-7 w-7 items-center justify-center text-red-500 transition-colors hover:text-red-700"
+              title="Excluir tópico"
+              aria-label="Excluir tópico"
+            >
+              <Trash2 size={14} />
+            </button>
+          ) : null}
+        </div>
       </div>
     );
   };
@@ -397,9 +388,7 @@ export function ChatTopicsSidebar({
     if (sectionTopics.length === 0) return null;
     return (
       <div className="space-y-1">
-        <p className="px-2 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">
-          {label}
-        </p>
+        {label ? <p className="px-2 pb-1 pt-2 text-xs font-medium text-gray-400">{label}</p> : null}
         {sectionTopics.map((topic) => renderTopicRow(topic, section))}
       </div>
     );
@@ -413,31 +402,28 @@ export function ChatTopicsSidebar({
           className
         )}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-2.5 dark:border-gray-800">
+        <div className="flex items-center justify-between gap-2 px-3 pb-1 pt-2.5">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+            <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">
               Tópicos
-            </p>
-            <p className="text-[11px] text-gray-400 dark:text-gray-500">
-              Arraste · fixe · renomeie
             </p>
           </div>
           <button
             type="button"
             onClick={() => setShowCreateModal(true)}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600"
+            className="shrink-0 rounded-lg p-2 text-gray-700 transition-colors hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
             title="Novo tópico"
             aria-label="Novo tópico"
           >
-            <Plus size={16} />
+            <Plus size={18} />
           </button>
         </div>
 
-        <div className="border-b border-gray-200 px-3 py-2 dark:border-gray-800">
+        <div className="border-b border-gray-200 px-3 pb-3 pt-1 dark:border-gray-800">
           <div className="relative">
             <Search
-              size={14}
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400"
+              size={15}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
               aria-hidden
             />
             <input
@@ -445,7 +431,7 @@ export function ChatTopicsSidebar({
               value={topicSearch}
               onChange={(e) => setTopicSearch(e.target.value)}
               placeholder="Pesquisar tópico..."
-              className="w-full rounded-lg border border-gray-200 bg-gray-50 py-2 pl-8 pr-8 text-xs text-gray-900 placeholder:text-gray-400 outline-none focus:border-red-500/50 focus:ring-2 focus:ring-red-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-500"
+              className="w-full rounded-lg border border-transparent bg-gray-100 py-2 pl-9 pr-8 text-sm text-gray-900 placeholder:text-gray-500 outline-none focus:border-red-500/50 focus:ring-2 focus:ring-red-500/30 dark:bg-gray-800 dark:text-gray-100"
               aria-label="Pesquisar tópico"
             />
             {topicSearch ? (
@@ -466,12 +452,20 @@ export function ChatTopicsSidebar({
             type="button"
             onClick={() => onSelectTopic(null)}
             className={clsx(
-              'w-full rounded-lg px-2.5 py-2 text-left text-sm transition-colors',
+              'flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm font-medium transition-colors',
               selectedTopicId === null
-                ? 'bg-gray-100 font-medium text-gray-900 dark:bg-gray-800 dark:text-gray-100'
-                : 'text-gray-600 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-800/60'
+                ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+                : 'text-gray-900 hover:bg-gray-100 dark:text-gray-100 dark:hover:bg-gray-800/80'
             )}
           >
+            <span
+              className={clsx(
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
+                selectedTopicId === null ? 'bg-red-600 text-white' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+              )}
+            >
+              <MessageSquare size={16} />
+            </span>
             Conversa geral
           </button>
 
@@ -500,7 +494,7 @@ export function ChatTopicsSidebar({
             <>
               {renderTopicSection('Fixados', pinnedTopics, 'pinned')}
               {renderTopicSection(
-                pinnedTopics.length > 0 ? 'Demais tópicos' : 'Tópicos',
+                pinnedTopics.length > 0 ? 'Demais tópicos' : '',
                 unpinnedTopics,
                 'unpinned'
               )}
