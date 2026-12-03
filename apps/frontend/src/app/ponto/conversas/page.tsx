@@ -2875,7 +2875,8 @@ function ConversasContent() {
         <div
           className={clsx(
             'relative flex min-w-0 flex-1 flex-col overflow-hidden',
-            'app-theme-bg',
+            // Sem conversa aberta o fundo é liso; o papel de parede é só da conversa.
+            selectedChatId ? 'app-theme-bg' : 'bg-gray-100 dark:bg-[#0c111d]',
           )}
           {...atributosTema}
           onDragOver={attachedFiles.length > 0 ? handleComposerDragOver : undefined}
