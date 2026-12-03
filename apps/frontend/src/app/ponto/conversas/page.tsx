@@ -3148,7 +3148,7 @@ function ConversasContent() {
                               className={clsx(
                                 'h-10 w-10 inline-flex flex-shrink-0 items-center justify-center rounded-lg transition-colors',
                                 showTopics
-                                  ? 'bg-red-600 text-white'
+                                  ? 'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300'
                                   : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800'
                               )}
                             >

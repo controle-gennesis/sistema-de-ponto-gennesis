@@ -306,7 +306,7 @@ export function ChatTopicsSidebar({
             className={clsx(
               'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
               active
-                ? 'bg-red-600 text-white dark:bg-red-900/40 dark:text-red-300'
+                ? 'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300'
                 : 'bg-gray-100 text-gray-500 group-hover:bg-white dark:bg-gray-800 dark:text-gray-400 dark:group-hover:bg-gray-700'
             )}
           >
@@ -461,7 +461,7 @@ export function ChatTopicsSidebar({
             <span
               className={clsx(
                 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                selectedTopicId === null ? 'bg-red-600 text-white dark:bg-red-900/40 dark:text-red-300' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+                selectedTopicId === null ? 'bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
               )}
             >
               <MessageSquare size={16} />
