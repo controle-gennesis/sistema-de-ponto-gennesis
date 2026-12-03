@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import path from 'path';
 import fs from 'fs';
 import { prisma } from '../lib/prisma';
+import { avisarMensagemNoNavegador } from '../lib/chatPush';
 import { gennecyBotUserWhereExclude } from '../lib/gennecyBotUser';
 import { buildS3Location } from '../lib/awsS3Compat';
 
@@ -2014,6 +2015,9 @@ export class ChatService {
         data: { lastMessageAt: new Date() }
       });
     }
+
+    // Sem esperar: o aviso não atrasa o envio.
+    void avisarMensagemNoNavegador(chat, message);
 
     return message;
   }
