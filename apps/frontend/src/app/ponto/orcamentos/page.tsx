@@ -43,6 +43,7 @@ import {
 import { useRowActionMenu } from '@/hooks/useRowActionMenu';
 import api from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useCadastroCrudPermissions } from '@/hooks/useCadastroCrudPermissions';
 import {
   getListTableRowClassName,
   ListRowNavigableLabel,
@@ -361,6 +362,8 @@ export default function OrcamentosPage() {
     isAdministrator,
     isLoading: loadingPermissions,
   } = usePermissions();
+  const { canCreate: podeCriarOrcamento, canDelete: podeExcluirOrcamento } =
+    useCadastroCrudPermissions('/ponto/orcamento');
 
   useEffect(() => {
     setContratoFiltro(contratoFromUrl);
@@ -835,6 +838,7 @@ export default function OrcamentosPage() {
                       <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
                     ) : null}
                   </button>
+                  {podeCriarOrcamento && (
                   <button
                     type="button"
                     onClick={() => setEscolhaImportAberta(true)}
@@ -846,7 +850,8 @@ export default function OrcamentosPage() {
                     <Upload className="h-4 w-4 shrink-0" aria-hidden />
                     Importar Orçamento
                   </button>
-                  {MOSTRAR_BOTAO_NOVO_ORCAMENTO && (
+                  )}
+                  {MOSTRAR_BOTAO_NOVO_ORCAMENTO && podeCriarOrcamento && (
                   <button
                     type="button"
                     onClick={abrirFluxoNovoOrcamento}
@@ -1033,6 +1038,10 @@ export default function OrcamentosPage() {
                           rowForActionMenu.status === 'aprovado'
                         ) {
                           toast.error('Não é possível excluir o orçamento: a Ficha de Demanda já foi lançada para aprovação.');
+                          return;
+                        }
+                        if (!podeExcluirOrcamento) {
+                          toast.error('Você não tem permissão para excluir orçamentos.');
                           return;
                         }
                         setDeleteTarget(rowForActionMenu);

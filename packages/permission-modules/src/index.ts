@@ -564,12 +564,19 @@ export function isCadastroCrudModuleKey(moduleKey: string): boolean {
 /** Relatórios de Contrato (Métricas) — Ver só visualiza; Editar preenche reuniões. */
 export const RELATORIOS_CONTRATO_MODULE_KEY = pathToModuleKey('/ponto/metricas/relatorios-contrato');
 
+/** Orçamentos — Ver só consulta; Criar, Editar e Excluir são marcados à parte. */
+export const ORCAMENTO_MODULE_KEY = pathToModuleKey('/ponto/orcamento');
+
 /**
  * Módulos com Ver/Criar/Editar/Excluir na matriz Acesso
- * (Cadastros + Relatórios de Contrato).
+ * (Cadastros + Relatórios de Contrato + Orçamentos).
  */
 export function isGranularCrudModuleKey(moduleKey: string): boolean {
-  return isCadastroCrudModuleKey(moduleKey) || moduleKey === RELATORIOS_CONTRATO_MODULE_KEY;
+  return (
+    isCadastroCrudModuleKey(moduleKey) ||
+    moduleKey === RELATORIOS_CONTRATO_MODULE_KEY ||
+    moduleKey === ORCAMENTO_MODULE_KEY
+  );
 }
 
 /**

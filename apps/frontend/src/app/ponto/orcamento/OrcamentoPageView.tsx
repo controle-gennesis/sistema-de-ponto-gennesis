@@ -59,6 +59,7 @@ import { ObraSelectField, ObraLocalField, localAposEscolherObra } from '@/compon
 import toast from 'react-hot-toast';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useCadastroCrudPermissions } from '@/hooks/useCadastroCrudPermissions';
 import * as XLSX from 'xlsx';
 import {
   ehContratoConfea,
@@ -5903,6 +5904,10 @@ async function enviarOrcamentoParaApi(
   });
 }
 
+/** Permissão de quem está com a tela aberta; o servidor confere de novo. */
+const permissaoDeGravar = { editar: true, criar: true };
+const criadosNestaSessao = new Set<string>();
+
 async function saveOrcamentoToApi(
   centroCustoId: string,
   orcamentoId: string,
@@ -5913,6 +5918,7 @@ async function saveOrcamentoToApi(
   },
   opts?: { force?: boolean; semDedupe?: boolean }
 ): Promise<void> {
+  if (!permissaoDeGravar.editar && !(permissaoDeGravar.criar && criadosNestaSessao.has(orcamentoId))) return;
   const anterior = filaDeSalvamento.get(orcamentoId) ?? Promise.resolve();
   const atual = anterior
     .catch(() => undefined)
@@ -5937,7 +5943,9 @@ async function criarOrcamentoApi(
   const res = await api.post(`/orcamento/${centroCustoId}/orcamentos`, { nome }, {
     timeout: ORCAMENTO_API_WRITE_TIMEOUT_MS,
   });
-  return normalizeListaVersaoFields(res.data as OrcamentoListaEntry);
+  const criado = normalizeListaVersaoFields(res.data as OrcamentoListaEntry);
+  criadosNestaSessao.add(criado.id);
+  return criado;
 }
 
 async function excluirOrcamentoApi(centroCustoId: string, orcamentoId: string): Promise<void> {
@@ -5969,6 +5977,7 @@ async function saveServicosPadraoToApi(
   centroCustoId: string,
   data: { servicos: ServicoPadrao[]; imports: ImportRecord[] }
 ): Promise<void> {
+  if (!permissaoDeGravar.editar && !permissaoDeGravar.criar) return;
   await api.put(`/orcamento/${centroCustoId}/servicos-padrao`, data, {
     timeout: ORCAMENTO_API_WRITE_TIMEOUT_MS,
   });
@@ -6021,6 +6030,7 @@ async function fetchComposicoesGeral(): Promise<ComposicaoItem[]> {
 }
 
 async function saveComposicoesGeralToApi(items: ComposicaoItem[]) {
+  if (!permissaoDeGravar.editar && !permissaoDeGravar.criar) return;
   try {
     await api.put('/orcamento/composicoes/geral', { items }, {
       timeout: ORCAMENTO_API_WRITE_TIMEOUT_MS,
@@ -8450,8 +8460,19 @@ export function OrcamentoPageView({
     isAdministrator: usuarioAdministrador,
     canUnlockOrcamento,
   } = usePermissions();
+  const {
+    canCreate: podeCriarOrcamento,
+    canEdit: podeEditarOrcamento,
+    canDelete: podeExcluirOrcamento,
+    isLoading: carregandoPermissaoOrcamento,
+  } = useCadastroCrudPermissions('/ponto/orcamento');
+  // Na página de Cronogramas o cronograma continua editável (o servidor grava só ele).
+  const semPermissaoEditar = !carregandoPermissaoOrcamento && !podeEditarOrcamento && !cronogramaOnly;
+  permissaoDeGravar.editar = carregandoPermissaoOrcamento || podeEditarOrcamento || cronogramaOnly;
+  permissaoDeGravar.criar = carregandoPermissaoOrcamento || podeCriarOrcamento;
   const podeAcessarFichasDemanda =
-    usuarioAdministrador || podeAcessarModulo(pathToModuleKey('/ponto/aprovacao-fds'));
+    !semPermissaoEditar &&
+    (usuarioAdministrador || podeAcessarModulo(pathToModuleKey('/ponto/aprovacao-fds')));
   const queryClient = useQueryClient();
   const { isDark } = useTheme();
   const { costCenters, isLoading: loadingCentros } = useCostCenters();
@@ -9549,7 +9570,8 @@ export function OrcamentoPageView({
   const aparenciaFichaDemanda = aparenciaDaAba(meta, 'fichaDemanda');
   /** Aparência da aba visível (shell / CSS vars / fonte). */
   const aparenciaOrcamento = aparenciaDaAba(meta, abaAparenciaFromViewTab(orcamentoViewTab));
-  const versaoCongelada = meta.congelado === true;
+  /** Somente leitura: revisão antiga congelada ou usuário sem «Editar». */
+  const versaoCongelada = semPermissaoEditar || meta.congelado === true;
   const versaoNumero = meta.versao && meta.versao >= 1 ? meta.versao : 1;
   const statusMetaAtual = normalizarStatusAprovacaoOrcamento(meta.statusAprovacao);
   /** Orçamento + FD trancados (FD lançada): só quem tem autorização destranca. */
@@ -9561,6 +9583,10 @@ export function OrcamentoPageView({
   gradeTravadaRef.current = gradeTravada;
 
   const alternarGradeTravada = useCallback(() => {
+    if (semPermissaoEditar) {
+      toast.error('Você só tem permissão para ver este orçamento.');
+      return;
+    }
     if (versaoCongelada) {
       toast.error('Esta revisão está congelada. Crie uma nova revisão para editar.');
       return;
@@ -10852,6 +10878,10 @@ export function OrcamentoPageView({
     const status = normalizarStatusAprovacaoOrcamento(listaOrcamentos.find((o) => o.id === id)?.statusAprovacao);
     if (!usuarioAdministrador && (status === 'aguardando_aprovacao' || status === 'aprovado')) {
       toast.error('Não é possível excluir o orçamento: a Ficha de Demanda já foi lançada.');
+      return;
+    }
+    if (!podeExcluirOrcamento) {
+      toast.error('Você não tem permissão para excluir orçamentos.');
       return;
     }
     setOrcamentoExcluirConfirm({ id, nome });
@@ -19969,6 +19999,8 @@ export function OrcamentoPageView({
                           />
                         </div>
                       )}
+                      {podeCriarOrcamento && (
+                      <>
                       <button
                         type="button"
                         onClick={abrirModalEscolherOrigemImport}
@@ -20008,6 +20040,8 @@ export function OrcamentoPageView({
                         )}
                         Novo Orçamento
                       </button>
+                      </>
+                      )}
                     </div>
                   </div>
                 </CardHeader>
@@ -20377,7 +20411,7 @@ export function OrcamentoPageView({
                   >
                     {(() => {
                       const movimentos = [...movimentosHistoricoOrcamento(meta)].reverse();
-                      const statusDados = versaoCongelada
+                      const statusDados = meta.congelado === true
                         ? { rotulo: `Revisão ${formatOrcamentoRevisao(versaoNumero)} congelada`, cor: 'bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200' }
                         : orcamentoTrancado
                           ? { rotulo: 'Trancado · FD lançada', cor: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' }
@@ -20509,7 +20543,7 @@ export function OrcamentoPageView({
                                 Editar dados
                               </button>
                             </div>
-                      {versaoCongelada ? (
+                      {meta.congelado === true ? (
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-200">
                           <span>
                             Revisão {formatOrcamentoRevisao(versaoNumero)} congelada (somente leitura).
@@ -20740,7 +20774,9 @@ export function OrcamentoPageView({
                         toast.success('Configuração do desconto reaberta: as marcações podem ser alteradas.');
                       }}
                       motivoBloqueio={
-                        versaoCongelada
+                        semPermissaoEditar
+                          ? 'Você só tem permissão para ver este orçamento.'
+                          : versaoCongelada
                           ? 'Revisão congelada: só leitura.'
                           : orcamentoTrancado
                             ? 'Orçamento trancado (FD lançada): peça para destrancar antes de mudar o desconto.'
@@ -23890,7 +23926,15 @@ export function OrcamentoPageView({
           <>
             {/* Etiqueta de salvamento: no topo, à direita (junto da busca/sino), no espaço da barra do sistema. */}
             {(() => {
-              const indicador = (
+              const indicador = semPermissaoEditar ? (
+                <span
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                  title="Você não tem a permissão Editar em Orçamentos. Nada que mudar aqui será salvo."
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden />
+                  Somente leitura
+                </span>
+              ) : (
                 <IndicadorSalvamento
                   orcamentoId={orcamentoAtivoId ?? null}
                   autosavePendente={() => !!orcamentoAutosaveTimerRef.current}
@@ -24145,7 +24189,7 @@ export function OrcamentoPageView({
                   >
                     <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden />
                   </button>
-                  {!fichaDemandaOnly && orcamentoTrancado && !versaoCongelada ? (
+                  {!fichaDemandaOnly && orcamentoTrancado && meta.congelado !== true ? (
                     podeDestrancarOrcamento ? (
                       <button
                         type="button"
@@ -27405,7 +27449,7 @@ export function OrcamentoPageView({
                 <Trash2 className="h-5 w-5 shrink-0" aria-hidden />
               </button>
             )}
-            {!fichaDemandaOnly && (
+            {!fichaDemandaOnly && !semPermissaoEditar && (
               <button
                 type="button"
                 onClick={() => {

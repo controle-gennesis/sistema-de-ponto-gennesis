@@ -1000,6 +1000,8 @@ export class OrcamentoService {
       aoGravarArquivo?: (revisao: number) => void;
       /** Gravação da tela: respeita a trava do orçamento/FD (conteúdo protegido não muda). */
       respeitarTrava?: boolean;
+      /** Quem só acessa Cronogramas: grava o cronograma e mantém todo o resto. */
+      somenteCronograma?: boolean;
       /** Cotação Empreita finalizada: só gestor do contrato / administrador altera (false = preserva a gravada). */
       podeEditarCotacaoFinalizada?: boolean;
       /** Trancado: OS definitiva só muda por administrador / gestor do contrato. */
@@ -1029,11 +1031,18 @@ export class OrcamentoService {
           };
         }
         let patchFinal = patch;
+        if (opts.somenteCronograma) {
+          const atualSessao = (arquivo?.sessaoOrcamento ?? {}) as Record<string, unknown>;
+          const cronograma = (patch.sessaoOrcamento as Record<string, unknown> | undefined)?.cronograma;
+          patchFinal = {
+            sessaoOrcamento: cronograma === undefined ? atualSessao : { ...atualSessao, cronograma },
+          };
+        }
         if (opts.respeitarTrava) {
           const gravado = { sessaoOrcamento: arquivo?.sessaoOrcamento };
           patchFinal = orcamentoTrancado(statusDaSessao(gravado.sessaoOrcamento))
-            ? preservarConteudoTrancado(gravado, patch, { podeEditarOsDefinitiva: opts.podeEditarOsDefinitiva === true })
-            : impedirTrancarPelaTela(gravado, patch);
+            ? preservarConteudoTrancado(gravado, patchFinal, { podeEditarOsDefinitiva: opts.podeEditarOsDefinitiva === true })
+            : impedirTrancarPelaTela(gravado, patchFinal);
           patchFinal = preservarCotacaoEmpreitaFinalizada(
             gravado.sessaoOrcamento,
             patchFinal,
