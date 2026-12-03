@@ -1595,11 +1595,14 @@ function ConversasWhatsAppPageContent() {
               setRedimensionando(true);
             }}
             title="Arrastar para redimensionar"
-            className="relative z-10 hidden w-px shrink-0 cursor-col-resize bg-gray-200 dark:bg-gray-800 lg:block"
+            className="group relative z-10 hidden w-px shrink-0 cursor-col-resize bg-gray-200 dark:bg-gray-800 lg:block"
           >
             {/* área de captura maior que a linha, sem aparecer */}
             <div className="absolute inset-y-0 -left-1.5 w-3" />
-          </div>
+            {/* destaque ao passar o mouse (e enquanto arrasta) */}
+            <div
+              className={`pointer-events-none absolute inset-y-0 -left-px w-[3px] bg-gray-300 dark:bg-gray-600 transition-opacity duration-150 group-hover:opacity-100 group-hover:delay-100 ${redimensionando ? 'opacity-100' : 'opacity-0'}`}
+            />          </div>
 
           {/* Coluna direita: conversa / chamado */}
           <section
