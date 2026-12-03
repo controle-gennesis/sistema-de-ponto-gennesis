@@ -1,6 +1,7 @@
 import { ChatType } from '@prisma/client';
 import { prisma } from './prisma';
 import { sendPushToUsers } from '../services/PushNotificationService';
+import { criarTokensDeResposta } from './chatReply';
 
 /**
  * Avisos do Chat no celular e no navegador. Nenhuma função daqui lança: o aviso não pode derrubar
@@ -112,6 +113,8 @@ export async function avisarMensagem(
       image: remetente.foto,
       // Botão "Responder" no próprio aviso (registrado no app).
       categoryId: 'chatReply',
+      // No navegador, cada pessoa leva a própria autorização para responder.
+      replyTokens: await criarTokensDeResposta(destinatarios, chat.id),
     });
   } catch (err) {
     console.warn('[push] falha ao avisar mensagem:', err instanceof Error ? err.message : err);

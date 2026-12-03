@@ -115,23 +115,26 @@ function telaDoAviso(title: string, data?: Record<string, unknown>): string {
 /** Envia para todos os navegadores autorizados dos usuários. Nunca lança. */
 export async function sendWebPushToUsers(
   userIds: string[],
-  payload: { title: string; body: string; data?: Record<string, unknown> },
+  payload: { title: string; body: string; data?: Record<string, unknown>; replyTokens?: Map<string, string> },
 ) {
   try {
     if (!userIds.length || !configurar()) return;
-    const subs = await prisma.$queryRaw<Array<{ endpoint: string; p256dh: string; auth: string }>>`
-      SELECT "endpoint", "p256dh", "auth" FROM "web_push_subscriptions" WHERE "userId" = ANY(${userIds}::text[])
+    const subs = await prisma.$queryRaw<Array<{ userId: string; endpoint: string; p256dh: string; auth: string }>>`
+      SELECT "userId", "endpoint", "p256dh", "auth" FROM "web_push_subscriptions" WHERE "userId" = ANY(${userIds}::text[])
     `;
     if (!subs.length) return;
 
-    const mensagem = JSON.stringify({
+    const base = {
       title: payload.title,
       body: payload.body,
       url: telaDoAviso(payload.title, payload.data),
       // Uma notificação por conversa: a mensagem nova substitui a anterior.
       ...(payload.data?.type === 'chat' ? { tag: `chat-${payload.data.chatId}`, chat: true } : {}),
       ...(payload.data?.type === 'call' ? { tag: `call-${payload.data.callId}`, call: true } : {}),
-    });
+    };
+    /** A autorização de resposta é de cada pessoa. */
+    const mensagemPara = (userId: string) =>
+      JSON.stringify({ ...base, replyToken: payload.replyTokens?.get(userId) });
     // Ligação só interessa na hora: não entregar atrasada.
     const ligacao = payload.data?.type === 'call';
     const mortos: string[] = [];
@@ -140,7 +143,7 @@ export async function sendWebPushToUsers(
         try {
           await webpush.sendNotification(
             { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-            mensagem,
+            mensagemPara(s.userId),
             ligacao ? { TTL: 45, urgency: 'high', timeout: 10_000 } : { TTL: 60 * 60 * 24, timeout: 10_000 },
           );
         } catch (err) {

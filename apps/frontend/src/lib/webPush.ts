@@ -50,7 +50,8 @@ async function inscricaoAtual(): Promise<PushSubscription | null> {
 }
 
 async function inscrever(publicKey: string) {
-  await navigator.serviceWorker.register('/sw-push.js');
+  // O service worker precisa saber o endereço do servidor para responder pelo próprio aviso.
+  await navigator.serviceWorker.register(`/sw-push.js?api=${encodeURIComponent(api.defaults.baseURL ?? '')}`);
   const registro = await navigator.serviceWorker.ready;
   const subscription =
     (await registro.pushManager.getSubscription()) ??

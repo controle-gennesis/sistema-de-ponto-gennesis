@@ -21,6 +21,8 @@ export type PushPayload = {
   image?: string;
   /** Segundos que o aviso espera um aparelho desligado (ligação não faz sentido atrasada). */
   ttl?: number;
+  /** Só navegador: autorização para responder pelo aviso, por usuário. Não vai para o celular. */
+  replyTokens?: Map<string, string>;
 };
 
 /** Categorias de aviso que a pessoa pode ligar/desligar no Perfil do app. */

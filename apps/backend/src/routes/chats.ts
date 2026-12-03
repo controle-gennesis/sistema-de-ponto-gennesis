@@ -1,10 +1,44 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { lerTokenDeResposta } from '../lib/chatReply';
+import { ChatService } from '../services/ChatService';
 import { ChatController } from '../controllers/ChatController';
 import { authenticate } from '../middleware/auth';
 import { requireRole } from '../middleware/roleAuth';
 
 const router = Router();
 const chatController = new ChatController();
+const chatService = new ChatService();
+
+/**
+ * Resposta digitada no próprio aviso do navegador. Não usa o login (o aviso pode chegar com o
+ * Conecta fechado): vale a autorização curta que veio no aviso. Por isso fica antes do `authenticate`.
+ */
+router.post(
+  '/reply-from-notification',
+  rateLimit({ windowMs: 60_000, max: 60, standardHeaders: true, legacyHeaders: false }),
+  async (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    const content = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!content || content.length > 4000) {
+      return res.status(400).json({ success: false, message: 'Mensagem inválida' });
+    }
+    const autorizacao = await lerTokenDeResposta(token);
+    if (!autorizacao) {
+      return res.status(401).json({ success: false, message: 'Este aviso não permite mais responder' });
+    }
+    try {
+      // O serviço confere se a pessoa ainda participa da conversa.
+      await chatService.sendDirectMessage({ chatId: autorizacao.chatId, senderId: autorizacao.userId, content });
+    } catch (error) {
+      console.warn('[chat] resposta pelo aviso:', error instanceof Error ? error.message : error);
+      return res.status(403).json({ success: false, message: 'Não foi possível enviar' });
+    }
+    // Quem respondeu já leu a conversa.
+    await chatService.markMessagesAsRead(autorizacao.chatId, autorizacao.userId).catch(() => undefined);
+    return res.json({ success: true });
+  }
+);
 
 router.use(authenticate);
 router.use(requireRole(['EMPLOYEE']));
