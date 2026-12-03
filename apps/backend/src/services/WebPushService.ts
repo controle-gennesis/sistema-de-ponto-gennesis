@@ -83,6 +83,9 @@ export async function removeWebPushSubscription(userId: string, endpoint: string
 function telaDoAviso(title: string, data?: Record<string, unknown>): string {
   const tipo = String(data?.type ?? data?.kind ?? '');
   switch (tipo) {
+    case 'call':
+    case 'chat':
+      return `/ponto/conversas?conversa=${encodeURIComponent(String(data?.chatId ?? ''))}`;
     case 'approval-pending':
       return '/ponto/aprovacoes';
     case 'fuel':
@@ -122,7 +125,12 @@ export async function sendWebPushToUsers(
       title: payload.title,
       body: payload.body,
       url: telaDoAviso(payload.title, payload.data),
+      // Uma notificação por conversa: a mensagem nova substitui a anterior.
+      ...(payload.data?.type === 'chat' ? { tag: `chat-${payload.data.chatId}`, chat: true } : {}),
+      ...(payload.data?.type === 'call' ? { tag: `call-${payload.data.callId}`, call: true } : {}),
     });
+    // Ligação só interessa na hora: não entregar atrasada.
+    const ligacao = payload.data?.type === 'call';
     const mortos: string[] = [];
     await Promise.all(
       subs.map(async (s) => {
@@ -130,7 +138,7 @@ export async function sendWebPushToUsers(
           await webpush.sendNotification(
             { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
             mensagem,
-            { TTL: 60 * 60 * 24, timeout: 10_000 },
+            ligacao ? { TTL: 45, urgency: 'high', timeout: 10_000 } : { TTL: 60 * 60 * 24, timeout: 10_000 },
           );
         } catch (err) {
           const status = (err as { statusCode?: number }).statusCode;

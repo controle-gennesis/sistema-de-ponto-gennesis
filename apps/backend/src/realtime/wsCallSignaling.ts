@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { WebSocketServer, WebSocket } from 'ws';
 import { ChatType } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { avisarLigacaoNoNavegador } from '../lib/chatPush';
 import { ChatService } from '../services/ChatService';
 import { registerOrcamentoSocket } from './orcamentoPresence';
 import { registerKanbanSocket } from './kanbanPresence';
@@ -87,6 +88,8 @@ function removeSocket(userId: string, ws: ExtWebSocket) {
 }
 
 function sendToUser(userId: string, payload: Record<string, unknown>) {
+  // Ligação chegando: avisa também no navegador (mesmo sem aba conectada).
+  if (payload.type === 'call:incoming') void avisarLigacaoNoNavegador(userId, payload);
   const set = userSockets.get(userId);
   if (!set) return;
   const raw = JSON.stringify(payload);

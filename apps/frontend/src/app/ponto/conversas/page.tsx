@@ -1010,7 +1010,14 @@ function ConversasContent() {
   }, [queryClient]);
 
   useEffect(() => {
-    const saved = sessionStorage.getItem(SELECTED_CHAT_STORAGE_KEY);
+    // Clique no aviso do navegador: abre a conversa indicada no endereço.
+    const url = new URL(window.location.href);
+    const doAviso = url.searchParams.get('conversa');
+    if (doAviso) {
+      url.searchParams.delete('conversa');
+      window.history.replaceState(window.history.state, '', url);
+    }
+    const saved = doAviso || sessionStorage.getItem(SELECTED_CHAT_STORAGE_KEY);
     if (saved) setSelectedChatId(saved);
   }, []);
 

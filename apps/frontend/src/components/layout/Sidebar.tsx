@@ -845,6 +845,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || permissions.canViewDashboard
           },
           {
+            name: 'Acessos por página',
+            section: 'Geral',
+            href: '/ponto/acessos-por-pagina',
+            icon: Users,
+            description: 'Quem consegue abrir cada página do sistema',
+            permission: isAdministrator
+          },
+          {
             name: 'Fluig - Processos',
             section: 'Fluig',
             href: '/ponto/financeiro/gestao-solicitacoes',
