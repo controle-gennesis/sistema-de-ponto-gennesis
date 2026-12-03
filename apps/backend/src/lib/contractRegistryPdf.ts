@@ -151,7 +151,8 @@ function valueBoxes(doc: Doc, boxes: Array<{ label: string; value: string; color
 
 type Col = { label: string; width: number; align?: 'left' | 'right' };
 
-function table(doc: Doc, cols: Col[], rows: string[][]) {
+/** `notes[i]`: texto longo da linha `i`, mostrado embaixo dela na largura toda. */
+function table(doc: Doc, cols: Col[], rows: string[][], notes: Array<string | null> = []) {
   const totalW = cols.reduce((s, c) => s + c.width, 0);
   const scale = (595.28 - MARGIN * 2) / totalW;
   const widths = cols.map((c) => c.width * scale);
@@ -172,12 +173,17 @@ function table(doc: Doc, cols: Col[], rows: string[][]) {
   };
 
   header();
-  for (const row of rows) {
+  const noteW = 595.28 - MARGIN * 2 - 10;
+  for (const [indice, row] of rows.entries()) {
     doc.font('Helvetica').fontSize(8.5);
-    const h = Math.max(
+    const cellsH = Math.max(
       ...row.map((cell, i) => doc.heightOfString(cell || '—', { width: widths[i] - 10 })),
       10
-    ) + 8;
+    );
+    const note = notes[indice]?.trim();
+    const noteText = note ? `Obs.: ${note}` : '';
+    const noteH = noteText ? doc.font('Helvetica-Bold').heightOfString(noteText, { width: noteW }) + 4 : 0;
+    const h = cellsH + noteH + 8;
     if (doc.y + h > BOTTOM_LIMIT) {
       doc.addPage();
       header();
@@ -191,6 +197,11 @@ function table(doc: Doc, cols: Col[], rows: string[][]) {
       });
       x += widths[i];
     });
+    if (noteText) {
+      doc.fillColor(INK).font('Helvetica-Bold').fontSize(8.5).text(noteText, MARGIN + 5, y + 4 + cellsH + 4, {
+        width: noteW,
+      });
+    }
     doc.moveTo(MARGIN, y + h).lineTo(595.28 - MARGIN, y + h).lineWidth(0.5).strokeColor(LINE).stroke();
     doc.y = y + h;
   }
@@ -252,13 +263,12 @@ function fichaDoContrato(doc: Doc, c: RegistryPdfContract, today: string) {
     table(
       doc,
       [
-        { label: 'Nº', width: 48 },
-        { label: 'Assinatura', width: 56 },
-        { label: 'Vigência', width: 108 },
-        { label: 'Valor', width: 70, align: 'right' },
-        { label: 'Garantia', width: 50 },
-        { label: 'ARTs', width: 136 },
-        { label: 'Obs.', width: 44 },
+        { label: 'Nº', width: 90 },
+        { label: 'Assinatura', width: 62 },
+        { label: 'Vigência', width: 112 },
+        { label: 'Valor', width: 74, align: 'right' },
+        { label: 'Garantia', width: 52 },
+        { label: 'ARTs', width: 125 },
       ],
       c.addenda.map((a) => [
         a.addendumNumber || '—',
@@ -267,8 +277,8 @@ function fichaDoContrato(doc: Doc, c: RegistryPdfContract, today: string) {
         brl(a.amount),
         a.guarantee || '—',
         artsLines(a.arts),
-        a.note || '—',
-      ])
+      ]),
+      c.addenda.map((a) => a.note)
     );
   } else {
     paragraph(doc, 'Nenhum aditivo cadastrado.');
