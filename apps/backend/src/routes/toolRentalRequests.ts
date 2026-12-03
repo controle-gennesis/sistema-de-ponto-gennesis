@@ -144,6 +144,9 @@ router.put('/:id/to-quotation', requireToolRentalSuppliesAccess, (req, res, next
 router.put('/:id/to-awaiting-payment', requireToolRentalSuppliesAccess, (req, res, next) =>
   controller.moveToAwaitingPayment(req, res, next)
 );
+router.put('/:id/back-to-quotation', requireToolRentalSuppliesAccess, (req, res, next) =>
+  controller.backToQuotation(req, res, next)
+);
 router.put('/:id/complete', requireToolRentalSuppliesAccess, (req, res, next) =>
   controller.complete(req, res, next)
 );

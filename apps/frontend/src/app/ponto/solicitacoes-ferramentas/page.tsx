@@ -282,6 +282,8 @@ function SolicitacoesFerramentasPage() {
   const [detailTab, setDetailTab] = useState<DpRequestHistoryModalTab>('detalhes');
   const [rejectReason, setRejectReason] = useState('');
   const [showReject, setShowReject] = useState(false);
+  const [showReturn, setShowReturn] = useState(false);
+  const [returnReason, setReturnReason] = useState('');
   const [scNumberDraft, setScNumberDraft] = useState('');
   const [scIdDraft, setScIdDraft] = useState('');
   const [ocIdDraft, setOcIdDraft] = useState('');
@@ -306,6 +308,8 @@ function SolicitacoesFerramentasPage() {
     setDetailTab('detalhes');
     setShowReject(false);
     setRejectReason('');
+    setShowReturn(false);
+    setReturnReason('');
     setScNumberDraft('');
     setScIdDraft('');
     setOcIdDraft('');
@@ -433,6 +437,24 @@ function SolicitacoesFerramentasPage() {
     },
   });
 
+  const returnMutation = useMutation({
+    mutationFn: async ({ id, reason }: { id: string; reason: string }) => {
+      const res = await api.put(`/tool-rental-requests/${id}/back-to-quotation`, { reason });
+      return res.data?.data as ToolRentalRequest;
+    },
+    onSuccess: (row) => {
+      toast.success('Voltou para Cotação');
+      setShowReturn(false);
+      setReturnReason('');
+      // Continua aberta: o próximo passo é trocar a OC.
+      if (row) openDetail(row);
+      invalidateAll();
+    },
+    onError: (err: any) => {
+      toast.error(err?.response?.data?.error || err?.response?.data?.message || 'Falha ao voltar etapa');
+    },
+  });
+
   const uploadAnexoMutation = useMutation({
     mutationFn: async ({
       id,
@@ -521,6 +543,7 @@ function SolicitacoesFerramentasPage() {
     toPaymentMutation.isPending ||
     completeMutation.isPending ||
     rejectMutation.isPending ||
+    returnMutation.isPending ||
     uploadAnexoMutation.isPending ||
     deleteAnexoMutation.isPending;
 
@@ -543,6 +566,8 @@ function SolicitacoesFerramentasPage() {
     setScIdDraft(row.scId || '');
     setOcIdDraft(row.ocId || '');
     setShowReject(false);
+    setShowReturn(false);
+    setReturnReason('');
   };
 
   const openScModal = () => {
@@ -910,6 +935,27 @@ function SolicitacoesFerramentasPage() {
                     Confirmar rejeição
                   </button>
                 </>
+              ) : showReturn ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowReturn(false);
+                      setReturnReason('');
+                    }}
+                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || !returnReason.trim()}
+                    onClick={() => returnMutation.mutate({ id: selected.id, reason: returnReason.trim() })}
+                    className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                  >
+                    Confirmar volta para Cotação
+                  </button>
+                </>
               ) : selected.status === 'OPEN' || selected.status === 'QUOTATION' ? (
                 <>
                   {selected.status === 'OPEN' ? (
@@ -938,19 +984,29 @@ function SolicitacoesFerramentasPage() {
                   Solicitar renovação
                 </button>
               ) : selected.status === 'AWAITING_PAYMENT' ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    if (anexosByKind(selected.attachments, 'payment').length === 0) {
-                      return toast.error('Anexe o comprovante de pagamento');
-                    }
-                    completeMutation.mutate(selected.id);
-                  }}
-                  className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-                >
-                  Avançar para Recebimento
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setShowReturn(true)}
+                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-60 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                  >
+                    Voltar para Cotação
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (anexosByKind(selected.attachments, 'payment').length === 0) {
+                        return toast.error('Anexe o comprovante de pagamento');
+                      }
+                      completeMutation.mutate(selected.id);
+                    }}
+                    className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                  >
+                    Avançar para Recebimento
+                  </button>
+                </>
               ) : null
             ) : null
           }
@@ -1280,6 +1336,22 @@ function SolicitacoesFerramentasPage() {
                         rows={3}
                         className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
                         placeholder="Descreva o motivo…"
+                      />
+                    </div>
+                  ) : null}
+
+                  {showReturn ? (
+                    <div className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+                      <label className="block text-sm font-medium text-gray-800 dark:text-gray-200">
+                        Motivo para voltar à Cotação
+                      </label>
+                      <textarea
+                        autoFocus
+                        value={returnReason}
+                        onChange={(e) => setReturnReason(e.target.value)}
+                        rows={3}
+                        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                        placeholder="Ex.: a OC anterior foi cancelada"
                       />
                     </div>
                   ) : null}
