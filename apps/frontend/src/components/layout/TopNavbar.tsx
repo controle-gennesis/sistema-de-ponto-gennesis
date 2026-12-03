@@ -11,6 +11,7 @@ import {
   ArrowLeft,
   Camera,
   ChevronRight,
+  Database,
   Headphones,
   Loader2,
   Lock,
@@ -22,6 +23,7 @@ import {
   Star,
   Sun,
   UserPlus,
+  Users,
 } from 'lucide-react';
 import api from '@/lib/api';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
@@ -600,8 +602,9 @@ export function TopNavbar({
                 <>
                   <div className="py-1.5">
                     {[
+                      { href: '/ponto/acessos-por-pagina', label: 'Acessos por página', Icon: Users },
                       { href: '/ponto/fluig-chamadas', label: 'Chamadas ao Fluig', Icon: Activity },
-                      { href: '/ponto/totvs-chamadas', label: 'Chamadas ao TOTVS', Icon: Activity },
+                      { href: '/ponto/totvs-chamadas', label: 'Chamadas ao TOTVS', Icon: Database },
                       { href: '/ponto/avaliacoes-sistema', label: 'Avaliações do Sistema', Icon: Star },
                     ].map(({ href, label, Icon }) => (
                       <Link
