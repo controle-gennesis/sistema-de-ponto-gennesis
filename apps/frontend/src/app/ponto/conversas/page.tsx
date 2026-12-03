@@ -95,6 +95,9 @@ import { syncConversasActiveChatId } from '@/hooks/useChatSounds';
 import { AUTH_TOKEN_REFRESHED_EVENT, hasStoredAuthToken } from '@/lib/authSession';
 import { visibleTabRefetchInterval } from '@/hooks/useVisibleTabRefetchInterval';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
+import { Modal } from '@/components/ui/Modal';
+import { Button } from '@/components/ui/Button';
+import { CadastroListEmpty } from '@/components/ui/CadastroListSummary';
 import { textMatchesSearch } from '@/lib/normalizeSearchText';
 
 const SELECTED_CHAT_STORAGE_KEY = 'conversas-selected-chat-id';
@@ -156,6 +159,7 @@ interface Message {
 interface ChatParticipant {
   userId: string;
   isAdmin: boolean;
+  joinedAt?: string;
   user: UserBasic;
 }
 
@@ -176,6 +180,21 @@ interface DirectChat {
   recipient: UserBasic | null;
   participants?: ChatParticipant[];
   messages: Message[];
+}
+
+/** Um bloco por dia: é o que faz a data presa no topo dar lugar à seguinte. */
+function agruparPorDia(mensagens: { createdAt: string }[], itens: React.ReactNode[]) {
+  const dias: { chave: string; itens: React.ReactNode[] }[] = [];
+  mensagens.forEach((m, i) => {
+    const chave = new Date(m.createdAt).toDateString();
+    if (dias[dias.length - 1]?.chave !== chave) dias.push({ chave, itens: [] });
+    dias[dias.length - 1].itens.push(itens[i]);
+  });
+  return dias.map((d) => (
+    <div key={d.chave} className="space-y-1">
+      {d.itens}
+    </div>
+  ));
 }
 
 // ─── API helpers ──────────────────────────────────────────────────────────────
@@ -791,6 +810,7 @@ function ConversasContent() {
   const [editingGroupDescription, setEditingGroupDescription] = useState(false);
   const [groupDescriptionDraft, setGroupDescriptionDraft] = useState('');
   const [groupMemberSearch, setGroupMemberSearch] = useState('');
+  const [showMemberSearch, setShowMemberSearch] = useState(false);
   const [showAddGroupMembers, setShowAddGroupMembers] = useState(false);
   const [addMemberPickSearch, setAddMemberPickSearch] = useState('');
   const [addMemberPickSelection, setAddMemberPickSelection] = useState<string[]>([]);
@@ -1103,6 +1123,7 @@ function ConversasContent() {
     if (!activeChat || activeChat.chatType !== 'GROUP') {
       setShowGroupDetails(false);
       setGroupMemberSearch('');
+      setShowMemberSearch(false);
       setShowAddGroupMembers(false);
       setAddMemberPickSearch('');
       setAddMemberPickSelection([]);
@@ -1323,19 +1344,6 @@ function ConversasContent() {
       );
     },
   });
-
-  useEffect(() => {
-    if (!showAddGroupMembers) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (addGroupMembersMutation.isPending) return;
-      setShowAddGroupMembers(false);
-      setAddMemberPickSelection([]);
-      setAddMemberPickSearch('');
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showAddGroupMembers, addGroupMembersMutation.isPending]);
 
   const removeGroupMemberMutation = useMutation({
     mutationFn: ({ chatId, userId }: { chatId: string; userId: string }) =>
@@ -2307,6 +2315,16 @@ function ConversasContent() {
     [contactDetailsUser, showGroupDetails, activeChat?.chatType]
   );
 
+  // A pesquisa fica por cima dos dados; abrir os dados depois fecha a pesquisa.
+  useEffect(() => {
+    if (showGroupDetails || contactDetailsUser) setShowMsgSearch(false);
+  }, [showGroupDetails, contactDetailsUser]);
+
+  const painelLateralAberto = Boolean(
+    selectedChatId &&
+      (showMsgSearch || contactDetailsUser || (activeChat?.chatType === 'GROUP' && showGroupDetails))
+  );
+
   // Conversa com a IA não aparece nesta página.
   const filteredChats = chats.filter(chat => {
     if (isGennecyDirectChat(chat, currentUser?.id)) return false;
@@ -2642,7 +2660,14 @@ function ConversasContent() {
               </p>
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            // Com um painel aberto o chat encolhe. O espaço fica neste div porque os
+            // painéis se posicionam por ele (.app-theme-bg > * é relative).
+            <div
+              className={clsx(
+                'flex min-h-0 flex-1 flex-col overflow-hidden',
+                painelLateralAberto && 'lg:pr-[420px] xl:pr-[500px] 2xl:pr-[600px]'
+              )}
+            >
               {/* Chat Header */}
               {(() => {
                 const other = activeChat ? getOtherUser(activeChat) : null;
@@ -2660,7 +2685,7 @@ function ConversasContent() {
                           <button
                             type="button"
                             onClick={() => setShowGroupDetails(true)}
-                            className="flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg px-1 transition-colors"
+                            className="flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg px-1 outline-none transition-colors focus-visible:bg-gray-100 dark:focus-visible:bg-gray-800"
                             title="Abrir dados do grupo"
                           >
                             <GroupChatAvatar avatarUrl={activeChat.groupAvatarUrl} />
@@ -2698,8 +2723,8 @@ function ConversasContent() {
                             type="button"
                             onClick={() => other && setContactDetailsUser(other)}
                             disabled={!other}
-                            className="flex flex-1 min-w-0 items-center gap-3 rounded-lg px-1 text-left disabled:cursor-default disabled:opacity-60"
-                            title={other ? 'Ver dados do contato' : undefined}
+                            className="flex flex-1 min-w-0 items-center gap-3 rounded-lg px-1 text-left outline-none focus-visible:bg-gray-100 disabled:cursor-default disabled:opacity-60 dark:focus-visible:bg-gray-800"
+                            title={other ? 'Ver dados do usuário' : undefined}
                           >
                             {other && <Avatar user={other} />}
                             <div className="min-w-0 flex-1">
@@ -2932,7 +2957,7 @@ function ConversasContent() {
                                         className="shrink-0 text-slate-400 transition-colors group-hover:text-sky-400"
                                         aria-hidden
                                       />
-                                      <span>Dados do contato</span>
+                                      <span>Dados do usuário</span>
                                     </button>
                                     <div
                                       className="mx-4 h-px shrink-0 bg-gray-100 dark:bg-gray-700"
@@ -3136,7 +3161,7 @@ function ConversasContent() {
                     </p>
                   </div>
                 ) : (
-                  mensagensNaTela.map((msg, idx) => {
+                  agruparPorDia(mensagensNaTela, mensagensNaTela.map((msg, idx) => {
                     const isOwn = Boolean(
                       currentUser?.id &&
                         (msg.senderId === currentUser.id || msg.sender?.id === currentUser.id)
@@ -3222,8 +3247,9 @@ function ConversasContent() {
 
                     return (
                       <React.Fragment key={msg.id}>
+                        {/* A data fica presa no topo até a do dia seguinte empurrar. */}
                         {showDate && (
-                          <div className="flex justify-center my-3">
+                          <div className="pointer-events-none sticky top-0 z-20 my-3 flex justify-center">
                             <span className="rounded-lg bg-white px-4 py-1 text-sm text-gray-700 shadow-sm dark:bg-gray-800 dark:text-gray-200">
                               {new Date(msg.createdAt).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}
                             </span>
@@ -3331,9 +3357,14 @@ function ConversasContent() {
                               >
                             {showSenderColumn && isClusterStart && (
                               isGennecyMsg ? (
-                                <p className={clsx('mb-1 block w-full text-left text-[13px] font-semibold text-red-600 dark:text-red-400', (isImageBubble || isFileOnly) && 'px-3.5 pt-2')}>
+                                <button
+                                  type="button"
+                                  onClick={() => setContactDetailsUser(msg.sender)}
+                                  className={clsx('mb-1 block w-full text-left text-[13px] font-semibold text-red-600 underline-offset-2 hover:underline dark:text-red-400', (isImageBubble || isFileOnly) && 'px-3.5 pt-2')}
+                                  title="Ver dados do usuário"
+                                >
                                   Gennecy
-                                </p>
+                                </button>
                               ) : isGroupChat ? (
                                 <button
                                   type="button"
@@ -3345,7 +3376,7 @@ function ConversasContent() {
                                       String(msg.senderId || msg.sender?.id || msg.sender?.name || 'sender'),
                                     ),
                                   )}
-                                  title="Ver dados do contato"
+                                  title="Ver dados do usuário"
                                 >
                                   {msg.sender?.name || 'Usuário'}
                                 </button>
@@ -3665,7 +3696,7 @@ function ConversasContent() {
                         )}
                       </React.Fragment>
                     );
-                  })
+                  }))
                 )}
                 <div ref={messagesEndRef} />
               </div>
@@ -4247,13 +4278,13 @@ function ConversasContent() {
 
               {/* ── Sidebar de pesquisa de mensagens ── */}
               {showMsgSearch && (
-                <aside className="absolute right-0 top-0 z-50 flex h-full w-full flex-col border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 sm:w-[520px] lg:w-[600px]">
+                <aside className="absolute right-0 top-0 z-[56] flex h-full w-full flex-col border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 lg:w-[420px] xl:w-[500px] 2xl:w-[600px]">
                   {/* Header (sem borda: mesmo padrão visual do título "Dados do grupo") */}
-                  <div className="flex items-center gap-2 px-3 sm:px-4 py-3 flex-shrink-0">
+                  <div className="flex flex-shrink-0 flex-row-reverse items-center justify-between gap-2 px-3 py-3 sm:px-4">
                     <button
                       type="button"
                       onClick={() => setShowMsgSearch(false)}
-                      className="h-9 w-9 -ml-1 inline-flex items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 flex-shrink-0"
+                      className="h-9 w-9 -mr-1 inline-flex items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 flex-shrink-0"
                       aria-label="Fechar busca"
                     >
                       <X size={22} strokeWidth={2} />
@@ -4265,25 +4296,26 @@ function ConversasContent() {
 
                   {/* Campo de busca */}
                   <div className="px-4 pt-3 pb-2 flex-shrink-0">
-                    <div className="flex items-center gap-2 rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 px-3 py-2">
-                      <Search size={16} className="text-gray-400 flex-shrink-0" />
+                    <div className="relative">
+                      <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
                       <input
                         ref={msgSearchInputRef}
                         type="text"
                         value={msgSearchQuery}
-                        onChange={e => setMsgSearchQuery(e.target.value)}
+                        onChange={(e) => setMsgSearchQuery(e.target.value)}
                         placeholder="Pesquisar na conversa..."
-                        className="flex-1 bg-transparent text-sm text-gray-900 dark:text-gray-100 placeholder-gray-400 outline-none"
+                        className="w-full rounded-lg border border-transparent bg-gray-100 py-2 pl-9 pr-8 text-sm text-gray-900 outline-none placeholder:text-gray-500 focus:border-red-500/50 focus:ring-2 focus:ring-red-500/30 dark:bg-gray-800 dark:text-gray-100"
                       />
-                      {msgSearchQuery && (
+                      {msgSearchQuery ? (
                         <button
                           type="button"
                           onClick={() => setMsgSearchQuery('')}
-                          className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                          aria-label="Limpar"
                         >
                           <X size={14} />
                         </button>
-                      )}
+                      ) : null}
                     </div>
                     {msgSearchQuery.trim() && (
                       <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
@@ -4297,10 +4329,7 @@ function ConversasContent() {
                   {/* Resultados */}
                   <div className="flex-1 overflow-y-auto px-3 pb-4">
                     {msgSearchResults.length === 0 && !msgSearchQuery.trim() && (
-                      <div className="flex flex-col items-center justify-center h-full text-center text-gray-400 dark:text-gray-500 gap-3 px-6">
-                        <Search size={36} strokeWidth={1.4} />
-                        <p className="text-sm">Digite algo para pesquisar dentro desta conversa</p>
-                      </div>
+                      <CadastroListEmpty icon={Search} title="Digite algo para pesquisar dentro desta conversa." />
                     )}
                     {msgSearchResults.map(msg => {
                       const isOwn = msg.senderId === currentUser?.id;
@@ -4341,18 +4370,12 @@ function ConversasContent() {
 
               {activeChat?.chatType === 'GROUP' && showGroupDetails && (
                 <>
-                  <button
-                    type="button"
-                    aria-label="Fechar dados do grupo"
-                    onClick={() => setShowGroupDetails(false)}
-                    className="absolute inset-0 bg-black/30 z-40"
-                  />
-                  <aside className="absolute right-0 top-0 z-50 flex h-full w-full flex-col border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 sm:w-[520px] lg:w-[600px]">
-                    <div className="flex items-center gap-2 px-3 sm:px-4 py-3">
+                  <aside className="absolute right-0 top-0 z-50 flex h-full w-full flex-col overflow-y-auto [&>*]:shrink-0 border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 lg:w-[420px] xl:w-[500px] 2xl:w-[600px]">
+                    <div className="sticky top-0 z-10 flex flex-row-reverse items-center justify-between gap-2 bg-white px-3 py-3 sm:px-4 dark:bg-gray-900">
                       <button
                         type="button"
                         onClick={() => setShowGroupDetails(false)}
-                        className="h-9 w-9 -ml-1 inline-flex items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 flex-shrink-0"
+                        className="h-9 w-9 -mr-1 inline-flex items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800 flex-shrink-0"
                         aria-label="Fechar"
                       >
                         <X size={22} strokeWidth={2} />
@@ -4401,7 +4424,7 @@ function ConversasContent() {
                                 className="fixed inset-0 z-[2000]"
                                 onClick={() => setGroupAvatarMenu(false)}
                               />
-                              <div className="absolute left-1/2 -translate-x-1/2 top-[calc(100%+8px)] z-[101] min-w-[180px] rounded-xl bg-white dark:bg-gray-800 shadow-xl border border-gray-200 dark:border-gray-700 overflow-hidden py-1">
+                              <div className="absolute left-1/2 -translate-x-1/2 top-[calc(100%+8px)] z-[2001] min-w-[180px] rounded-xl bg-white dark:bg-gray-800 shadow-xl border border-gray-200 dark:border-gray-700 overflow-hidden py-1">
                                 {resolveApiMediaUrl(activeChat.groupAvatarUrl) && (
                                   <button
                                     type="button"
@@ -4513,7 +4536,7 @@ function ConversasContent() {
                           </div>
                         ) : (
                           <div className="relative w-full mt-1 min-h-[2.25rem] flex justify-center items-center px-10">
-                            <p className="text-xl font-semibold text-gray-900 dark:text-gray-100 text-center break-words max-w-full">
+                            <p className="text-2xl font-semibold text-gray-900 dark:text-gray-100 text-center break-words max-w-full">
                               {activeChat.groupName || 'Grupo'}
                             </p>
                             {isCurrentUserGroupMember && (
@@ -4533,25 +4556,45 @@ function ConversasContent() {
                           </div>
                         )}
                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                          {activeChat.participants?.length ?? 0} membro(s)
+                          {activeChat.participants?.length ?? 0}{' '}
+                          {activeChat.participants?.length === 1 ? 'membro' : 'membros'}
                         </p>
 
-                        {isCurrentUserGroupMember && (
+                        <div className="mt-5 flex items-start justify-center gap-1">
+                          {isCurrentUserGroupMember && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowAddGroupMembers(true);
+                                setAddMemberPickSearch('');
+                                setAddMemberPickSelection([]);
+                              }}
+                              className="flex w-[72px] flex-col items-center gap-1.5 py-1 text-center outline-none transition-opacity hover:opacity-80 focus-visible:opacity-70"
+                            >
+                              <span className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
+                                <UserPlus className="h-5 w-5 text-red-600 sm:h-6 sm:w-6 dark:text-red-400" />
+                              </span>
+                              <span className="text-xs font-semibold text-gray-900 dark:text-gray-100">
+                                Adicionar
+                              </span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
-                              setShowAddGroupMembers(true);
-                              setAddMemberPickSearch('');
-                              setAddMemberPickSelection([]);
+                              setShowMsgSearch(true);
+                              setMsgSearchQuery('');
                             }}
-                            className="mt-5 flex w-full max-w-[160px] flex-col items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50/80 px-4 py-3 text-center transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800/50 dark:hover:bg-gray-800"
+                            className="flex w-[72px] flex-col items-center gap-1.5 py-1 text-center outline-none transition-opacity hover:opacity-80 focus-visible:opacity-70"
                           >
-                            <UserPlus size={26} strokeWidth={1.75} className="text-red-600 dark:text-red-400" />
+                            <span className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
+                              <Search className="h-5 w-5 text-red-600 sm:h-6 sm:w-6 dark:text-red-400" />
+                            </span>
                             <span className="text-xs font-semibold text-gray-900 dark:text-gray-100">
-                              Adicionar
+                              Pesquisar
                             </span>
                           </button>
-                        )}
+                        </div>
                       </div>
 
                       <div className="mt-4 w-full text-left">
@@ -4624,8 +4667,15 @@ function ConversasContent() {
                         )}
                       </div>
 
+
                       <p className="text-xs text-gray-500 dark:text-gray-400 mt-4">
                         Grupo criado por {activeChat.initiator?.name || 'Usuário'}
+                        {/* O chat não guarda a criação: vale a entrada do primeiro membro (lista em ordem). */}
+                        {activeChat.participants?.[0]?.joinedAt
+                          ? ` em ${new Date(activeChat.participants[0].joinedAt).toLocaleDateString('pt-BR')} às ${new Date(
+                              activeChat.participants[0].joinedAt
+                            ).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+                          : ''}
                       </p>
 
                       {/* Faixa de altura alinhada à busca: hover cobre tudo entre as bordas */}
@@ -4653,20 +4703,26 @@ function ConversasContent() {
                       </div>
                     </div>
 
-                    <div className="border-b border-gray-200 px-4 py-3 dark:border-gray-800">
-                      <div className="relative">
-                        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                        <input
-                          type="text"
-                          value={groupMemberSearch}
-                          onChange={(e) => setGroupMemberSearch(e.target.value)}
-                          placeholder="Procurar membros"
-                          className="w-full pl-8 pr-3 py-2 text-sm rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder:text-gray-500 border border-transparent outline-none focus:ring-2 focus:ring-red-500/30 focus:border-red-500/50"
-                        />
-                      </div>
+                    <div className="flex items-center justify-between gap-2 px-4 pt-3">
+                      <span className="text-sm font-medium text-gray-500 dark:text-gray-400">
+                        {activeChat.participants?.length ?? 0}{' '}
+                        {activeChat.participants?.length === 1 ? 'membro' : 'membros'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGroupMemberSearch('');
+                          setShowMemberSearch(true);
+                        }}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                        title="Pesquisar membros"
+                        aria-label="Pesquisar membros"
+                      >
+                        <Search size={18} />
+                      </button>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto px-2 py-2 min-h-0">
+                    <div className="px-2 py-2">
                       {isCurrentUserGroupMember && (
                         <button
                           type="button"
@@ -4687,12 +4743,7 @@ function ConversasContent() {
                           </div>
                         </button>
                       )}
-                      {filteredGroupParticipants.length === 0 ? (
-                        <div className="text-sm text-center text-gray-500 dark:text-gray-400 py-8">
-                          Nenhum membro encontrado
-                        </div>
-                      ) : (
-                        filteredGroupParticipants.map((p) => (
+                      {(activeChat.participants ?? []).map((p) => (
                           <div
                             key={p.userId}
                             role="button"
@@ -4753,11 +4804,10 @@ function ConversasContent() {
                                 )}
                             </div>
                           </div>
-                        ))
-                      )}
+                      ))}
                     </div>
 
-                    <div className="flex-shrink-0 border-t border-gray-200 dark:border-gray-800 p-3">
+                    <div className="mt-auto border-t border-gray-200 dark:border-gray-800 p-3">
                       <button
                         type="button"
                         disabled={leaveGroupMutation.isPending}
@@ -4766,7 +4816,7 @@ function ConversasContent() {
                           if (!confirm('Sair deste grupo?')) return;
                           leaveGroupMutation.mutate(activeChat.id);
                         }}
-                        className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-rose-400 hover:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/15 transition-colors disabled:opacity-50"
+                        className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
                       >
                         {leaveGroupMutation.isPending ? (
                           <Loader2 size={20} className="animate-spin flex-shrink-0" />
@@ -4778,194 +4828,204 @@ function ConversasContent() {
                     </div>
                   </aside>
 
-                  {showAddGroupMembers && isCurrentUserGroupMember && activeChat && (
-                    <>
-                      <AppModalOverlay
-                        as="button"
-                        type="button"
-                        aria-label="Fechar modal"
-                        className="app-modal-overlay fixed inset-0 z-[2100] bg-black/50 backdrop-blur-[1px]"
-                        onClick={() => {
-                          if (addGroupMembersMutation.isPending) return;
-                          setShowAddGroupMembers(false);
-                          setAddMemberPickSelection([]);
-                          setAddMemberPickSearch('');
-                        }} />
-                      <AppModalOverlay
-                        className="app-modal-overlay fixed inset-0 z-[1101] flex items-center justify-center p-4 pointer-events-none"
-                        role="presentation"
-                      >
-                        <div
-                          role="dialog"
-                          aria-modal="true"
-                          aria-labelledby="add-member-modal-title"
-                          className="pointer-events-auto flex max-h-[min(560px,85vh)] w-full max-w-md min-h-0 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900"
+                  <Modal
+                    isOpen={showMemberSearch}
+                    onClose={() => {
+                      setShowMemberSearch(false);
+                      setGroupMemberSearch('');
+                    }}
+                    title="Pesquisar membros"
+                    size="md"
+                    elevated
+                  >
+                    <div className="relative mb-3">
+                      <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
+                      <input
+                        type="text"
+                        autoFocus
+                        value={groupMemberSearch}
+                        onChange={(e) => setGroupMemberSearch(e.target.value)}
+                        placeholder="Pesquisar membros..."
+                        className="w-full rounded-lg border border-transparent bg-gray-100 py-2 pl-9 pr-3 text-sm text-gray-900 outline-none placeholder:text-gray-500 focus:border-red-500/50 focus:ring-2 focus:ring-red-500/30 dark:bg-gray-800 dark:text-gray-100"
+                      />
+                    </div>
+                    <div className="h-[50vh] overflow-y-auto">
+                      {filteredGroupParticipants.length === 0 ? (
+                        <CadastroListEmpty icon={Search} title="Nenhum membro encontrado." />
+                      ) : (
+                        [...filteredGroupParticipants]
+                          .sort((x, y) => x.user.name.localeCompare(y.user.name, 'pt-BR'))
+                          .map((p, i, lista) => {
+                            const letra = p.user.name.trim().charAt(0).toUpperCase();
+                            const anterior = lista[i - 1]?.user.name.trim().charAt(0).toUpperCase();
+                            return (
+                              <React.Fragment key={p.userId}>
+                                {letra !== anterior && (
+                                  <p className="px-3 py-1.5 text-xs font-semibold text-gray-500 dark:text-gray-400">{letra}</p>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShowMemberSearch(false);
+                                    setGroupMemberSearch('');
+                                    setContactDetailsUser(p.user);
+                                  }}
+                                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-800"
+                                >
+                                  <Avatar user={p.user} />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-sm font-medium text-gray-900 dark:text-gray-100">
+                                      {p.userId === currentUser?.id ? 'Você' : p.user.name}
+                                    </span>
+                                    {p.user.employee?.department && (
+                                      <span className="block truncate text-xs text-gray-500 dark:text-gray-400">
+                                        {p.user.employee.department}
+                                      </span>
+                                    )}
+                                  </span>
+                                </button>
+                              </React.Fragment>
+                            );
+                          })
+                      )}
+                    </div>
+                  </Modal>
+
+                  <Modal
+                    isOpen={showAddGroupMembers && isCurrentUserGroupMember}
+                    onClose={() => {
+                      if (addGroupMembersMutation.isPending) return;
+                      setShowAddGroupMembers(false);
+                      setAddMemberPickSelection([]);
+                      setAddMemberPickSearch('');
+                    }}
+                    title="Adicionar ao grupo"
+                    size="md"
+                    elevated
+                    footer={
+                      <>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={addGroupMembersMutation.isPending}
+                          onClick={() => {
+                            setShowAddGroupMembers(false);
+                            setAddMemberPickSelection([]);
+                            setAddMemberPickSearch('');
+                          }}
                         >
-                          <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
-                            <h2
-                              id="add-member-modal-title"
-                              className="text-base font-semibold text-gray-900 dark:text-gray-100"
-                            >
-                              Adicionar ao grupo
-                            </h2>
-                            <button
-                              type="button"
-                              disabled={addGroupMembersMutation.isPending}
-                              onClick={() => {
-                                setShowAddGroupMembers(false);
-                                setAddMemberPickSelection([]);
-                                setAddMemberPickSearch('');
-                              }}
-                              className="h-9 w-9 inline-flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 disabled:opacity-50"
-                              aria-label="Fechar"
-                            >
-                              <X size={20} />
-                            </button>
-                          </div>
-
-                          <div className="px-4 pt-3 pb-2">
-                            <div className="relative">
-                              <Search
-                                size={16}
-                                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                              />
-                              <input
-                                type="search"
-                                value={addMemberPickSearch}
-                                onChange={(e) => setAddMemberPickSearch(e.target.value)}
-                                placeholder="Buscar por nome ou setor..."
-                                className="w-full rounded-xl border border-gray-200 bg-gray-50 py-2.5 pl-10 pr-3 text-sm text-gray-900 placeholder:text-gray-500 outline-none focus:border-red-500/50 focus:ring-2 focus:ring-red-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
-                                autoComplete="off"
-                              />
-                            </div>
-                            {addMemberPickSelection.length > 0 && (
-                              <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                                {addMemberPickSelection.length} selecionado(s)
-                              </p>
-                            )}
-                          </div>
-
-                          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-                            {addMemberUsersByLetter.length === 0 ? (
-                              <p className="px-3 py-8 text-center text-sm text-gray-500 dark:text-gray-400">
-                                {usersAvailableToAdd.length === 0
-                                  ? 'Todos os usuários já estão neste grupo.'
-                                  : 'Nenhum resultado para a busca.'}
-                              </p>
-                            ) : (
-                              addMemberUsersByLetter.map(([letter, letterUsers]) => (
-                                <div key={letter}>
-                                  <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                                    {letter}
-                                  </div>
-                                  {letterUsers.map((u) => {
-                                    const selected = addMemberPickSelection.includes(u.id);
-                                    return (
-                                      <label
-                                        key={u.id}
+                          Cancelar
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="error"
+                          disabled={addGroupMembersMutation.isPending || addMemberPickSelection.length === 0}
+                          onClick={() => {
+                            if (!activeChat.id || addMemberPickSelection.length === 0) return;
+                            addGroupMembersMutation.mutate({
+                              chatId: activeChat.id,
+                              participantIds: addMemberPickSelection,
+                            });
+                          }}
+                        >
+                          {addGroupMembersMutation.isPending
+                            ? 'Adicionando...'
+                            : `Adicionar (${addMemberPickSelection.length})`}
+                        </Button>
+                      </>
+                    }
+                  >
+                    <div className="relative mb-3">
+                      <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
+                      <input
+                        type="text"
+                        autoFocus
+                        value={addMemberPickSearch}
+                        onChange={(e) => setAddMemberPickSearch(e.target.value)}
+                        placeholder="Buscar por nome ou setor..."
+                        autoComplete="off"
+                        className="w-full rounded-lg border border-transparent bg-gray-100 py-2 pl-9 pr-3 text-sm text-gray-900 outline-none placeholder:text-gray-500 focus:border-red-500/50 focus:ring-2 focus:ring-red-500/30 dark:bg-gray-700/60 dark:text-gray-100"
+                      />
+                    </div>
+                    <div className="h-[45vh] overflow-y-auto">
+                      {addMemberUsersByLetter.length === 0 ? (
+                          <p className="px-3 py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                            {usersAvailableToAdd.length === 0
+                              ? 'Todos os usuários já estão neste grupo.'
+                              : 'Nenhum resultado para a busca.'}
+                          </p>
+                        ) : (
+                          addMemberUsersByLetter.map(([letter, letterUsers]) => (
+                            <div key={letter}>
+                              <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                                {letter}
+                              </div>
+                              {letterUsers.map((u) => {
+                                const selected = addMemberPickSelection.includes(u.id);
+                                return (
+                                  <label
+                                    key={u.id}
+                                    className={clsx(
+                                      'flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 transition-colors',
+                                      selected
+                                        ? 'bg-red-50 dark:bg-red-900/20'
+                                        : 'hover:bg-gray-50 dark:hover:bg-gray-800/80'
+                                    )}
+                                  >
+                                    <div className="relative shrink-0">
+                                      <input
+                                        type="checkbox"
+                                        checked={selected}
+                                        onChange={() => toggleAddMemberPick(u.id)}
+                                        disabled={addGroupMembersMutation.isPending}
+                                        className="sr-only"
+                                      />
+                                      <div
                                         className={clsx(
-                                          'flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 transition-colors',
+                                          'h-5 w-5 rounded border-2 transition-all duration-200 flex items-center justify-center',
                                           selected
-                                            ? 'bg-red-50 dark:bg-red-900/20'
-                                            : 'hover:bg-gray-50 dark:hover:bg-gray-800/80'
+                                            ? 'bg-red-600 dark:bg-red-500 border-red-600 dark:border-red-500'
+                                            : 'bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600'
                                         )}
                                       >
-                                        <div className="relative shrink-0">
-                                          <input
-                                            type="checkbox"
-                                            checked={selected}
-                                            onChange={() => toggleAddMemberPick(u.id)}
-                                            disabled={addGroupMembersMutation.isPending}
-                                            className="sr-only"
-                                          />
-                                          <div
-                                            className={clsx(
-                                              'h-5 w-5 rounded border-2 transition-all duration-200 flex items-center justify-center',
-                                              selected
-                                                ? 'bg-red-600 dark:bg-red-500 border-red-600 dark:border-red-500'
-                                                : 'bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600'
-                                            )}
+                                        {selected && (
+                                          <svg
+                                            className="h-3 w-3 text-white"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            viewBox="0 0 24 24"
+                                            aria-hidden
                                           >
-                                            {selected && (
-                                              <svg
-                                                className="h-3 w-3 text-white"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                viewBox="0 0 24 24"
-                                                aria-hidden
-                                              >
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                                              </svg>
-                                            )}
-                                          </div>
-                                        </div>
-                                        <Avatar user={u} size="sm" />
-                                        <div className="min-w-0 flex-1">
-                                          <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
-                                            {u.name}
-                                          </p>
-                                          {u.employee?.department && (
-                                            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                                              {u.employee.department}
-                                            </p>
-                                          )}
-                                        </div>
-                                      </label>
-                                    );
-                                  })}
-                                </div>
-                              ))
-                            )}
-                          </div>
-
-                          <div className="flex flex-shrink-0 items-center justify-end gap-2 border-t border-gray-200 px-4 py-3 dark:border-gray-800">
-                            <button
-                              type="button"
-                              disabled={addGroupMembersMutation.isPending}
-                              onClick={() => {
-                                setShowAddGroupMembers(false);
-                                setAddMemberPickSelection([]);
-                                setAddMemberPickSearch('');
-                              }}
-                              className="rounded-lg px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
-                            >
-                              Cancelar
-                            </button>
-                            <button
-                              type="button"
-                              disabled={
-                                addGroupMembersMutation.isPending || addMemberPickSelection.length === 0
-                              }
-                              onClick={() => {
-                                if (!activeChat.id || addMemberPickSelection.length === 0) return;
-                                addGroupMembersMutation.mutate({
-                                  chatId: activeChat.id,
-                                  participantIds: addMemberPickSelection,
-                                });
-                              }}
-                              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                            >
-                              {addGroupMembersMutation.isPending
-                                ? 'Adicionando...'
-                                : `Adicionar (${addMemberPickSelection.length})`}
-                            </button>
-                          </div>
-                        </div>
-                      </AppModalOverlay>
-                    </>
-                  )}
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                                          </svg>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <Avatar user={u} size="sm" />
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
+                                        {u.name}
+                                      </p>
+                                      {u.employee?.department && (
+                                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
+                                          {u.employee.department}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          ))
+                        )}
+                    </div>
+                  </Modal>
                 </>
               )}
 
               {activeChat?.chatType === 'GROUP' && showGroupDetails && showStarredMsgSidebar && (
                 <>
-                  <button
-                    type="button"
-                    aria-label="Fechar favoritos"
-                    onClick={() => setShowStarredMsgSidebar(false)}
-                    className="absolute inset-0 z-[54] bg-black/25"
-                  />
-                  <aside className="absolute right-0 top-0 z-[55] flex h-full w-full flex-col border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 sm:w-[520px] lg:w-[600px]">
+                  <aside className="absolute right-0 top-0 z-[55] flex h-full w-full flex-col border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 lg:w-[420px] xl:w-[500px] 2xl:w-[600px]">
                     <div className="flex flex-shrink-0 items-center gap-2 px-3 py-3 sm:px-4">
                       <button
                         type="button"
@@ -4980,21 +5040,21 @@ function ConversasContent() {
                       </h3>
                     </div>
                     <div className="flex-shrink-0 px-4 pt-1 pb-2">
-                      <div className="flex items-center gap-2 rounded-xl border border-gray-300 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-800">
-                        <Search size={16} className="flex-shrink-0 text-gray-400" />
+                      <div className="relative">
+                        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
                         <input
                           ref={starredMsgInputRef}
                           type="text"
                           value={starredMsgSearchQuery}
                           onChange={(e) => setStarredMsgSearchQuery(e.target.value)}
                           placeholder="Pesquisar nas favoritas..."
-                          className="flex-1 bg-transparent text-sm text-gray-900 placeholder-gray-400 outline-none dark:text-gray-100"
+                          className="w-full rounded-lg border border-transparent bg-gray-100 py-2 pl-9 pr-8 text-sm text-gray-900 outline-none placeholder:text-gray-500 focus:border-red-500/50 focus:ring-2 focus:ring-red-500/30 dark:bg-gray-800 dark:text-gray-100"
                         />
                         {starredMsgSearchQuery ? (
                           <button
                             type="button"
                             onClick={() => setStarredMsgSearchQuery('')}
-                            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
                             aria-label="Limpar"
                           >
                             <X size={14} />
@@ -5011,17 +5071,13 @@ function ConversasContent() {
                     </div>
                     <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
                       {favoritedMessagesInChat.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center text-gray-400 dark:text-gray-500">
-                          <Star size={36} strokeWidth={1.3} className="opacity-60" />
-                          <p className="text-sm">
-                            Nenhuma favorita ainda. Clique com o botão direito em uma mensagem e escolha
-                            Favoritar.
-                          </p>
-                        </div>
+                        <CadastroListEmpty
+                          icon={Star}
+                          title="Nenhuma favorita ainda."
+                          hint="Clique com o botão direito em uma mensagem e escolha Favoritar."
+                        />
                       ) : starredMsgSearchQuery.trim() && starredMsgSearchResults.length === 0 ? (
-                        <div className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
-                          Nenhuma favorita bate com a busca
-                        </div>
+                        <CadastroListEmpty icon={Search} title="Nenhuma favorita bate com a busca." />
                       ) : (
                         starredMsgSearchResults.map((msg) => {
                           const isOwn = msg.senderId === currentUser?.id;
@@ -5083,22 +5139,21 @@ function ConversasContent() {
 
               {contactDetailsUser && (
                 <>
-                  <button
-                    type="button"
-                    aria-label="Fechar dados do contato"
-                    onClick={() => setContactDetailsUser(null)}
-                    className="absolute inset-0 z-[52] bg-black/30"
-                  />
-                  <aside className="absolute right-0 top-0 z-[53] flex h-full w-full flex-col border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 sm:w-[520px] lg:w-[600px]">
-                    <div className="flex flex-shrink-0 items-center gap-2 border-b border-gray-200 px-3 py-3 sm:px-4 dark:border-gray-800">
+                  <aside className="absolute right-0 top-0 z-[53] flex h-full w-full flex-col border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 lg:w-[420px] xl:w-[500px] 2xl:w-[600px]">
+                    <div
+                      className={clsx(
+                        'flex flex-shrink-0 items-center gap-2 px-3 py-3 sm:px-4',
+                        !contactDetailsOpenedFromGroup && 'flex-row-reverse justify-between'
+                      )}
+                    >
                       <button
                         type="button"
                         onClick={() => setContactDetailsUser(null)}
-                        className="h-9 w-9 -ml-1 inline-flex flex-shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                        className="h-9 w-9 inline-flex flex-shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
                         aria-label={
                           contactDetailsOpenedFromGroup
                             ? 'Voltar aos dados do grupo'
-                            : 'Fechar dados do contato'
+                            : 'Fechar dados do usuário'
                         }
                         title={
                           contactDetailsOpenedFromGroup
@@ -5113,14 +5168,14 @@ function ConversasContent() {
                         )}
                       </button>
                       <h3 className="text-xl font-semibold leading-snug tracking-tight text-gray-900 dark:text-gray-100 sm:text-lg">
-                        Dados do contato
+                        Dados do usuário
                       </h3>
                     </div>
 
                     <div className="min-h-0 flex-1 overflow-y-auto">
                       <div className="flex flex-col items-center border-b border-gray-200 px-4 py-6 text-center dark:border-gray-800">
                         <Avatar user={contactDetailsUser} size="xl" />
-                        <p className="mt-4 text-xl font-semibold text-gray-900 dark:text-gray-100">
+                        <p className="mt-4 text-2xl font-semibold text-gray-900 dark:text-gray-100">
                           {contactDetailsUser.name}
                         </p>
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
@@ -5138,13 +5193,11 @@ function ConversasContent() {
                                 setContactDetailsUser(null);
                                 setShowGroupDetails(false);
                               }}
-                              className="mt-5 flex w-full max-w-[160px] flex-col items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50/80 px-4 py-3 text-center transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800/50 dark:hover:bg-gray-800 disabled:opacity-50"
+                              className="mt-5 flex w-full max-w-[160px] flex-col items-center gap-1.5 px-4 py-1 text-center outline-none transition-opacity hover:opacity-80 focus-visible:opacity-70 disabled:opacity-50"
                             >
-                              <MessageSquare
-                                size={26}
-                                strokeWidth={1.75}
-                                className="text-red-600 dark:text-red-400"
-                              />
+                              <span className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
+                                <MessageSquare className="h-5 w-5 text-red-600 sm:h-6 sm:w-6 dark:text-red-400" />
+                              </span>
                               <span className="text-xs font-semibold text-gray-900 dark:text-gray-100">
                                 Conversar
                               </span>

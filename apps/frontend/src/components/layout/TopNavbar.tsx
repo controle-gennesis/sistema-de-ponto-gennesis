@@ -34,6 +34,7 @@ import { CircularPhotoCropModal } from '@/components/conversas/CircularPhotoCrop
 import { NotificationsDropdown } from '@/components/layout/NotificationsDropdown';
 import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
 import { NavSearch } from '@/components/layout/NavSearch';
+import { NavTooltip } from '@/components/layout/NavTooltip';
 import { dispatchOpenMobileSidebar, dispatchCloseMobileSidebar, LAYOUT_CHROME } from '@/lib/layoutChrome';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { OrcamentoRevisaoBadge } from '@/components/orcamento/OrcamentoRevisaoBadge';
@@ -439,27 +440,29 @@ export function TopNavbar({
           {isLinkedEmpreiteiro ? null : <NavSearch inputRef={searchInputRef} />}
 
           {canSeeCentralAtendimentos ? (
-            <Link
-              href="/ponto/central-de-atendimentos"
-              aria-label={`Central de Atendimentos${centralPendingCount > 0 ? `, ${centralPendingCount} pendentes` : ''}`}
-              title="Central de Atendimentos"
-              className="notif-bell-btn central-headset-btn relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-            >
-              <Headphones className="central-headset-btn__icon h-5 w-5" />
-              <NotificationCountBadge count={centralPendingCount} rail />
-            </Link>
+            <NavTooltip label="Central de Atendimentos">
+              <Link
+                href="/ponto/central-de-atendimentos"
+                aria-label={`Central de Atendimentos${centralPendingCount > 0 ? `, ${centralPendingCount} pendentes` : ''}`}
+                className="notif-bell-btn central-headset-btn relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+              >
+                <Headphones className="central-headset-btn__icon h-5 w-5" />
+                <NotificationCountBadge count={centralPendingCount} rail />
+              </Link>
+            </NavTooltip>
           ) : null}
 
           {canAccessCollaborationTools ? (
-            <Link
-              href="/ponto/conversas"
-              aria-label={`Chat${chatUnreadCount > 0 ? `, ${chatUnreadCount} não lidas` : ''}`}
-              title="Chat"
-              className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 transition-colors hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-            >
-              <MessageCircle className="h-5 w-5" />
-              <NotificationCountBadge count={chatUnreadCount} rail />
-            </Link>
+            <NavTooltip label="Chat">
+              <Link
+                href="/ponto/conversas"
+                aria-label={`Chat${chatUnreadCount > 0 ? `, ${chatUnreadCount} não lidas` : ''}`}
+                className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 transition-colors hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+              >
+                <MessageCircle className="h-5 w-5" />
+                <NotificationCountBadge count={chatUnreadCount} rail />
+              </Link>
+            </NavTooltip>
           ) : null}
 
           <NotificationsDropdown chatUnreadCount={chatUnreadCount} />

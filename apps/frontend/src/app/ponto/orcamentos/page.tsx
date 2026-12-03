@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowDown,
+  ArrowUp,
   BadgeCheck,
   CheckCircle,
   Calculator,
@@ -46,7 +48,7 @@ import {
   ListRowNavigableLabel,
 } from '@/components/ui/listTableUi';
 import { OrcamentoPageView } from '@/app/ponto/orcamento/OrcamentoPageView';
-import { chaveNumeroOrcamento, numerarOrcamentos } from '@/lib/orcamentoNumeracao';
+import { chaveNumeroOrcamento, buscarNumeracaoOrcamentos } from '@/lib/orcamentoNumeracao';
 import {
   formatOrcamentoRevisao,
   OrcamentoRevisaoBadge,
@@ -96,6 +98,7 @@ type OrcamentoListItem = {
   nome: string;
   osCodigo: string;
   numeroPasta: string;
+  numero?: number;
   codigo: string;
   updatedAt: string;
   status: OrcamentoStatusAprovacao;
@@ -254,6 +257,82 @@ function formatBdiPct(value: number | undefined): string {
   return `${value.toFixed(2).replace('.', ',')}%`;
 }
 
+type ColunaOrdem =
+  | 'id' | 'os' | 'pasta' | 'descricao' | 'revisao' | 'contrato'
+  | 'encargos' | 'status' | 'bdi' | 'desconto' | 'total' | 'atualizado';
+
+/** `escolhida`: só mostra a seta depois que a pessoa clica num título. */
+type Ordem = { coluna: ColunaOrdem; crescente: boolean; escolhida: boolean };
+
+const ORDEM_PADRAO: Ordem = { coluna: 'id', crescente: false, escolhida: false };
+
+const COLUNAS_DE_TEXTO: ColunaOrdem[] = ['os', 'pasta', 'descricao', 'contrato', 'encargos', 'status'];
+
+function valorDaColuna(o: OrcamentoListItem, coluna: ColunaOrdem): string | number | undefined {
+  switch (coluna) {
+    case 'id': return o.numero;
+    case 'os': return o.osCodigo || undefined;
+    case 'pasta': return o.numeroPasta || undefined;
+    case 'descricao': return o.nome || undefined;
+    case 'revisao': return o.versao;
+    case 'contrato': return o.contractName || undefined;
+    case 'encargos': return o.encargos || undefined;
+    case 'status': return ORCAMENTO_STATUS_LABELS[o.status];
+    case 'bdi': return o.bdiPercentual;
+    case 'desconto': return o.descontoPercentual;
+    case 'total': return o.totalComBdi;
+    case 'atualizado': return o.updatedAt ? new Date(o.updatedAt).getTime() : undefined;
+  }
+}
+
+/** Linhas sem valor ficam no fim nas duas direções; empate desempata pelo ID. */
+function compararOrcamentos(a: OrcamentoListItem, b: OrcamentoListItem, coluna: ColunaOrdem, crescente: boolean) {
+  const va = valorDaColuna(a, coluna);
+  const vb = valorDaColuna(b, coluna);
+  if (va === undefined || vb === undefined) {
+    if (va !== vb) return va === undefined ? 1 : -1;
+    return (b.numero ?? 0) - (a.numero ?? 0);
+  }
+  const r =
+    typeof va === 'number' && typeof vb === 'number'
+      ? va - vb
+      : String(va).localeCompare(String(vb), 'pt-BR', { numeric: true, sensitivity: 'base' });
+  if (r === 0) return (b.numero ?? 0) - (a.numero ?? 0);
+  return crescente ? r : -r;
+}
+
+function TituloOrdenavel({
+  coluna,
+  ordem,
+  onClick,
+  className,
+  children,
+}: {
+  coluna: ColunaOrdem;
+  ordem: Ordem;
+  onClick: (coluna: ColunaOrdem) => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const ativa = ordem.escolhida && ordem.coluna === coluna;
+  const Seta = ativa && ordem.crescente ? ArrowUp : ArrowDown;
+  return (
+    <button
+      type="button"
+      onClick={() => onClick(coluna)}
+      className={`flex w-full items-center uppercase tracking-wider transition-colors hover:text-gray-900 dark:hover:text-gray-100 ${className} ${
+        ativa ? 'text-gray-900 dark:text-gray-100' : ''
+      }`}
+    >
+      {/* A seta fica por fora, para não empurrar o título para fora do alinhamento da coluna. */}
+      <span className="relative">
+        {children}
+        {ativa ? <Seta className="absolute left-full top-1/2 ml-0.5 h-3 w-3 -translate-y-1/2" aria-hidden /> : null}
+      </span>
+    </button>
+  );
+}
+
 /** Botão «Novo Orçamento» da lista: escondido por enquanto (orçamentos entram pela importação). */
 const MOSTRAR_BOTAO_NOVO_ORCAMENTO = false;
 
@@ -327,62 +406,22 @@ export default function OrcamentosPage() {
       );
   }, [contractsData, isAdministrator, canAccessContractOrcamentoTab]);
 
-  /** Centros de custo dos contratos liberados, em ordem alfabética. */
-  const ccOptions = useMemo(() => {
-    const porId = new Map<string, string>();
-    for (const c of contractsComOrcamento) {
-      const id = String(c.costCenterId || '');
-      if (!id || porId.has(id)) continue;
-      const nome = (c.costCenter?.name || '').trim();
-      const codigo = (c.costCenter?.code || '').trim();
-      porId.set(id, nome || codigo || (c.name || c.number || id).trim());
-    }
-    return Array.from(porId.entries())
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }));
-  }, [contractsComOrcamento]);
-
-  const [ccFiltroEscolhido, setCcFiltroEscolhido] = useState('');
-  const ccFiltro = ccOptions.some((o) => o.value === ccFiltroEscolhido)
-    ? ccFiltroEscolhido
-    : ccOptions[0]?.value ?? '';
-
-  const contractsDoCc = useMemo(
-    () =>
-      ccFiltro
-        ? contractsComOrcamento.filter((c) => String(c.costCenterId) === ccFiltro)
-        : contractsComOrcamento,
-    [contractsComOrcamento, ccFiltro]
-  );
-
-  const escolherCc = (valor: string) => {
-    setCcFiltroEscolhido(valor);
-    setContratoFiltro('');
-    setCurrentPage(1);
-  };
-
   const contratoFilterOptions = useMemo(
     () =>
       labeledToSelectOptions(
-        contractsDoCc.map((c) => ({
+        contractsComOrcamento.map((c) => ({
           value: c.id,
           label: (c.name || c.number || c.id).trim(),
         }))
       ),
-    [contractsDoCc]
+    [contractsComOrcamento]
   );
 
-  // Contrato do filtro fora do centro escolhido: o que veio pela URL leva ao centro dele; o resto é limpo.
-  useEffect(() => {
-    if (!contratoFiltro || loadingContracts || loadingPermissions) return;
-    if (contractsDoCc.some((c) => c.id === contratoFiltro)) return;
-    const contrato = contractsComOrcamento.find((c) => c.id === contratoFiltro);
-    if (contrato && contratoFiltro === contratoFromUrl) {
-      setCcFiltroEscolhido(String(contrato.costCenterId));
-      return;
-    }
-    setContratoFiltro('');
-  }, [contratoFiltro, contractsDoCc, contractsComOrcamento, contratoFromUrl, loadingContracts, loadingPermissions]);
+  /** O orçamento pertence ao centro de custo: filtrar por contrato é filtrar pelo centro dele. */
+  const ccDoContrato = useMemo(
+    () => String(contractsComOrcamento.find((c) => c.id === contratoFiltro)?.costCenterId || ''),
+    [contractsComOrcamento, contratoFiltro]
+  );
 
   // Contrato do filtro que o usuário não pode ver é limpo.
   useEffect(() => {
@@ -390,7 +429,7 @@ export default function OrcamentosPage() {
     if (!contractsComOrcamento.some((c) => c.id === contratoFiltro)) setContratoFiltro('');
   }, [contratoFiltro, contractsComOrcamento, loadingContracts, loadingPermissions]);
 
-  const hasActiveFilters = Boolean(contratoFiltro || criadoDe || criadoAte);
+  const hasActiveFilters = Boolean(criadoDe || criadoAte);
 
   const contractsKey = contractsComOrcamento.map((c) => c.id).sort().join(',');
 
@@ -459,7 +498,11 @@ export default function OrcamentosPage() {
         const tb = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
         return tb - ta;
       });
-      return unicos;
+      const numeros = await buscarNumeracaoOrcamentos();
+      return unicos.map((item) => ({
+        ...item,
+        numero: numeros.get(chaveNumeroOrcamento(item.costCenterId, item.familiaId)),
+      }));
     },
     enabled: !loadingContracts && !loadingPermissions && contractsComOrcamento.length > 0,
     refetchOnMount: 'always',
@@ -475,8 +518,7 @@ export default function OrcamentosPage() {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     };
     return list.filter((o) => {
-      if (ccFiltro && o.costCenterId !== ccFiltro) return false;
-      if (contratoFiltro && o.contractId !== contratoFiltro) return false;
+      if (ccDoContrato && o.costCenterId !== ccDoContrato) return false;
       if (criadoDe || criadoAte) {
         const dia = diaLocal(o.createdAt);
         if (!dia) return false;
@@ -499,15 +541,14 @@ export default function OrcamentosPage() {
         status.includes(q)
       );
     });
-  }, [orcamentosData, searchTerm, ccFiltro, contratoFiltro, criadoDe, criadoAte]);
+  }, [orcamentosData, searchTerm, ccDoContrato, criadoDe, criadoAte]);
 
   /** Todas as revisões por família (seletor do badge; ignora busca textual). */
   const revisoesPorFamilia = useMemo(() => {
     const list = Array.isArray(orcamentosData) ? orcamentosData : [];
     const map = new Map<string, OrcamentoListItem[]>();
     for (const o of list) {
-      if (ccFiltro && o.costCenterId !== ccFiltro) continue;
-      if (contratoFiltro && o.contractId !== contratoFiltro) continue;
+      if (ccDoContrato && o.costCenterId !== ccDoContrato) continue;
       const key = `${o.costCenterId}::${o.familiaId}`;
       const arr = map.get(key) ?? [];
       arr.push(o);
@@ -517,7 +558,7 @@ export default function OrcamentosPage() {
       arr.sort((a, b) => b.versao - a.versao);
     }
     return map;
-  }, [orcamentosData, ccFiltro, contratoFiltro]);
+  }, [orcamentosData, ccDoContrato]);
 
   /** Uma linha por família — só a revisão atual (maior número). */
   const familiasAtuais = useMemo(() => {
@@ -534,20 +575,26 @@ export default function OrcamentosPage() {
     return rows;
   }, [revisoesPorFamilia]);
 
-  // ID por ordem de criação no centro de custo (o mesmo da tela de Cronogramas); filtros não mudam.
-  const numeroPorOrcamento = useMemo(
-    () => numerarOrcamentos(Array.isArray(orcamentosData) ? orcamentosData : []),
-    [orcamentosData]
-  );
+  // Padrão: pelo ID, do maior para o menor. O título da coluna muda a ordem.
+  const [ordem, setOrdem] = useState<Ordem>(ORDEM_PADRAO);
+  // Cada título tem três cliques: ordena, inverte e volta ao padrão.
+  const ordenarPor = (coluna: ColunaOrdem) => {
+    // Texto começa de A a Z; número e data, do maior para o menor.
+    const primeira = COLUNAS_DE_TEXTO.includes(coluna);
+    setOrdem((atual) => {
+      if (!atual.escolhida || atual.coluna !== coluna) return { coluna, crescente: primeira, escolhida: true };
+      if (atual.crescente === primeira) return { coluna, crescente: !primeira, escolhida: true };
+      return ORDEM_PADRAO;
+    });
+    setCurrentPage(1);
+  };
 
   const orcamentos = useMemo(() => {
     const idsBusca = new Set(orcamentosFiltrados.map((o) => o.id));
-    const numero = (o: OrcamentoListItem) =>
-      numeroPorOrcamento.get(chaveNumeroOrcamento(o.costCenterId, o.familiaId)) ?? 0;
     return familiasAtuais
       .filter((o) => idsBusca.has(o.id) && matchesStatusCard(o.status, statusCard))
-      .sort((a, b) => numero(b) - numero(a));
-  }, [familiasAtuais, orcamentosFiltrados, statusCard, numeroPorOrcamento]);
+      .sort((a, b) => compararOrcamentos(a, b, ordem.coluna, ordem.crescente));
+  }, [familiasAtuais, orcamentosFiltrados, statusCard, ordem]);
 
   const stats = useMemo(() => {
     const counts: Record<StatusCard, number> = {
@@ -756,20 +803,22 @@ export default function OrcamentosPage() {
                       </button>
                     ) : null}
                   </div>
-                  {ccOptions.length > 0 ? (
-                    <div className="w-full sm:w-80">
-                      <StringSingleSelectDropdown
-                        value={ccFiltro}
-                        onChange={escolherCc}
-                        options={ccOptions}
-                        allowEmpty={false}
-                        placeholder="Selecione o centro de custo"
-                        searchPlaceholder="Pesquisar centro de custo..."
-                        emptyOptionsMessage="Nenhum centro de custo disponível."
-                        className="w-full sm:w-80"
-                      />
-                    </div>
-                  ) : null}
+                  <div className="w-full sm:w-56">
+                    <StringSingleSelectDropdown
+                      value={contratoFiltro}
+                      onChange={(value) => {
+                        setContratoFiltro(value);
+                        setCurrentPage(1);
+                      }}
+                      options={contratoFilterOptions}
+                      allowEmpty
+                      emptyOptionLabel="Todos os contratos"
+                      placeholder="Todos os contratos"
+                      searchPlaceholder="Pesquisar contrato..."
+                      emptyOptionsMessage="Nenhum contrato disponível."
+                      className="w-full sm:w-56"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={() => setIsFiltersModalOpen(true)}
@@ -779,7 +828,7 @@ export default function OrcamentosPage() {
                         : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
                     }`}
                     aria-label="Abrir filtro"
-                    title={hasActiveFilters ? 'Filtro (contrato ativo)' : 'Filtro'}
+                    title={hasActiveFilters ? 'Filtro (período ativo)' : 'Filtro'}
                   >
                     <Filter className="h-4 w-4" />
                     {hasActiveFilters ? (
@@ -832,41 +881,65 @@ export default function OrcamentosPage() {
                     <table className="w-full text-sm">
                       <thead className="border-b border-gray-200 dark:border-gray-700">
                         <tr>
-                          <th className="w-[1%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
-                            ID
+                          <th className="w-[1%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'id' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="id" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              ID
+                            </TituloOrdenavel>
                           </th>
-                          <th className="w-[9%] whitespace-nowrap px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
-                            OS
+                          <th className="w-[9%] whitespace-nowrap px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'os' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="os" ordem={ordem} onClick={ordenarPor} className="justify-start">
+                              OS
+                            </TituloOrdenavel>
                           </th>
-                          <th className="w-[8%] whitespace-nowrap px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
-                            Pasta
+                          <th className="w-[8%] whitespace-nowrap px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'pasta' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="pasta" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Pasta
+                            </TituloOrdenavel>
                           </th>
-                          <th className="min-w-[14rem] w-[28%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
-                            Descrição
+                          <th className="min-w-[14rem] w-[28%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'descricao' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="descricao" ordem={ordem} onClick={ordenarPor} className="justify-start">
+                              Descrição
+                            </TituloOrdenavel>
                           </th>
-                          <th className="w-[7%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-3">
-                            Revisão
+                          <th className="w-[7%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'revisao' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="revisao" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Revisão
+                            </TituloOrdenavel>
                           </th>
-                          <th className="min-w-[12rem] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
-                            Contrato
+                          <th className="min-w-[12rem] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'contrato' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="contrato" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Contrato
+                            </TituloOrdenavel>
                           </th>
-                          <th className="w-[8%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-3">
-                            Encargos
+                          <th className="w-[8%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'encargos' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="encargos" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Encargos
+                            </TituloOrdenavel>
                           </th>
-                          <th className="w-[11%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-3">
-                            Status
+                          <th className="w-[11%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'status' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="status" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Status
+                            </TituloOrdenavel>
                           </th>
-                          <th className="w-[7%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-3">
-                            BDI
+                          <th className="w-[7%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'bdi' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="bdi" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              BDI
+                            </TituloOrdenavel>
                           </th>
-                          <th className="w-[7%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-3">
-                            Desconto
+                          <th className="w-[7%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'desconto' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="desconto" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Desconto
+                            </TituloOrdenavel>
                           </th>
-                          <th className="w-[12%] px-3 py-4 text-right text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
-                            Total
+                          <th className="w-[12%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'total' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="total" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Total
+                            </TituloOrdenavel>
                           </th>
-                          <th className="w-[12%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
-                            Atualizado
+                          <th className="w-[12%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'atualizado' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="atualizado" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Atualizado
+                            </TituloOrdenavel>
                           </th>
                           <th className={cadastroListClasses.thRight}>Ações</th>
                         </tr>
@@ -879,22 +952,22 @@ export default function OrcamentosPage() {
                             className={getListTableRowClassName(true)}
                             aria-label={`Abrir orçamento ${o.nome} ${formatOrcamentoRevisao(o.versao)}`}
                           >
-                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
-                              {numeroPorOrcamento.get(chaveNumeroOrcamento(o.costCenterId, o.familiaId)) ?? '—'}
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-4">
+                              {o.numero ?? '—'}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-4">
                               {o.osCodigo || '—'}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-4">
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-900 dark:text-gray-100 sm:px-4">
                               {o.numeroPasta || '—'}
                             </td>
-                            <td className="min-w-[14rem] px-3 py-3 sm:px-6">
+                            <td className="min-w-[14rem] px-3 py-3 sm:px-4">
                               <ListRowNavigableLabel className="block font-medium whitespace-normal break-words">
                                 {o.nome}
                               </ListRowNavigableLabel>
                             </td>
                             <td
-                              className="whitespace-nowrap px-3 py-3 text-center sm:px-3"
+                              className="whitespace-nowrap px-3 py-3 text-center sm:px-4"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <OrcamentoRevisaoBadge versao={o.versao} />
@@ -904,7 +977,7 @@ export default function OrcamentosPage() {
                                 {o.contractName}
                               </span>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-3">
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-4">
                               {o.encargos === 'desonerado' ? 'Desonerado' : o.encargos === 'onerado' ? 'Onerado' : '—'}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center sm:px-4">
@@ -918,10 +991,10 @@ export default function OrcamentosPage() {
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-4">
                               {formatBdiPct(o.descontoPercentual)}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-right text-sm tabular-nums font-medium text-gray-900 dark:text-gray-100 sm:px-6">
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums font-medium text-gray-900 dark:text-gray-100 sm:px-4">
                               {formatCurrencyBrl(o.totalComBdi)}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-6">
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-4">
                               {o.updatedAt
                                 ? new Date(o.updatedAt).toLocaleString('pt-BR')
                                 : '—'}
@@ -978,25 +1051,6 @@ export default function OrcamentosPage() {
             size="md"
           >
             <div className="space-y-4">
-              <div>
-                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Contrato
-                </label>
-                <StringSingleSelectDropdown
-                  value={contratoFiltro}
-                  onChange={(value) => {
-                    setContratoFiltro(value);
-                    setCurrentPage(1);
-                  }}
-                  options={contratoFilterOptions}
-                  allowEmpty
-                  emptyOptionLabel="Todos os contratos"
-                  placeholder="Todos os contratos"
-                  searchPlaceholder="Pesquisar contrato..."
-                  emptyOptionsMessage="Nenhum contrato disponível."
-                  className="w-full"
-                />
-              </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">

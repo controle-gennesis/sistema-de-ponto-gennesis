@@ -92,6 +92,7 @@ router.get('/:centroCustoId/os/permissao', async (req: AuthRequest, res: Respons
   }
 });
 
+router.get('/numeracao', (req, res, next) => controller.getNumeracao(req as any, res, next));
 router.get('/composicoes/geral', (req, res, next) => controller.getComposicoesGeral(req as any, res, next));
 router.put('/composicoes/geral', (req, res, next) => controller.saveComposicoesGeral(req as any, res, next));
 

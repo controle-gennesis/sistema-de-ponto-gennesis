@@ -1263,6 +1263,30 @@ export class OrcamentoService {
     }
   }
 
+  /**
+   * ID mostrado nas listas: uma sequência só para todos os centros de custo, pela ordem de criação
+   * (o mais antigo é o 1). A revisão mantém o número da família. Chave: `centroCustoId::familiaId`.
+   */
+  async numeracaoGeral(centroCustoIds: string[]): Promise<Record<string, number>> {
+    const criacao = new Map<string, number>();
+    for (let i = 0; i < centroCustoIds.length; i += 10) {
+      await Promise.all(
+        centroCustoIds.slice(i, i + 10).map(async (centroCustoId) => {
+          const index = await this.readIndexRaw(centroCustoId);
+          for (const o of index?.orcamentos ?? []) {
+            const chave = `${centroCustoId}::${(o.familiaId || '').trim() || o.id}`;
+            const lido = new Date(o.createdAt || o.updatedAt || '').getTime();
+            const time = Number.isNaN(lido) ? Number.MAX_SAFE_INTEGER : lido;
+            const atual = criacao.get(chave);
+            if (atual === undefined || time < atual) criacao.set(chave, time);
+          }
+        })
+      );
+    }
+    const ordenadas = Array.from(criacao.entries()).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    return Object.fromEntries(ordenadas.map(([chave], i) => [chave, i + 1]));
+  }
+
   async createOrcamento(centroCustoId: string, nome?: string): Promise<OrcamentoIndexEntry> {
     await this.migrateLegacyIfNeeded(centroCustoId);
     const id = randomUUID();

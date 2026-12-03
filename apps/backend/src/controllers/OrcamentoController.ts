@@ -70,6 +70,17 @@ export class OrcamentoController {
     }
   }
 
+  async getNumeracao(_req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      // Todos os centros com contrato, para o número ser o mesmo para qualquer usuário.
+      const contratos = await prisma.contract.findMany({ select: { costCenterId: true } });
+      const ids = Array.from(new Set(contratos.map((c) => c.costCenterId).filter((id): id is string => !!id)));
+      return res.json({ numeros: await orcamentoService.numeracaoGeral(ids) });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
   async createOrcamento(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const centroCustoId = req.params.centroCustoId;

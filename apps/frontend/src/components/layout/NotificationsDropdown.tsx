@@ -29,6 +29,7 @@ import {
   type LucideIcon,
   MessageSquare,
 } from 'lucide-react';
+import { NavTooltip } from '@/components/layout/NavTooltip';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
@@ -771,19 +772,20 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`Notificações${badgeTotal > 0 ? `, ${badgeTotal} pendentes` : ''}`}
-        title="Notificações"
-        onClick={() => setOpen((v) => !v)}
-        className="notif-bell-btn relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-      >
-        <Bell className="notif-bell-btn__icon h-5 w-5" />
-        <NotificationCountBadge count={badgeTotal} rail />
-      </button>
+      <NavTooltip label="Notificações">
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`Notificações${badgeTotal > 0 ? `, ${badgeTotal} pendentes` : ''}`}
+          onClick={() => setOpen((v) => !v)}
+          className="notif-bell-btn relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+        >
+          <Bell className="notif-bell-btn__icon h-5 w-5" />
+          <NotificationCountBadge count={badgeTotal} rail />
+        </button>
+      </NavTooltip>
 
       {open &&
         pos &&

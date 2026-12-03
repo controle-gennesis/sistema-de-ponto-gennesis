@@ -8,7 +8,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/Card';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import { Loading } from '@/components/ui/Loading';
+import { OrcamentoPaginaSkeleton } from '@/app/ponto/orcamento/OrcamentoSkeleton';
 import api from '@/lib/api';
 import { OrcamentoPageView } from '@/app/ponto/orcamento/OrcamentoPageView';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -72,14 +72,14 @@ export default function OrcamentoListaGlobalDetalhePage() {
 
   if (!contractId || !orcamentoId || loadingUser || loadingPerms) {
     // Dentro do shell de /ponto — sem overlay fixed que “pisca” a navbar/sidebar.
-    return <Loading message="Carregando..." size="lg" />;
+    return <OrcamentoPaginaSkeleton />;
   }
 
   if (loadingContract) {
     return (
       <ProtectedRoute route="/ponto/orcamentos">
         <MainLayout userRole={user.role} userName={user.name} onLogout={handleLogout}>
-          <Loading message="Carregando contrato..." size="lg" />
+          <OrcamentoPaginaSkeleton />
         </MainLayout>
       </ProtectedRoute>
     );
@@ -132,7 +132,7 @@ export default function OrcamentoListaGlobalDetalhePage() {
   }
 
   return (
-    <Suspense fallback={<Loading message="Carregando orçamento..." size="lg" />}>
+    <Suspense fallback={<OrcamentoPaginaSkeleton />}>
       <OrcamentoPageView
         lockedCostCenterId={contract.costCenterId}
         embeddedContractId={contractId}

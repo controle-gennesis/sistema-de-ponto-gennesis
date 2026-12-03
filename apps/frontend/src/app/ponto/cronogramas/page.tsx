@@ -19,7 +19,7 @@ import api from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
 import { OrcamentoRevisaoBadge } from '@/components/orcamento/OrcamentoRevisaoBadge';
 import { sincronizarCronogramasRecentes } from '@/lib/cronogramaNovos';
-import { chaveNumeroOrcamento, numerarOrcamentos } from '@/lib/orcamentoNumeracao';
+import { buscarNumeracaoOrcamentos, chaveNumeroOrcamento } from '@/lib/orcamentoNumeracao';
 import { authService } from '@/lib/auth';
 import {
   getListTableRowClassName,
@@ -254,20 +254,12 @@ export default function CronogramasPage() {
     ],
     queryFn: async () => {
       // Todos os orçamentos (com ou sem cronograma) entram na numeração, como na tela de Orçamentos.
-      const paraNumerar: Array<{ costCenterId: string; familiaId: string; createdAt: string }> = [];
       const settled = await Promise.allSettled(
         contractsLiberados.map(async (c) => {
           const res = await api.get(`/orcamento/${c.costCenterId}`, { timeout: 60000 });
           const orcs = (Array.isArray(res.data?.orcamentos)
             ? res.data.orcamentos
             : []) as OrcamentoListaRow[];
-          for (const o of orcs) {
-            paraNumerar.push({
-              costCenterId: String(c.costCenterId),
-              familiaId: (o.familiaId || '').trim() || o.id,
-              createdAt: o.createdAt || o.updatedAt || '',
-            });
-          }
           return orcs
             .filter((o) => {
               const status = String(o.statusAprovacao || '').trim().toLowerCase();
@@ -334,7 +326,7 @@ export default function CronogramasPage() {
         const tb = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
         return tb - ta;
       });
-      const numeros = numerarOrcamentos(paraNumerar);
+      const numeros = await buscarNumeracaoOrcamentos();
       return items.map((item) => ({
         ...item,
         numero: numeros.get(chaveNumeroOrcamento(item.costCenterId, item.familiaId)),

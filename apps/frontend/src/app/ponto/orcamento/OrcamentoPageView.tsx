@@ -267,6 +267,7 @@ import {
   type MapaCotacaoAnexo,
   type MapasCotacao,
 } from './orcamentoMapaCotacao';
+import { OrcamentoAbaSkeleton, OrcamentoPaginaSkeleton } from './OrcamentoSkeleton';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
 import { useTheme } from '@/context/ThemeContext';
@@ -19931,7 +19932,9 @@ export function OrcamentoPageView({
           )}
 
           {/* Lista / detalhe de orçamentos */}
-          {!centroCustoId ? (
+          {embeddedOrcamentoIdFromRoute && !orcamentoAtivoId && carregandoListaOrcamentos ? (
+              <OrcamentoPaginaSkeleton />
+            ) : !centroCustoId ? (
               <Card>
                 <CardContent className="py-12 text-center text-gray-500 dark:text-gray-400">
                   Selecione um contrato acima para criar orçamentos.
@@ -20265,25 +20268,7 @@ export function OrcamentoPageView({
                     : 'flex min-h-0 flex-1 flex-col overflow-hidden !p-0 !pt-0'
                 }
               >
-                {loadingFromApi && (
-                  <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-gray-200 bg-gray-50 px-4 py-8 dark:border-gray-700 dark:bg-gray-900 sm:py-10">
-                    <div className="flex flex-col items-center justify-center gap-3 text-center">
-                      <Loader2 className="h-7 w-7 animate-spin text-red-600 dark:text-red-400" />
-                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                        Carregando orçamento…
-                      </p>
-                      <p className="text-xs text-gray-600 dark:text-gray-400">
-                        Buscando dados salvos. Na próxima abertura fica mais rápido.
-                      </p>
-                    </div>
-                  </div>
-                )}
-                {abaPesadaPendente && (
-                  <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 py-12 text-gray-600 dark:text-gray-400">
-                    <Loader2 className="h-7 w-7 shrink-0 animate-spin text-red-600 dark:text-red-400" aria-hidden />
-                    <span className="text-sm font-medium">Montando a aba…</span>
-                  </div>
-                )}
+                {(loadingFromApi || abaPesadaPendente) && <OrcamentoAbaSkeleton aba={orcamentoViewTab} />}
 
                 {!loadingFromApi && orcamentoViewTab === 'dados' && fichaDemandaOnly && (
                   fichaDemandaRecord ? (
