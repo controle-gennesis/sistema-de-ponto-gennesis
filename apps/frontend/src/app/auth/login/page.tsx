@@ -3,6 +3,7 @@
 // Desabilitar prerendering
 
 import React, { useEffect, useState } from 'react';
+import { pausarWebPushAoSair } from '@/lib/webPush';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, UserRound, Lock, AlertCircle, Moon, Sun, ArrowRight } from 'lucide-react';
@@ -32,6 +33,11 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(false);
   const [enterAnim, setEnterAnim] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
+
+  // Saiu da conta: este navegador para de receber os avisos de quem saiu.
+  useEffect(() => {
+    if (!localStorage.getItem('token') && !sessionStorage.getItem('token')) void pausarWebPushAoSair();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

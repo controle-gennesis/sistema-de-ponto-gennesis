@@ -327,16 +327,62 @@ export default function OrcamentosPage() {
       );
   }, [contractsData, isAdministrator, canAccessContractOrcamentoTab]);
 
+  /** Centros de custo dos contratos liberados, em ordem alfabética. */
+  const ccOptions = useMemo(() => {
+    const porId = new Map<string, string>();
+    for (const c of contractsComOrcamento) {
+      const id = String(c.costCenterId || '');
+      if (!id || porId.has(id)) continue;
+      const nome = (c.costCenter?.name || '').trim();
+      const codigo = (c.costCenter?.code || '').trim();
+      porId.set(id, nome || codigo || (c.name || c.number || id).trim());
+    }
+    return Array.from(porId.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }));
+  }, [contractsComOrcamento]);
+
+  const [ccFiltroEscolhido, setCcFiltroEscolhido] = useState('');
+  const ccFiltro = ccOptions.some((o) => o.value === ccFiltroEscolhido)
+    ? ccFiltroEscolhido
+    : ccOptions[0]?.value ?? '';
+
+  const contractsDoCc = useMemo(
+    () =>
+      ccFiltro
+        ? contractsComOrcamento.filter((c) => String(c.costCenterId) === ccFiltro)
+        : contractsComOrcamento,
+    [contractsComOrcamento, ccFiltro]
+  );
+
+  const escolherCc = (valor: string) => {
+    setCcFiltroEscolhido(valor);
+    setContratoFiltro('');
+    setCurrentPage(1);
+  };
+
   const contratoFilterOptions = useMemo(
     () =>
       labeledToSelectOptions(
-        contractsComOrcamento.map((c) => ({
+        contractsDoCc.map((c) => ({
           value: c.id,
           label: (c.name || c.number || c.id).trim(),
         }))
       ),
-    [contractsComOrcamento]
+    [contractsDoCc]
   );
+
+  // Contrato do filtro fora do centro escolhido: o que veio pela URL leva ao centro dele; o resto é limpo.
+  useEffect(() => {
+    if (!contratoFiltro || loadingContracts || loadingPermissions) return;
+    if (contractsDoCc.some((c) => c.id === contratoFiltro)) return;
+    const contrato = contractsComOrcamento.find((c) => c.id === contratoFiltro);
+    if (contrato && contratoFiltro === contratoFromUrl) {
+      setCcFiltroEscolhido(String(contrato.costCenterId));
+      return;
+    }
+    setContratoFiltro('');
+  }, [contratoFiltro, contractsDoCc, contractsComOrcamento, contratoFromUrl, loadingContracts, loadingPermissions]);
 
   // Contrato do filtro que o usuário não pode ver é limpo.
   useEffect(() => {
@@ -429,6 +475,7 @@ export default function OrcamentosPage() {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     };
     return list.filter((o) => {
+      if (ccFiltro && o.costCenterId !== ccFiltro) return false;
       if (contratoFiltro && o.contractId !== contratoFiltro) return false;
       if (criadoDe || criadoAte) {
         const dia = diaLocal(o.createdAt);
@@ -452,13 +499,14 @@ export default function OrcamentosPage() {
         status.includes(q)
       );
     });
-  }, [orcamentosData, searchTerm, contratoFiltro, criadoDe, criadoAte]);
+  }, [orcamentosData, searchTerm, ccFiltro, contratoFiltro, criadoDe, criadoAte]);
 
   /** Todas as revisões por família (seletor do badge; ignora busca textual). */
   const revisoesPorFamilia = useMemo(() => {
     const list = Array.isArray(orcamentosData) ? orcamentosData : [];
     const map = new Map<string, OrcamentoListItem[]>();
     for (const o of list) {
+      if (ccFiltro && o.costCenterId !== ccFiltro) continue;
       if (contratoFiltro && o.contractId !== contratoFiltro) continue;
       const key = `${o.costCenterId}::${o.familiaId}`;
       const arr = map.get(key) ?? [];
@@ -469,7 +517,7 @@ export default function OrcamentosPage() {
       arr.sort((a, b) => b.versao - a.versao);
     }
     return map;
-  }, [orcamentosData, contratoFiltro]);
+  }, [orcamentosData, ccFiltro, contratoFiltro]);
 
   /** Uma linha por família — só a revisão atual (maior número). */
   const familiasAtuais = useMemo(() => {
@@ -708,6 +756,20 @@ export default function OrcamentosPage() {
                       </button>
                     ) : null}
                   </div>
+                  {ccOptions.length > 0 ? (
+                    <div className="w-full sm:w-80">
+                      <StringSingleSelectDropdown
+                        value={ccFiltro}
+                        onChange={escolherCc}
+                        options={ccOptions}
+                        allowEmpty={false}
+                        placeholder="Selecione o centro de custo"
+                        searchPlaceholder="Pesquisar centro de custo..."
+                        emptyOptionsMessage="Nenhum centro de custo disponível."
+                        className="w-full sm:w-80"
+                      />
+                    </div>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => setIsFiltersModalOpen(true)}
