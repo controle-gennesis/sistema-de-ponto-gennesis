@@ -856,6 +856,20 @@ export class ChatController {
     }
   }
 
+  /** Quem leu uma mensagem enviada por quem está perguntando. */
+  async getMessageReaders(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const userId = req.user?.id;
+      if (!userId) throw createError('Usuário não autenticado', 401);
+      const { messageId } = req.params;
+      if (!messageId) throw createError('ID da mensagem é obrigatório', 400);
+      const data = await chatService.getMessageReaders(userId, messageId);
+      res.json({ success: true, data });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
   /** Limpa o histórico só para o usuário atual. */
   async clearConversationForMe(req: AuthRequest, res: Response, next: NextFunction) {
     try {

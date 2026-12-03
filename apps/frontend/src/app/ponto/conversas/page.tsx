@@ -26,6 +26,7 @@ import {
   Pencil,
   LogOut,
   Star,
+  Ban,
   Palette,
   Pin,
   PinOff,
@@ -35,7 +36,6 @@ import {
   ChevronRight,
   ChevronDown,
   MoreVertical,
-  EyeOff,
   Info,
   MinusCircle,
   XCircle,
@@ -100,6 +100,9 @@ import { Modal } from '@/components/ui/Modal';
 import { TemaConversaModal, useTemaChat } from '@/components/conversas/TemaConversa';
 import { FiltrosConversas, useListasConversas, type FiltroConversas } from '@/components/conversas/FiltrosConversas';
 import { Button } from '@/components/ui/Button';
+import { DadosMensagemModal } from '@/components/conversas/DadosMensagemModal';
+import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
+import { ListaLigacoes } from '@/components/conversas/ListaLigacoes';
 import { SeletorEmojis } from '@/components/conversas/SeletorEmojis';
 import { CadastroListEmpty } from '@/components/ui/CadastroListSummary';
 import { textMatchesSearch } from '@/lib/normalizeSearchText';
@@ -637,6 +640,14 @@ function getMessageSearchPreview(m: Message) {
 
 /** Na lista, troca o emoji de foto/áudio por ícone, que alinha direito com o texto. */
 function previewComIcone(texto: string) {
+  if (texto === 'Mensagem apagada') {
+    return (
+      <>
+        <Ban size={13} strokeWidth={2.2} className="mr-1 inline-block shrink-0 align-[-2px]" aria-hidden />
+        {texto}
+      </>
+    );
+  }
   const Icone = texto.startsWith('📷 ') ? ImageIcon : texto.startsWith('🎤 ') ? Mic : null;
   if (!Icone) return texto;
   return (
@@ -840,7 +851,7 @@ function ConversasContent() {
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [showEditModalEmojiPicker, setShowEditModalEmojiPicker] = useState(false);
-  const editModalTextareaRef = useRef<HTMLInputElement>(null);
+  const editModalTextareaRef = useRef<HTMLTextAreaElement>(null);
   const editModalEmojiWrapRef = useRef<HTMLDivElement>(null);
   const msgRefs = useRef<Map<string, HTMLElement>>(new Map());
   const [messageContextMenu, setMessageContextMenu] = useState<{
@@ -1262,12 +1273,15 @@ function ConversasContent() {
   ]);
 
   // Mark as read
+  const ultimaLidaRef = useRef('');
   useEffect(() => {
-    if (!selectedChatId || !activeChat || !currentUser) return;
-    const unread = activeChat.messages.some(
-      m => !m.isRead && m.senderId !== currentUser.id
-    );
-    if (unread) {
+    if (!selectedChatId || !activeChat || !currentUser || activeChat.id !== selectedChatId) return;
+    const dosOutros = activeChat.messages.filter((m) => m.senderId !== currentUser.id);
+    const ultima = `${selectedChatId}:${dosOutros[dosOutros.length - 1]?.id ?? ''}`;
+    const nova = activeChat.chatType !== 'DIRECT' && dosOutros.length > 0 && ultimaLidaRef.current !== ultima;
+    const unread = dosOutros.some((m) => !m.isRead);
+    if (unread || (nova && document.visibilityState === 'visible')) {
+      ultimaLidaRef.current = ultima;
       markAsRead(selectedChatId).then(() => {
         queryClient.invalidateQueries({ queryKey: ['directChats'] });
       });
@@ -1529,11 +1543,18 @@ function ConversasContent() {
     },
   });
 
+  /** Mensagem com a janela "Dados da mensagem" aberta. */
+  const [mensagemParaDados, setMensagemParaDados] = useState<string | null>(null);
+
+  /** Mensagem aguardando a escolha entre apagar para todos ou só para mim. */
+  const [mensagemParaApagar, setMensagemParaApagar] = useState<Message | null>(null);
+
   const deleteMessageMutation = useMutation({
     mutationFn: (messageId: string) => deleteMessageApi(messageId),
     onSuccess: (updated) => {
       if (!selectedChatId) return;
       setMessageContextMenu(null);
+      setMensagemParaApagar(null);
       closeEditModal();
       queryClient.setQueryData(['directChat', selectedChatId], (old: DirectChat | undefined) => {
         if (!old) return old;
@@ -1570,10 +1591,11 @@ function ConversasContent() {
     mutationFn: hideMessageForMeApi,
     onSuccess: () => {
       setMessageContextMenu(null);
+      setMensagemParaApagar(null);
       if (selectedChatId) queryClient.invalidateQueries({ queryKey: ['directChat', selectedChatId] });
       queryClient.invalidateQueries({ queryKey: ['directChats'] });
       queryClient.invalidateQueries({ queryKey: ['chat-unread-count', currentUser?.id] });
-      toast.success('Mensagem oculta para você');
+      toast.success('Mensagem apagada para você');
     },
     onError: (err: any) => {
       toast.error(
@@ -2377,6 +2399,9 @@ function ConversasContent() {
   } = useTemaChat(currentUser?.id, selectedChatId);
   const [temaAberto, setTemaAberto] = useState<'conversa' | 'geral' | null>(null);
   const [menuListaAberto, setMenuListaAberto] = useState(false);
+  /** A lista da esquerda mostra as ligações no lugar das conversas. */
+  const [verLigacoes, setVerLigacoes] = useState(false);
+  const [buscaLigacoes, setBuscaLigacoes] = useState('');
   const [favoritas, setFavoritas] = useState<string[]>([]);
   const chaveFavoritas = currentUser?.id ? 'chat-favoritas:' + currentUser.id : null;
 
@@ -2494,9 +2519,21 @@ function ConversasContent() {
             {/* Título e nova conversa; a busca vem embaixo. */}
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="truncate text-xl font-semibold text-gray-900 dark:text-gray-100">
-                {showUsers ? 'Nova conversa' : 'Conversas'}
+                {showUsers ? 'Nova conversa' : verLigacoes ? 'Ligações' : 'Conversas'}
               </h2>
               <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowUsers(false);
+                  setVerLigacoes((v) => !v);
+                }}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 outline-none transition-colors hover:bg-gray-100 focus-visible:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 dark:focus-visible:bg-gray-800"
+                title={verLigacoes ? 'Voltar às conversas' : 'Ligações'}
+                aria-label={verLigacoes ? 'Voltar às conversas' : 'Ligações'}
+              >
+                {verLigacoes ? <MessageSquare size={19} /> : <Phone size={19} />}
+              </button>
               <div className="relative">
                 <button
                   type="button"
@@ -2537,7 +2574,10 @@ function ConversasContent() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowUsers(v => !v)}
+                onClick={() => {
+                  setVerLigacoes(false);
+                  setShowUsers(v => !v);
+                }}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white shadow-sm transition-colors hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-500/40 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/60"
                 title={showUsers ? 'Voltar às conversas' : 'Nova conversa'}
                 aria-label={showUsers ? 'Voltar às conversas' : 'Nova conversa'}
@@ -2551,13 +2591,15 @@ function ConversasContent() {
               <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
               <input
                 type="text"
-                placeholder={showUsers ? 'Buscar usuário...' : 'Buscar conversa...'}
-                value={showUsers ? userSearch : searchTerm}
-                onChange={e => showUsers ? setUserSearch(e.target.value) : setSearchTerm(e.target.value)}
+                placeholder={showUsers ? 'Buscar usuário...' : verLigacoes ? 'Buscar ligação...' : 'Buscar conversa...'}
+                value={showUsers ? userSearch : verLigacoes ? buscaLigacoes : searchTerm}
+                onChange={e =>
+                  (showUsers ? setUserSearch : verLigacoes ? setBuscaLigacoes : setSearchTerm)(e.target.value)
+                }
                 className="h-10 w-full rounded-lg border border-transparent bg-gray-100 pl-11 pr-4 text-sm text-gray-900 outline-none transition-colors placeholder:text-gray-500 focus:border-red-500/50 focus:bg-white focus:ring-2 focus:ring-red-500/20 dark:bg-gray-800 dark:text-gray-100 dark:focus:bg-gray-800"
               />
             </div>
-            {!showUsers && (
+            {!showUsers && !verLigacoes && (
               <FiltrosConversas
                 filtro={filtroLista}
                 onFiltro={setFiltroLista}
@@ -2637,6 +2679,32 @@ function ConversasContent() {
                   ))
                 )}
               </>
+            ) : verLigacoes ? (
+              <ListaLigacoes
+                userId={currentUser?.id ?? ''}
+                busca={buscaLigacoes}
+                formatarData={formatListTime}
+                onAbrir={setSelectedChatId}
+                resolver={(chatId) => {
+                  const chat = chats.find((c) => c.id === chatId);
+                  if (!chat) return null;
+                  const outro = getOtherUser(chat);
+                  return {
+                    nome: getChatDisplayName(chat),
+                    avatar: outro ? (
+                      <Avatar user={outro} size="list" />
+                    ) : (
+                      <GroupChatAvatar avatarUrl={chat.groupAvatarUrl} size="list" />
+                    ),
+                    ligar: outro
+                      ? (video) => {
+                          setSelectedChatId(chat.id);
+                          void nativeCall.startOutgoing(chat.id, outro.id, outro.name || 'Contato', video);
+                        }
+                      : undefined,
+                  };
+                }}
+              />
             ) : (
               /* ── Chat list ── */
               <>
@@ -2705,11 +2773,7 @@ function ConversasContent() {
                           ) : (
                             other && <Avatar user={other} size="list" />
                           )}
-                          {unread > 0 && (
-                            <span className="absolute -top-1 -right-1 w-4 h-4 bg-[hsl(var(--primary))] text-white text-[10px] rounded-full flex items-center justify-center font-bold animate-chat-unread-badge">
-                              {unread > 9 ? '9+' : unread}
-                            </span>
-                          )}
+                          <NotificationCountBadge count={unread} rail />
                         </div>
                         <div className="flex-1 min-w-0 flex flex-col gap-1">
                           <div className="flex items-center justify-between gap-2">
@@ -3587,7 +3651,10 @@ function ConversasContent() {
                               ) : null
                             )}
                             {msg.deletedAt ? (
-                              <p className="text-sm italic opacity-80">Mensagem apagada</p>
+                              <p className="text-sm italic opacity-80">
+                                <Ban size={15} className="mr-1.5 inline-block shrink-0 align-[-3px]" aria-hidden />
+                                Mensagem apagada
+                              </p>
                             ) : (
                               <>
                                 <button
@@ -4077,32 +4144,6 @@ function ConversasContent() {
                         </>
                       )}
 
-                      {contextMenuMessage && !contextMenuMessage.deletedAt && (
-                        <>
-                          <div className="mx-4 h-px bg-gray-100 dark:bg-gray-700" role="separator" aria-hidden />
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
-                            disabled={hideMessageForMeMutation.isPending}
-                            onClick={() => {
-                              if (
-                                typeof window !== 'undefined' &&
-                                !window.confirm('Ocultar esta mensagem só para você?')
-                              )
-                                return;
-                              hideMessageForMeMutation.mutate(contextMenuMessage!.id);
-                            }}
-                          >
-                            <EyeOff
-                              size={16}
-                              className="flex-shrink-0 text-slate-400 transition-colors group-hover:text-zinc-600 dark:group-hover:text-zinc-300"
-                            />
-                            <span className="font-medium">Apagar para mim</span>
-                          </button>
-                        </>
-                      )}
-
                       {canEditDeleteContext && contextMenuMessage && (
                         <>
                           <div className="mx-4 h-px bg-gray-100 dark:bg-gray-700" role="separator" aria-hidden />
@@ -4127,14 +4168,40 @@ function ConversasContent() {
                             />
                             <span className="font-medium">Editar</span>
                           </button>
+                        </>
+                      )}
+
+                      {contextMenuMessage &&
+                        !contextMenuMessage.deletedAt &&
+                        !messageIsSystemLike(contextMenuMessage) &&
+                        contextMenuMessage.senderId === currentUser?.id && (
+                          <>
+                            <div className="mx-4 h-px bg-gray-100 dark:bg-gray-700" role="separator" aria-hidden />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                              onClick={() => {
+                                setMensagemParaDados(contextMenuMessage.id);
+                                setMessageContextMenu(null);
+                              }}
+                            >
+                              <Info size={16} className="flex-shrink-0 text-slate-400 transition-colors group-hover:text-sky-500" />
+                              <span className="font-medium">Dados da mensagem</span>
+                            </button>
+                          </>
+                        )}
+
+                      {contextMenuMessage && !contextMenuMessage.deletedAt && (
+                        <>
+                          <div className="mx-4 h-px bg-gray-100 dark:bg-gray-700" role="separator" aria-hidden />
                           <button
                             type="button"
                             role="menuitem"
-                            className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-red-50 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-red-900/20"
-                            disabled={editMessageMutation.isPending || deleteMessageMutation.isPending}
+                            className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-red-50 dark:text-gray-100 dark:hover:bg-red-900/20"
                             onClick={() => {
-                              if (typeof window !== 'undefined' && !window.confirm('Apagar?')) return;
-                              deleteMessageMutation.mutate(contextMenuMessage.id);
+                              setMensagemParaApagar(contextMenuMessage);
+                              setMessageContextMenu(null);
                             }}
                           >
                             <Trash2
@@ -4244,25 +4311,27 @@ function ConversasContent() {
                         {/* Mesma “pílula” do composer principal: bordas circulares, campo + emoji + salvar */}
                         <div
                           className={clsx(
-                            'flex min-h-[52px] min-w-0 w-full items-center gap-1 rounded-full',
+                            'flex min-h-[52px] min-w-0 w-full items-end gap-1 rounded-[26px]',
                             'border border-gray-200/80 dark:border-gray-600/50',
                             'bg-white px-1.5 py-1.5 dark:bg-gray-900'
                           )}
                         >
-                          <input
+                          <textarea
                             ref={editModalTextareaRef}
-                            type="text"
                             value={editDraft}
                             onChange={(e) => setEditDraft(e.target.value)}
                             maxLength={5000}
+                            // Cresce com o texto, até um limite.
+                            rows={Math.min(6, editDraft.split('\n').length)}
                             onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
+                              // Shift + Enter quebra a linha; Enter sozinho salva.
+                              if (e.key === 'Enter' && !e.shiftKey) {
                                 e.preventDefault();
                                 commitEditMessage();
                               }
                             }}
                             placeholder="Digite uma mensagem · @ para mencionar"
-                            className="min-h-[44px] min-w-0 flex-1 bg-transparent px-2 py-2 text-base leading-6 text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-0 dark:text-gray-100 dark:placeholder:text-gray-400/90"
+                            className="max-h-40 min-h-[44px] min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-2 text-base leading-6 text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-0 dark:text-gray-100 dark:placeholder:text-gray-400/90"
                           />
                           <div className="flex h-11 shrink-0 items-center gap-0.5">
                             <div className="flex h-11 shrink-0 items-center justify-center">
@@ -5455,6 +5524,41 @@ function ConversasContent() {
       )}
       </div>
     </div>
+
+    <Modal
+      isOpen={mensagemParaApagar !== null}
+      onClose={() => setMensagemParaApagar(null)}
+      title="Apagar mensagem?"
+      size="sm"
+      elevated
+    >
+      <div className="flex flex-col gap-2">
+        {mensagemParaApagar && canEditOrDeleteMessage(mensagemParaApagar, currentUser?.id) && (
+          <Button
+            type="button"
+            variant="error"
+            disabled={deleteMessageMutation.isPending || hideMessageForMeMutation.isPending}
+            onClick={() => deleteMessageMutation.mutate(mensagemParaApagar.id)}
+          >
+            Apagar para todos
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          disabled={deleteMessageMutation.isPending || hideMessageForMeMutation.isPending}
+          onClick={() => mensagemParaApagar && hideMessageForMeMutation.mutate(mensagemParaApagar.id)}
+        >
+          Apagar para mim
+        </Button>
+      </div>
+    </Modal>
+
+    <DadosMensagemModal
+      messageId={mensagemParaDados}
+      onClose={() => setMensagemParaDados(null)}
+      renderAvatar={(pessoa) => <Avatar user={pessoa as UserBasic} />}
+    />
 
     <TemaConversaModal
       isOpen={temaAberto !== null}

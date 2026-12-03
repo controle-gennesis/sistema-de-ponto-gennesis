@@ -5,7 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { prisma } from '../lib/prisma';
 import { avisarMensagemNoNavegador } from '../lib/chatPush';
-import { gennecyBotUserWhereExclude } from '../lib/gennecyBotUser';
+import { gennecyBotUserWhereExclude, isGennecyBotUser } from '../lib/gennecyBotUser';
 import { buildS3Location } from '../lib/awsS3Compat';
 
 const CHAT_TOPIC_DELETE_ALLOWED_EMAILS = new Set(['controle@gennesisengenharia.com.br']);
@@ -588,6 +588,8 @@ export class ChatService {
       }
     });
 
+    await this.applyViewerReadState(userId, chats.flatMap((c) => c.messages));
+
     return chats;
   }
 
@@ -816,20 +818,153 @@ export class ChatService {
 
     const personal = await this.getPersonalMessagesWhere(userId, chatId);
 
-    await prisma.message.updateMany({
-      where: {
-        chatId,
-        senderId: { not: userId },
-        isRead: false,
-        ...personal
-      },
-      data: {
-        isRead: true,
-        readAt: new Date()
-      }
-    });
+    await this.registerMessageReads(chatId, userId, personal);
+
+    if (this.isParticipantManagedDirectChat(chat.chatType)) {
+      await this.markGroupMessagesReadByEveryone(chatId);
+    } else {
+      await prisma.message.updateMany({
+        where: {
+          chatId,
+          senderId: { not: userId },
+          isRead: false,
+          ...personal
+        },
+        data: {
+          isRead: true,
+          readAt: new Date()
+        }
+      });
+    }
 
     return { success: true };
+  }
+
+  /**
+   * Em grupo, `isRead` (o ✓✓ azul de quem enviou) só liga quando todos os outros leram.
+   * Quem entrou depois do envio não conta.
+   */
+  private async markGroupMessagesReadByEveryone(chatId: string) {
+    const [members, pending] = await Promise.all([
+      prisma.chatParticipant.findMany({
+        where: { chatId },
+        select: { userId: true, joinedAt: true, user: { select: { email: true } } }
+      }),
+      prisma.message.findMany({
+        where: { chatId, isRead: false },
+        select: { id: true, senderId: true, createdAt: true, reads: { select: { userId: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 500
+      })
+    ]);
+
+    const done = pending
+      .filter((m) => {
+        if (m.reads.length === 0) return false;
+        const readers = new Set(m.reads.map((r) => r.userId));
+        // O robô do sistema não abre conversas, então não segura o ✓✓.
+        return members.every(
+          (p) =>
+            p.userId === m.senderId ||
+            p.joinedAt > m.createdAt ||
+            readers.has(p.userId) ||
+            isGennecyBotUser(p.user)
+        );
+      })
+      .map((m) => m.id);
+    if (done.length === 0) return;
+
+    await prisma.message.updateMany({
+      where: { id: { in: done } },
+      data: { isRead: true, readAt: new Date() }
+    });
+  }
+
+  /**
+   * Para quem está vendo, a mensagem dos outros conta como lida assim que ele mesmo lê,
+   * ainda que o resto do grupo não tenha lido (contador e avisos são de cada um).
+   */
+  private async applyViewerReadState(
+    userId: string,
+    messages: { id: string; senderId: string; isRead: boolean }[]
+  ) {
+    const pending = messages.filter((m) => !m.isRead && m.senderId !== userId);
+    if (pending.length === 0) return;
+    const rows = await prisma.messageRead.findMany({
+      where: { userId, messageId: { in: pending.map((m) => m.id) } },
+      select: { messageId: true }
+    });
+    const mine = new Set(rows.map((r) => r.messageId));
+    for (const m of pending) {
+      if (mine.has(m.id)) m.isRead = true;
+    }
+  }
+
+  /** Anota que esta pessoa leu as mensagens dos outros (as mais recentes). */
+  private async registerMessageReads(chatId: string, userId: string, personal: Prisma.MessageWhereInput) {
+    try {
+      const pending = await prisma.message.findMany({
+        where: {
+          AND: [personal],
+          chatId,
+          senderId: { not: userId },
+          isSystem: false,
+          reads: { none: { userId } }
+        },
+        select: { id: true },
+        orderBy: { createdAt: 'desc' },
+        take: 200
+      });
+      if (pending.length === 0) return;
+      await prisma.messageRead.createMany({
+        data: pending.map((m) => ({ messageId: m.id, userId })),
+        skipDuplicates: true
+      });
+    } catch (error) {
+      // O registro de leitura nunca pode impedir a conversa de abrir.
+      console.error('[chat] não foi possível registrar a leitura', error);
+    }
+  }
+
+  /** Quem já leu uma mensagem e quem falta. Só quem enviou pode consultar. */
+  async getMessageReaders(userId: string, messageId: string) {
+    const person = { select: { id: true, name: true, profilePhotoUrl: true } } as const;
+    const message = await prisma.message.findUnique({
+      where: { id: messageId },
+      include: {
+        reads: { select: { userId: true, readAt: true } },
+        chat: {
+          select: {
+            chatType: true,
+            initiator: person,
+            recipient: person,
+            participants: { select: { user: person } }
+          }
+        }
+      }
+    });
+    if (!message) throw new Error('Mensagem não encontrada');
+    if (message.senderId !== userId) throw new Error('Só quem enviou pode ver quem leu a mensagem');
+
+    const { chat } = message;
+    const isDirect = chat.chatType === ChatType.DIRECT;
+    const people = isDirect
+      ? [chat.initiator, chat.recipient]
+      : chat.participants.map((p) => p.user);
+    const readAtByUser = new Map(message.reads.map((r) => [r.userId, r.readAt]));
+    // Em conversa direta, mensagens anteriores a este registro usam a leitura da própria mensagem.
+    const fallback = isDirect && message.isRead ? message.readAt : null;
+
+    const read: { user: NonNullable<(typeof people)[number]>; readAt: Date }[] = [];
+    const unread: NonNullable<(typeof people)[number]>[] = [];
+    for (const user of people) {
+      if (!user || user.id === userId) continue;
+      const readAt = readAtByUser.get(user.id) ?? fallback;
+      if (readAt) read.push({ user, readAt });
+      else unread.push(user);
+    }
+    read.sort((a, b) => a.readAt.getTime() - b.readAt.getTime());
+    return { read, unread };
   }
 
   /**
@@ -919,7 +1054,8 @@ export class ChatService {
           status: ChatStatus.ACCEPTED
         },
         senderId: { not: userId },
-        isRead: false
+        isRead: false,
+        reads: { none: { userId } }
       }
     });
 
@@ -1729,6 +1865,7 @@ export class ChatService {
         return { chatId: c.id, last };
       }),
     );
+    await this.applyViewerReadState(userId, lastByChatId.flatMap((row) => row.last));
     const lastMap = new Map(lastByChatId.map((row) => [row.chatId, row.last]));
 
     for (const c of chats) {
@@ -1769,6 +1906,10 @@ export class ChatService {
       ? chat.participants.some((p) => p.userId === userId)
       : chat.initiatorId === userId || chat.recipientId === userId;
     if (!hasAccess) throw new Error('Você não tem acesso a este chat');
+
+    if (this.isParticipantManagedDirectChat(chat.chatType)) {
+      await this.applyViewerReadState(userId, chat.messages);
+    }
 
     return chat;
   }
@@ -2328,7 +2469,8 @@ export class ChatService {
         },
         senderId: { not: userId },
         isRead: false,
-        isSystem: false
+        isSystem: false,
+        reads: { none: { userId } }
       },
       select: { id: true, chatId: true, createdAt: true }
     });

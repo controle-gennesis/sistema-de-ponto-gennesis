@@ -110,6 +110,11 @@ router.delete('/direct/messages/:messageId', (req, res, next) =>
   chatController.deleteDirectMessage(req, res, next)
 );
 
+// Quem leu a mensagem
+router.get('/direct/messages/:messageId/reads', (req, res, next) =>
+  chatController.getMessageReaders(req, res, next)
+);
+
 // Privacidade (só para mim — estilo WhatsApp)
 router.post('/direct/messages/:messageId/hide-for-me', (req, res, next) =>
   chatController.hideMessageForMe(req, res, next)

@@ -103,6 +103,7 @@ model User {
   messageFavorites                          MessageFavorite[]
   chatUserPrivacy                           ChatUserPrivacy[]
   messageHiddenForUser                      MessageHiddenForUser[]
+  messageReads                              MessageRead[]
   extratoCaixaFiltrosSalvos                 ExtratoCaixaFiltroSalvo[]
   kanbanBoardsCreated                       KanbanBoard[]                        @relation("KanbanBoardCreator")
   kanbanBoardShares                         KanbanBoardShare[]                   @relation("KanbanBoardShareUser")
@@ -1162,6 +1163,7 @@ model Message {
   favorites      MessageFavorite[]
   pinnedInChats  Chat[]                 @relation("ChatPinnedMessage")
   hiddenForUsers MessageHiddenForUser[]
+  reads          MessageRead[]
 
   @@index([chatId])
   @@index([senderId])
@@ -1171,6 +1173,21 @@ model Message {
   @@index([topicId])
   @@index([chatId, topicId])
   @@map("messages")
+}
+
+/// Quem leu cada mensagem e quando (em grupos, uma linha por pessoa)
+model MessageRead {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+  @@map("message_reads")
 }
 
 // Favoritar mensagem (por usuÃ¡rio; cada um tem seus favoritos)

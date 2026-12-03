@@ -13,11 +13,17 @@ router.get('/', async (req: AuthRequest, res) => {
 
     const chatId = typeof req.query.chatId === 'string' ? req.query.chatId : undefined;
 
-    const accessibleChats = await prisma.chatParticipant.findMany({
-      where: { userId, ...(chatId ? { chatId } : {}) },
-      select: { chatId: true },
+    // Conversas diretas podem não ter linha em participantes: valem quem iniciou e quem recebeu.
+    const accessibleChats = await prisma.chat.findMany({
+      where: {
+        ...(chatId ? { id: chatId } : {}),
+        OR: [{ initiatorId: userId }, { recipientId: userId }, { participants: { some: { userId } } }],
+      },
+      select: { id: true, chatType: true, parentGroupChatId: true },
     });
-    const chatIds = accessibleChats.map((c) => c.chatId);
+    const chatIds = accessibleChats.map((c) => c.id);
+    /** Ligação em grupo é gravada numa conversa à parte; a origem é o grupo. */
+    const origem = new Map(accessibleChats.map((c) => [c.id, c.parentGroupChatId || c.id]));
     if (chatIds.length === 0) return res.json({ success: true, data: [] });
 
     const logs = await prisma.message.findMany({
@@ -37,6 +43,7 @@ router.get('/', async (req: AuthRequest, res) => {
           return {
             id: m.id,
             chatId: m.chatId,
+            origemChatId: origem.get(m.chatId) ?? m.chatId,
             createdAt: m.createdAt,
             ...payload,
           };
