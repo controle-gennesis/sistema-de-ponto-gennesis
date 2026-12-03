@@ -112,17 +112,26 @@ export function ListaLigacoes({
         const { texto, perdida, Icone } = situacao(ligacao, userId);
         const video = ligacao.type === 'video';
         return (
-          <div key={ligacao.id} className="group flex items-center gap-2 pr-3 hover:bg-gray-50 dark:hover:bg-gray-800">
+          <div key={ligacao.id} className="group relative flex items-center hover:bg-gray-50 dark:hover:bg-gray-800">
             <button
               type="button"
               onClick={() => onAbrir(chatId)}
-              className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left outline-none"
+              className={clsx(
+                'flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-4 text-left outline-none',
+                // No celular o botão fica sempre à mostra, ao lado da hora.
+                conversa.ligar && 'max-md:pr-14'
+              )}
             >
               {conversa.avatar}
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">{conversa.nome}</span>
-                  <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+                  <span
+                    className={clsx(
+                      'shrink-0 text-xs text-gray-500 dark:text-gray-400',
+                      conversa.ligar && 'md:group-focus-within:invisible md:group-hover:invisible'
+                    )}
+                  >
                     {formatarData(ligacao.createdAt)}
                   </span>
                 </span>
@@ -145,7 +154,7 @@ export function ListaLigacoes({
               <button
                 type="button"
                 onClick={() => conversa.ligar?.(video)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-500 opacity-0 transition-opacity hover:bg-gray-200 focus-visible:opacity-100 group-hover:opacity-100 max-md:opacity-100 dark:text-gray-400 dark:hover:bg-gray-700"
+                className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-gray-500 opacity-0 transition-opacity hover:bg-gray-200 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100 dark:text-gray-400 dark:hover:bg-gray-700"
                 title={video ? 'Ligar por vídeo' : 'Ligar'}
                 aria-label={`${video ? 'Ligar por vídeo' : 'Ligar'} para ${conversa.nome}`}
               >

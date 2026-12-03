@@ -67,9 +67,7 @@ import {
   ownChatMetaTextClass,
   ownChatPinClass,
   ownChatReadCheckClass,
-  ownChatReplyAccentClass,
   ownChatReplyBoxClass,
-  ownChatReplyTitleClass,
   ownChatStarClass,
   ownChatUnreadCheckClass,
 } from '@/components/conversas/chatBubbleTheme';
@@ -88,6 +86,7 @@ import {
   buildChatMentionOptions,
   detectMentionQuery,
   type ChatMentionOption,
+  mentionHandleFromName,
 } from '@/lib/chatMentions';
 import { dedupeFiles, getFilesFromClipboard } from '@/lib/chatComposerFiles';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
@@ -422,12 +421,39 @@ const NAME_COLOR_CLASSES = [
   'text-cyan-700 dark:text-cyan-300',
 ];
 
-function getNameColorClass(seed: string) {
+function indiceDaCor(seed: string) {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
-  return NAME_COLOR_CLASSES[hash % NAME_COLOR_CLASSES.length];
+  return hash % NAME_COLOR_CLASSES.length;
+}
+
+function getNameColorClass(seed: string) {
+  return NAME_COLOR_CLASSES[indiceDaCor(seed)];
+}
+
+/** Barra e fundo da citação, na mesma ordem das cores de nome. */
+const QUOTE_COLOR_CLASSES = [
+  { barra: 'bg-sky-500 dark:bg-sky-400', fundo: 'bg-sky-50 dark:bg-sky-950/35' },
+  { barra: 'bg-emerald-500 dark:bg-emerald-400', fundo: 'bg-emerald-50 dark:bg-emerald-950/35' },
+  { barra: 'bg-violet-500 dark:bg-violet-400', fundo: 'bg-violet-50 dark:bg-violet-950/35' },
+  { barra: 'bg-amber-500 dark:bg-amber-400', fundo: 'bg-amber-50 dark:bg-amber-950/30' },
+  { barra: 'bg-rose-500 dark:bg-rose-400', fundo: 'bg-rose-50 dark:bg-rose-950/35' },
+  { barra: 'bg-cyan-500 dark:bg-cyan-400', fundo: 'bg-cyan-50 dark:bg-cyan-950/35' },
+];
+
+/** Cores da citação de quem foi respondido; as próprias mensagens ficam no vermelho do sistema. */
+function coresDaCitacao(sender: { id?: string; name?: string } | null | undefined, meuId?: string) {
+  if (sender?.id && sender.id === meuId) {
+    return {
+      nome: 'text-red-600 dark:text-red-400',
+      barra: 'bg-red-500 dark:bg-red-400',
+      fundo: 'bg-red-50 dark:bg-red-950/30',
+    };
+  }
+  const i = indiceDaCor(String(sender?.id || sender?.name || 'reply-sender'));
+  return { nome: NAME_COLOR_CLASSES[i], ...QUOTE_COLOR_CLASSES[i] };
 }
 
 function formatFileSize(bytes: number | null) {
@@ -1770,6 +1796,21 @@ function ConversasContent() {
     return [other];
   }, [activeChat, currentUser]);
 
+  /** Pessoa citada por "@Nome", para abrir os dados dela. */
+  const pessoaDaMencao = (mencao: string): UserBasic | null => {
+    const apelido = mencao.replace(/^@/, '').toLowerCase();
+    const pessoas = [
+      ...(activeChat?.participants?.map((p) => p.user) ?? []),
+      activeChat?.initiator,
+      activeChat?.recipient,
+      ...(activeChat?.messages.map((m) => m.sender) ?? []),
+    ];
+    return (
+      pessoas.find((u): u is UserBasic => Boolean(u?.name) && mentionHandleFromName(u!.name).toLowerCase() === apelido) ??
+      null
+    );
+  };
+
   const mentionOptions = useMemo(() => {
     if (!mentionMenu) return [];
     const inGennecyDm = isGennecyDirectChat(activeChat, currentUser?.id);
@@ -2866,14 +2907,12 @@ function ConversasContent() {
           )}
           {!selectedChatId ? (
             /* Empty state */
-            <div className="flex-1 flex flex-col items-center justify-center text-gray-500 dark:text-gray-400 select-none">
-              <div className="w-24 h-24 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center mb-6">
-                <MessageSquare size={40} className="opacity-40" />
-              </div>
-              <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-2">Chat interno</h2>
-              <p className="text-sm text-center max-w-xs">
-                Selecione uma conversa na lista ou inicie uma nova clicando no ícone de usuários.
-              </p>
+            <div className="flex flex-1 select-none flex-col items-center justify-center px-6">
+              <CadastroListEmpty
+                icon={MessageSquare}
+                title="Nenhuma conversa selecionada"
+                hint="Escolha uma conversa na lista ou clique em + para começar uma nova."
+              />
             </div>
           ) : (
             // Com um painel aberto o chat encolhe. O espaço fica neste div porque os
@@ -3697,16 +3736,20 @@ function ConversasContent() {
                                         : isFileOnly
                                           ? 'mx-1 mt-1'
                                           : useTightMediaPadding && !isAudioOnly
-                                            ? '-mx-1 -mt-1'
-                                            : '-mx-2.5 -mt-1',
-                                      isOwn ? ownChatReplyBoxClass : 'bg-sky-50/90 dark:bg-sky-950/35'
+                                            ? '-mx-1'
+                                            : '-mx-2.5',
+                                      // Sem nome em cima, a citação sobe até a borda; com nome, fica um respiro.
+                                      !isImageBubble && !isFileOnly && !(showSenderColumn && isClusterStart && (isGennecyMsg || isGroupChat))
+                                        ? '-mt-1'
+                                        : 'mt-0.5',
+                                      isOwn ? ownChatReplyBoxClass : coresDaCitacao(msg.replyTo.sender, currentUser?.id).fundo
                                     )}
                                     title="Ir à mensagem original"
                                   >
                                     <span
                                       className={clsx(
                                         'w-1 shrink-0 self-stretch',
-                                        isOwn ? ownChatReplyAccentClass : 'bg-sky-500 dark:bg-sky-400'
+                                        coresDaCitacao(msg.replyTo.sender, currentUser?.id).barra
                                       )}
                                       aria-hidden
                                     />
@@ -3714,15 +3757,7 @@ function ConversasContent() {
                                       <p
                                         className={clsx(
                                           'text-[13px] font-semibold leading-tight',
-                                          isOwn
-                                            ? ownChatReplyTitleClass
-                                            : getNameColorClass(
-                                                String(
-                                                  msg.replyTo?.sender?.id ||
-                                                    msg.replyTo?.sender?.name ||
-                                                    'reply-sender'
-                                                )
-                                              )
+                                          coresDaCitacao(msg.replyTo.sender, currentUser?.id).nome
                                         )}
                                       >
                                         {msg.replyTo.sender?.name || 'Usuário'}
@@ -3829,6 +3864,10 @@ function ConversasContent() {
                                 {hasVisibleText && (
                                     <p className={clsx('w-full text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]', isImageBubble && 'px-2.5 pb-1 pt-2')}>
                                       <MentionHighlightedText
+                                        onMentionClick={(mencao) => {
+                                          const pessoa = pessoaDaMencao(mencao);
+                                          if (pessoa) setContactDetailsUser(pessoa);
+                                        }}
                                         text={
                                           isGennecyMsg
                                             ? formatGennecyMessageContent(msg.content)
@@ -4384,9 +4423,14 @@ function ConversasContent() {
                 {replyingTo && (
                   <div className="px-2 pt-2">
                     <div className="flex min-w-0 items-center overflow-hidden rounded-[18px] bg-gray-100 dark:bg-gray-900/60">
-                      <span className="w-1 shrink-0 self-stretch bg-red-500" aria-hidden />
+                      <span
+                        className={clsx('w-1 shrink-0 self-stretch', coresDaCitacao(replyingTo.sender, currentUser?.id).barra)}
+                        aria-hidden
+                      />
                       <div className="min-w-0 flex-1 px-3 py-2">
-                        <p className="truncate text-[13px] font-semibold text-red-600 dark:text-red-400">
+                        <p
+                          className={clsx('truncate text-[13px] font-semibold', coresDaCitacao(replyingTo.sender, currentUser?.id).nome)}
+                        >
                           {replyingTo.sender?.name || 'Usuário'}
                         </p>
                         <p className="mt-0.5 truncate text-[13px] text-gray-500 dark:text-gray-400">
