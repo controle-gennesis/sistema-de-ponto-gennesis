@@ -8,6 +8,7 @@ import {
   AuthRequest,
 } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { montarRelatorioAcessos } from '../lib/pageAccessReport';
 import { createError } from '../middleware/errorHandler';
 import { getContractGestorCostCenterIds } from '../lib/contractGestorApprovalAccess';
 import {
@@ -267,6 +268,15 @@ function getPositionTemplateDelegate(): PositionTemplateDelegate | null {
 }
 
 router.use(authenticate);
+
+/** Quem abre cada página do sistema (somente administrador). */
+router.get('/page-access', requireAdministrator, async (_req, res, next) => {
+  try {
+    return res.json({ success: true, data: await montarRelatorioAcessos() });
+  } catch (e) {
+    return next(e);
+  }
+});
 
 router.get('/contracts', requirePermissionManagerOrAdministrator, async (_req, res, next) => {
   try {

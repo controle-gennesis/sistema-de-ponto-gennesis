@@ -67,6 +67,10 @@ const EXTRA_PAGE_TITLES: Record<
     title: 'Configurações do Ponto',
     category: 'Departamento Pessoal',
   },
+  '/ponto/acessos-por-pagina': {
+    title: 'Acessos por página',
+    category: 'Principal',
+  },
   '/auth/login': { title: 'Login' },
 };
 

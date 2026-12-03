@@ -891,6 +891,8 @@ export function useRoutePermission(route: string) {
       isAdministrator || canAccessModule(pk('/ponto/treinamentos/administracao')),
     /** Parâmetros globais do ponto (cerca virtual) — apenas administradores. */
     '/ponto/configuracoes-ponto': isAdministrator,
+    /** Relatório de quem abre cada página — apenas administradores. */
+    '/ponto/acessos-por-pagina': isAdministrator,
     '/ponto/permissoes': true,
     '/ponto/conversas-whatsapp': isAdministrator || !!isDepartmentProjetos,
     '/ponto/central-de-atendimentos': isAdministrator || !!isDepartmentProjetos,
