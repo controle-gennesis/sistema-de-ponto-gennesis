@@ -1,6 +1,8 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { useQuery } from '@tanstack/react-query';
+import { chatApi, chaves } from '../chat/api';
 import {
   BookOpen,
   CalendarDays,
@@ -13,6 +15,7 @@ import {
   FileSignature,
   ClipboardList,
   Wrench,
+  MessageSquare,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
@@ -26,6 +29,8 @@ type Shortcut = {
   onPress: () => void;
   /** Aba que mostra a bolinha de "teve atualização" no atalho. */
   badgeRoute?: TabBadgeRoute;
+  /** Bolinha com a quantidade (mensagens não lidas do chat). */
+  total?: number;
 };
 
 const TILE = 64;
@@ -42,10 +47,23 @@ export default function HomeQuickAccess() {
   const { canSeeCombustivel, canSeeReservas, canSeeDpRequests, canSeeGestaoOs, canSeePonto, can } =
     usePermissions();
   const badges = useTabBadges();
+  const focada = useIsFocused();
+  const { data: chatNaoLidas } = useQuery({
+    queryKey: chaves.naoLidas,
+    queryFn: chatApi.totalNaoLidas,
+    refetchInterval: focada ? 20_000 : false,
+  });
 
   const goTab = (screen: TabBadgeRoute) => navigation.navigate('Main', { screen });
 
   const shortcuts: Shortcut[] = [
+    {
+      key: 'chat',
+      label: 'Chat',
+      icon: MessageSquare,
+      onPress: () => navigation.navigate('Chat'),
+      total: chatNaoLidas?.count,
+    },
     { key: 'tasks', label: 'Tasks', icon: SquareKanban, onPress: () => navigation.navigate('KanbanBoard', {}) },
     {
       key: 'agenda',
@@ -110,7 +128,7 @@ export default function HomeQuickAccess() {
         style={styles.scroll}
         contentContainerStyle={styles.row}
       >
-        {shortcuts.map(({ key, label, icon: Icon, onPress, badgeRoute }) => {
+        {shortcuts.map(({ key, label, icon: Icon, onPress, badgeRoute, total }) => {
           const hasBadge = badgeRoute ? badges[badgeRoute] !== undefined : false;
           return (
             <TouchableOpacity
@@ -124,6 +142,11 @@ export default function HomeQuickAccess() {
               <View style={styles.tile}>
                 <Icon size={26} color={colors.text} strokeWidth={1.8} />
                 {hasBadge ? <View style={styles.dot} /> : null}
+                {total ? (
+                  <View style={styles.total}>
+                    <Text style={styles.totalTexto}>{total > 99 ? '99+' : total}</Text>
+                  </View>
+                ) : null}
               </View>
               <Text style={styles.label} numberOfLines={2}>
                 {label}
@@ -171,6 +194,19 @@ function getStyles(colors: any, isDark: boolean) {
       borderWidth: 2,
       borderColor: colors.surface,
     },
+    total: {
+      position: 'absolute',
+      top: 5,
+      right: 5,
+      minWidth: 20,
+      height: 20,
+      borderRadius: 10,
+      paddingHorizontal: 5,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.primary,
+    },
+    totalTexto: { color: '#fff', fontSize: 11, fontWeight: '700' },
     label: {
       marginTop: 8,
       fontSize: 12,

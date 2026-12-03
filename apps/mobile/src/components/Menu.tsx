@@ -29,6 +29,7 @@ import {
   ListChecks,
   BookOpen,
   ChevronRight,
+  MessageSquare,
 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -169,6 +170,7 @@ export default function Menu({ visible, onClose }: MenuProps) {
   );
 
   const links = [
+    { key: 'chat', label: 'Chat', icon: MessageSquare, onPress: () => go('Chat') },
     { key: 'tasks', label: 'Tasks', icon: SquareKanban, onPress: () => go('KanbanBoard') },
     { key: 'agenda', label: 'Agenda', icon: CalendarDays, onPress: () => go('Agenda') },
     { key: 'tarefas', label: 'Tarefas', icon: ListChecks, onPress: () => go('Tarefas') },

@@ -30,6 +30,8 @@ import GestaoOsDetailScreen from './src/screens/GestaoOsDetailScreen';
 import GestaoOsQrScreen from './src/screens/GestaoOsQrScreen';
 import GestaoOsUnplannedScreen from './src/screens/GestaoOsUnplannedScreen';
 import FieldAssistantScreen from './src/screens/FieldAssistantScreen';
+import ConversasScreen from './src/screens/chat/ConversasScreen';
+import ConversaScreen from './src/screens/chat/ConversaScreen';
 import EmpreitaHomeScreen from './src/screens/empreiteiro/EmpreitaHomeScreen';
 import EmpreitaServicoScreen from './src/screens/empreiteiro/EmpreitaServicoScreen';
 import AuthBrandSplash, { SPLASH_BG } from './src/components/AuthBrandSplash';
@@ -77,6 +79,8 @@ export type RootStackParamList = {
   GestaoOsQr: { token: string };
   GestaoOsUnplanned: undefined;
   FieldAssistant: undefined;
+  Chat: undefined;
+  ChatConversa: { chatId: string };
   EmpreitaHome: undefined;
   EmpreitaServico: { linkId: string };
 };
@@ -150,6 +154,8 @@ const OpaqueGestaoOsDetailScreen = withOpaqueBackground(GestaoOsDetailScreen);
 const OpaqueGestaoOsQrScreen = withOpaqueBackground(GestaoOsQrScreen, { navPad: false });
 const OpaqueGestaoOsUnplannedScreen = withOpaqueBackground(GestaoOsUnplannedScreen);
 const OpaqueFieldAssistantScreen = withOpaqueBackground(FieldAssistantScreen);
+const OpaqueConversasScreen = withOpaqueBackground(ConversasScreen);
+const OpaqueConversaScreen = withOpaqueBackground(ConversaScreen);
 
 function AppNavigator() {
   const { isAuthenticated, loading, user } = useAuth();
@@ -288,6 +294,8 @@ function AppNavigator() {
               <Stack.Screen name="GestaoOsQr" component={OpaqueGestaoOsQrScreen} />
               <Stack.Screen name="GestaoOsUnplanned" component={OpaqueGestaoOsUnplannedScreen} />
               <Stack.Screen name="FieldAssistant" component={OpaqueFieldAssistantScreen} />
+              <Stack.Screen name="Chat" component={OpaqueConversasScreen} />
+              <Stack.Screen name="ChatConversa" component={OpaqueConversaScreen} />
             </Stack.Navigator>
             <NotificationsSheet />
           </>
