@@ -367,6 +367,7 @@ export type MediaInfo = { mediaId: string; mimeType?: string; filename?: string 
 const SHOW_GENNECY_ATESTADO_BUTTON = false;
 
 const GENNECY_MAIN_MENU_ROWS: Array<{ id: string; title: string }> = [
+  { id: 'ATENDENTE', title: 'Central de Atendimentos' },
   { id: 'ATESTADO', title: 'Enviar atestado' },
   { id: 'COMBUSTIVEL', title: 'Solicitar combustível' },
   { id: 'INFORMAR_ABASTECIMENTO', title: 'Informar abastecimento' },
@@ -374,7 +375,6 @@ const GENNECY_MAIN_MENU_ROWS: Array<{ id: string; title: string }> = [
   { id: 'DAR_BAIXA_VEICULO', title: 'Dar baixa do veículo' },
   { id: 'DIARIO_OBRA', title: 'Diário de obra' },
   { id: 'SUPORTE_SISTEMA', title: 'Suporte do sistema' },
-  { id: 'ATENDENTE', title: 'Falar com atendente' },
   { id: 'DUVIDAS', title: 'Dúvidas' },
   { id: 'END', title: 'Encerrar' },
 ];
@@ -991,7 +991,7 @@ export class WhatsAppBotService {
       body: 'Não encontrei esse tópico. Quer tentar novamente?',
       buttons: [
         { id: 'DUVIDAS', title: 'Ver tópicos' },
-        { id: 'ATENDENTE', title: 'Falar com atendente' },
+        { id: 'ATENDENTE', title: 'Central Atendimento' },
         { id: 'MENU', title: 'Menu principal' },
         { id: 'END', title: 'Encerrar' }
       ]
@@ -1003,7 +1003,7 @@ export class WhatsAppBotService {
       buttons: [
         { id: 'FAQ_PERGUNTAS', title: 'Ver perguntas' },
         { id: 'DUVIDAS', title: 'Trocar tópico' },
-        { id: 'ATENDENTE', title: 'Falar com atendente' },
+        { id: 'ATENDENTE', title: 'Central Atendimento' },
         { id: 'MENU', title: 'Menu' }
       ]
     });
@@ -1601,7 +1601,7 @@ export class WhatsAppBotService {
           buttons: [
             { id: 'FAQ_PERGUNTAS', title: 'Mais perguntas' },
             { id: 'DUVIDAS', title: 'Trocar tópico' },
-            { id: 'ATENDENTE', title: 'Falar com atendente' },
+            { id: 'ATENDENTE', title: 'Central Atendimento' },
             { id: 'END', title: 'Encerrar' },
             { id: 'MENU', title: 'Menu principal' }
           ]
@@ -1658,7 +1658,7 @@ export class WhatsAppBotService {
             type: 'buttons',
             body: 'Não encontrei colaborador ativo para esse CPF. Verifique o CPF ou fale com atendente.',
             buttons: [
-              { id: 'ATENDENTE', title: 'Falar atendente' },
+              { id: 'ATENDENTE', title: 'Central Atendimento' },
               { id: 'MENU', title: 'Menu' },
               { id: 'END', title: 'Encerrar' }
             ]
