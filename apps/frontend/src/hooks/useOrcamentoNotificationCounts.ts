@@ -47,6 +47,12 @@ function gravarVistos(userId: string, vistos: Record<string, string>): void {
   }
 }
 
+/**
+ * O navegador só faz 6 pedidos por vez ao servidor: esta contagem usa no máximo 2, senão as telas
+ * (como o Chat) ficam esperando na fila.
+ */
+const PEDIDOS_SIMULTANEOS = 2;
+
 export function useOrcamentoNotificationCounts() {
   const { isLoading, isAdministrator, canAccessContractOrcamentoTab, user } = usePermissions();
   const userId = String(user?.id || '');
@@ -70,37 +76,41 @@ export function useOrcamentoNotificationCounts() {
     });
   })();
 
-  const costCenterIds = contracts
-    .map((c) => String(c.costCenterId))
-    .filter(Boolean)
-    .sort()
-    .join(',');
+  // Vários contratos usam o mesmo centro de custo: cada um é consultado uma vez só.
+  const centros = [...new Set(contracts.map((c) => String(c.costCenterId)))].sort();
+  const costCenterIds = centros.join(',');
 
   const { data } = useQuery({
     queryKey: ['orcamento-notification-counts', costCenterIds],
     queryFn: async () => {
       const avisos: OrcamentoAviso[] = [];
-      await Promise.allSettled(
-        contracts.map(async (c) => {
-          const res = await api.get(`/orcamento/${c.costCenterId}`, { timeout: 30000 });
-          const orcs: OrcIndexEntry[] = Array.isArray(res.data?.orcamentos)
-            ? res.data.orcamentos
-            : [];
-          for (const o of orcs) {
-            if (!o.id) continue;
-            // "aprovado" agora é o orçamento trancado ao lançar a FD (ação do próprio usuário): sem aviso.
-            if (o.statusAprovacao === 'em_correcao') {
-              avisos.push({ key: `${c.costCenterId}|${o.id}`, status: o.statusAprovacao });
+      const fila = [...centros];
+      const consultar = async () => {
+        for (let centro = fila.shift(); centro; centro = fila.shift()) {
+          try {
+            const res = await api.get(`/orcamento/${centro}`, { timeout: 30000 });
+            const orcs: OrcIndexEntry[] = Array.isArray(res.data?.orcamentos)
+              ? res.data.orcamentos
+              : [];
+            for (const o of orcs) {
+              if (!o.id) continue;
+              // "aprovado" agora é o orçamento trancado ao lançar a FD (ação do próprio usuário): sem aviso.
+              if (o.statusAprovacao === 'em_correcao') {
+                avisos.push({ key: `${centro}|${o.id}`, status: o.statusAprovacao });
+              }
             }
+          } catch {
+            /* um centro de custo com erro não derruba a contagem dos outros */
           }
-        })
-      );
+        }
+      };
+      await Promise.all(Array.from({ length: PEDIDOS_SIMULTANEOS }, consultar));
       return avisos;
     },
-    enabled: contracts.length > 0,
-    refetchInterval: () => visibleTabRefetchInterval(60_000),
+    enabled: centros.length > 0,
+    refetchInterval: () => visibleTabRefetchInterval(5 * 60_000),
     refetchOnWindowFocus: true,
-    staleTime: 30_000,
+    staleTime: 2 * 60_000,
   });
 
   const [vistos, setVistos] = useState<Record<string, string>>({});
