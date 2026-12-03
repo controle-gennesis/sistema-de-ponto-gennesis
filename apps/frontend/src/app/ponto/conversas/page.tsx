@@ -912,6 +912,7 @@ function ConversasContent() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const painelConversaRef = useRef<HTMLDivElement>(null);
   const emojiContainerRef = useRef<HTMLDivElement>(null);
   const newGroupPhotoInputRef = useRef<HTMLInputElement>(null);
   const groupAvatarInputRef = useRef<HTMLInputElement>(null);
@@ -2214,6 +2215,47 @@ function ConversasContent() {
     [appendFilesToComposer],
   );
 
+  // Ctrl+V com a conversa aberta vale mesmo sem o cursor no campo de mensagem.
+  useEffect(() => {
+    if (!selectedChatId) return;
+    const colar = (e: ClipboardEvent) => {
+      if (e.defaultPrevented || !e.clipboardData) return;
+      // Em outro campo (busca, edição, o próprio composer) o colar segue o normal.
+      const alvo = e.target as HTMLElement | null;
+      if (alvo?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      // Com uma janela por cima da conversa, o que foi colado não é para ela.
+      const painel = painelConversaRef.current;
+      if (!painel) return;
+      const area = painel.getBoundingClientRect();
+      const noMeio = document.elementFromPoint(area.left + area.width / 2, area.top + area.height / 2);
+      if (!painel.contains(noMeio)) return;
+
+      const files = getFilesFromClipboard(e.clipboardData);
+      if (files.length) {
+        e.preventDefault();
+        appendFilesToComposer(files);
+        return;
+      }
+      const texto = e.clipboardData.getData('text/plain');
+      if (!texto) return;
+      e.preventDefault();
+      const campo = textareaRef.current;
+      const inicio = campo?.selectionStart ?? campo?.value.length ?? 0;
+      const fim = campo?.selectionEnd ?? inicio;
+      setMessageInput((v) => (v.slice(0, inicio) + texto + v.slice(fim)).slice(0, 5000));
+      requestAnimationFrame(() => {
+        const ta = textareaRef.current;
+        if (!ta) return;
+        ta.focus();
+        ta.setSelectionRange(inicio + texto.length, inicio + texto.length);
+        ta.style.height = 'auto';
+        ta.style.height = `${Math.round(Math.min(Math.max(ta.scrollHeight, 44), 120))}px`;
+      });
+    };
+    document.addEventListener('paste', colar);
+    return () => document.removeEventListener('paste', colar);
+  }, [selectedChatId, appendFilesToComposer]);
+
   // Helpers
   const getOtherUser = (chat: DirectChat): UserBasic | null => {
     if (chat.chatType === 'GROUP' || chat.chatType === 'GROUP_CALL') return null;
@@ -2873,6 +2915,7 @@ function ConversasContent() {
       {/* ── Right Panel ────────────────────────────────────────── */}
       {showRightPanel && (
         <div
+          ref={painelConversaRef}
           className={clsx(
             'relative flex min-w-0 flex-1 flex-col overflow-hidden',
             // Sem conversa aberta o fundo é liso; o papel de parede é só da conversa.
@@ -3571,7 +3614,7 @@ function ConversasContent() {
                         {/* A data fica presa no topo até a do dia seguinte empurrar. */}
                         {showDate && (
                           <div className="pointer-events-none sticky top-0 z-20 my-3 flex justify-center">
-                            <span className="rounded-lg bg-white px-4 py-1 text-sm text-gray-700 shadow-sm dark:bg-gray-800 dark:text-gray-200">
+                            <span className="rounded-md bg-white px-2.5 py-1 text-xs text-gray-600 shadow-sm dark:bg-gray-800 dark:text-gray-300">
                               {new Date(msg.createdAt).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' })}
                             </span>
                           </div>
@@ -3666,7 +3709,7 @@ function ConversasContent() {
                               <div
                                 className={clsx(
                                   'relative inline-flex w-max min-w-0 max-w-full flex-col items-start overflow-hidden rounded-xl shadow-sm sm:max-w-[min(100%,28rem)]',
-                                  isImageBubble ? 'w-80 p-1' : isFileOnly ? '!max-w-[min(100%,34rem)] min-w-[16rem] p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-2.5 py-1.5',
+                                  isImageBubble ? 'w-80 p-1' : isFileOnly ? 'w-[18rem] !max-w-full p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-2.5 py-1.5',
                                   msg.deletedAt
                                     ? isOwn
                                       ? ownChatBubbleDeletedClass
@@ -3827,6 +3870,7 @@ function ConversasContent() {
                                           typeLabel={typeLabel}
                                           isOwn={isOwn}
                                           preencher={isFileOnly}
+                                          previaUrl={resolvedFileUrl!}
                                           meta={isFileOnly ? metaItems : undefined}
                                           onOpen={
                                             isPdfAttachment
@@ -3983,11 +4027,11 @@ function ConversasContent() {
                                   <button
                                     type="button"
                                     className={clsx(
-                                      'flex h-7 w-7 shrink-0 items-center justify-center rounded-full transition-opacity',
-                                      'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200',
-                                      'max-md:opacity-100 md:opacity-0 md:group-hover:opacity-100',
-                                      reactionPickerForMessageId === msg.id &&
-                                        'opacity-100 ring-2 ring-red-400/40 dark:ring-red-500/35'
+                                      'flex h-7 w-7 shrink-0 items-center justify-center outline-none transition-[opacity,color]',
+                                      'max-md:opacity-100 md:opacity-0 md:focus-visible:opacity-100 md:group-hover:opacity-100',
+                                      reactionPickerForMessageId === msg.id
+                                        ? 'text-gray-800 md:!opacity-100 dark:text-white'
+                                        : 'text-gray-400 hover:text-gray-800 focus-visible:text-gray-800 dark:text-gray-500 dark:hover:text-white dark:focus-visible:text-white'
                                     )}
                                     title="Reagir"
                                     aria-label="Reagir à mensagem"
@@ -4004,7 +4048,7 @@ function ConversasContent() {
                                     }}
                                     onDoubleClick={(e) => e.stopPropagation()}
                                   >
-                                    <Smile size={17} strokeWidth={2} className="opacity-90" />
+                                    <Smile size={18} strokeWidth={2} />
                                   </button>
                                 </div>
                               )}
@@ -4015,8 +4059,8 @@ function ConversasContent() {
                                 <button
                                   type="button"
                                   className={clsx(
-                                    'mt-0.5 inline-flex min-w-0 max-w-full',
-                                    isOwn ? 'self-end' : 'self-start'
+                                    'group/reacao relative z-10 -mt-1.5 mb-0.5 inline-flex min-w-0 max-w-full rounded-full outline-none',
+                                    isOwn ? 'mr-2 self-end' : 'ml-2 self-start'
                                   )}
                                   title="Toque para remover sua reação"
                                   onClick={(e) => {
@@ -4027,7 +4071,7 @@ function ConversasContent() {
                                     );
                                   }}
                                 >
-                                  <span className="inline-flex cursor-pointer rounded-full border border-gray-200 bg-white px-2 py-0.5 text-sm leading-none shadow-sm dark:border-gray-600 dark:bg-gray-800">
+                                  <span className="inline-flex h-6 min-w-[1.75rem] cursor-pointer items-center justify-center rounded-full bg-white px-1.5 text-sm leading-none shadow-[0_1px_3px_rgba(0,0,0,0.2)] transition-transform group-hover/reacao:scale-110 group-focus-visible/reacao:scale-110 dark:bg-gray-700">
                                     {reactionsByChat[selectedChatId]![msg.id]}
                                   </span>
                                 </button>

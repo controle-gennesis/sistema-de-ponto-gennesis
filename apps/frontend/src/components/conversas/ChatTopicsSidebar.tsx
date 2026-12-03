@@ -306,7 +306,7 @@ export function ChatTopicsSidebar({
             className={clsx(
               'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
               active
-                ? 'bg-red-600 text-white'
+                ? 'bg-red-600 text-white dark:bg-red-900/40 dark:text-red-300'
                 : 'bg-gray-100 text-gray-500 group-hover:bg-white dark:bg-gray-800 dark:text-gray-400 dark:group-hover:bg-gray-700'
             )}
           >
@@ -461,7 +461,7 @@ export function ChatTopicsSidebar({
             <span
               className={clsx(
                 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                selectedTopicId === null ? 'bg-red-600 text-white' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+                selectedTopicId === null ? 'bg-red-600 text-white dark:bg-red-900/40 dark:text-red-300' : 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
               )}
             >
               <MessageSquare size={16} />
@@ -475,7 +475,7 @@ export function ChatTopicsSidebar({
             </div>
           ) : topics.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-gray-500 dark:text-gray-400">
-              Nenhum tópico ainda. Crie um para iniciar uma discussão focada.
+              Nenhum tópico ainda
             </p>
           ) : isSearching && filteredTopics.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-gray-500 dark:text-gray-400">

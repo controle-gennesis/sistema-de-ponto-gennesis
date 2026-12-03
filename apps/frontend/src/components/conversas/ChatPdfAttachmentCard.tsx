@@ -3,6 +3,7 @@
 import clsx from 'clsx';
 import type { ReactNode } from 'react';
 import { FileText } from 'lucide-react';
+import { ArquivoPrevia } from '@/components/conversas/ArquivoPrevia';
 import { ownChatActionClass, ownChatAttachmentIconClass, ownChatMetaTextClass } from '@/components/conversas/chatBubbleTheme';
 
 type ChatPdfAttachmentCardProps = {
@@ -12,6 +13,8 @@ type ChatPdfAttachmentCardProps = {
   isOwn: boolean;
   /** Ocupa o balão inteiro (mensagem só com o PDF). */
   preencher?: boolean;
+  /** Endereço do arquivo, para a miniatura em cima. */
+  previaUrl?: string;
   /** Hora e tiques, quando o balão é só o PDF. */
   meta?: ReactNode;
   /** Só para o que dá para ver na própria página (PDF). */
@@ -25,6 +28,7 @@ export function ChatPdfAttachmentCard({
   typeLabel,
   isOwn,
   preencher,
+  previaUrl,
   meta,
   onOpen,
   onSave,
@@ -39,9 +43,14 @@ export function ChatPdfAttachmentCard({
 
   return (
     <div
-      className={clsx('w-full overflow-hidden', !preencher && ['min-w-[16rem] rounded-lg border', divisoria])}
+      className={clsx('w-full overflow-hidden', !preencher && [previaUrl ? 'max-w-full rounded-lg border sm:w-[17rem]' : 'min-w-[16rem] rounded-lg border', divisoria])}
       onDoubleClick={(e) => e.stopPropagation()}
     >
+      {previaUrl ? (
+        <div className={clsx('empty:hidden', preencher ? 'px-1 pt-1' : 'p-1 pb-0')}>
+          <ArquivoPrevia url={previaUrl} fileName={fileName} fileSize={fileSize} onOpen={onOpen} />
+        </div>
+      ) : null}
       {/* Dados do arquivo dentro de um bloco próprio, com a mesma folga em volta do ícone. */}
       <div
         className={clsx(

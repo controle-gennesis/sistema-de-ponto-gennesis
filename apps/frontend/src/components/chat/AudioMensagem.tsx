@@ -142,7 +142,14 @@ export function AudioMensagem({
       {foto ? (
         <div className="relative shrink-0">
           {foto}
-          <span className="absolute -bottom-0.5 -left-1 flex h-5 w-5 items-center justify-center rounded-full bg-white text-red-600 shadow-sm dark:bg-gray-800 dark:text-red-300">
+          {/* Na própria mensagem o microfone segue a cor escolhida para o balão. */}
+          <span
+            className={`absolute -bottom-0.5 -left-1 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-sm dark:bg-gray-800 ${
+              fundoClaro
+                ? 'text-[color:var(--chat-icone,#dc2626)] dark:text-[color:var(--chat-destaque-escuro,#fca5a5)]'
+                : 'text-red-600 dark:text-red-300'
+            }`}
+          >
             <Mic className="h-3 w-3" strokeWidth={2.5} />
           </span>
         </div>
