@@ -37,6 +37,7 @@ import { useFdNotificationCounts } from '@/hooks/useFdNotificationCounts';
 import { usePermissions } from '@/hooks/usePermissions';
 import { visibleTabRefetchInterval } from '@/hooks/useVisibleTabRefetchInterval';
 import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
+import { useWebPush } from '@/hooks/useWebPush';
 
 type NotificationItem = {
   id: string;
@@ -126,6 +127,7 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
   const { counts, isLoading: approvalsLoading } = useApprovalNotificationCounts();
   const { counts: fdNotificationCounts } = useFdNotificationCounts();
   const queryClient = useQueryClient();
+  const webPush = useWebPush();
 
   // Cards do Kanban atribuídos à pessoa e ainda não abertos.
   const { data: kanbanAssigned } = useQuery({
@@ -916,6 +918,33 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
                     </div>
                   )}
                 </div>
+                {webPush.estado !== 'carregando' && webPush.estado !== 'sem-servidor' ? (
+                  <div className="flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-3 dark:border-gray-800">
+                    <p className="min-w-0 text-xs text-gray-500 dark:text-gray-400">
+                      {webPush.estado === 'ligado'
+                        ? 'Avisos ativados neste computador'
+                        : webPush.estado === 'bloqueado'
+                          ? 'Avisos bloqueados no navegador (libere no cadeado do endereço)'
+                          : webPush.estado === 'sem-suporte'
+                            ? 'Este navegador não aceita avisos'
+                            : 'Receber avisos neste computador'}
+                    </p>
+                    {webPush.estado === 'ligado' || webPush.estado === 'desligado' ? (
+                      <button
+                        type="button"
+                        disabled={webPush.ocupado}
+                        onClick={() => void webPush.alternar()}
+                        className={
+                          webPush.estado === 'ligado'
+                            ? 'shrink-0 text-xs font-medium text-gray-500 hover:text-red-600 disabled:opacity-50 dark:text-gray-400'
+                            : 'shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50'
+                        }
+                      >
+                        {webPush.estado === 'ligado' ? 'Desativar' : 'Ativar'}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             </div>
           </>,

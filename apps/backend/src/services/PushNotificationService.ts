@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../lib/prisma';
+import { sendWebPushToUsers } from './WebPushService';
 
 /**
  * Push (Expo) pra avisar o usuário de mudança de status com o app fechado.
@@ -130,15 +131,17 @@ async function tokensForUsers(userIds: string[]): Promise<string[]> {
 
 type ExpoTicket = { status: 'ok' | 'error'; details?: { error?: string } };
 
-/** Envia pra todos os aparelhos dos usuários. Nunca lança: push não pode derrubar a operação. */
+/** Envia pra todos os aparelhos e navegadores dos usuários. Nunca lança: push não pode derrubar a operação. */
 export async function sendPushToUsers(userIds: Array<string | null | undefined>, payload: PushPayload) {
   try {
-    // Atendimento da Contabilidade não vai para o celular (a tela nem existe no app).
-    if (payload.data?.type === 'dp-contabilidade') return;
     const ids = await withoutMuted(
       [...new Set(userIds.filter((id): id is string => !!id))],
       categoryOfPayload(payload.data),
     );
+    // Navegador: em paralelo, sem segurar o envio para o celular.
+    void sendWebPushToUsers(ids, payload);
+    // Atendimento da Contabilidade não vai para o celular (a tela nem existe no app).
+    if (payload.data?.type === 'dp-contabilidade') return;
     const tokens = (await tokensForUsers(ids)).filter(isValidExpoPushToken);
     if (!tokens.length) return;
 
