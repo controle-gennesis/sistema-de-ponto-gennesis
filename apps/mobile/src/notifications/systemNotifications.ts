@@ -4,6 +4,32 @@ import { Platform } from 'react-native';
 import type { ActivityNotification } from './activityStorage';
 
 const ANDROID_CHANNEL_ID = 'gennesis-activity';
+/** Os ids precisam bater com os que o servidor manda no push. */
+const ANDROID_CHAT_CHANNEL_ID = 'chat';
+const ANDROID_CALL_CHANNEL_ID = 'calls';
+
+/** Botão "Responder" do aviso de mensagem. */
+export const REPLY_ACTION = 'reply';
+
+type NotificationResponseLike = {
+  actionIdentifier?: string;
+  userText?: string;
+  notification: { request: { identifier?: string; content: { data?: Record<string, unknown> } } };
+};
+
+export type NotificationOpen = {
+  data?: Record<string, unknown>;
+  action?: string;
+  /** Texto digitado no botão "Responder". */
+  text?: string;
+};
+
+/** Conversa que está na tela agora: mensagem dela não precisa de aviso. */
+let openChatId: string | null = null;
+
+export function setOpenChat(chatId: string | null) {
+  openChatId = chatId;
+}
 
 /** Expo Go: appOwnership === 'expo' (evita named export quebrado no Hermes). */
 function isExpoGo() {
@@ -29,9 +55,15 @@ const notificationsUnsupported =
   Platform.OS === 'android' && (isExpoGo() || androidNotificationsNativeMissing());
 
 type NotificationsModule = {
-  AndroidImportance: { HIGH: number };
+  AndroidImportance: { HIGH: number; MAX: number };
+  getPresentedNotificationsAsync: () => Promise<
+    Array<{ request: { identifier: string; content: { data?: Record<string, unknown> } } }>
+  >;
+  dismissNotificationAsync: (identifier: string) => Promise<unknown>;
+  getLastNotificationResponse?: () => NotificationResponseLike | null;
+  clearLastNotificationResponse?: () => void;
   setNotificationHandler: (handler: {
-    handleNotification: () => Promise<{
+    handleNotification: (notification: NotificationResponseLike['notification']) => Promise<{
       shouldShowBanner: boolean;
       shouldShowList: boolean;
       shouldPlaySound: boolean;
@@ -52,12 +84,9 @@ type NotificationsModule = {
   >;
   cancelScheduledNotificationAsync: (identifier: string) => Promise<unknown>;
   addNotificationResponseReceivedListener: (
-    listener: (response: { notification: { request: { content: { data?: Record<string, unknown> } } } }) => void,
+    listener: (response: NotificationResponseLike) => void,
   ) => { remove: () => void };
   getExpoPushTokenAsync: (opts: { projectId: string }) => Promise<{ data: string }>;
-  getLastNotificationResponseAsync?: () => Promise<{
-    notification: { request: { content: { data?: Record<string, unknown> } } };
-  } | null>;
 };
 
 let Notifications: NotificationsModule | null = null;
@@ -82,12 +111,16 @@ function ensureHandler(mod: NotificationsModule) {
   if (handlerConfigured) return;
   handlerConfigured = true;
   mod.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-    }),
+    handleNotification: async (notification) => {
+      const data = notification?.request?.content?.data;
+      const alreadyOnScreen = data?.type === 'chat' && data.chatId === openChatId;
+      return {
+        shouldShowBanner: !alreadyOnScreen,
+        shouldShowList: !alreadyOnScreen,
+        shouldPlaySound: !alreadyOnScreen,
+        shouldSetBadge: !alreadyOnScreen,
+      };
+    },
   });
 }
 
@@ -100,6 +133,20 @@ async function ensureAndroidChannel(mod: NotificationsModule) {
     lightColor: '#ce3736',
     sound: 'default',
   });
+  await mod.setNotificationChannelAsync(ANDROID_CHAT_CHANNEL_ID, {
+    name: 'Mensagens',
+    importance: mod.AndroidImportance.HIGH,
+    vibrationPattern: [0, 200, 100, 200],
+    lightColor: '#ce3736',
+    sound: 'default',
+  });
+  await mod.setNotificationChannelAsync(ANDROID_CALL_CHANNEL_ID, {
+    name: 'Ligações',
+    importance: mod.AndroidImportance.MAX,
+    vibrationPattern: [0, 800, 400, 800, 400, 800, 400, 800],
+    lightColor: '#ce3736',
+    sound: 'default',
+  });
 }
 
 /**
@@ -108,6 +155,14 @@ async function ensureAndroidChannel(mod: NotificationsModule) {
  */
 async function ensureNotificationCategories(mod: NotificationsModule) {
   try {
+    await mod.setNotificationCategoryAsync('chatReply', [
+      {
+        identifier: REPLY_ACTION,
+        buttonTitle: 'Responder',
+        textInput: { submitButtonTitle: 'Enviar', placeholder: 'Mensagem' },
+        options: { opensAppToForeground: true },
+      } as { identifier: string; buttonTitle: string; options?: Record<string, unknown> },
+    ]);
     await mod.setNotificationCategoryAsync('fuel-refuel', [
       { identifier: 'inform-refuel', buttonTitle: 'Informar abastecido', options: { opensAppToForeground: true } },
     ]);
@@ -221,21 +276,59 @@ export async function getPushToken(): Promise<string | null> {
   }
 }
 
-/** Abre o sheet ao tocar numa notificação do sistema. No-op no Expo Go Android. */
-export function addNotificationOpenListener(
-  onOpen: (data?: Record<string, unknown>) => void,
-): () => void {
+/** Toques já tratados: o mesmo toque pode chegar pelo ouvinte e pela abertura do app. */
+const handledResponses = new Set<string>();
+
+function toOpen(response: NotificationResponseLike | null | undefined): NotificationOpen | null {
+  if (!response) return null;
+  const key = `${response.notification?.request?.identifier ?? ''}:${response.actionIdentifier ?? ''}`;
+  if (handledResponses.has(key)) return null;
+  handledResponses.add(key);
+  return {
+    data: response.notification?.request?.content?.data,
+    action: response.actionIdentifier,
+    text: response.userText,
+  };
+}
+
+/**
+ * Chama `onOpen` quando a pessoa toca numa notificação (ou num botão dela), inclusive o toque que
+ * abriu o app fechado. No-op no Expo Go Android.
+ */
+export function addNotificationOpenListener(onOpen: (open: NotificationOpen) => void): () => void {
   if (Platform.OS === 'web' || notificationsUnsupported) return () => undefined;
   const mod = getNotifications();
   if (!mod) return () => undefined;
   try {
     ensureHandler(mod);
-    const sub = mod.addNotificationResponseReceivedListener((response) => {
-      onOpen(response?.notification?.request?.content?.data);
-    });
+    const deliver = (response: NotificationResponseLike | null | undefined) => {
+      const open = toOpen(response);
+      if (!open) return;
+      mod.clearLastNotificationResponse?.();
+      onOpen(open);
+    };
+    const sub = mod.addNotificationResponseReceivedListener(deliver);
+    deliver(mod.getLastNotificationResponse?.());
     return () => sub.remove();
   } catch {
     return () => undefined;
+  }
+}
+
+/** Tira da barra do celular os avisos de uma conversa que a pessoa acabou de abrir. */
+export async function dismissChatNotifications(chatId: string): Promise<void> {
+  if (Platform.OS === 'web' || notificationsUnsupported) return;
+  const mod = getNotifications();
+  if (!mod) return;
+  try {
+    const presented = await mod.getPresentedNotificationsAsync();
+    await Promise.all(
+      presented
+        .filter((n) => n.request?.content?.data?.chatId === chatId)
+        .map((n) => mod.dismissNotificationAsync(n.request.identifier)),
+    );
+  } catch {
+    // ignore
   }
 }
 

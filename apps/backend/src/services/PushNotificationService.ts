@@ -17,17 +17,23 @@ export type PushPayload = {
   data?: Record<string, unknown>;
   /** Conjunto de botões de ação (registrado no app): ex. 'fuel-refuel', 'reservation-action'. */
   categoryId?: string;
+  /** Foto mostrada no aviso (endereço público). O Android exibe; o iPhone ignora. */
+  image?: string;
+  /** Segundos que o aviso espera um aparelho desligado (ligação não faz sentido atrasada). */
+  ttl?: number;
 };
 
 /** Categorias de aviso que a pessoa pode ligar/desligar no Perfil do app. */
 export const PUSH_CATEGORIES = [
+  { key: 'chat', label: 'Mensagens do chat', description: 'Mensagens novas em conversas e grupos' },
+  { key: 'calls', label: 'Ligações', description: 'Quando alguém liga para você ou você perde uma ligação' },
   { key: 'approvals', label: 'Aprovações pendentes', description: 'Quando chega algo para você aprovar' },
   { key: 'fuel', label: 'Abastecimento', description: 'Andamento das suas solicitações de combustível' },
   { key: 'reservation', label: 'Frota', description: 'Andamento das suas reservas de veículo' },
   { key: 'dp', label: 'Solicitações internas', description: 'Mudanças de status das suas solicitações' },
   { key: 'dp-messages', label: 'Mensagens das solicitações', description: 'Novas mensagens nas solicitações' },
   { key: 'workorder', label: 'Chamados', description: 'Mudanças de status dos chamados' },
-  { key: 'kanban', label: 'Tasks', description: 'Quando você é atribuído a um card ou marcado num comentário' },
+  { key: 'kanban', label: 'Tasks', description: 'Quando você é atribuído a um card ou subtarefa, marcado ou recebe comentário' },
 ] as const;
 
 const CATEGORY_KEYS: ReadonlySet<string> = new Set(PUSH_CATEGORIES.map((c) => c.key));
@@ -36,6 +42,11 @@ const CATEGORY_KEYS: ReadonlySet<string> = new Set(PUSH_CATEGORIES.map((c) => c.
 function categoryOfPayload(data?: Record<string, unknown>): string | null {
   const id = String(data?.kind ?? data?.type ?? '');
   switch (id) {
+    case 'chat':
+      return 'chat';
+    case 'call':
+    case 'call-missed':
+      return 'calls';
     case 'approval-pending':
       return 'approvals';
     case 'fuel':
@@ -52,6 +63,8 @@ function categoryOfPayload(data?: Record<string, unknown>): string | null {
       return 'workorder';
     case 'kanban-assigned':
     case 'kanban-mention':
+    case 'kanban-checklist':
+    case 'kanban-comment':
       return 'kanban';
     default:
       return null;
@@ -129,6 +142,16 @@ async function tokensForUsers(userIds: string[]): Promise<string[]> {
   return rows.map((r) => r.token);
 }
 
+/**
+ * Canal do Android (cada um tem som e vibração próprios, ajustáveis no aparelho). Os ids são os
+ * que o app cria; num app antigo, sem o canal, o aviso cai no canal padrão e aparece igual.
+ */
+function androidChannel(data?: Record<string, unknown>): string {
+  if (data?.type === 'chat') return 'chat';
+  if (data?.type === 'call') return 'calls';
+  return 'gennesis-activity';
+}
+
 type ExpoTicket = { status: 'ok' | 'error'; details?: { error?: string } };
 
 /** Envia pra todos os aparelhos e navegadores dos usuários. Nunca lança: push não pode derrubar a operação. */
@@ -158,7 +181,10 @@ export async function sendPushToUsers(userIds: Array<string | null | undefined>,
             body: payload.body,
             data: payload.data ?? {},
             sound: 'default',
-            channelId: 'default',
+            channelId: androidChannel(payload.data),
+            priority: 'high',
+            ...(payload.ttl ? { ttl: payload.ttl } : {}),
+            ...(payload.image ? { richContent: { image: payload.image } } : {}),
             ...(payload.categoryId ? { categoryId: payload.categoryId } : {}),
           })),
         ),

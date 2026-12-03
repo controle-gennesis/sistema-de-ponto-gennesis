@@ -84,6 +84,7 @@ function telaDoAviso(title: string, data?: Record<string, unknown>): string {
   const tipo = String(data?.type ?? data?.kind ?? '');
   switch (tipo) {
     case 'call':
+    case 'call-missed':
     case 'chat':
       return `/ponto/conversas?conversa=${encodeURIComponent(String(data?.chatId ?? ''))}`;
     case 'approval-pending':
@@ -103,6 +104,8 @@ function telaDoAviso(title: string, data?: Record<string, unknown>): string {
       return '/ponto/meus-chamados';
     case 'kanban-assigned':
     case 'kanban-mention':
+    case 'kanban-checklist':
+    case 'kanban-comment':
       return '/ponto/kanban';
     default:
       return '/ponto';

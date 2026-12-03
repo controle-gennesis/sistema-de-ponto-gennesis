@@ -51,6 +51,7 @@ import {
 } from 'lucide-react-native';
 import SheetModal from '../../components/SheetModal';
 import { showAppToast } from '../../components/AppToast';
+import { dismissChatNotifications, setOpenChat } from '../../notifications/systemNotifications';
 import { useAuth } from '../../context/AuthContext';
 import { resolveMediaUrl } from '../../utils/resolveMediaUrl';
 import { chatApi, chaves } from '../../chat/api';
@@ -178,6 +179,20 @@ export default function ConversaScreen() {
       ]),
     [queryClient, chatId],
   );
+
+  // Com a conversa na tela não aparece aviso dela, e os que estavam na barra somem.
+  useEffect(() => {
+    if (!focada) return;
+    setOpenChat(chatId);
+    void dismissChatNotifications(chatId);
+    const voltou = AppState.addEventListener('change', (estado) => {
+      if (estado === 'active') void dismissChatNotifications(chatId);
+    });
+    return () => {
+      voltou.remove();
+      setOpenChat(null);
+    };
+  }, [focada, chatId]);
 
   // Marca como lida ao abrir e a cada mensagem nova dos outros, só com a conversa na tela.
   const ultimaLida = useRef('');

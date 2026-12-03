@@ -780,6 +780,65 @@ ${content.trim().slice(0, 120)}`,
   })();
 }
 
+/** Avisa quem recebeu uma subtarefa do checklist. Best-effort; quem atribui a si mesmo não recebe. */
+function notifyChecklistAssigned(actorId: string, cardId: string, userId: string, item: string) {
+  if (userId === actorId) return;
+  void (async () => {
+    try {
+      const [card, actor] = await Promise.all([
+        prisma.kanbanCard.findUnique({ where: { id: cardId }, select: { title: true } }),
+        prisma.user.findUnique({ where: { id: actorId }, select: { name: true } }),
+      ]);
+      if (!card) return;
+      await sendPushToUsers([userId], {
+        title: `${actor?.name?.trim() || 'Alguém'} atribuiu uma subtarefa a você`,
+        body: `${item}\n${card.title}`,
+        data: { kind: 'kanban-checklist', cardId },
+      });
+    } catch {
+      /* push é best-effort */
+    }
+  })();
+}
+
+/** Avisa os membros do card sobre um comentário novo (quem foi marcado já recebe o aviso de menção). */
+function notifyCardComment(
+  actorId: string,
+  cardId: string,
+  content: string,
+  mentionedUserIds: string[],
+  assertAccess: (userId: string, cardId: string) => Promise<unknown>,
+) {
+  void (async () => {
+    try {
+      const members = await prisma.kanbanCardMember.findMany({ where: { cardId }, select: { userId: true } });
+      const allowed: string[] = [];
+      for (const { userId } of members) {
+        if (userId === actorId || mentionedUserIds.includes(userId)) continue;
+        try {
+          await assertAccess(userId, cardId);
+          allowed.push(userId);
+        } catch {
+          /* sem acesso ao card: não avisa */
+        }
+      }
+      if (allowed.length === 0) return;
+      const [card, actor] = await Promise.all([
+        prisma.kanbanCard.findUnique({ where: { id: cardId }, select: { title: true } }),
+        prisma.user.findUnique({ where: { id: actorId }, select: { name: true } }),
+      ]);
+      if (!card) return;
+      await sendPushToUsers(allowed, {
+        title: `${actor?.name?.trim() || 'Alguém'} comentou em um card`,
+        body: `${card.title}\n${content.trim().slice(0, 120)}`,
+        data: { kind: 'kanban-comment', cardId },
+      });
+    } catch {
+      /* push é best-effort */
+    }
+  })();
+}
+
 /** Cores de capa aceitas (as mesmas do Trello). */
 export const KANBAN_COVER_COLORS = ['green', 'yellow', 'orange', 'red', 'purple', 'blue', 'sky', 'lime', 'pink', 'black'] as const;
 
@@ -3262,7 +3321,7 @@ export class KanbanService {
   ) {
     const existing = await prisma.kanbanChecklistItem.findUnique({
       where: { id },
-      select: { cardId: true, isDone: true },
+      select: { cardId: true, isDone: true, assigneeUserId: true },
     });
     if (!existing) throw new Error('Tarefa não encontrada');
     await this.assertCardAccess(userId, existing.cardId);
@@ -3278,6 +3337,9 @@ export class KanbanService {
       include: { assignee: { select: memberUserSelect } },
     });
     await syncCardTaskCounts(item.cardId);
+    if (data.assigneeUserId && data.assigneeUserId !== existing.assigneeUserId) {
+      notifyChecklistAssigned(userId, item.cardId, data.assigneeUserId, item.title);
+    }
     if (data.isDone !== undefined && data.isDone !== existing.isDone) {
       await this.logActivity(item.cardId, userId, 'CHECKLIST_DONE', {
         title: item.title,
@@ -3320,6 +3382,8 @@ export class KanbanService {
     notifyCommentMentions(requesterId, cardId, comment.id, mentionedUserIds, comment.content, (u, c) =>
       this.assertCardAccess(u, c),
     );
+    // Os marcados já recebem o aviso de menção; os demais membros do card, o de comentário.
+    notifyCardComment(requesterId, cardId, comment.content, mentionedUserIds, (u, c) => this.assertCardAccess(u, c));
     return {
       id: comment.id,
       content: comment.content,

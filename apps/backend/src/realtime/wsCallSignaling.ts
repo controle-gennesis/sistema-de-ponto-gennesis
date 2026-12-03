@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { WebSocketServer, WebSocket } from 'ws';
 import { ChatType } from '@prisma/client';
 import { prisma } from '../lib/prisma';
-import { avisarLigacaoNoNavegador } from '../lib/chatPush';
+import { avisarLigacao, avisarLigacaoPerdida } from '../lib/chatPush';
 import { ChatService } from '../services/ChatService';
 import { registerOrcamentoSocket } from './orcamentoPresence';
 import { registerKanbanSocket } from './kanbanPresence';
@@ -89,7 +89,7 @@ function removeSocket(userId: string, ws: ExtWebSocket) {
 
 function sendToUser(userId: string, payload: Record<string, unknown>) {
   // Ligação chegando: avisa também no navegador (mesmo sem aba conectada).
-  if (payload.type === 'call:incoming') void avisarLigacaoNoNavegador(userId, payload);
+  if (payload.type === 'call:incoming') void avisarLigacao(userId, payload);
   const set = userSockets.get(userId);
   if (!set) return;
   const raw = JSON.stringify(payload);
@@ -299,6 +299,9 @@ async function teardownGroupCall(callId: string, grp: GroupSession, toastMsg?: s
     sendToUser(p, payload);
   }
   groupSessions.delete(callId);
+  if (grp.joined.size <= 1) {
+    void avisarLigacaoPerdida([...grp.ringing], grp.initiatorId, grp.chatId, grp.video);
+  }
   await persistCallHistory({
     chatId: grp.sideChatId,
     callId,
@@ -602,6 +605,7 @@ export function attachCallSignaling(server: Server): void {
                   sendToUser(t, { type: 'call:ended', callId });
                 }
                 groupSessions.delete(callId);
+                void avisarLigacaoPerdida([...grpE.ringing], grpE.initiatorId, grpE.chatId, grpE.video);
                 await persistCallHistory({
                   chatId: grpE.sideChatId,
                   callId,
@@ -627,6 +631,10 @@ export function attachCallSignaling(server: Server): void {
             activeCalls.delete(callId);
             const other = otherInCall(recE, uid);
             if (other) sendToUser(other, { type: 'call:ended', callId });
+            // Desligou antes de atenderem: quem recebia a ligação fica com o aviso de perdida.
+            if (!recE.answeredAt && uid === recE.callerId) {
+              void avisarLigacaoPerdida([recE.calleeId], recE.callerId, recE.chatId, recE.video);
+            }
             await persistCallHistory({
               chatId: recE.chatId,
               callId,

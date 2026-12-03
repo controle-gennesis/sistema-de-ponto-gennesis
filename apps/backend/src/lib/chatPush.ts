@@ -1,6 +1,11 @@
 import { ChatType } from '@prisma/client';
 import { prisma } from './prisma';
-import { sendWebPushToUsers } from '../services/WebPushService';
+import { sendPushToUsers } from '../services/PushNotificationService';
+
+/**
+ * Avisos do Chat no celular e no navegador. Nenhuma função daqui lança: o aviso não pode derrubar
+ * o envio da mensagem nem a ligação.
+ */
 
 type MensagemNova = {
   chatId: string;
@@ -12,35 +17,74 @@ type MensagemNova = {
 
 function resumo(mensagem: MensagemNova): string {
   const texto = mensagem.content?.trim();
-  if (texto && texto !== '📎') return texto.length > 140 ? `${texto.slice(0, 137)}…` : texto;
+  if (texto && texto !== '📎' && texto !== '(anexo)') {
+    return texto.length > 180 ? `${texto.slice(0, 177)}…` : texto;
+  }
   const anexo = mensagem.attachments?.[0];
   if (!anexo) return 'Nova mensagem';
   if (anexo.mimeType?.startsWith('image/')) return '📷 Foto';
   if (anexo.mimeType?.startsWith('audio/')) return '🎤 Mensagem de voz';
+  if (anexo.mimeType?.startsWith('video/')) return '🎥 Vídeo';
   return `📎 ${anexo.fileName}`;
 }
 
-/**
- * Aviso no navegador de ligação chegando. Atender só pela tela do Conecta que já estiver aberta.
- * Nunca lança.
- */
-export async function avisarLigacaoNoNavegador(userId: string, chamada: Record<string, unknown>) {
-  const nome = (chamada.from as { name?: string } | undefined)?.name?.trim() || 'Alguém';
-  const video = Boolean(chamada.video);
-  const grupo = Boolean(chamada.isGroupCall);
-  const tipo = video ? 'chamada de vídeo' : 'ligação de voz';
-  await sendWebPushToUsers([userId], {
-    title: video ? `📹 ${nome} está chamando por vídeo` : `📞 ${nome} está ligando`,
-    body: grupo ? `Chamada em grupo (${tipo})` : video ? 'Chamada de vídeo' : 'Ligação de voz',
-    data: { type: 'call', chatId: chamada.chatId, callId: chamada.callId },
-  });
+/** O celular baixa a foto sozinho, então o endereço precisa ser completo. */
+function enderecoPublico(url?: string | null): string | undefined {
+  const u = url?.trim();
+  if (!u) return undefined;
+  if (u.startsWith('https://')) return u;
+  if (!u.startsWith('/')) return undefined;
+  const base =
+    process.env.API_PUBLIC_URL?.trim() ||
+    process.env.BACKEND_PUBLIC_URL?.trim() ||
+    (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
+  if (!base) return undefined;
+  return encodeURI(`${base.endsWith('/') ? base.slice(0, -1) : base}${u}`);
 }
 
-/**
- * Aviso no navegador de mensagem nova no Chat (conversa direta ou grupo).
- * Só navegador: o celular não recebe. Nunca lança — o aviso não pode derrubar o envio.
- */
-export async function avisarMensagemNoNavegador(
+async function pessoa(userId: string) {
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, profilePhotoUrl: true } });
+  return { nome: u?.name?.trim() || 'Alguém', foto: enderecoPublico(u?.profilePhotoUrl) };
+}
+
+/** Ligação chegando. O aviso abre a conversa; atender é pela tela do Conecta no computador. */
+export async function avisarLigacao(userId: string, chamada: Record<string, unknown>) {
+  try {
+    const de = chamada.from as { id?: string; name?: string } | undefined;
+    const quemLiga = de?.id ? await pessoa(de.id) : null;
+    const video = Boolean(chamada.video);
+    const grupo = Boolean(chamada.isGroupCall);
+    const tipo = video ? 'Chamada de vídeo' : 'Ligação de voz';
+    await sendPushToUsers([userId], {
+      title: de?.name?.trim() || quemLiga?.nome || 'Alguém',
+      body: `${video ? '📹' : '📞'} ${tipo}${grupo ? ' em grupo' : ''} · chamando você`,
+      data: { type: 'call', chatId: chamada.chatId, callId: chamada.callId },
+      image: quemLiga?.foto,
+      ttl: 45,
+    });
+  } catch (err) {
+    console.warn('[push] falha ao avisar ligação:', err instanceof Error ? err.message : err);
+  }
+}
+
+/** Para quem estava sendo chamado quando a ligação acabou sem ser atendida. */
+export async function avisarLigacaoPerdida(userIds: string[], quemLigouId: string, chatId: string, video: boolean) {
+  try {
+    if (!userIds.length) return;
+    const quemLigou = await pessoa(quemLigouId);
+    await sendPushToUsers(userIds, {
+      title: quemLigou.nome,
+      body: video ? '📹 Chamada de vídeo perdida' : '📞 Ligação perdida',
+      data: { type: 'call-missed', chatId },
+      image: quemLigou.foto,
+    });
+  } catch (err) {
+    console.warn('[push] falha ao avisar ligação perdida:', err instanceof Error ? err.message : err);
+  }
+}
+
+/** Mensagem nova em conversa direta ou grupo: um aviso por mensagem, com a foto de quem mandou. */
+export async function avisarMensagem(
   chat: { id: string; chatType: ChatType; initiatorId: string; recipientId: string | null; groupName: string | null },
   mensagem: MensagemNova
 ) {
@@ -57,14 +101,19 @@ export async function avisarMensagemNoNavegador(
         )
       : [chat.initiatorId, chat.recipientId];
     const destinatarios = participantes.filter((id): id is string => !!id && id !== mensagem.senderId);
+    if (!destinatarios.length) return;
 
-    const autor = mensagem.sender?.name?.trim() || 'Nova mensagem';
-    await sendWebPushToUsers(destinatarios, {
+    const remetente = await pessoa(mensagem.senderId);
+    const autor = mensagem.sender?.name?.trim() || remetente.nome;
+    await sendPushToUsers(destinatarios, {
       title: grupo ? `${autor} · ${chat.groupName?.trim() || 'Grupo'}` : autor,
       body: resumo(mensagem),
       data: { type: 'chat', chatId: chat.id },
+      image: remetente.foto,
+      // Botão "Responder" no próprio aviso (registrado no app).
+      categoryId: 'chatReply',
     });
   } catch (err) {
-    console.warn('[web-push] falha ao avisar mensagem:', err instanceof Error ? err.message : err);
+    console.warn('[push] falha ao avisar mensagem:', err instanceof Error ? err.message : err);
   }
 }
