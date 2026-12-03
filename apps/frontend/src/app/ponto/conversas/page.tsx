@@ -3552,6 +3552,19 @@ function ConversasContent() {
                       </>
                     );
 
+                    // Texto e nome ficam à mesma distância do topo e da esquerda (uns 10px aos olhos),
+                    // em qualquer tipo de balão. O topo tem menos padding porque a linha já dá folga.
+                    const mostraNome =
+                      showSenderColumn && isClusterStart && (isGennecyMsg || isGroupChat);
+                    const nomeClass = clsx(
+                      'mb-1 block w-full text-left text-[13px] font-semibold leading-[18px] underline-offset-2 hover:underline',
+                      isImageBubble
+                        ? 'px-1.5 pt-0.5'
+                        : isFileOnly
+                          ? 'px-2.5 pt-1.5'
+                          : useTightMediaPadding && !isAudioOnly && '-mt-0.5 px-0.5'
+                    );
+
                     return (
                       <React.Fragment key={msg.id}>
                         {/* A data fica presa no topo até a do dia seguinte empurrar. */}
@@ -3652,7 +3665,7 @@ function ConversasContent() {
                               <div
                                 className={clsx(
                                   'relative inline-flex w-max min-w-0 max-w-full flex-col items-start overflow-hidden rounded-xl shadow-sm sm:max-w-[min(100%,28rem)]',
-                                  isImageBubble ? 'w-80 p-1' : isFileOnly ? '!max-w-[min(100%,34rem)] min-w-[16rem] p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-3.5 py-2',
+                                  isImageBubble ? 'w-80 p-1' : isFileOnly ? '!max-w-[min(100%,34rem)] min-w-[16rem] p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-2.5 py-1.5',
                                   msg.deletedAt
                                     ? isOwn
                                       ? ownChatBubbleDeletedClass
@@ -3667,7 +3680,7 @@ function ConversasContent() {
                                 <button
                                   type="button"
                                   onClick={() => setContactDetailsUser(msg.sender)}
-                                  className={clsx('mb-1 block w-full text-left text-[13px] font-semibold text-red-600 underline-offset-2 hover:underline dark:text-red-400', (isImageBubble || isFileOnly) && 'px-3.5 pt-2')}
+                                  className={clsx(nomeClass, 'text-red-600 dark:text-red-400')}
                                   title="Ver dados do usuário"
                                 >
                                   Gennecy
@@ -3677,8 +3690,7 @@ function ConversasContent() {
                                   type="button"
                                   onClick={() => setContactDetailsUser(msg.sender)}
                                   className={clsx(
-                                    'mb-1 block w-full text-left text-[13px] font-semibold underline-offset-2 hover:underline',
-                                    (isImageBubble || isFileOnly) && 'px-3.5 pt-2',
+                                    nomeClass,
                                     getNameColorClass(
                                       String(msg.senderId || msg.sender?.id || msg.sender?.name || 'sender'),
                                     ),
@@ -3737,10 +3749,10 @@ function ConversasContent() {
                                           ? 'mx-1 mt-1'
                                           : useTightMediaPadding && !isAudioOnly
                                             ? '-mx-1'
-                                            : '-mx-2.5',
+                                            : '-mx-1.5',
                                       // Sem nome em cima, a citação sobe até a borda; com nome, fica um respiro.
-                                      !isImageBubble && !isFileOnly && !(showSenderColumn && isClusterStart && (isGennecyMsg || isGroupChat))
-                                        ? '-mt-1'
+                                      !isImageBubble && !isFileOnly && !mostraNome
+                                        ? '-mt-0.5'
                                         : 'mt-0.5',
                                       isOwn ? ownChatReplyBoxClass : coresDaCitacao(msg.replyTo.sender, currentUser?.id).fundo
                                     )}
@@ -3862,7 +3874,7 @@ function ConversasContent() {
                                 })}
                                 {/* Conteúdo */}
                                 {hasVisibleText && (
-                                    <p className={clsx('w-full text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]', isImageBubble && 'px-2.5 pb-1 pt-2')}>
+                                    <p className={clsx('w-full text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]', isImageBubble && 'px-1.5 pb-0.5 pt-1.5')}>
                                       <MentionHighlightedText
                                         onMentionClick={(mencao) => {
                                           const pessoa = pessoaDaMencao(mencao);
