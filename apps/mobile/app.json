@@ -134,7 +134,13 @@
       ],
       "expo-asset",
       "expo-sharing",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Este app usa o microfone para gravar mensagens de voz no chat."
+        }
+      ]
     ],
     "extra": {
       "eas": {

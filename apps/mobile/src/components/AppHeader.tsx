@@ -11,7 +11,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { Menu as MenuIcon, ArrowLeft, Bell } from 'lucide-react-native';
+import { useQuery } from '@tanstack/react-query';
+import { Menu as MenuIcon, ArrowLeft, Bell, MessageCircle } from 'lucide-react-native';
+import { chatApi, chaves } from '../chat/api';
+import CreateListButton from './CreateListButton';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../context/ThemeContext';
 import { useNotifications } from '../notifications/NotificationsContext';
@@ -30,6 +33,10 @@ type AppHeaderProps = {
   title?: string;
   /** Substitui o sino de notificações (ex.: trocar quadro) */
   rightAction?: React.ReactNode;
+  /** Largura das laterais quando há mais de um botão à direita (as duas, para o título não sair do meio). */
+  sideWidth?: number;
+  /** Botão do chat à direita do sino (tela inicial). */
+  showChat?: boolean;
 };
 
 export function HeaderIconButton({
@@ -76,11 +83,37 @@ function NotificationBell({ iconColor }: { iconColor: string }) {
   );
 }
 
+/** Atalho do chat, com a quantidade de mensagens não lidas. */
+function ChatButton() {
+  const navigation = useNavigation<any>();
+  const { data } = useQuery({
+    queryKey: chaves.naoLidas,
+    queryFn: chatApi.totalNaoLidas,
+    refetchInterval: 20_000,
+  });
+  const total = data?.count ?? 0;
+
+  return (
+    <View>
+      <CreateListButton onPress={() => navigation.navigate('Chat')} accessibilityLabel="Chat">
+        <MessageCircle size={22} color="#ffffff" strokeWidth={2.3} />
+      </CreateListButton>
+      {total > 0 ? (
+        <View style={styles.chatBadge} pointerEvents="none">
+          <Text style={styles.chatBadgeText}>{total > 9 ? '9+' : total}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export default function AppHeader({
   showBack = false,
   onBack,
   title,
   rightAction,
+  sideWidth,
+  showChat = false,
 }: AppHeaderProps) {
   const navigation = useNavigation();
   const { colors, isDark } = useTheme();
@@ -105,7 +138,7 @@ export default function AppHeader({
     return (
       <View style={[styles.topSafe, { paddingTop: topPad }]}>
         <View style={styles.stackHeader}>
-          <View style={styles.side}>
+          <View style={[styles.side, sideWidth ? { width: sideWidth } : null]}>
             <HeaderIconButton onPress={handleBack} accessibilityLabel="Voltar">
               <ArrowLeft size={22} color={iconColor} strokeWidth={2.2} />
             </HeaderIconButton>
@@ -122,7 +155,7 @@ export default function AppHeader({
             ) : null}
           </View>
 
-          <View style={[styles.side, styles.sideRight]}>
+          <View style={[styles.side, styles.sideRight, sideWidth ? { width: sideWidth } : null]}>
             {rightAction ?? <NotificationBell iconColor={iconColor} />}
           </View>
         </View>
@@ -145,20 +178,22 @@ export default function AppHeader({
           </HeaderIconButton>
         </View>
 
-        <View style={styles.center} pointerEvents="none">
+        {/* Com o chat há dois botões à direita: o logo se prende às bordas para seguir no meio. */}
+        <View style={showChat ? styles.logoCenter : styles.center} pointerEvents="none">
           <Image
             source={
               isDark
                 ? require('../../assets/logobrancavermelha.png')
                 : require('../../assets/logo.png')
             }
-            style={styles.logo}
+            style={[styles.logo, showChat ? styles.logoMenor : null]}
             resizeMode="contain"
           />
         </View>
 
-        <View style={[styles.side, styles.sideRight]}>
+        <View style={showChat ? styles.headerActions : [styles.side, styles.sideRight]}>
           <NotificationBell iconColor={iconColor} />
+          {showChat ? <ChatButton /> : null}
         </View>
       </View>
     </View>
@@ -302,6 +337,32 @@ const styles = StyleSheet.create({
     width: 168,
     height: 44,
   },
+  logoCenter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 4,
+    bottom: HEADER_BOTTOM_PAD,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoMenor: { width: 144 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, zIndex: 2 },
+  chatBadge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: '#ce3736',
+    backgroundColor: '#fff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatBadgeText: { color: '#ce3736', fontSize: 9, fontWeight: '800', lineHeight: 11 },
   bellWrap: {
     width: 22,
     height: 22,

@@ -1,8 +1,13 @@
 import { Response, NextFunction } from 'express';
+import { decodeUploadFileName, fixMulterOriginalName } from '../lib/fixUploadFileName';
 import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { ChatService } from '../services/ChatService';
 import { readFuelStoredPhoto } from '../lib/fuelPhotoStorage';
+import { desenharPaginaDoPdf, paginaGuardada } from '../lib/pdfPreview';
+import { duracaoDoAudio } from '../lib/audioDuracao';
+
+const duracoesGuardadas = new Map<string, number | null>();
 import {
   gennecyChatAssistant,
   getGennecyBotUserId,
@@ -51,7 +56,7 @@ export class ChatController {
         for (const file of req.files as Express.Multer.File[]) {
           const uploadResult = await chatService.uploadFile(file, userId);
           attachments.push({
-            fileName: file.originalname,
+            fileName: fixMulterOriginalName(decodeUploadFileName(file.originalname)),
             fileUrl: uploadResult.url,
             fileKey: uploadResult.key,
             fileSize: uploadResult.size,
@@ -165,7 +170,7 @@ export class ChatController {
         for (const file of req.files as Express.Multer.File[]) {
           const uploadResult = await chatService.uploadFile(file, userId);
           attachments.push({
-            fileName: file.originalname,
+            fileName: fixMulterOriginalName(decodeUploadFileName(file.originalname)),
             fileUrl: uploadResult.url,
             fileKey: uploadResult.key,
             fileSize: uploadResult.size,
@@ -663,7 +668,7 @@ export class ChatController {
         for (const file of req.files as Express.Multer.File[]) {
           const uploadResult = await chatService.uploadFile(file, userId);
           attachments.push({
-            fileName: file.originalname,
+            fileName: fixMulterOriginalName(decodeUploadFileName(file.originalname)),
             fileUrl: uploadResult.url,
             fileKey: uploadResult.key,
             fileSize: uploadResult.size,
@@ -757,6 +762,85 @@ export class ChatController {
       res.setHeader('Content-Type', stored.contentType);
       res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
       res.status(200).send(stored.buffer);
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
+  /** Página de um PDF anexado, já como imagem (o app do celular usa na prévia e no leitor). */
+  async previewDirectAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user?.id) throw createError('Usuário não autenticado', 401);
+
+      const url = String(req.query.url || '').trim();
+      if (!url) throw createError('URL do anexo é obrigatória', 400);
+      const pagina = Math.max(1, Math.floor(Number(req.query.page) || 1));
+      const largura = Math.min(1400, Math.max(300, Math.floor(Number(req.query.width) || 900)));
+      // Sem os parâmetros da URL: o link assinado muda, o arquivo é o mesmo.
+      const chave = [url.split('?')[0], pagina, largura].join('|');
+
+      let pronta = paginaGuardada(chave);
+      if (!pronta) {
+        const stored = await readFuelStoredPhoto({ fileUrl: url, fileName: 'anexo.pdf' });
+        if (!stored) throw createError('Não foi possível ler o anexo', 404);
+        if (stored.buffer.length > 25 * 1024 * 1024) throw createError('PDF grande demais para a prévia', 413);
+        if (stored.buffer.subarray(0, 1024).indexOf('%PDF') < 0) throw createError('O anexo não é um PDF', 415);
+        pronta = await desenharPaginaDoPdf(stored.buffer, pagina, largura, chave);
+      }
+      if (!pronta) throw createError('Página não encontrada', 404);
+
+      res.json({ success: true, data: pronta });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
+  /** E-mail, CPF e telefone de alguém com quem se tem uma conversa (tela "Dados do usuário"). */
+  async getDirectUserContact(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const meuId = req.user?.id;
+      if (!meuId) throw createError('Usuário não autenticado', 401);
+      const userId = String(req.params.userId);
+
+      // Só de quem está numa conversa junto: não serve para consultar qualquer cadastro.
+      const juntos = await prisma.chat.count({
+        where: {
+          AND: [{ participants: { some: { userId: meuId } } }, { participants: { some: { userId } } }],
+        },
+      });
+      if (!juntos) throw createError('Usuário não encontrado', 404);
+
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, cpf: true, employee: { select: { phone: true } } },
+      });
+      if (!user) throw createError('Usuário não encontrado', 404);
+
+      res.json({ success: true, data: { email: user.email, cpf: user.cpf, telefone: user.employee?.phone ?? null } });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
+  /** Tempo (em segundos) de um áudio anexado, para o app do celular. */
+  async durationDirectAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user?.id) throw createError('Usuário não autenticado', 401);
+
+      const url = String(req.query.url || '').trim();
+      if (!url) throw createError('URL do anexo é obrigatória', 400);
+      const chave = url.split('?')[0];
+
+      let segundos = duracoesGuardadas.get(chave);
+      if (segundos === undefined) {
+        const stored = await readFuelStoredPhoto({ fileUrl: url, fileName: 'anexo.webm' });
+        if (!stored) throw createError('Não foi possível ler o anexo', 404);
+        segundos = duracaoDoAudio(stored.buffer);
+        if (duracoesGuardadas.size >= 500) duracoesGuardadas.clear();
+        duracoesGuardadas.set(chave, segundos);
+      }
+
+      res.json({ success: true, data: { segundos } });
     } catch (error: any) {
       next(error);
     }

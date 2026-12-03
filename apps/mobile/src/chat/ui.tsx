@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Image, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Check, Search, Users, X, type LucideIcon } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { resolveMediaUrl } from '../utils/resolveMediaUrl';
 import UserAvatar from '../components/UserAvatar';
+import { GlassBlur } from '../components/GlassBg';
 
 /** Fecha uma folha antes de abrir outra (o iPhone não mostra duas janelas ao mesmo tempo). */
 export const depoisDeFechar = (acao: () => void) => setTimeout(acao, 360);
@@ -65,10 +66,12 @@ export function CampoBusca({
   onChangeText: (t: string) => void;
   placeholder: string;
 }) {
-  const { colors, campo } = useCoresChat();
+  const { colors } = useCoresChat();
   return (
-    <View style={[styles.busca, { backgroundColor: campo }]}>
-      <Search size={16} color={colors.textSecondary} />
+    // Mesma barra de busca das listas.
+    <View style={styles.busca}>
+      <GlassBlur white radius={22} />
+      <Search size={16} color={colors.textSecondary} strokeWidth={2} />
       <TextInput
         style={[styles.buscaTexto, { color: colors.text }]}
         placeholder={placeholder}
@@ -175,22 +178,24 @@ export function Campo(props: React.ComponentProps<typeof TextInput>) {
 }
 
 export function Chip({ label, ativo, onPress, total }: { label: string; ativo: boolean; onPress: () => void; total?: number }) {
-  const { colors, isDark, linha } = useCoresChat();
-  const cor = ativo ? (isDark ? '#fca5a5' : '#b91c1c') : colors.textSecondary;
+  const { colors, isDark } = useCoresChat();
+  // Mesmo filtro em pílula das outras listas do app: cheio quando escolhido.
   return (
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.7}
       style={[
         styles.chip,
-        { borderColor: ativo ? 'transparent' : linha },
-        ativo && { backgroundColor: isDark ? 'rgba(127,29,29,0.4)' : '#fee2e2' },
+        {
+          backgroundColor: ativo ? colors.primary : isDark ? colors.card : colors.surface,
+          borderColor: ativo ? colors.primary : isDark ? 'transparent' : 'rgba(15,23,42,0.08)',
+        },
       ]}
     >
-      <Text style={[styles.chipTexto, { color: cor }]}>
-        {label}
-        {total ? ` ${total}` : ''}
-      </Text>
+      <Text style={[styles.chipTexto, { color: ativo ? '#fff' : colors.textSecondary }]}>{label}</Text>
+      {total !== undefined ? (
+        <Text style={[styles.chipTotal, { color: ativo ? 'rgba(255,255,255,0.85)' : colors.textSecondary }]}>{total}</Text>
+      ) : null}
     </TouchableOpacity>
   );
 }
@@ -218,8 +223,8 @@ const styles = StyleSheet.create({
   },
   vazioTitulo: { fontSize: 17, fontWeight: '700', textAlign: 'center' },
   vazioTexto: { marginTop: 6, fontSize: 14, textAlign: 'center' },
-  busca: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14, borderRadius: 14 },
-  buscaTexto: { flex: 1, fontSize: 15, paddingVertical: 8 },
+  busca: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 22 },
+  buscaTexto: { flex: 1, fontSize: 15, paddingVertical: Platform.OS === 'ios' ? 12 : 8 },
   opcao: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
   opcaoTexto: { fontSize: 16, fontWeight: '600' },
   pessoa: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },
@@ -227,6 +232,15 @@ const styles = StyleSheet.create({
   pessoaDetalhe: { fontSize: 13, marginTop: 1 },
   caixa: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   campo: { minHeight: 48, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, marginBottom: 10 },
-  chip: { borderRadius: 999, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 6 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth * 1.5,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  chipTotal: { fontSize: 12, fontWeight: '700' },
   chipTexto: { fontSize: 13, fontWeight: '600' },
 });

@@ -18506,6 +18506,7 @@ export function OrcamentoPageView({
         kind: 'item',
         values: [rotulo, descricaoItem, un, '', precoUnitSemBdi ?? '', '', observacao, '', '', '', ''],
         merge: [6, 10],
+        quebraColunas: [6],
         formats: { 3: 'qty', 4: 'currency', 5: 'currency' },
         tones: { 0: 'item', 1: 'label', 2: 'plain', 3: 'plain', 4: 'plain', 5: 'plain', 6: 'label' },
       };
@@ -23001,7 +23002,7 @@ export function OrcamentoPageView({
                                     />
                                   </button>
                                   <div
-                                    className="min-w-0 flex-1"
+                                    className="relative h-5 min-w-0 flex-1"
                                     onClick={(e) => e.stopPropagation()}
                                     onMouseDown={(e) => e.stopPropagation()}
                                   >
@@ -23017,7 +23018,7 @@ export function OrcamentoPageView({
                                           ? 'Orçamento travado — não é possível editar'
                                           : 'Clique para editar o título'
                                       }
-                                      className="w-full min-w-0 cursor-text border-0 bg-transparent p-0 text-left text-xs font-bold uppercase tracking-wide text-white caret-white outline-none ring-0 placeholder:text-white/50 focus:ring-0"
+                                      className="absolute left-0 top-0 z-[2] h-5 w-auto min-w-full [field-sizing:content] cursor-text border-0 bg-transparent p-0 text-left text-xs font-bold uppercase tracking-wide text-white caret-white outline-none ring-0 placeholder:text-white/50 focus:ring-0"
                                     />
                                   </div>
                                 </div>
@@ -23134,7 +23135,7 @@ export function OrcamentoPageView({
                                     />
                                   </button>
                                   <div
-                                    className="min-w-0 flex-1"
+                                    className="relative h-5 min-w-0 flex-1"
                                     onClick={(e) => e.stopPropagation()}
                                     onMouseDown={(e) => e.stopPropagation()}
                                   >
@@ -23151,7 +23152,7 @@ export function OrcamentoPageView({
                                           ? 'Orçamento travado — não é possível editar'
                                           : 'Clique para editar o subtítulo'
                                       }
-                                      className="w-full min-w-0 cursor-text border-0 bg-transparent p-0 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-800 outline-none ring-0 placeholder:text-gray-400 focus:ring-0 dark:text-gray-200 dark:placeholder:text-gray-500 sm:text-xs"
+                                      className="absolute left-0 top-0 z-[2] h-5 w-auto min-w-full [field-sizing:content] cursor-text border-0 bg-transparent p-0 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-800 outline-none ring-0 placeholder:text-gray-400 focus:ring-0 dark:text-gray-200 dark:placeholder:text-gray-500 sm:text-xs"
                                     />
                                   </div>
                                 </div>

@@ -35,6 +35,8 @@ type Props = {
   icon?: LucideIcon;
   /** `auto`: a altura acompanha o conteúdo (até 90% da tela). `tall`: ocupa ~92% (formulários longos). */
   size?: 'auto' | 'tall';
+  /** Desenhado antes do título (ex.: a foto da conversa). */
+  leading?: React.ReactNode;
   /** Mostra o botão de voltar no canto esquerdo (em vez de só fechar). */
   onBack?: () => void;
   /** Com `false`, o conteúdo não é envolvido num ScrollView (use quando ele já tem a própria rolagem e rodapé). */
@@ -60,6 +62,7 @@ export default function SheetModal({
   subtitle,
   icon: HeaderIcon,
   size = 'auto',
+  leading,
   onBack,
   scroll = true,
   bottomPad,
@@ -192,6 +195,7 @@ export default function SheetModal({
                   <ArrowLeft size={18} color={C.iconStrong} strokeWidth={2.2} />
                 </TouchableOpacity>
               ) : null}
+              {leading}
               <Text style={styles.title} numberOfLines={2}>
                 {title}
               </Text>

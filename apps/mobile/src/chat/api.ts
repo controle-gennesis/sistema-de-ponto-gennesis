@@ -23,6 +23,16 @@ export const chatApi = {
   conversas: () => get<Conversa[]>(BASE),
   conversa: (id: string) => get<Conversa>(`${BASE}/${id}`),
   usuarios: () => get<ChatUser[]>(`${BASE}/users`),
+  /** Página de um PDF já como imagem (o servidor desenha). */
+  paginaDoPdf: (url: string, page: number, width: number) =>
+    get<{ imagem: string; largura: number; altura: number; paginas: number }>(
+      `${BASE}/attachments/preview?url=${encodeURIComponent(url)}&page=${page}&width=${width}`,
+    ),
+  /** Segundos de um áudio (o servidor mede, porque o celular não lê o WEBM do site). */
+  duracaoDoAudio: (url: string) =>
+    get<{ segundos: number | null }>(`${BASE}/attachments/duration?url=${encodeURIComponent(url)}`),
+  contato: (userId: string) =>
+    get<{ email: string | null; cpf: string | null; telefone: string | null }>(`${BASE}/users/${userId}/contact`),
   totalNaoLidas: () => get<{ count: number }>(`${BASE}/unread/count`),
   abrirDireta: (recipientId: string) => post<Conversa>(BASE, { recipientId }),
 

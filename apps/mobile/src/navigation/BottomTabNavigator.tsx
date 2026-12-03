@@ -363,7 +363,7 @@ export default function BottomTabNavigator() {
 
   return (
     <View style={styles.root}>
-      <AppHeader />
+      <AppHeader showChat={activeTab === 'Home'} />
       {Platform.OS === 'ios' && !Platform.isPad ? (
         <IosNativeTabs onTabChange={setActiveTab} />
       ) : (

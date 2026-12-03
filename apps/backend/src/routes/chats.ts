@@ -53,6 +53,11 @@ router.get('/direct/users', (req, res, next) =>
   chatController.listUsers(req, res, next)
 );
 
+// Contato de quem está na conversa
+router.get('/direct/users/:userId/contact', (req, res, next) =>
+  chatController.getDirectUserContact(req, res, next)
+);
+
 // Contagem de não lidas em chats diretos
 router.get('/direct/unread/count', (req, res, next) =>
   chatController.getDirectUnreadCount(req, res, next)
@@ -174,6 +179,16 @@ router.post('/direct/messages',
 // Download de anexos (proxy autenticado para forçar "attachment")
 router.get('/direct/attachments/download', (req, res, next) =>
   chatController.downloadDirectAttachment(req, res, next)
+);
+
+// Tempo de um áudio anexado
+router.get('/direct/attachments/duration', (req, res, next) =>
+  chatController.durationDirectAttachment(req, res, next)
+);
+
+// Página de um PDF anexado, como imagem (prévia e leitor do app)
+router.get('/direct/attachments/preview', (req, res, next) =>
+  chatController.previewDirectAttachment(req, res, next)
 );
 
 // Marcar mensagens de chat direto como lidas

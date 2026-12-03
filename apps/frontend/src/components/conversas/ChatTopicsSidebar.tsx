@@ -328,7 +328,7 @@ export function ChatTopicsSidebar({
               {topic.messageCount === 0
                 ? 'Sem mensagens'
                 : `${topic.messageCount} ${topic.messageCount === 1 ? 'mensagem' : 'mensagens'}`}
-              {topic.lastMessageAt ? ` · ${formatTopicDate(topic.lastMessageAt)}` : ` · ${topic.createdBy.name}`}
+              {topic.lastMessageAt ? ` · ${formatTopicDate(topic.lastMessageAt)}` : null}
             </span>
           </span>
         </button>

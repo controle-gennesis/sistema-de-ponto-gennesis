@@ -54,6 +54,7 @@ import { ChatMentionPicker } from '@/components/conversas/ChatMentionPicker';
 import { ChatComposerField } from '@/components/conversas/ChatComposerField';
 import { ChatPdfAttachmentCard } from '@/components/conversas/ChatPdfAttachmentCard';
 import { ChatCallCard, parseCallContent } from '@/components/conversas/ChatCallCard';
+import { BotaoMidia, MidiaLinksDocs, totalDeMidia } from '@/components/conversas/MidiaLinksDocs';
 import { ConversasListSkeleton } from '@/components/conversas/ConversasSkeleton';
 import { PdfViewerModal } from '@/components/conversas/PdfViewerModal';
 import {
@@ -872,6 +873,7 @@ function ConversasContent() {
   const [msgSearchQuery, setMsgSearchQuery] = useState('');
   const msgSearchInputRef = useRef<HTMLInputElement>(null);
   const [showStarredMsgSidebar, setShowStarredMsgSidebar] = useState(false);
+  const [midiaAberta, setMidiaAberta] = useState(false);
   const [starredMsgSearchQuery, setStarredMsgSearchQuery] = useState('');
   const starredMsgInputRef = useRef<HTMLInputElement>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
@@ -1156,6 +1158,7 @@ function ConversasContent() {
 
   useEffect(() => {
     setContactDetailsUser(null);
+    setMidiaAberta(false);
     if (textareaRef.current) {
       textareaRef.current.style.height = '44px';
     }
@@ -1278,6 +1281,7 @@ function ConversasContent() {
         document.querySelector('[role="dialog"]')
       ) return;
       if (messageImageViewer) return setMessageImageViewer(null);
+      if (midiaAberta) return setMidiaAberta(false);
       if (showGroupAvatarViewer) return setShowGroupAvatarViewer(false);
       if (reactionPickerForMessageId) return setReactionPickerForMessageId(null);
       if (showEmojiPicker) return setShowEmojiPicker(false);
@@ -1294,7 +1298,7 @@ function ConversasContent() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [
     selectedChatId, contactDetailsUser, showAddGroupMembers, editingMessageId, messageContextMenu, mentionMenu,
-    showNewGroupModal, groupPhotoCrop, voiceRecordingActive, attachedFiles.length, messageImageViewer,
+    showNewGroupModal, groupPhotoCrop, voiceRecordingActive, attachedFiles.length, messageImageViewer, midiaAberta,
     showGroupAvatarViewer, reactionPickerForMessageId, showEmojiPicker, chatHeaderMenuOpen, groupAvatarMenu,
     showMsgSearch, showStarredMsgSidebar, showGroupDetails, replyingTo
   ]);
@@ -2465,6 +2469,10 @@ function ConversasContent() {
     if (showGroupDetails || contactDetailsUser) setShowMsgSearch(false);
   }, [showGroupDetails, contactDetailsUser]);
 
+  useEffect(() => {
+    if (!showGroupDetails && !contactDetailsUser) setMidiaAberta(false);
+  }, [showGroupDetails, contactDetailsUser]);
+
   const painelLateralAberto = Boolean(
     selectedChatId &&
       (showMsgSearch || contactDetailsUser || (activeChat?.chatType === 'GROUP' && showGroupDetails))
@@ -2508,6 +2516,50 @@ function ConversasContent() {
     }
   };
 
+  // Conversas presas no topo da lista (fica salvo neste navegador, como as favoritas).
+  const [fixadas, setFixadas] = useState<string[]>([]);
+  const chaveFixadas = currentUser?.id ? 'chat-fixadas:' + currentUser.id : null;
+  /** Menu aberto numa conversa da lista, na posição do clique. */
+  const [menuConversa, setMenuConversa] = useState<{ id: string; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!chaveFixadas) return;
+    try {
+      const salvas = JSON.parse(localStorage.getItem(chaveFixadas) || '[]');
+      setFixadas(Array.isArray(salvas) ? salvas : []);
+    } catch {
+      setFixadas([]);
+    }
+  }, [chaveFixadas]);
+
+  const alternarFixada = (chatId: string) => {
+    let novas: string[];
+    if (fixadas.includes(chatId)) {
+      novas = fixadas.filter((id) => id !== chatId);
+    } else {
+      // Conversa que sumiu da lista não ocupa vaga.
+      const atuais = fixadas.filter((id) => chats.some((c) => c.id === id));
+      if (atuais.length >= 3) {
+        toast.error('Só dá para fixar 3 conversas.');
+        return;
+      }
+      novas = [...atuais, chatId];
+    }
+    setFixadas(novas);
+    try {
+      if (chaveFixadas) localStorage.setItem(chaveFixadas, JSON.stringify(novas));
+    } catch {
+      // Sem armazenamento disponível, vale só até recarregar.
+    }
+  };
+
+  const abrirMenuConversa = (id: string, x: number, y: number) =>
+    setMenuConversa({
+      id,
+      x: Math.max(8, Math.min(x, window.innerWidth - 240)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 110)),
+    });
+
   // Conversa com a IA não aparece nesta página.
   const conversasVisiveis = chats.filter((chat) => !isGennecyDirectChat(chat, currentUser?.id));
   const totalNaoLidas = conversasVisiveis.filter((chat) => getUnreadCount(chat) > 0).length;
@@ -2521,6 +2573,8 @@ function ConversasContent() {
     }
     return textMatchesSearch(getChatDisplayName(chat), searchTerm);
   });
+  // As fixadas sobem; o resto continua na ordem da última mensagem.
+  filteredChats.sort((a, b) => Number(fixadas.includes(b.id)) - Number(fixadas.includes(a.id)));
 
   const filteredUsers = users.filter(
     u =>
@@ -2839,9 +2893,18 @@ function ConversasContent() {
                         nativeCall.phase === 'connected' ||
                         nativeCall.phase === 'ringing');
 
+                    const fixada = fixadas.includes(chat.id);
+
                     return (
-                      <button
+                      <div
                         key={chat.id}
+                        className="group/conversa relative"
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          abrirMenuConversa(chat.id, e.clientX, e.clientY);
+                        }}
+                      >
+                      <button
                         onClick={() => setSelectedChatId(chat.id)}
                         className={clsx(
                           'w-full flex items-center gap-3 border-l-4 px-3 py-3 transition-colors text-left outline-none',
@@ -2881,9 +2944,28 @@ function ConversasContent() {
                             <p className={clsx('text-xs truncate', unread > 0 ? 'font-medium text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400')}>
                               {lastMsg ? previewComIcone(getMessageSearchPreview(lastMsg)) : getChatSubtitle(chat)}
                             </p>
+                            {fixada && (
+                              <Pin
+                                size={14}
+                                className="ml-auto flex-shrink-0 fill-gray-400 text-gray-400 group-hover/conversa:invisible"
+                                aria-label="Conversa fixada"
+                              />
+                            )}
                           </div>
                         </div>
                       </button>
+                      <button
+                        type="button"
+                        aria-label="Opções da conversa"
+                        onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          abrirMenuConversa(chat.id, r.left, r.bottom + 4);
+                        }}
+                        className="absolute bottom-2 right-2 inline-flex h-6 w-6 items-center justify-center rounded-md text-gray-500 opacity-0 hover:bg-gray-200 focus-visible:opacity-100 group-hover/conversa:opacity-100 dark:text-gray-300 dark:hover:bg-gray-700"
+                      >
+                        <ChevronDown size={16} />
+                      </button>
+                      </div>
                     );
                   })
                 )}
@@ -4732,6 +4814,15 @@ function ConversasContent() {
                 </aside>
               )}
 
+              {midiaAberta && activeChat && (
+                <MidiaLinksDocs
+                  mensagens={activeChat.messages ?? []}
+                  onVoltar={() => setMidiaAberta(false)}
+                  onImagem={(src, name) => setMessageImageViewer({ src, name })}
+                  onPdf={(url, name) => setPdfViewer({ url, name })}
+                />
+              )}
+
               {activeChat?.chatType === 'GROUP' && showGroupDetails && (
                 <>
                   <aside className="absolute right-0 top-0 z-50 flex h-full w-full flex-col overflow-y-auto [&>*]:shrink-0 border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 lg:w-[420px] xl:w-[500px] 2xl:w-[600px]">
@@ -5046,8 +5137,9 @@ function ConversasContent() {
                       <div
                         className="-mx-4 mt-4 border-t border-b border-gray-200 dark:border-gray-800"
                         role="group"
-                        aria-label="Mensagens favoritas"
+                        aria-label="Mídia e mensagens favoritas"
                       >
+                        <BotaoMidia total={totalDeMidia(activeChat.messages ?? [])} onClick={() => setMidiaAberta(true)} />
                         <button
                           type="button"
                           onClick={() => {
@@ -5569,6 +5661,12 @@ function ConversasContent() {
                           )}
                       </div>
 
+                      {activeChat?.chatType === 'DIRECT' && (
+                        <div className="border-b border-gray-200 dark:border-gray-800">
+                          <BotaoMidia total={totalDeMidia(activeChat.messages ?? [])} onClick={() => setMidiaAberta(true)} />
+                        </div>
+                      )}
+
                       <div className="px-4 py-4">
                         <div className="mb-4 text-left">
                           <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
@@ -5625,6 +5723,55 @@ function ConversasContent() {
       )}
       </div>
     </div>
+
+    {menuConversa &&
+      createPortal(
+        <div
+          className="fixed inset-0 z-[200]"
+          onClick={() => setMenuConversa(null)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenuConversa(null);
+          }}
+        >
+          <div
+            role="menu"
+            style={{ left: menuConversa.x, top: menuConversa.y }}
+            className="absolute flex w-[232px] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-600 dark:bg-gray-800"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+              onClick={() => alternarFixada(menuConversa.id)}
+            >
+              {fixadas.includes(menuConversa.id) ? (
+                <PinOff size={16} className="shrink-0 text-slate-400" aria-hidden />
+              ) : (
+                <Pin size={16} className="shrink-0 text-slate-400" aria-hidden />
+              )}
+              <span>{fixadas.includes(menuConversa.id) ? 'Desafixar conversa' : 'Fixar conversa'}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+              onClick={() => alternarFavorita(menuConversa.id)}
+            >
+              <Star
+                size={16}
+                className={clsx(
+                  'shrink-0',
+                  favoritas.includes(menuConversa.id) ? 'fill-amber-400 text-amber-400' : 'text-slate-400',
+                )}
+                aria-hidden
+              />
+              <span>{favoritas.includes(menuConversa.id) ? 'Remover das favoritas' : 'Adicionar às favoritas'}</span>
+            </button>
+          </div>
+        </div>,
+        document.body,
+      )}
 
     <Modal
       isOpen={mensagemParaApagar !== null}

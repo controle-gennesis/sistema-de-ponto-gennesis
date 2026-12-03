@@ -62,6 +62,27 @@ export function useFavoritas(userId: string) {
   };
 }
 
+export const MAXIMO_FIXADAS = 3;
+
+/** Conversas presas no topo da lista. */
+export function useFixadas(userId: string) {
+  const [fixadas, gravar] = useGuardado<string[]>(userId ? `chat-fixadas:${userId}` : null, SEM_LISTA);
+  return {
+    fixadas,
+    /** `existentes`: conversas que ainda estão na lista (as que sumiram não ocupam vaga). */
+    alternarFixada: (chatId: string, existentes: string[]) => {
+      if (fixadas.includes(chatId)) {
+        gravar(fixadas.filter((i) => i !== chatId));
+        return true;
+      }
+      const atuais = fixadas.filter((i) => existentes.includes(i));
+      if (atuais.length >= MAXIMO_FIXADAS) return false;
+      gravar([...atuais, chatId]);
+      return true;
+    },
+  };
+}
+
 export function useListas(userId: string) {
   const [listas, gravar] = useGuardado<ListaDeConversas[]>(userId ? `chat-listas:${userId}` : null, SEM_LISTA);
   return {

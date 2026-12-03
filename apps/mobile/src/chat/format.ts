@@ -60,12 +60,43 @@ export const ehImagem = (mime?: string | null) => mime?.startsWith('image/') ?? 
 export const ehAudio = (mime?: string | null) =>
   !!mime && (mime.startsWith('audio/') || mime === 'application/ogg');
 
-function duracao(seg: number) {
+export function duracao(seg: number) {
   const s = Math.max(0, Math.floor(seg));
   if (s < 60) return `${s} s`;
   const m = Math.floor(s / 60);
   if (m >= 60) return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
   return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
+}
+
+export type Ligacao_ = {
+  mode?: 'direct' | 'group';
+  type?: 'voice' | 'video';
+  durationSec?: number;
+  status?: 'answered' | 'missed' | 'rejected' | 'cancelled';
+  initiatorName?: string;
+  started: boolean;
+};
+
+/** Lê o conteúdo CALL_LOG:/CALL_STARTED: de uma mensagem de ligação. */
+export function lerLigacao(content?: string | null): Ligacao_ | null {
+  const achou = /^(CALL_LOG|CALL_STARTED):/.exec(content || '');
+  if (!achou) return null;
+  try {
+    const dados = JSON.parse((content as string).slice(achou[0].length));
+    return { ...dados, started: achou[1] === 'CALL_STARTED' };
+  } catch {
+    return null;
+  }
+}
+
+/** Nomes gravados com o acento quebrado ("relatÃ³rio") voltam ao normal; os certos ficam como estão. */
+export function nomeDoArquivo(nome: string) {
+  if (!/[ÃÂ]/.test(nome)) return nome;
+  try {
+    return decodeURIComponent(escape(nome));
+  } catch {
+    return nome;
+  }
 }
 
 /** Registros de ligação (CALL_LOG / CALL_STARTED) em português. */
@@ -104,7 +135,7 @@ export const ehSistema = (m: Pick<ChatMessage, 'isSystem' | 'content'>) =>
 
 /** Texto que o servidor grava quando a mensagem é só anexo. */
 export const textoVisivel = (content?: string | null) =>
-  content && content !== '(anexo)' && content !== '📎' ? content : '';
+  content && content !== '(anexo)' && content !== '📎' && !/^CALL_(LOG|STARTED):/.test(content) ? content : '';
 
 export function resumoDaMensagem(m: {
   content: string;
@@ -120,7 +151,7 @@ export function resumoDaMensagem(m: {
   if (!anexo) return 'Mensagem';
   if (ehImagem(anexo.mimeType)) return '📷 Foto';
   if (ehAudio(anexo.mimeType)) return '🎤 Mensagem de voz';
-  return `📎 ${anexo.fileName}`;
+  return `📎 ${nomeDoArquivo(anexo.fileName)}`;
 }
 
 export const ehGennecy = (u?: ChatUser | null) =>
