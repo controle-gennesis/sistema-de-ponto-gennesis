@@ -49,6 +49,9 @@ export interface OrcamentoIndexEntry {
   osTemporaria?: boolean;
   /** Obra informada ao iniciar/importar o orçamento, espelhada da meta. */
   obra?: string;
+  /** Unidade e Local dos dados do orçamento, espelhados da meta (colunas da lista). */
+  unidade?: string;
+  localObra?: string;
   /** Encargos do orçamento (Dados → Encargos): espelha meta.orcafascioDados.exempt. '' = não informado. */
   encargos?: 'onerado' | 'desonerado' | '';
   /** Progresso físico do cronograma (%), espelhado de meta.cronogramaResumo. */
@@ -186,6 +189,16 @@ function extractListaFinanceiroFromMeta(meta: Record<string, unknown> | undefine
     return { ...(bdiPercentual !== undefined ? { bdiPercentual } : {}), totalComBdi: totalDirect };
   }
   return bdiPercentual !== undefined ? { bdiPercentual } : {};
+}
+
+function extractUnidadeLocalFromMeta(meta: Record<string, unknown> | undefined): {
+  unidade: string;
+  localObra: string;
+} {
+  return {
+    unidade: typeof meta?.unidade === 'string' ? meta.unidade.trim() : '',
+    localObra: typeof meta?.localObra === 'string' ? meta.localObra.trim() : ''
+  };
 }
 
 function extractOsPastaFromMeta(meta: Record<string, unknown> | undefined): {
@@ -522,8 +535,8 @@ export class OrcamentoService {
     centroCustoId: string,
     index: OrcamentoIndex
   ): Promise<OrcamentoIndex> {
-    // v5: encargos; v6: desconto %; v7: data de criação; v8: gasto com empreita — nos orçamentos já existentes.
-    const LISTA_FIN_VERSION = 8;
+    // v5: encargos; v6: desconto %; v7: data de criação; v8: gasto com empreita; v9: unidade e local — nos orçamentos já existentes.
+    const LISTA_FIN_VERSION = 9;
     const needsBdiFill = index.orcamentos.some(o => o.bdiPercentual == null);
     const needsOrcafascioScrub = (index.listaFinVersion ?? 0) < 2;
     const needsOsFill = (index.listaFinVersion ?? 0) < LISTA_FIN_VERSION;
@@ -574,6 +587,7 @@ export class OrcamentoService {
           osTemporaria: osPasta.osTemporaria,
           ...(statusArquivo ? { statusAprovacao: statusArquivo } : {}),
           obra: osPasta.obra,
+          ...extractUnidadeLocalFromMeta(metaRaw),
           encargos: extractEncargosFromMeta(metaRaw),
           descontoPercentual: parseBdiPercentualPoints(metaRaw?.descontoPercentual) ?? 0,
           createdAt: o.createdAt || extractCriadoEmFromMeta(metaRaw, o.updatedAt),
@@ -619,6 +633,8 @@ export class OrcamentoService {
           numeroPasta: atual.numeroPasta || enriched.numeroPasta,
           statusAprovacao: atual.statusAprovacao || enriched.statusAprovacao,
           encargos: atual.encargos ?? enriched.encargos,
+          unidade: atual.unidade ?? enriched.unidade,
+          localObra: atual.localObra ?? enriched.localObra,
           descontoPercentual: atual.descontoPercentual ?? enriched.descontoPercentual,
           createdAt: atual.createdAt ?? enriched.createdAt,
           gastoEmpreita: atual.gastoEmpreita ?? enriched.gastoEmpreita,
@@ -1159,6 +1175,9 @@ export class OrcamentoService {
               numeroPasta: osPastaFromMeta.numeroPasta,
               osTemporaria: osPastaFromMeta.osTemporaria,
               obra: osPastaFromMeta.obra,
+              ...extractUnidadeLocalFromMeta(
+                meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : undefined
+              ),
               gastoEmpreita: gastoComEmpreita(nextSessao),
               encargos: extractEncargosFromMeta(
                 meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : undefined
@@ -1467,6 +1486,8 @@ export class OrcamentoService {
       numeroPasta: origemNorm.numeroPasta,
       osTemporaria: origemNorm.osTemporaria,
       obra: origemNorm.obra,
+      unidade: origemNorm.unidade,
+      localObra: origemNorm.localObra,
       cronogramaProgressoFisico: origemNorm.cronogramaProgressoFisico,
       cronogramaConcluido: origemNorm.cronogramaConcluido,
       cronogramaTotalEtapas: origemNorm.cronogramaTotalEtapas,

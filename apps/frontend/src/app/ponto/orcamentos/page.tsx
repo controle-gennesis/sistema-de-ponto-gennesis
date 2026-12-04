@@ -82,6 +82,8 @@ type OrcamentoListaRow = {
   totalComBdi?: number;
   osCodigo?: string;
   numeroPasta?: string;
+  unidade?: string;
+  localObra?: string;
   encargos?: string;
   descontoPercentual?: number;
   createdAt?: string;
@@ -99,6 +101,8 @@ type OrcamentoListItem = {
   nome: string;
   osCodigo: string;
   numeroPasta: string;
+  unidade: string;
+  localObra: string;
   numero?: number;
   codigo: string;
   updatedAt: string;
@@ -259,7 +263,7 @@ function formatBdiPct(value: number | undefined): string {
 }
 
 type ColunaOrdem =
-  | 'id' | 'os' | 'pasta' | 'descricao' | 'revisao' | 'contrato'
+  | 'id' | 'os' | 'pasta' | 'descricao' | 'unidade' | 'local' | 'revisao' | 'contrato'
   | 'encargos' | 'status' | 'bdi' | 'desconto' | 'total' | 'atualizado';
 
 /** `escolhida`: só mostra a seta depois que a pessoa clica num título. */
@@ -267,7 +271,7 @@ type Ordem = { coluna: ColunaOrdem; crescente: boolean; escolhida: boolean };
 
 const ORDEM_PADRAO: Ordem = { coluna: 'id', crescente: false, escolhida: false };
 
-const COLUNAS_DE_TEXTO: ColunaOrdem[] = ['os', 'pasta', 'descricao', 'contrato', 'encargos', 'status'];
+const COLUNAS_DE_TEXTO: ColunaOrdem[] = ['os', 'pasta', 'descricao', 'unidade', 'local', 'contrato', 'encargos', 'status'];
 
 function valorDaColuna(o: OrcamentoListItem, coluna: ColunaOrdem): string | number | undefined {
   switch (coluna) {
@@ -275,6 +279,8 @@ function valorDaColuna(o: OrcamentoListItem, coluna: ColunaOrdem): string | numb
     case 'os': return o.osCodigo || undefined;
     case 'pasta': return o.numeroPasta || undefined;
     case 'descricao': return o.nome || undefined;
+    case 'unidade': return o.unidade || undefined;
+    case 'local': return o.localObra || undefined;
     case 'revisao': return o.versao;
     case 'contrato': return o.contractName || undefined;
     case 'encargos': return o.encargos || undefined;
@@ -459,6 +465,8 @@ export default function OrcamentosPage() {
               nome: nomeOrcamentoSemCodigo(o.nome) || o.nome,
               osCodigo: typeof o.osCodigo === 'string' ? o.osCodigo.trim() : '',
               numeroPasta: typeof o.numeroPasta === 'string' ? o.numeroPasta.trim() : '',
+              unidade: typeof o.unidade === 'string' ? o.unidade.trim() : '',
+              localObra: typeof o.localObra === 'string' ? o.localObra.trim() : '',
               codigo: codigoFromNomeOrcamento(o.nome),
               updatedAt: o.updatedAt || '',
               status: normalizarStatusAprovacao(o.statusAprovacao),
@@ -539,6 +547,8 @@ export default function OrcamentosPage() {
         nome.includes(q) ||
         os.includes(q) ||
         pasta.includes(q) ||
+        o.unidade.toLowerCase().includes(q) ||
+        o.localObra.toLowerCase().includes(q) ||
         codigo.includes(q) ||
         contrato.includes(q) ||
         status.includes(q)
@@ -784,7 +794,7 @@ export default function OrcamentosPage() {
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
                     <input
                       type="text"
-                      placeholder="Buscar por orçamento, OS ou pasta"
+                      placeholder="Buscar por orçamento, OS, pasta ou local"
                       value={searchTerm}
                       onChange={(e) => {
                         setSearchTerm(e.target.value);
@@ -906,6 +916,16 @@ export default function OrcamentosPage() {
                               Descrição
                             </TituloOrdenavel>
                           </th>
+                          <th className="w-[9%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'unidade' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="unidade" ordem={ordem} onClick={ordenarPor} className="justify-start">
+                              Unidade
+                            </TituloOrdenavel>
+                          </th>
+                          <th className="w-[9%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'local' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="local" ordem={ordem} onClick={ordenarPor} className="justify-start">
+                              Local
+                            </TituloOrdenavel>
+                          </th>
                           <th className="w-[7%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'revisao' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
                             <TituloOrdenavel coluna="revisao" ordem={ordem} onClick={ordenarPor} className="justify-center">
                               Revisão
@@ -970,6 +990,18 @@ export default function OrcamentosPage() {
                               <ListRowNavigableLabel className="block font-medium whitespace-normal break-words">
                                 {o.nome}
                               </ListRowNavigableLabel>
+                            </td>
+                            <td className="px-3 py-3 text-sm text-gray-700 dark:text-gray-300 sm:px-4">
+                              {/* Texto longo é cortado; passando o mouse aparece inteiro. */}
+                              <span className="block max-w-[11rem] truncate" title={o.unidade || undefined}>
+                                {o.unidade || '—'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 text-sm text-gray-700 dark:text-gray-300 sm:px-4">
+                              {/* Texto longo é cortado; passando o mouse aparece inteiro. */}
+                              <span className="block max-w-[11rem] truncate" title={o.localObra || undefined}>
+                                {o.localObra || '—'}
+                              </span>
                             </td>
                             <td
                               className="whitespace-nowrap px-3 py-3 text-center sm:px-4"
