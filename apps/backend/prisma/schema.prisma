@@ -1463,6 +1463,9 @@ model EspelhoNfBankAccount {
 // Espelho NF â Espelho salvo
 model EspelhoNfMirror {
   id                          String    @id @default(cuid())
+
+  /// Número sequencial exibido na lista (ID), como nas fichas de demanda.
+  displayNumber               Int?      @unique
   measurementRef              String
   costCenterId                String
   dueDate                     DateTime?

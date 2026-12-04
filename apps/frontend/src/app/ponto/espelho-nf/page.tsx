@@ -191,6 +191,8 @@ type SavedMirror = MirrorDraft & {
   createdAt?: string;
   /** Preenchido pelo servidor. */
   createdByName?: string;
+  /** ID sequencial, dado pelo servidor. */
+  displayNumber?: number | null;
   approvalStatus?: EspelhoApprovalStatus;
   nfAttachment?: MirrorAttachment;
   xmlAttachment?: MirrorAttachment;
@@ -767,6 +769,12 @@ export default function EspelhoNfPage() {
     fromDrafts.add(y + 1);
     return Array.from(fromDrafts).sort((a, b) => b - a);
   }, [savedDrafts]);
+
+  /** IDs devolvidos pelo último salvamento (os espelhos novos ainda não os têm na lista). */
+
+
+  const [numeros, setNumeros] = useState<Record<string, number>>({});
+
 
   const filteredSavedDrafts = useMemo(() => {
     return savedDrafts.filter((item) => {
@@ -1586,7 +1594,9 @@ export default function EspelhoNfPage() {
           taxCodes: payloadTaxCodes,
           mirrors: savedDrafts
         })
-        .then(() => {
+        .then((res) => {
+          // Espelho novo ganha o ID ao ser salvo.
+          setNumeros(res?.data?.data?.numeros ?? {});
           void queryClient.invalidateQueries({ queryKey: ['espelho-nf-bootstrap'] });
         })
         .catch(() => {});
@@ -3377,6 +3387,9 @@ export default function EspelhoNfPage() {
                           <table className="w-full text-sm">
                             <thead className="border-b border-gray-200 dark:border-gray-700">
                               <tr>
+                                <th className="w-16 px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
+                                  ID
+                                </th>
                                 <th className="px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
                                   Espelho
                                 </th>
@@ -3431,9 +3444,13 @@ export default function EspelhoNfPage() {
                                     onClick={() => setDetailMirror(item)}
                                     className={getListTableRowClassName(true)}
                                   >
+                                    <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-4">
+                                      {numeros[item.id] ?? item.displayNumber ?? '—'}
+                                    </td>
                                     <td className="px-3 py-3 align-middle text-left sm:px-6">
-                                      <div className="min-w-0 text-left">
-                                        <ListRowNavigableLabel className="truncate font-semibold">
+                                      {/* Largura fixa: texto longo é cortado em vez de alargar a tabela. */}
+                                      <div className="w-52 min-w-0 text-left xl:w-72" title={`${takerTitle}\n${refTitle}`}>
+                                        <ListRowNavigableLabel className="block truncate text-sm font-semibold">
                                           {takerTitle}
                                         </ListRowNavigableLabel>
                                         <p className="truncate text-xs text-gray-500 dark:text-gray-400">

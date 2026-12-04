@@ -140,6 +140,7 @@ router.get('/bootstrap', requireEspelhoNfRead, async (_req, res, next) => {
           id: m.id,
           createdAt: m.createdAt?.toISOString?.() ?? m.createdAt,
           createdByName: m.createdByName || autoresAntigos.get(m.id) || '',
+          displayNumber: m.displayNumber ?? null,
           measurementRef: m.measurementRef ?? '',
           costCenterId: m.costCenterId ?? '',
           dueDate: m.dueDate ? new Date(m.dueDate).toISOString().slice(0, 10) : '',
@@ -433,6 +434,9 @@ router.put('/bootstrap', requireEspelhoNfRead, async (req: AuthRequest, res, nex
     const mirrorHasFinalization = Boolean(
       p?._runtimeDataModel?.models?.EspelhoNfMirror?.fields?.some((field: any) => field?.name === 'nfNumber')
     );
+    const mirrorHasDisplayNumber = Boolean(
+      p?._runtimeDataModel?.models?.EspelhoNfMirror?.fields?.some((field: any) => field?.name === 'displayNumber')
+    );
     const approvalById = new Map<string, any>();
     if (mirrorHasApproval) {
       const existing = await p.espelhoNfMirror.findMany({
@@ -440,6 +444,7 @@ router.put('/bootstrap', requireEspelhoNfRead, async (req: AuthRequest, res, nex
           id: true,
           createdById: true,
           createdByName: true,
+          ...(mirrorHasDisplayNumber ? { displayNumber: true } : {}),
           approvalStatus: true,
           approvalComment: true,
           approvalDecidedAt: true,
@@ -512,6 +517,24 @@ router.put('/bootstrap', requireEspelhoNfRead, async (req: AuthRequest, res, nex
       }
       return { createdById: usuarioAtual?.id ?? null, createdByName: usuarioAtual?.name ?? null };
     };
+
+    // ID da lista: o gravado nunca muda; espelho novo recebe o próximo, por ordem de criação.
+    const numeroDe = new Map<string, number>();
+    if (mirrorHasDisplayNumber) {
+      let ultimo = 0;
+      for (const row of approvalById.values()) {
+        if (row.displayNumber) {
+          numeroDe.set(String(row.id), row.displayNumber);
+          ultimo = Math.max(ultimo, row.displayNumber);
+        }
+      }
+      [...(mirrors as any[])]
+        .sort((a, b) => String(a?.createdAt ?? '').localeCompare(String(b?.createdAt ?? '')))
+        .forEach((item) => {
+          const id = String(item.id);
+          if (!numeroDe.has(id)) numeroDe.set(id, ++ultimo);
+        });
+    }
 
     const ops: any[] = [
       p.espelhoNfMirror.deleteMany(),
@@ -670,6 +693,7 @@ router.put('/bootstrap', requireEspelhoNfRead, async (req: AuthRequest, res, nex
             taxCodeId: String(item.taxCodeId ?? ''),
             createdAt: item.createdAt ? new Date(String(item.createdAt)) : undefined,
             ...autorDe(String(item.id)),
+            ...(mirrorHasDisplayNumber ? { displayNumber: numeroDe.get(String(item.id)) } : {}),
             ...(approvalById.has(String(item.id))
               ? {
                   nfAttachmentName: approvalById.get(String(item.id)).nfAttachmentName ?? null,
@@ -743,7 +767,7 @@ router.put('/bootstrap', requireEspelhoNfRead, async (req: AuthRequest, res, nex
     }
     await p.$transaction(ops);
 
-    return res.status(200).json({ success: true });
+    return res.status(200).json({ success: true, data: { numeros: Object.fromEntries(numeroDe) } });
   } catch (error) {
     return next(error);
   }

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
+import { Card, CardContent } from '@/components/ui/Card';
 import { CheckCircle2, Clock, Coins, Wallet } from 'lucide-react';
 import {
   INITIAL_FEDERAL_TAX_RATES,
@@ -152,21 +153,22 @@ export function EspelhoNfResumoCards({
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {cards.map(({ titulo, valor, detalhe, Icon, cor, icone }) => (
-        <div
-          key={titulo}
-          className="flex items-start gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm dark:border-gray-700 dark:bg-gray-800"
-        >
-          <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${icone}`}>
-            <Icon className="h-5 w-5" aria-hidden />
-          </span>
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{titulo}</p>
-            <p className={`mt-0.5 text-xl font-bold tabular-nums ${cor}`}>{valor}</p>
-            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{detalhe}</p>
-          </div>
-        </div>
+        <Card key={titulo}>
+          <CardContent className="p-4 sm:p-6">
+            <div className="flex items-center">
+              <div className={`flex-shrink-0 rounded-lg p-2 sm:p-3 ${icone}`}>
+                <Icon className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden />
+              </div>
+              <div className="ml-3 min-w-0 flex-1 sm:ml-4" title={detalhe}>
+                <p className="text-xs font-medium text-gray-600 dark:text-gray-400 sm:text-sm">{titulo}</p>
+                <p className={`mt-1 truncate text-lg font-bold tabular-nums sm:text-2xl ${cor}`}>{valor}</p>
+                <p className="mt-0.5 truncate text-xs text-gray-500 dark:text-gray-400">{detalhe}</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       ))}
     </div>
   );
