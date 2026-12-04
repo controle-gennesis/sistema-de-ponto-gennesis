@@ -1,4 +1,5 @@
 import {
+  DEFAULT_EMPLOYEE_ACCESS_MODULE_KEYS,
   pathToModuleKey,
   PERMISSION_ACCESS_ACTION,
   PERMISSION_MODULE_CRUD_ACTIONS,
@@ -37,7 +38,10 @@ type Pessoa = {
 };
 
 /** Devolve o motivo do acesso, ou null quando a pessoa não abre a página. */
-type Regra = (p: Pessoa) => string | null;
+type Regra = ((p: Pessoa) => string | null) & {
+  /** Telas cuja caixinha libera o acesso (usado para saber qual permissão «Remover» tira). */
+  chaves?: string[];
+};
 
 type Pagina = { grupo: string; nome: string; href: string; regra: Regra; observacao?: string };
 
@@ -72,25 +76,25 @@ const adminOu =
 
 /** Administrador ou a permissão marcada de qualquer um dos caminhos. */
 const permissao = (...hrefs: string[]): Regra =>
-  adminOu((p) => (hrefs.some((h) => pode(p, h)) ? LIBERADO : null));
+  Object.assign(adminOu((p) => (hrefs.some((h) => pode(p, h)) ? LIBERADO : null)), { chaves: hrefs });
 
 /** Igual a `permissao`, mas vale também Ver/Criar/Editar/Excluir (matriz de Cadastros). */
 const modulo = (...hrefs: string[]): Regra =>
-  adminOu((p) => (hrefs.some((h) => podeModulo(p, h)) ? LIBERADO : null));
+  Object.assign(adminOu((p) => (hrefs.some((h) => podeModulo(p, h)) ? LIBERADO : null)), { chaves: hrefs });
 
 const soAdmin: Regra = (p) => (p.admin ? ADMIN : null);
 
 const todos: Regra = () => TODOS;
 
 /** Páginas que o setor Sócios não abre, nem sendo administrador. */
-const semSocios =
-  (regra: Regra): Regra =>
-  (p) =>
-    p.socio ? null : regra(p);
+const semSocios = (regra: Regra): Regra =>
+  Object.assign((p: Pessoa) => (p.socio ? null : regra(p)), { chaves: regra.chaves });
 
-const setorOu =
-  (trecho: string, rotulo: string, regra: Regra): Regra =>
-  adminOu((p) => (normalizar(p.setor).includes(trecho) ? rotulo : regra(p)));
+const setorOu = (trecho: string, rotulo: string, regra: Regra): Regra =>
+  Object.assign(
+    adminOu((p) => (normalizar(p.setor).includes(trecho) ? rotulo : regra(p))),
+    { chaves: regra.chaves }
+  );
 
 const licitacoes: Regra = adminOu((p) => {
   const setor = normalizar(p.setor);
@@ -432,7 +436,7 @@ const agrupar = <T extends { userId: string }>(linhas: T[], nome: (l: T) => stri
   return mapa;
 };
 
-export async function montarRelatorioAcessos() {
+async function carregar() {
   const doContrato = { select: { userId: true, contract: { select: { name: true } } } } as const;
   const doCentro = { select: { userId: true, costCenter: { select: { name: true } } } } as const;
   const [
@@ -544,21 +548,97 @@ export async function montarRelatorioAcessos() {
     return { id: u.id, nome: u.name, setor, dados };
   });
 
+  return { pessoas, contratos, gestores, listaContratos };
+}
+
+/** Empreiteiro vinculado só abre a tela de Empreitas. */
+const avaliar = (pg: Pagina, dados: Pessoa): string | null =>
+  dados.empreiteiro ? (pg.href === '/ponto/empreiteiros' ? 'Empreiteiro' : null) : pg.regra(dados);
+
+/** Permissão da própria página: é só ela que o «Remover» tira. */
+function chaveDe(pg: Pagina): string {
+  const chaves = pg.regra.chaves;
+  return k(chaves && !chaves.includes(pg.href) ? chaves[0] : pg.href);
+}
+
+function semAChave(p: Pessoa, chave: string): Pessoa {
+  return {
+    ...p,
+    acesso: new Set([...p.acesso].filter((m) => m !== chave)),
+    acoes: new Set([...p.acoes].filter((a) => !a.startsWith(`${chave}:`))),
+  };
+}
+
+const PADRAO_DE_TODOS = new Set<string>(DEFAULT_EMPLOYEE_ACCESS_MODULE_KEYS);
+
+/**
+ * 'sim': dá para tirar a permissão por aqui. 'padrao': todo colaborador tem e ela volta sozinha.
+ * null: o acesso vem de outro lugar (administrador, setor, contrato, aberto a todos).
+ */
+function podeRemover(pg: Pagina, dados: Pessoa, motivo: string): 'sim' | 'padrao' | null {
+  if (dados.admin || dados.empreiteiro) return null;
+  const chave = chaveDe(pg);
+  const marcada = dados.acesso.has(chave) || [...dados.acoes].some((a) => a.startsWith(`${chave}:`));
+  if (!marcada || avaliar(pg, semAChave(dados, chave)) === motivo) return null;
+  return PADRAO_DE_TODOS.has(chave) ? 'padrao' : 'sim';
+}
+
+/** Contratos / centros de custo escolhidos dentro de cada permissão do Controle. */
+const ESCOPOS: Record<string, (userId: string) => PromiseLike<unknown>> = {
+  [k(FD)]: (userId) => prisma.userFdApprovalContract.deleteMany({ where: { userId } }),
+  [k(COMBUSTIVEL)]: (userId) => prisma.userFuelApprovalContract.deleteMany({ where: { userId } }),
+  [k(EMPREITA)]: (userId) => prisma.userEmpreiteiroApprovalContract.deleteMany({ where: { userId } }),
+  [k(RESTRITAS)]: (userId) => prisma.userRestrictedDpApprovalCostCenter.deleteMany({ where: { userId } }),
+  [k(VER_SOLICITACOES)]: (userId) => prisma.userDpRequestViewCostCenter.deleteMany({ where: { userId } }),
+  [k(ESPELHO)]: (userId) => prisma.userEspelhoNfApprovalCostCenter.deleteMany({ where: { userId } }),
+  [k(DESTRANCAR)]: (userId) => prisma.userOrcamentoUnlockCostCenter.deleteMany({ where: { userId } }),
+};
+
+/**
+ * Tira de uma pessoa a permissão de uma página ou ação. Com `simular`, só diz o que aconteceria.
+ * Devolve null quando não há o que remover.
+ */
+export async function removerAcesso(userId: string, href: string, simular: boolean) {
+  const alvo = [...PAGINAS, ...ACOES].find((pg) => pg.href === href);
+  if (!alvo) return null;
+  const { pessoas } = await carregar();
+  const pessoa = pessoas.find((p) => p.id === userId);
+  if (!pessoa) return null;
+  const motivo = avaliar(alvo, pessoa.dados);
+  if (!motivo || podeRemover(alvo, pessoa.dados, motivo) !== 'sim') return null;
+
+  const chave = chaveDe(alvo);
+  const depois = semAChave(pessoa.dados, chave);
+  const resultado = {
+    pessoa: pessoa.nome,
+    pagina: alvo.nome,
+    /** Preenchido quando a pessoa continua com acesso por outro motivo. */
+    continua: avaliar(alvo, depois),
+    /** Outras páginas e ações que dependem da mesma permissão. */
+    tambemPerde: [...PAGINAS, ...ACOES]
+      .filter((pg) => pg !== alvo && avaliar(pg, pessoa.dados) && !avaliar(pg, depois))
+      .map((pg) => `${pg.grupo} · ${pg.nome}`),
+  };
+  if (!simular) {
+    await prisma.userPermission.deleteMany({ where: { userId, module: chave } });
+    await ESCOPOS[chave]?.(userId);
+  }
+  return resultado;
+}
+
+export async function montarRelatorioAcessos() {
+  const { pessoas, contratos, gestores, listaContratos } = await carregar();
+
   const calcular = (itens: Pagina[]) =>
     itens.map((pg) => ({
       grupo: pg.grupo,
       nome: pg.nome,
       href: pg.href,
       observacao: pg.observacao ?? null,
-      /** [posição em `usuarios`, motivo] */
-      acessos: pessoas.reduce<[number, string][]>((lista, pessoa, indice) => {
-        // Empreiteiro vinculado só abre a tela de Empreitas.
-        const motivo = pessoa.dados.empreiteiro
-          ? pg.href === '/ponto/empreiteiros'
-            ? 'Empreiteiro'
-            : null
-          : pg.regra(pessoa.dados);
-        if (motivo) lista.push([indice, motivo]);
+      /** [posição em `usuarios`, motivo, dá para remover] */
+      acessos: pessoas.reduce<[number, string, 'sim' | 'padrao' | null][]>((lista, pessoa, indice) => {
+        const motivo = avaliar(pg, pessoa.dados);
+        if (motivo) lista.push([indice, motivo, podeRemover(pg, pessoa.dados, motivo)]);
         return lista;
       }, []),
     }));

@@ -2,13 +2,15 @@
 
 import React, { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
 import { Check, Download, Info, Search } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Card } from '@/components/ui/Card';
 import { Loading } from '@/components/ui/Loading';
+import { Modal } from '@/components/ui/Modal';
 import { FORM_FIELD_INPUT_CLS } from '@/lib/formFieldUi';
 import api from '@/lib/api';
 
@@ -18,8 +20,8 @@ type Pagina = {
   nome: string;
   href: string;
   observacao: string | null;
-  /** [posição em `usuarios`, motivo] */
-  acessos: [number, string][];
+  /** [posição em `usuarios`, motivo, dá para remover] */
+  acessos: [number, string, Remocao][];
 };
 type Contrato = {
   id: string;
@@ -37,6 +39,9 @@ type Relatorio = {
 };
 
 type Aba = 'acesso' | 'contratos' | 'controle';
+/** 'sim': tem botão Remover. 'padrao': todo colaborador tem. null: vem de outro lugar. */
+type Remocao = 'sim' | 'padrao' | null;
+type Efeito = { pessoa: string; pagina: string; continua: string | null; tambemPerde: string[] };
 
 /** Mesmas abas da tela de permissão. */
 const ABAS: { id: Aba; nome: string; busca: string }[] = [
@@ -45,7 +50,15 @@ const ABAS: { id: Aba; nome: string; busca: string }[] = [
   { id: 'controle', nome: 'Controle', busca: 'Buscar ação' },
 ];
 
-type Linha = { id: string; nome: string; setor: string; marcas: string[]; admin: boolean; aviso: string };
+type Linha = {
+  id: string;
+  nome: string;
+  setor: string;
+  marcas: string[];
+  admin: boolean;
+  aviso: string;
+  remover?: Remocao;
+};
 type Item = {
   chave: string;
   grupo: string;
@@ -82,8 +95,9 @@ function montarItens(data: Relatorio, aba: Aba): Item[] {
     nome: p.nome,
     detalhe: p.grupo,
     observacao: p.observacao,
-    linhas: p.acessos.map(([indice, motivo]) => ({
+    linhas: p.acessos.map(([indice, motivo, remover]) => ({
       ...data.usuarios[indice],
+      remover,
       marcas: [motivo],
       admin: false,
       aviso: '',
@@ -138,6 +152,45 @@ export default function AcessosPorPaginaPage() {
       (l) => !termo || normalizar(`${l.nome} ${l.setor} ${l.marcas.join(' ')}`).includes(termo)
     );
   }, [item, buscaPessoa]);
+
+  const queryClient = useQueryClient();
+  /** Remoção aguardando confirmação. */
+  const [remocao, setRemocao] = useState<{ userId: string; href: string; efeito: Efeito } | null>(null);
+  const [ocupado, setOcupado] = useState('');
+
+  const chamarRemocao = async (userId: string, href: string, simular: boolean) =>
+    (await api.post<{ data: Efeito }>('/permissions/page-access/remove', { userId, href, simular })).data.data;
+
+  const mensagemDeErro = (err: unknown) =>
+    (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+    'Não foi possível remover o acesso.';
+
+  const pedirRemocao = async (userId: string, href: string) => {
+    setOcupado(userId);
+    try {
+      setRemocao({ userId, href, efeito: await chamarRemocao(userId, href, true) });
+    } catch (err) {
+      toast.error(mensagemDeErro(err));
+      void queryClient.invalidateQueries({ queryKey: ['acessos-por-pagina'] });
+    } finally {
+      setOcupado('');
+    }
+  };
+
+  const confirmarRemocao = async () => {
+    if (!remocao || ocupado) return;
+    setOcupado(remocao.userId);
+    try {
+      await chamarRemocao(remocao.userId, remocao.href, false);
+      toast.success('Permissão removida.');
+      setRemocao(null);
+      await queryClient.invalidateQueries({ queryKey: ['acessos-por-pagina'] });
+    } catch (err) {
+      toast.error(mensagemDeErro(err));
+    } finally {
+      setOcupado('');
+    }
+  };
 
   const trocarAba = (nova: Aba) => {
     setAba(nova);
@@ -198,7 +251,7 @@ export default function AcessosPorPaginaPage() {
                 Acessos por página
               </h1>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Quem tem acesso ao quê, nas mesmas abas da tela de permissão. Somente consulta.
+                Quem tem acesso ao quê, nas mesmas abas da tela de permissão.
               </p>
             </div>
             <button
@@ -342,6 +395,7 @@ export default function AcessosPorPaginaPage() {
                           <>
                             <th className="px-4 py-2 font-semibold">Setor</th>
                             <th className="px-4 py-2 font-semibold">Como tem acesso</th>
+                            <th className="px-4 py-2 text-right font-semibold">Ação</th>
                           </>
                         )}
                       </tr>
@@ -380,13 +434,39 @@ export default function AcessosPorPaginaPage() {
                               <td className="px-4 py-2 font-medium">{l.nome}</td>
                               <td className="px-4 py-2">{l.setor || '—'}</td>
                               <td className="px-4 py-2">{l.marcas.join(', ')}</td>
+                              <td className="whitespace-nowrap px-4 py-2 text-right">
+                                {l.remover === 'sim' ? (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(ocupado)}
+                                    onClick={() => void pedirRemocao(l.id, item.chave)}
+                                    className="rounded-md px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                                  >
+                                    {ocupado === l.id ? 'Aguarde…' : 'Remover'}
+                                  </button>
+                                ) : l.remover === 'padrao' ? (
+                                  <span
+                                    className="text-xs text-gray-400"
+                                    title="Todo colaborador recebe esta permissão; se for tirada, ela volta sozinha."
+                                  >
+                                    Padrão de todos
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="text-xs text-gray-300 dark:text-gray-600"
+                                    title="Este acesso não vem de uma permissão que possa ser tirada aqui."
+                                  >
+                                    —
+                                  </span>
+                                )}
+                              </td>
                             </>
                           )}
                         </tr>
                       ))}
                       {pessoas.length === 0 ? (
                         <tr>
-                          <td colSpan={aba === 'contratos' ? colunas.length + 1 : 3} className="px-4 py-6 text-center text-gray-500 dark:text-gray-400">
+                          <td colSpan={aba === 'contratos' ? colunas.length + 1 : 4} className="px-4 py-6 text-center text-gray-500 dark:text-gray-400">
                             Nenhum usuário encontrado.
                           </td>
                         </tr>
@@ -398,6 +478,55 @@ export default function AcessosPorPaginaPage() {
             </div>
           )}
         </div>
+        <Modal
+          isOpen={Boolean(remocao)}
+          onClose={() => {
+            if (!ocupado) setRemocao(null);
+          }}
+          title="Remover permissão"
+          size="md"
+        >
+          {remocao ? (
+            <div className="space-y-4 text-sm text-gray-700 dark:text-gray-200">
+              <p>
+                Tirar de <strong>{remocao.efeito.pessoa}</strong> a permissão de{' '}
+                <strong>{remocao.efeito.pagina}</strong>?
+              </p>
+              <p className="text-gray-500 dark:text-gray-400">
+                Saem também Criar, Editar, Excluir e os contratos ou centros de custo escolhidos nela, quando
+                houver.
+              </p>
+              {remocao.efeito.continua ? (
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  Atenção: a pessoa vai continuar com acesso ({remocao.efeito.continua}).
+                </p>
+              ) : null}
+              {remocao.efeito.tambemPerde.length ? (
+                <div className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                  <p className="font-semibold">Ela também vai perder:</p>
+                  <ul className="mt-1 max-h-40 list-disc overflow-auto pl-5">
+                    {remocao.efeito.tambemPerde.map((nome) => (
+                      <li key={nome}>{nome}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <div className="flex justify-end gap-2">
+                <button type="button" className={botaoCls} disabled={Boolean(ocupado)} onClick={() => setRemocao(null)}>
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(ocupado)}
+                  onClick={() => void confirmarRemocao()}
+                  className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {ocupado ? 'Removendo…' : 'Remover'}
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </Modal>
       </MainLayout>
     </ProtectedRoute>
   );
