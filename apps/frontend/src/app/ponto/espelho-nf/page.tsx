@@ -56,6 +56,7 @@ import {
   resolveEspelhoApprovalStatus,
   resubmitEspelhoApproval
 } from '@/lib/espelhoNfApproval';
+import { guardarNoNavegador, SAVED_MIRRORS_STORAGE_KEY } from '@/lib/espelhoNfCache';
 import { useCostCenters } from '@/hooks/useCostCenters';
 import {
   EspelhoNfTaxCodeContractFields,
@@ -486,7 +487,6 @@ const BANK_ACCOUNTS_STORAGE_KEY = 'espelho-nf-bank-accounts';
 const TAX_CODES_STORAGE_KEY = 'espelho-nf-tax-codes';
 const FEDERAL_TAX_RATES_STORAGE_KEY = 'espelho-nf-federal-tax-rates';
 const FEDERAL_TAX_CONTEXT_ENABLED_STORAGE_KEY = 'espelho-nf-federal-tax-context-enabled';
-const SAVED_MIRRORS_STORAGE_KEY = 'espelho-nf-saved-mirrors';
 const MIRROR_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const MIRROR_ACTION_MENU_WIDTH_PX = 224;
 const ESPELHO_APPROVAL_BADGE_CLASS: Record<EspelhoApprovalStatus, string> = {
@@ -1264,7 +1264,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(serviceProviders));
+    guardarNoNavegador(PROVIDERS_STORAGE_KEY, serviceProviders);
   }, [serviceProviders]);
 
   useEffect(() => {
@@ -1298,7 +1298,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(TAKERS_STORAGE_KEY, JSON.stringify(serviceTakers));
+    guardarNoNavegador(TAKERS_STORAGE_KEY, serviceTakers);
   }, [serviceTakers]);
 
   useEffect(() => {
@@ -1322,7 +1322,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(BANK_ACCOUNTS_STORAGE_KEY, JSON.stringify(bankAccounts));
+    guardarNoNavegador(BANK_ACCOUNTS_STORAGE_KEY, bankAccounts);
   }, [bankAccounts]);
 
   useEffect(() => {
@@ -1370,7 +1370,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(TAX_CODES_STORAGE_KEY, JSON.stringify(taxCodes));
+    guardarNoNavegador(TAX_CODES_STORAGE_KEY, taxCodes);
   }, [taxCodes]);
 
   useEffect(() => {
@@ -1426,7 +1426,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(FEDERAL_TAX_RATES_STORAGE_KEY, JSON.stringify(federalTaxRatesByContext));
+    guardarNoNavegador(FEDERAL_TAX_RATES_STORAGE_KEY, federalTaxRatesByContext);
   }, [federalTaxRatesByContext]);
 
   useEffect(() => {
@@ -1448,7 +1448,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(FEDERAL_TAX_CONTEXT_ENABLED_STORAGE_KEY, JSON.stringify(federalTaxContextEnabled));
+    guardarNoNavegador(FEDERAL_TAX_CONTEXT_ENABLED_STORAGE_KEY, federalTaxContextEnabled);
   }, [federalTaxContextEnabled]);
 
   useEffect(() => {
