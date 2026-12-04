@@ -1511,6 +1511,9 @@ model EspelhoNfMirror {
   finalizedAt                 DateTime?
   finalizedById               String?
   finalizedByName             String?
+  /// Quem criou o espelho (vazio nos antigos: o nome vem do histórico de auditoria).
+  createdById                 String?
+  createdByName               String?
   createdAt                   DateTime  @default(now())
   updatedAt                   DateTime  @updatedAt
 

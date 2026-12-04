@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { prisma } from '../lib/prisma';
+import { autoresPeloHistorico } from '../lib/espelhoNfAutor';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { requireAnyModuleAccess, requireModuleAccess } from '../middleware/permissionAuth';
 import { createError } from '../middleware/errorHandler';
@@ -103,6 +104,8 @@ router.get('/bootstrap', requireEspelhoNfRead, async (_req, res, next) => {
       p.espelhoNfTaxCode.findMany({ orderBy: { createdAt: 'desc' } }),
       p.espelhoNfMirror.findMany({ orderBy: { createdAt: 'desc' } })
     ]);
+    // Falha no histórico não pode impedir a tela de abrir.
+    const autoresAntigos = await autoresPeloHistorico(mirrors).catch(() => new Map<string, string>());
 
     return res.status(200).json({
       success: true,
@@ -136,6 +139,7 @@ router.get('/bootstrap', requireEspelhoNfRead, async (_req, res, next) => {
         mirrors: mirrors.map((m: any) => ({
           id: m.id,
           createdAt: m.createdAt?.toISOString?.() ?? m.createdAt,
+          createdByName: m.createdByName || autoresAntigos.get(m.id) || '',
           measurementRef: m.measurementRef ?? '',
           costCenterId: m.costCenterId ?? '',
           dueDate: m.dueDate ? new Date(m.dueDate).toISOString().slice(0, 10) : '',
@@ -337,7 +341,7 @@ router.post('/mirrors/:id/resubmit', requireModuleAccess(ESPELHO_NF_KEY), async 
   }
 });
 
-router.put('/bootstrap', requireEspelhoNfRead, async (req, res, next) => {
+router.put('/bootstrap', requireEspelhoNfRead, async (req: AuthRequest, res, next) => {
   try {
     const p = prisma as any;
     const mirrorHasCnae = Boolean(
@@ -434,6 +438,8 @@ router.put('/bootstrap', requireEspelhoNfRead, async (req, res, next) => {
       const existing = await p.espelhoNfMirror.findMany({
         select: {
           id: true,
+          createdById: true,
+          createdByName: true,
           approvalStatus: true,
           approvalComment: true,
           approvalDecidedAt: true,
@@ -494,6 +500,18 @@ router.put('/bootstrap', requireEspelhoNfRead, async (req, res, next) => {
       espelhosPreservados.map((m) => String(m.taxCodeId)),
       taxCodes
     );
+
+    // Autor: o gravado nunca muda; espelho que ainda não existia é de quem está salvando.
+    const usuarioAtual = req.user
+      ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { id: true, name: true } })
+      : null;
+    const autorDe = (id: string) => {
+      const gravado = approvalById.get(id);
+      if (gravado) {
+        return { createdById: gravado.createdById ?? null, createdByName: gravado.createdByName ?? null };
+      }
+      return { createdById: usuarioAtual?.id ?? null, createdByName: usuarioAtual?.name ?? null };
+    };
 
     const ops: any[] = [
       p.espelhoNfMirror.deleteMany(),
@@ -651,6 +669,7 @@ router.put('/bootstrap', requireEspelhoNfRead, async (req, res, next) => {
             bankAccountId: String(item.bankAccountId ?? ''),
             taxCodeId: String(item.taxCodeId ?? ''),
             createdAt: item.createdAt ? new Date(String(item.createdAt)) : undefined,
+            ...autorDe(String(item.id)),
             ...(approvalById.has(String(item.id))
               ? {
                   nfAttachmentName: approvalById.get(String(item.id)).nfAttachmentName ?? null,

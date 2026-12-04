@@ -188,6 +188,8 @@ type SavedMirror = MirrorDraft & {
   id: string;
   /** ISO — momento em que o espelho foi salvo pela primeira vez */
   createdAt?: string;
+  /** Preenchido pelo servidor. */
+  createdByName?: string;
   approvalStatus?: EspelhoApprovalStatus;
   nfAttachment?: MirrorAttachment;
   xmlAttachment?: MirrorAttachment;
@@ -228,6 +230,7 @@ function normalizeSavedMirrorsFromStorage(raw: unknown): SavedMirror[] {
       id: normalizedId,
       createdAt:
         createdRaw != null && String(createdRaw).trim() !== '' ? String(createdRaw) : undefined,
+      createdByName: String(o.createdByName ?? ''),
       nfAttachment: normalizeMirrorAttachment(o.nfAttachment),
       xmlAttachment: normalizeMirrorAttachment(o.xmlAttachment),
       measurementRef: String(o.measurementRef ?? ''),
@@ -2074,6 +2077,7 @@ export default function EspelhoNfPage() {
                 ...snapshot,
                 id: editingSavedMirrorId,
                 createdAt: s.createdAt ?? new Date().toISOString(),
+                createdByName: s.createdByName,
                 approvalStatus: 'PENDING_APPROVAL',
                 nfAttachment: s.nfAttachment,
                 xmlAttachment: s.xmlAttachment
@@ -2093,6 +2097,7 @@ export default function EspelhoNfPage() {
         ...snapshot,
         id: newId,
         createdAt: new Date().toISOString(),
+        createdByName: userData?.data?.name || '',
         approvalStatus: 'PENDING_APPROVAL'
       },
       ...prev
@@ -2145,6 +2150,7 @@ export default function EspelhoNfPage() {
     const {
       id,
       createdAt: _createdAt,
+      createdByName: _createdByName,
       nfAttachment: _nfAttachment,
       xmlAttachment: _xmlAttachment,
       ...rest
@@ -3433,6 +3439,11 @@ export default function EspelhoNfPage() {
                                         <p className="truncate text-xs text-gray-500 dark:text-gray-400">
                                           {refTitle}
                                         </p>
+                                        {item.createdByName ? (
+                                          <p className="truncate text-xs text-gray-400 dark:text-gray-500">
+                                            Criado por {item.createdByName}
+                                          </p>
+                                        ) : null}
                                       </div>
                                     </td>
                                     <td
@@ -3662,6 +3673,18 @@ export default function EspelhoNfPage() {
                     </>
                   );
                 })()}
+                <DetailInfoSection
+                  title="Registro"
+                  fields={[
+                    { label: 'Criado por', value: detailMirror.createdByName || 'Não identificado' },
+                    {
+                      label: 'Criado em',
+                      value: detailMirror.createdAt
+                        ? new Date(detailMirror.createdAt).toLocaleString('pt-BR')
+                        : '—',
+                    },
+                  ]}
+                />
                 <DetailInfoSection
                   title="Nota fiscal"
                   fields={[
