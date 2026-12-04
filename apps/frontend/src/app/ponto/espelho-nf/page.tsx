@@ -194,6 +194,10 @@ type SavedMirror = MirrorDraft & {
   /** ID sequencial, dado pelo servidor. */
   displayNumber?: number | null;
   approvalStatus?: EspelhoApprovalStatus;
+  /** Última decisão do aprovador (o reenvio limpa estes campos). */
+  approvalComment?: string;
+  approvalDecidedAt?: string | null;
+  approvalDecidedByName?: string;
   nfAttachment?: MirrorAttachment;
   xmlAttachment?: MirrorAttachment;
   /** Preenchidos pelo Financeiro ao anexar a NF (espelho Finalizado). */
@@ -3702,6 +3706,39 @@ export default function EspelhoNfPage() {
                     },
                   ]}
                 />
+                {(() => {
+                  const status = resolveEspelhoApprovalStatus(detailMirror.id, detailMirror.approvalStatus);
+                  const decided = status !== 'PENDING_APPROVAL';
+                  const approved = status === 'APPROVED' || status === 'FINALIZED';
+                  return (
+                    <DetailInfoSection
+                      title="Aprovação"
+                      fields={[
+                        {
+                          label: 'Situação',
+                          value: approved ? 'Aprovado' : ESPELHO_APPROVAL_STATUS_LABELS[status],
+                        },
+                        ...(decided
+                          ? [
+                              {
+                                label: approved ? 'Aprovado por' : 'Decidido por',
+                                value: detailMirror.approvalDecidedByName || 'Não identificado',
+                              },
+                              {
+                                label: approved ? 'Aprovado em' : 'Decidido em',
+                                value: detailMirror.approvalDecidedAt
+                                  ? new Date(detailMirror.approvalDecidedAt).toLocaleString('pt-BR')
+                                  : '—',
+                              },
+                            ]
+                          : []),
+                        ...(decided && detailMirror.approvalComment
+                          ? [{ label: 'Comentário', value: detailMirror.approvalComment }]
+                          : []),
+                      ]}
+                    />
+                  );
+                })()}
                 <DetailInfoSection
                   title="Nota fiscal"
                   fields={[
