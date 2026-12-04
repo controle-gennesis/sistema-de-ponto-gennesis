@@ -15,11 +15,13 @@ import {
   Modal,
   Platform,
   ScrollView,
+  StatusBar,
   Share,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -38,8 +40,10 @@ import {
   Forward,
   Info,
   Keyboard as IconeTeclado,
+  MessageCircle,
   Mic,
   MoreVertical,
+  Phone,
   Palette,
   Pencil,
   Pin,
@@ -53,6 +57,7 @@ import {
   Star,
   StarOff,
   Trash2,
+  Video,
   X,
 } from 'lucide-react-native';
 import { BlurView } from 'expo-blur';
@@ -64,6 +69,7 @@ import { GlassBlur } from '../../components/GlassBg';
 import { RodapeDaBusca, TopoDaBusca } from '../../chat/BuscaNaConversa';
 import DataFlutuante, { PASSO_DA_DATA, type DataFlutuanteRef } from '../../chat/DataFlutuante';
 import { HeaderIconButton } from '../../components/AppHeader';
+import { useLigacoes } from '../../calls/CallProvider';
 import SheetModal from '../../components/SheetModal';
 import { showAppToast } from '../../components/AppToast';
 import { dismissChatNotifications, setOpenChat } from '../../notifications/systemNotifications';
@@ -78,33 +84,42 @@ import {
   ehImagem,
   ehSistema,
   fotoDaConversa,
+  outraPessoa,
   combina,
   coresDaCitacao,
   nomeDaConversa,
   resumoDaMensagem,
   subtituloDaConversa,
   textoVisivel,
+  lerLigacao,
 } from '../../chat/format';
+import { FotoComZoom } from '../../chat/FotoComZoom';
+import { useOnline } from '../../chat/presenca';
 import { coresDoTema, useTemaChat } from '../../chat/tema';
-import type { ArquivoLocal, ChatAttachment, ChatMessage } from '../../chat/types';
-import { ChatAvatar, Chip, depoisDeFechar, LinhaPessoa, Opcao, useCoresChat } from '../../chat/ui';
+import type { ArquivoLocal, ChatAttachment, ChatMessage, Conversa, NovoExtra } from '../../chat/types';
+import { ChatAvatar, Chip, depoisDeFechar, LinhaPessoa, useCoresChat } from '../../chat/ui';
 import Mensagem from '../../chat/Mensagem';
+import MenuDaMensagem, { type ItemDaMensagem, type LugarNaTela } from '../../chat/MenuDaMensagem';
 import FundoDaConversa from '../../chat/FundoDaConversa';
 import TemaSheet from '../../chat/TemaSheet';
 import { erro } from '../../chat/folhasLista';
 import PainelAnexos from '../../chat/PainelAnexos';
+import CriarExtra, { type TipoExtra } from '../../chat/CriarExtra';
 import {
-  DadosMensagemSheet,
   EmojiSheet,
   EncaminharSheet,
   MensagensSheet,
   NovoTopicoSheet,
   VazioConversa,
 } from '../../chat/folhasConversa';
+import Resumo from '../../chat/Resumo';
 
 const QUINZE_MINUTOS = 15 * 60 * 1000;
 const REACOES_RAPIDAS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-const MAXIMO_DE_ANEXOS = 5;
+/** Arquivos por mensagem (o servidor aceita o mesmo tanto). */
+const MAXIMO_DE_ANEXOS = 30;
+/** Começo do id da mensagem que ainda está sendo enviada. */
+const PENDENTE = 'pendente-';
 
 type Folha =
   | 'menu'
@@ -140,6 +155,7 @@ export default function ConversaScreen() {
   const { chatId, dados: pedirDadosDaRota } = useRoute<RouteProp<{ c: { chatId: string; dados?: boolean } }, 'c'>>().params;
   const { user } = useAuth();
   const userId = user?.id ?? '';
+  const estaOnline = useOnline();
   const insets = useSafeAreaInsets();
   const focada = useIsFocused();
   const queryClient = useQueryClient();
@@ -156,6 +172,12 @@ export default function ConversaScreen() {
   const conversa = consulta.data;
   const grupo = conversa ? ehGrupo(conversa) : false;
 
+  const { ligar } = useLigacoes();
+  const telefonar = (video: boolean) => {
+    const pessoa = conversa ? outraPessoa(conversa, userId) : null;
+    if (pessoa) ligar({ chatId, peerId: pessoa.id, nome: pessoa.name, foto: pessoa.profilePhotoUrl, video });
+  };
+
   const { data: topicos = [] } = useQuery({
     queryKey: chaves.topicos(chatId),
     queryFn: () => chatApi.topicos(chatId),
@@ -168,8 +190,9 @@ export default function ConversaScreen() {
   const [anexos, setAnexos] = useState<ArquivoLocal[]>([]);
   const [respondendo, setRespondendo] = useState<ChatMessage | null>(null);
   const [editando, setEditando] = useState<ChatMessage | null>(null);
-  const [alvo, setAlvo] = useState<ChatMessage | null>(null);
-  const [dadosDe, setDadosDe] = useState<string | null>(null);
+  const [alvo, setAlvo] = useState<(LugarNaTela & { m: ChatMessage }) | null>(null);
+  /** Mensagem que vai receber o emoji escolhido na lista completa. */
+  const [reagindo, setReagindo] = useState<string | null>(null);
   const [aEncaminhar, setAEncaminhar] = useState('');
   const [folha, setFolha] = useState<Folha>(null);
   // Veio do "Mais" da lista: já abre os dados da conversa.
@@ -205,10 +228,30 @@ export default function ConversaScreen() {
   };
 
   /** Mais nova primeiro: a lista é invertida e já abre no fim da conversa. */
+  // A mensagem aparece na hora, com um relógio, e o envio segue por trás.
+  const [pendentes, setPendentes] = useState<ChatMessage[]>([]);
+  /** Um envio de cada vez, para chegarem na ordem em que foram escritos. */
+  const filaDeEnvio = useRef<Promise<void>>(Promise.resolve());
+
   const mensagens = useMemo(() => {
-    const todas = conversa?.messages ?? [];
-    return (topico ? todas.filter((m) => m.topicId === topico) : todas).slice().reverse();
-  }, [conversa?.messages, topico]);
+    const vindas = conversa?.messages ?? [];
+    const jaVieram = new Set(vindas.map((m) => m.id));
+    const todas = [...vindas, ...pendentes.filter((m) => m.chatId === chatId && !jaVieram.has(m.id))];
+    const doTopico = topico ? todas.filter((m) => m.topicId === topico) : todas;
+    // Com o resultado da ligação na tela, o aviso de "iniciada" fica de fora.
+    const encerradas = new Set(
+      doTopico.map((m) => {
+        const l = lerLigacao(m.content);
+        return l && !l.started ? l.callId : undefined;
+      }),
+    );
+    return doTopico
+      .filter((m) => {
+        const l = lerLigacao(m.content);
+        return !(l?.started && l.callId && encerradas.has(l.callId));
+      })
+      .reverse();
+  }, [conversa?.messages, topico, pendentes, chatId]);
 
   const atualizar = useCallback(
     () =>
@@ -261,31 +304,134 @@ export default function ConversaScreen() {
     setEditando(null);
   };
 
+  const enviarNaHora = (conteudo: string, arquivos: ArquivoLocal[]) => {
+    const envio = { chatId, content: conteudo, arquivos, replyToId: respondendo?.id, topicId: topico ?? undefined };
+    const provisorio = `${PENDENTE}${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setPendentes((atuais) => [
+      ...atuais,
+      {
+        id: provisorio,
+        chatId,
+        senderId: userId,
+        sender: { id: userId, name: user?.name ?? 'Você' },
+        content: conteudo,
+        isRead: false,
+        readAt: null,
+        createdAt: new Date().toISOString(),
+        attachments: arquivos.map((a, i) => ({
+          id: `${provisorio}-${i}`,
+          fileName: a.name,
+          fileUrl: a.uri,
+          fileSize: a.size ?? null,
+          mimeType: a.type,
+        })),
+        replyTo: respondendo,
+        topicId: topico,
+      },
+    ]);
+    const tirar = (id: string) => setPendentes((atuais) => atuais.filter((m) => m.id !== id));
+    lista.current?.scrollToOffset({ offset: 0, animated: true });
+
+    filaDeEnvio.current = filaDeEnvio.current.then(async () => {
+      try {
+        const enviada = await chatApi.enviar(envio);
+        // Já foi: perde o relógio enquanto a conversa é atualizada.
+        setPendentes((atuais) => atuais.map((m) => (m.id === provisorio ? enviada : m)));
+        void atualizar().finally(() => tirar(enviada.id));
+      } catch (e) {
+        tirar(provisorio);
+        // Devolve o que foi escrito, se não começou outra coisa.
+        setTexto((atual) => atual || conteudo);
+        setAnexos((atuais) => (atuais.length ? atuais : arquivos));
+        erro(e, 'Erro ao enviar');
+      }
+    });
+  };
+
   const enviar = async () => {
     const conteudo = texto.trim();
     if (enviando || (!conteudo && !anexos.length)) return;
+    if (!editando) {
+      enviarNaHora(conteudo, anexos);
+      limparCampo();
+      return;
+    }
     setEnviando(true);
     try {
-      if (editando) {
-        await chatApi.editar(editando.id, conteudo);
-      } else {
-        await chatApi.enviar({
-          chatId,
-          content: conteudo,
-          arquivos: anexos,
-          replyToId: respondendo?.id,
-          topicId: topico ?? undefined,
-        });
-      }
+      await chatApi.editar(editando.id, conteudo);
       limparCampo();
       await atualizar();
-      lista.current?.scrollToOffset({ offset: 0, animated: true });
     } catch (e) {
-      erro(e, editando ? 'Erro ao editar' : 'Erro ao enviar');
+      erro(e, 'Erro ao editar');
     } finally {
       setEnviando(false);
     }
   };
+
+  // Enquete, contato, evento e localização.
+  const [criando, setCriando] = useState<TipoExtra | null>(null);
+  const enviarExtra = async (extra: NovoExtra) => {
+    setEnviando(true);
+    try {
+      await chatApi.enviar({
+        chatId,
+        content: '',
+        extra,
+        replyToId: respondendo?.id,
+        topicId: topico ?? undefined,
+      });
+      setCriando(null);
+      setRespondendo(null);
+      await atualizar();
+      lista.current?.scrollToOffset({ offset: 0, animated: true });
+    } catch (e) {
+      erro(e, 'Erro ao enviar');
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  /** Mostra o voto na hora e depois confirma com o servidor. */
+  const responder = useCallback(
+    (m: ChatMessage, valores: string[]) => {
+      const eu = conversa?.participants?.find((p) => p.userId === userId)?.user ??
+        [conversa?.initiator, conversa?.recipient].find((u) => u?.id === userId) ?? { id: userId, name: 'Você' };
+      queryClient.setQueryData<Conversa>(chaves.conversa(chatId), (atual) =>
+        atual
+          ? {
+              ...atual,
+              messages: atual.messages.map((x) =>
+                x.id === m.id
+                  ? {
+                      ...x,
+                      responses: [
+                        ...(x.responses ?? []).filter((r) => r.userId !== userId),
+                        ...valores.map((value) => ({ userId, value, user: eu })),
+                      ],
+                    }
+                  : x,
+              ),
+            }
+          : atual,
+      );
+      chatApi
+        .responder(m.id, valores)
+        .catch((e) => erro(e, 'Não foi possível responder'))
+        .finally(() => void queryClient.invalidateQueries({ queryKey: chaves.conversa(chatId) }));
+    },
+    [conversa, userId, chatId, queryClient],
+  );
+
+  /** "Conversar" no cartão de contato. */
+  const conversarCom = useCallback(
+    (outro: string) => {
+      chatApi
+        .abrirDireta(outro)
+        .then((c) => navigation.push('ChatConversa', { chatId: c.id }))
+        .catch((e) => erro(e, 'Não foi possível abrir a conversa'));
+    },
+    [navigation],
+  );
 
   const acao = async (fn: () => Promise<unknown>, falha: string) => {
     try {
@@ -348,12 +494,36 @@ export default function ConversaScreen() {
     }
   };
 
+  const verDados = useCallback(
+    (m: ChatMessage) => navigation.navigate('ChatDadosMensagem', { chatId, messageId: m.id }),
+    [navigation, chatId],
+  );
+
+  const { width: largura } = useWindowDimensions();
+  const fotosDaMensagem = imagem
+    ? mensagens.find((m) => m.attachments.some((a) => a.id === imagem.id))?.attachments.filter((a) => ehImagem(a.mimeType))
+    : undefined;
+  const [ampliada, setAmpliada] = useState(false);
+  const [alturaDoVisor, setAlturaDoVisor] = useState(0);
+  const fotosDoVisor = fotosDaMensagem ?? (imagem ? [imagem] : []);
+  const indiceDaFoto = fotosDoVisor.findIndex((a) => a.id === imagem?.id);
+
   const abrirAnexo = useCallback((a: ChatAttachment) => {
     if (ehImagem(a.mimeType)) setImagem(a);
     else void baixar(a);
   }, []);
 
-  const abrirMenu = useCallback((m: ChatMessage) => setAlvo(m), []);
+  const abrirMenu = useCallback((m: ChatMessage, lugar: LugarNaTela) => {
+    Keyboard.dismiss();
+    setAlvo({ m, ...lugar });
+  }, []);
+
+  const responderA = useCallback((m: ChatMessage) => {
+    setPainel(false);
+    setEditando(null);
+    setRespondendo(m);
+    campoTexto.current?.focus();
+  }, []);
 
   // Pesquisa dentro da conversa: null = fechada.
   const [pesquisa, setPesquisa] = useState<string | null>(null);
@@ -408,9 +578,9 @@ export default function ConversaScreen() {
           .filter((u) => combina(u.name, mencao))
           .slice(0, 6);
 
-  const fecharMenu = (depois: (m: ChatMessage) => void) => {
-    const m = alvo;
-    setAlvo(null);
+  // Espera o menu sumir antes de abrir a próxima janela ou o teclado.
+  const depoisDoMenu = (depois: (m: ChatMessage) => void) => () => {
+    const m = alvo?.m;
     if (m) depoisDeFechar(() => depois(m));
   };
 
@@ -548,8 +718,68 @@ export default function ConversaScreen() {
     setFolha(null);
     depoisDeFechar(acao);
   };
-  const minhaEditavel =
-    alvo && alvo.senderId === userId && !alvo.deletedAt && Date.now() - +new Date(alvo.createdAt) <= QUINZE_MINUTOS;
+  /** Ações do "segurar a mensagem": as principais e as que ficam em "Mais...". */
+  const acoesDa = (m: ChatMessage) => {
+    const itens: ItemDaMensagem[] = [];
+    const mais: ItemDaMensagem[] = [];
+    const apagarItem = { icon: Trash2, label: 'Apagar', perigo: true, onPress: depoisDoMenu(apagar) };
+    if (m.deletedAt) return { itens: [apagarItem], mais };
+
+    const minha = m.senderId === userId;
+    const temTexto = Boolean(textoVisivel(m.content)) && !m.extra;
+    itens.push({ icon: Reply, label: 'Responder', onPress: depoisDoMenu(responderA) });
+    if (grupo && !minha && !ehGennecy(m.sender)) {
+      itens.push({ icon: MessageCircle, label: 'Falar em particular', onPress: depoisDoMenu((x) => conversarCom(x.senderId)) });
+    }
+    if (temTexto) {
+      itens.push({
+        icon: Forward,
+        label: 'Encaminhar',
+        onPress: depoisDoMenu((x) => {
+          setAEncaminhar(x.content);
+          setFolha('encaminhar');
+        }),
+      });
+      itens.push({
+        icon: Share2,
+        label: 'Copiar ou enviar',
+        onPress: depoisDoMenu((x) => void Share.share({ message: x.content })),
+      });
+    }
+    itens.push(apagarItem);
+
+    for (const a of m.attachments) {
+      mais.push({ icon: Download, label: `Salvar ${a.fileName}`, onPress: depoisDoMenu(() => void baixar(a)) });
+    }
+    const favorita = Boolean(m.favorites?.length);
+    mais.push({
+      icon: favorita ? StarOff : Star,
+      label: favorita ? 'Desfavoritar' : 'Favoritar',
+      onPress: depoisDoMenu((x) => void acao(() => chatApi.favoritar(x.id, !favorita), 'Erro ao favoritar')),
+    });
+    const presa = fixada?.id === m.id;
+    mais.push({
+      icon: presa ? PinOff : Pin,
+      label: presa ? 'Desafixar' : 'Fixar',
+      onPress: depoisDoMenu(
+        (x) => void acao(() => (presa ? chatApi.desafixar(chatId) : chatApi.fixar(chatId, x.id)), 'Erro ao fixar'),
+      ),
+    });
+    if (minha && temTexto && Date.now() - +new Date(m.createdAt) <= QUINZE_MINUTOS) {
+      mais.push({
+        icon: Pencil,
+        label: 'Editar',
+        onPress: depoisDoMenu((x) => {
+          limparCampo();
+          setEditando(x);
+          setTexto(x.content);
+          campoTexto.current?.focus();
+        }),
+      });
+    }
+    if (minha) mais.push({ icon: Info, label: 'Dados da mensagem', onPress: depoisDoMenu(verDados) });
+    return { itens, mais };
+  };
   const corResposta = !editando && respondendo ? coresDaCitacao(respondendo.sender, userId, isDark).cor : colors.primary;
   const podeEnviar = Boolean(texto.trim() || (anexos.length && !editando));
   const topPad = insets.top + 6;
@@ -566,16 +796,8 @@ export default function ConversaScreen() {
     else showAppToast({ type: 'info', text1: 'Atualize o app para gravar áudio.' });
   };
   const enviarAudio = async (audio: ArquivoLocal) => {
-    await chatApi.enviar({
-      chatId,
-      content: '',
-      arquivos: [audio],
-      replyToId: respondendo?.id,
-      topicId: topico ?? undefined,
-    });
+    enviarNaHora('', [audio]);
     setRespondendo(null);
-    await atualizar();
-    lista.current?.scrollToOffset({ offset: 0, animated: true });
   };
 
   const renderItem = useCallback(
@@ -595,11 +817,15 @@ export default function ConversaScreen() {
           destacada={destacada === item.id}
           cores={minha ? cores.minha : cores.deles}
           onMenu={abrirMenu}
+          onArrastar={responderA}
+          onDados={verDados}
           onAnexo={abrirAnexo}
+          onResponder={responder}
+          onConversar={conversarCom}
         />
       );
     },
-    [mensagens, userId, grupo, fixada?.id, reacoes, destacada, cores, abrirMenu, abrirAnexo],
+    [mensagens, userId, grupo, fixada?.id, reacoes, destacada, cores, abrirMenu, responderA, verDados, abrirAnexo, responder, conversarCom],
   );
 
   return (
@@ -633,7 +859,12 @@ export default function ConversaScreen() {
               onPress={() => setFolha('grupo')}
               accessibilityLabel={grupo ? 'Dados do grupo' : 'Dados do usuário'}
             >
-              <ChatAvatar uri={fotoDaConversa(conversa, userId)} grupo={grupo} size={44} />
+              <ChatAvatar
+                uri={fotoDaConversa(conversa, userId)}
+                grupo={grupo}
+                size={44}
+                online={estaOnline(outraPessoa(conversa, userId))}
+              />
               <View style={styles.cresce}>
                 <Text style={[styles.titulo, { color: colors.text }]} numberOfLines={1}>
                   {nomeDaConversa(conversa, userId)}
@@ -646,9 +877,22 @@ export default function ConversaScreen() {
           ) : (
             <View style={styles.cresce} />
           )}
-          <HeaderIconButton onPress={() => setFolha('menu')} accessibilityLabel="Mais opções">
-            <MoreVertical size={21} color={colors.text} strokeWidth={2.1} />
-          </HeaderIconButton>
+          {/* Pessoa: ligar. As opções da conversa ficam nos dados, tocando no nome. */}
+          {conversa?.chatType === 'DIRECT' ? (
+            <View style={[styles.ligar, Platform.OS === 'ios' && styles.ligarSombra]}>
+              {Platform.OS === 'ios' ? <GlassBlur radius={22} /> : null}
+              <TouchableOpacity style={styles.ligarBotao} onPress={() => telefonar(true)} accessibilityLabel="Chamada de vídeo">
+                <Video size={23} color={colors.text} strokeWidth={1.9} />
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.ligarBotao} onPress={() => telefonar(false)} accessibilityLabel="Ligação de voz">
+                <Phone size={20} color={colors.text} strokeWidth={1.9} />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <HeaderIconButton onPress={() => setFolha('menu')} accessibilityLabel="Mais opções">
+              <MoreVertical size={21} color={colors.text} strokeWidth={2.1} />
+            </HeaderIconButton>
+          )}
           </>
           )}
         </View>
@@ -673,9 +917,7 @@ export default function ConversaScreen() {
             onPress={() => irPara(fixada.id)}
           >
             <Pin size={16} color={colors.primary} />
-            <Text style={[styles.cresce, { color: colors.textSecondary }]} numberOfLines={1}>
-              {resumoDaMensagem(fixada)}
-            </Text>
+            <Resumo texto={resumoDaMensagem(fixada)} style={[styles.cresce, { color: colors.textSecondary }]} numberOfLines={1} />
             <TouchableOpacity
               hitSlop={10}
               accessibilityLabel="Desafixar"
@@ -770,21 +1012,19 @@ export default function ConversaScreen() {
         ))}
 
         {respondendo || editando ? (
-          <View style={[styles.contexto, { backgroundColor: campo, borderLeftColor: corResposta }]}>
+          <View style={[styles.contexto, { borderLeftColor: corResposta }]}>
             <View style={styles.cresce}>
               <Text style={[styles.contextoTitulo, { color: corResposta }]}>
-                {editando ? 'Editando mensagem' : `Respondendo ${respondendo?.sender?.name ?? ''}`}
+                {editando ? 'Editando mensagem' : respondendo?.senderId === userId ? 'Você' : respondendo?.sender?.name}
               </Text>
-              <Text style={{ color: colors.textSecondary }} numberOfLines={1}>
-                {resumoDaMensagem((editando ?? respondendo)!)}
-              </Text>
+              <Resumo texto={resumoDaMensagem((editando ?? respondendo)!)} style={{ color: colors.textSecondary }} numberOfLines={1} />
             </View>
             <TouchableOpacity
               hitSlop={10}
               accessibilityLabel="Fechar"
               onPress={() => (editando ? limparCampo() : setRespondendo(null))}
             >
-              <X size={18} color={colors.textSecondary} />
+              <X size={24} color={colors.text} strokeWidth={2} />
             </TouchableOpacity>
           </View>
         ) : null}
@@ -892,7 +1132,8 @@ export default function ConversaScreen() {
             folga={Platform.OS === 'ios' ? insets.bottom : 0}
             onEscolher={(origem) => {
               setPainel(false);
-              void anexar(origem);
+              if (origem === 'galeria' || origem === 'camera' || origem === 'arquivo') void anexar(origem);
+              else setCriando(origem);
             }}
           />
         ) : null}
@@ -901,95 +1142,33 @@ export default function ConversaScreen() {
       </View>
 
       {/* Opções da mensagem (toque e segure) */}
-      <SheetModal visible={Boolean(alvo)} onClose={() => setAlvo(null)} title="Mensagem">
-        {alvo && !alvo.deletedAt ? (
-          <>
-            <View style={styles.reacoes}>
-              {REACOES_RAPIDAS.map((emoji) => (
-                <TouchableOpacity
-                  key={emoji}
-                  style={[styles.reacao, reacoes[alvo.id] === emoji && { backgroundColor: campo }]}
-                  onPress={() => {
-                    reagir(alvo.id, emoji);
-                    setAlvo(null);
-                  }}
-                >
-                  <Text style={styles.reacaoTexto}>{emoji}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <Opcao
-              icon={Reply}
-              label="Responder"
-              onPress={() =>
-                fecharMenu((m) => {
-                  setEditando(null);
-                  setRespondendo(m);
-                })
-              }
-            />
-            {textoVisivel(alvo.content) ? (
-              <>
-                <Opcao
-                  icon={Share2}
-                  label="Copiar ou compartilhar"
-                  onPress={() => fecharMenu((m) => void Share.share({ message: m.content }))}
-                />
-                <Opcao
-                  icon={Forward}
-                  label="Encaminhar"
-                  onPress={() =>
-                    fecharMenu((m) => {
-                      setAEncaminhar(m.content);
-                      setFolha('encaminhar');
-                    })
-                  }
-                />
-              </>
-            ) : null}
-            {alvo.attachments.map((a) => (
-              <Opcao key={a.id} icon={Download} label={`Salvar ${a.fileName}`} onPress={() => fecharMenu(() => void baixar(a))} />
-            ))}
-            <Opcao
-              icon={alvo.favorites?.length ? StarOff : Star}
-              label={alvo.favorites?.length ? 'Desfavoritar' : 'Favoritar'}
-              onPress={() =>
-                fecharMenu((m) => void acao(() => chatApi.favoritar(m.id, !m.favorites?.length), 'Erro ao favoritar'))
-              }
-            />
-            <Opcao
-              icon={fixada?.id === alvo.id ? PinOff : Pin}
-              label={fixada?.id === alvo.id ? 'Desafixar' : 'Fixar'}
-              onPress={() =>
-                fecharMenu(
-                  (m) =>
-                    void acao(
-                      () => (fixada?.id === m.id ? chatApi.desafixar(chatId) : chatApi.fixar(chatId, m.id)),
-                      'Erro ao fixar',
-                    ),
-                )
-              }
-            />
-            {minhaEditavel && textoVisivel(alvo.content) ? (
-              <Opcao
-                icon={Pencil}
-                label="Editar"
-                onPress={() =>
-                  fecharMenu((m) => {
-                    limparCampo();
-                    setEditando(m);
-                    setTexto(m.content);
-                  })
-                }
-              />
-            ) : null}
-            {alvo.senderId === userId ? (
-              <Opcao icon={Info} label="Dados da mensagem" onPress={() => fecharMenu((m) => setDadosDe(m.id))} />
-            ) : null}
-          </>
-        ) : null}
-        <Opcao icon={Trash2} label="Apagar" perigo onPress={() => fecharMenu(apagar)} />
-      </SheetModal>
+      {alvo ? (
+        <MenuDaMensagem
+          lugar={alvo}
+          minha={alvo.m.senderId === userId}
+          emojis={REACOES_RAPIDAS}
+          reacao={reacoes[alvo.m.id]}
+          onReagir={alvo.m.deletedAt ? undefined : (emoji) => reagir(alvo.m.id, emoji)}
+          onMaisEmojis={depoisDoMenu((m) => setReagindo(m.id))}
+          onClose={() => setAlvo(null)}
+          {...acoesDa(alvo.m)}
+        >
+          <Mensagem
+            mensagem={alvo.m}
+            minha={alvo.m.senderId === userId}
+            meuId={userId}
+            novoDia={false}
+            mostrarNome={grupo && alvo.m.senderId !== userId}
+            fixada={fixada?.id === alvo.m.id}
+            reacao={reacoes[alvo.m.id]}
+            cores={alvo.m.senderId === userId ? cores.minha : cores.deles}
+            onMenu={() => {}}
+            onAnexo={() => {}}
+            onResponder={() => {}}
+            onConversar={() => {}}
+          />
+        </MenuDaMensagem>
+      ) : null}
 
       <MenuSuspenso
         visible={folha === 'menu'}
@@ -1007,7 +1186,19 @@ export default function ConversaScreen() {
         ]}
       />
 
-      <EmojiSheet visible={folha === 'emoji'} onClose={() => setFolha(null)} onEscolher={(e) => setTexto((t) => t + e)} />
+      <CriarExtra tipo={criando} enviando={enviando} onClose={() => setCriando(null)} onEnviar={enviarExtra} />
+      <EmojiSheet
+        visible={folha === 'emoji' || Boolean(reagindo)}
+        onClose={() => {
+          setFolha(null);
+          setReagindo(null);
+        }}
+        onEscolher={(e) => {
+          if (!reagindo) return setTexto((t) => t + e);
+          reagir(reagindo, e);
+          setReagindo(null);
+        }}
+      />
       <TemaSheet visible={folha === 'tema'} onClose={() => setFolha(null)} userId={userId} chatId={chatId} />
       <MensagensSheet
         modo={folha === 'favoritas' ? folha : null}
@@ -1022,7 +1213,6 @@ export default function ConversaScreen() {
         userId={userId}
         onEscolher={(id) => void encaminhar(id)}
       />
-      <DadosMensagemSheet messageId={dadosDe} onClose={() => setDadosDe(null)} />
       {conversa ? (
         <DadosConversa
           visible={folha === 'grupo'}
@@ -1054,11 +1244,49 @@ export default function ConversaScreen() {
         }}
       />
 
-      {/* Foto em tela cheia */}
-      <Modal visible={Boolean(imagem)} transparent animationType="fade" onRequestClose={() => setImagem(null)}>
-        <View style={styles.visor}>
-          {imagem ? (
-            <Image source={{ uri: resolveMediaUrl(imagem.fileUrl) }} style={styles.cheio} resizeMode="contain" />
+      {/* Foto em tela cheia: a imagem ocupa tudo e os botões ficam por cima. */}
+      <Modal
+        visible={Boolean(imagem)}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={() => setImagem(null)}
+        onShow={() => setAmpliada(false)}
+      >
+        {/* Letras do aparelho brancas sobre o preto. */}
+        <StatusBar barStyle="light-content" />
+        <View style={styles.visor} onLayout={(e) => setAlturaDoVisor(e.nativeEvent.layout.height)}>
+          {imagem && alturaDoVisor > 0 ? (
+            // As fotos da mesma mensagem passam arrastando para o lado (quando não estão ampliadas).
+            <ScrollView
+              horizontal
+              pagingEnabled
+              scrollEnabled={!ampliada}
+              showsHorizontalScrollIndicator={false}
+              contentOffset={{ x: Math.max(0, indiceDaFoto) * largura, y: 0 }}
+              onMomentumScrollEnd={(e) => {
+                const outra = fotosDoVisor[Math.round(e.nativeEvent.contentOffset.x / largura)];
+                if (outra) setImagem(outra);
+              }}
+            >
+              {fotosDoVisor.map((foto) => (
+                <FotoComZoom
+                  key={foto.id}
+                  uri={resolveMediaUrl(foto.fileUrl) ?? ''}
+                  largura={largura}
+                  altura={alturaDoVisor}
+                  onAmpliar={setAmpliada}
+                />
+              ))}
+            </ScrollView>
+          ) : null}
+          {fotosDoVisor.length > 1 ? (
+            <View style={[styles.visorContagem, { top: insets.top + 13 }]} pointerEvents="none">
+              <Text style={styles.visorContagemTexto}>
+                {indiceDaFoto + 1} de {fotosDoVisor.length}
+              </Text>
+            </View>
           ) : null}
           <View style={[styles.visorTopo, { top: insets.top + 8 }]}>
             <TouchableOpacity style={styles.visorBotao} onPress={() => setImagem(null)} accessibilityLabel="Fechar">
@@ -1085,6 +1313,9 @@ const styles = StyleSheet.create({
   fio: { height: StyleSheet.hairlineWidth },
   topo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingBottom: 8 },
   pessoa: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 },
+  ligar: { flexDirection: 'row', alignItems: 'center', height: 44, borderRadius: 22, paddingHorizontal: 4 },
+  ligarSombra: { shadowColor: '#000000', shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+  ligarBotao: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   titulo: { fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
   subtitulo: { fontSize: 12 },
   topicos: { borderTopWidth: StyleSheet.hairlineWidth },
@@ -1114,13 +1345,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    borderLeftWidth: 4,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    borderLeftWidth: 5,
+    marginTop: -8,
+    marginHorizontal: -8,
     marginBottom: 8,
+    paddingLeft: 14,
+    paddingRight: 18,
+    paddingVertical: 9,
   },
-  contextoTitulo: { fontSize: 12, fontWeight: '700' },
+  contextoTitulo: { fontSize: 15, fontWeight: '700', marginBottom: 2 },
   anexos: { gap: 8, paddingBottom: 8 },
   anexo: { width: 70, height: 70, borderRadius: 12, overflow: 'hidden' },
   anexoImagem: { width: 70, height: 70 },
@@ -1140,16 +1373,24 @@ const styles = StyleSheet.create({
   caixa: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', borderRadius: 22, paddingRight: 2 },
   botaoCampo: { width: 40, height: 43, alignItems: 'center', justifyContent: 'center' },
   entrada: { flex: 1, minHeight: 43, maxHeight: 130, fontSize: 16, paddingTop: 11, paddingBottom: 11, paddingLeft: 14, paddingRight: 4 },
-  reacoes: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 },
-  reacao: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
-  reacaoTexto: { fontSize: 26 },
   visor: { flex: 1, backgroundColor: '#000' },
+  visorContagem: {
+    position: 'absolute',
+    alignSelf: 'center',
+    height: 32,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    justifyContent: 'center',
+    backgroundColor: 'rgba(30,30,30,0.7)',
+  },
+  visorContagemTexto: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
   visorTopo: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
   visorBotao: {
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    // Fundo escuro próprio: aparece mesmo por cima de uma foto clara.
+    backgroundColor: 'rgba(30,30,30,0.7)',
     alignItems: 'center',
     justifyContent: 'center',
   },

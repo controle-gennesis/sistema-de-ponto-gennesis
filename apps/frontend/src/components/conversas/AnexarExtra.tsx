@@ -1,0 +1,256 @@
+'use client';
+
+import { useEffect, useState, type ReactNode } from 'react';
+import dynamic from 'next/dynamic';
+import { BarChart3, CalendarDays, FileImage, MapPin, Search, UserRound, X } from 'lucide-react';
+import { Modal } from '@/components/ui/Modal';
+import { Checkbox } from '@/components/ui/Checkbox';
+import { FotoPessoa } from './FotoPessoa';
+import type { NovoExtra, TipoExtra } from './chatExtras';
+
+const MapaLocal = dynamic(() => import('./MapaLocal'), { ssr: false });
+
+export type PessoaDoChat = { id: string; name: string; email?: string | null; foto?: string | null; setor?: string | null };
+
+const campo =
+  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
+const rotulo = 'mb-1 block text-xs font-semibold text-gray-500 dark:text-gray-400';
+
+/** Menu do "+": arquivos ou uma das mensagens especiais. */
+export function MenuAnexar({
+  onArquivo,
+  onExtra,
+  onFechar,
+}: {
+  onArquivo: () => void;
+  onExtra: (tipo: TipoExtra) => void;
+  onFechar: () => void;
+}) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onFechar();
+    window.addEventListener('keydown', esc, true);
+    return () => window.removeEventListener('keydown', esc, true);
+  }, [onFechar]);
+
+  return (
+    <>
+      <div className="fixed inset-0 z-40" onClick={onFechar} aria-hidden />
+      <div
+        role="menu"
+        className="absolute bottom-full left-0 z-50 mb-2 w-56 overflow-hidden rounded-2xl border border-gray-200 bg-white py-1 shadow-xl dark:border-gray-700 dark:bg-gray-800"
+      >
+        {(
+          [
+            ['Fotos e documentos', FileImage, '#0a7cff', onArquivo],
+            ['Localização', MapPin, '#06c995', () => onExtra('location')],
+            ['Contato', UserRound, '#6b7280', () => onExtra('contact')],
+            ['Enquete', BarChart3, '#f0a30a', () => onExtra('poll')],
+            ['Evento', CalendarDays, '#e4113c', () => onExtra('event')],
+          ] as const
+        ).map(([nome, Icone, cor, acao]) => (
+          <button
+            key={nome}
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onFechar();
+              acao();
+            }}
+            className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+          >
+            <Icone size={18} style={{ color: cor }} />
+            {nome}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+type FormProps = { enviando: boolean; onEnviar: (extra: NovoExtra) => void };
+
+function Enviar({ children, disabled, onClick }: { children: ReactNode; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="w-full rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+    >
+      {children}
+    </button>
+  );
+}
+
+function Enquete({ enviando, onEnviar }: FormProps) {
+  const [pergunta, setPergunta] = useState('');
+  const [opcoes, setOpcoes] = useState(['', '']);
+  const [varias, setVarias] = useState(false);
+  const preenchidas = [...new Set(opcoes.map((o) => o.trim()).filter(Boolean))];
+  const mudar = (i: number, texto: string) =>
+    setOpcoes((atuais) => {
+      const novas = atuais.map((o, n) => (n === i ? texto : o));
+      if (novas[novas.length - 1]!.trim() && novas.length < 12) novas.push('');
+      return novas;
+    });
+
+  return (
+    <div className="space-y-3">
+      <label className="block">
+        <span className={rotulo}>Pergunta</span>
+        <input className={campo} value={pergunta} maxLength={300} placeholder="Faça uma pergunta" onChange={(e) => setPergunta(e.target.value)} autoFocus />
+      </label>
+      <div className="space-y-2">
+        <span className={rotulo}>Opções</span>
+        {opcoes.map((o, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <input className={campo} value={o} maxLength={120} placeholder={`Opção ${i + 1}`} onChange={(e) => mudar(i, e.target.value)} />
+            {opcoes.length > 2 && o && (
+              <button type="button" aria-label="Remover opção" onClick={() => setOpcoes((l) => l.filter((_, n) => n !== i))} className="text-gray-400 hover:text-red-600">
+                <X size={16} />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      <Checkbox checked={varias} onChange={setVarias} label="Permitir várias respostas" />
+      <Enviar
+        disabled={enviando || !pergunta.trim() || preenchidas.length < 2}
+        onClick={() => onEnviar({ type: 'poll', question: pergunta.trim(), options: preenchidas, multiple: varias })}
+      >
+        Enviar enquete
+      </Enviar>
+    </div>
+  );
+}
+
+function Evento({ enviando, onEnviar }: FormProps) {
+  const [titulo, setTitulo] = useState('');
+  const [quando, setQuando] = useState('');
+  const [local, setLocal] = useState('');
+  const [descricao, setDescricao] = useState('');
+  return (
+    <div className="space-y-3">
+      <label className="block">
+        <span className={rotulo}>Nome do evento</span>
+        <input className={campo} value={titulo} maxLength={120} placeholder="Ex.: Reunião de obra" onChange={(e) => setTitulo(e.target.value)} autoFocus />
+      </label>
+      <label className="block">
+        <span className={rotulo}>Data e hora</span>
+        <input type="datetime-local" className={campo} value={quando} onChange={(e) => setQuando(e.target.value)} />
+      </label>
+      <label className="block">
+        <span className={rotulo}>Local (opcional)</span>
+        <input className={campo} value={local} maxLength={200} placeholder="Ex.: Sala de reunião" onChange={(e) => setLocal(e.target.value)} />
+      </label>
+      <label className="block">
+        <span className={rotulo}>Descrição (opcional)</span>
+        <textarea className={campo} rows={3} value={descricao} maxLength={500} placeholder="Detalhes do evento" onChange={(e) => setDescricao(e.target.value)} />
+      </label>
+      <Enviar
+        disabled={enviando || !titulo.trim() || !quando}
+        onClick={() =>
+          onEnviar({ type: 'event', title: titulo.trim(), startsAt: new Date(quando).toISOString(), local: local.trim(), description: descricao.trim() })
+        }
+      >
+        Enviar evento
+      </Enviar>
+    </div>
+  );
+}
+
+const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function Contato({ enviando, onEnviar, pessoas }: FormProps & { pessoas: PessoaDoChat[] }) {
+  const [busca, setBusca] = useState('');
+  const visiveis = pessoas.filter((p) => semAcento(`${p.name} ${p.setor ?? ''}`).includes(semAcento(busca)));
+  return (
+    <div className="space-y-3">
+      <div className="relative">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+        <input className={`${campo} pl-9`} value={busca} placeholder="Buscar pessoa..." onChange={(e) => setBusca(e.target.value)} autoFocus />
+      </div>
+      <div className="h-80 overflow-y-auto">
+        {visiveis.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            disabled={enviando}
+            onClick={() => onEnviar({ type: 'contact', userId: p.id })}
+            className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-gray-50 dark:hover:bg-gray-800"
+          >
+            <FotoPessoa foto={p.foto} className="h-9 w-9" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-medium text-gray-900 dark:text-gray-100">{p.name}</span>
+              {p.setor && <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{p.setor}</span>}
+            </span>
+          </button>
+        ))}
+        {!visiveis.length && <p className="py-6 text-center text-sm text-gray-500">Nenhuma pessoa encontrada</p>}
+      </div>
+    </div>
+  );
+}
+
+function Localizacao({ enviando, onEnviar }: FormProps) {
+  const [onde, setOnde] = useState<{ lat: number; lng: number } | null>(null);
+  const [falha, setFalha] = useState('');
+  const [nome, setNome] = useState('');
+
+  useEffect(() => {
+    if (!navigator.geolocation) {
+      setFalha('Seu navegador não informa a localização.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (p) => setOnde({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => setFalha('Não foi possível obter a localização. Libere o acesso no navegador.'),
+      { enableHighAccuracy: true, timeout: 15_000 },
+    );
+  }, []);
+
+  return (
+    <div className="space-y-3">
+      <div className="relative isolate z-0 flex h-52 items-center justify-center overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800">
+        {onde ? (
+          <MapaLocal lat={onde.lat} lng={onde.lng} />
+        ) : (
+          <span className="px-6 text-center text-sm text-gray-500">{falha || 'Buscando sua localização…'}</span>
+        )}
+      </div>
+      <label className="block">
+        <span className={rotulo}>Nome do local (opcional)</span>
+        <input className={campo} value={nome} maxLength={200} placeholder="Ex.: Canteiro de obras" onChange={(e) => setNome(e.target.value)} />
+      </label>
+      <Enviar disabled={enviando || !onde} onClick={() => onde && onEnviar({ type: 'location', ...onde, label: nome.trim() })}>
+        Enviar localização atual
+      </Enviar>
+    </div>
+  );
+}
+
+const TITULOS: Record<TipoExtra, string> = {
+  poll: 'Nova enquete',
+  contact: 'Enviar contato',
+  event: 'Novo evento',
+  location: 'Enviar localização',
+};
+
+/** Janela de criação de enquete, contato, evento ou localização. */
+export function CriarExtraModal({
+  tipo,
+  pessoas,
+  enviando,
+  onClose,
+  onEnviar,
+}: FormProps & { tipo: TipoExtra | null; pessoas: PessoaDoChat[]; onClose: () => void }) {
+  if (!tipo) return null;
+  return (
+    <Modal isOpen onClose={onClose} title={TITULOS[tipo]} size="sm">
+      {tipo === 'poll' && <Enquete enviando={enviando} onEnviar={onEnviar} />}
+      {tipo === 'event' && <Evento enviando={enviando} onEnviar={onEnviar} />}
+      {tipo === 'contact' && <Contato enviando={enviando} onEnviar={onEnviar} pessoas={pessoas} />}
+      {tipo === 'location' && <Localizacao enviando={enviando} onEnviar={onEnviar} />}
+    </Modal>
+  );
+}

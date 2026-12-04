@@ -32,6 +32,7 @@ import GestaoOsUnplannedScreen from './src/screens/GestaoOsUnplannedScreen';
 import FieldAssistantScreen from './src/screens/FieldAssistantScreen';
 import ConversasScreen from './src/screens/chat/ConversasScreen';
 import ConversaScreen from './src/screens/chat/ConversaScreen';
+import DadosMensagemScreen from './src/screens/chat/DadosMensagemScreen';
 import EmpreitaHomeScreen from './src/screens/empreiteiro/EmpreitaHomeScreen';
 import EmpreitaServicoScreen from './src/screens/empreiteiro/EmpreitaServicoScreen';
 import AuthBrandSplash, { SPLASH_BG } from './src/components/AuthBrandSplash';
@@ -43,6 +44,8 @@ import BottomTabNavigator from './src/navigation/BottomTabNavigator';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ThemeProvider, useTheme, withLightTheme } from './src/context/ThemeContext';
 import { NotificationsProvider } from './src/notifications/NotificationsContext';
+import { CallProvider } from './src/calls/CallProvider';
+import { useBatimentoDePresenca } from './src/chat/presenca';
 import { ChromeVisibilityProvider } from './src/navigation/ChromeVisibilityContext';
 import NotificationsSheet from './src/components/NotificationsSheet';
 import { AuthPromptsHost } from './src/components/AuthPrompts';
@@ -80,7 +83,9 @@ export type RootStackParamList = {
   GestaoOsUnplanned: undefined;
   FieldAssistant: undefined;
   Chat: undefined;
+  ChatArquivadas: undefined;
   ChatConversa: { chatId: string };
+  ChatDadosMensagem: { chatId: string; messageId: string };
   EmpreitaHome: undefined;
   EmpreitaServico: { linkId: string };
 };
@@ -135,6 +140,7 @@ const LightLoginScreen = withLightTheme(LoginScreen);
 
 const OpaqueBottomTabNavigator = withOpaqueBackground(BottomTabNavigator, { navPad: false });
 const OpaquePunchScreen = withOpaqueBackground(PunchScreen);
+const OpaqueDadosMensagemScreen = withOpaqueBackground(DadosMensagemScreen, { navPad: false });
 const OpaqueTimeRecordsScreen = withOpaqueBackground(TimeRecordsScreen);
 const OpaqueFuelRequestsScreen = withOpaqueBackground(FuelRequestsScreen);
 const OpaqueProfileScreen = withOpaqueBackground(ProfileScreen);
@@ -295,7 +301,16 @@ function AppNavigator() {
               <Stack.Screen name="GestaoOsUnplanned" component={OpaqueGestaoOsUnplannedScreen} />
               <Stack.Screen name="FieldAssistant" component={OpaqueFieldAssistantScreen} />
               <Stack.Screen name="Chat" component={OpaqueConversasScreen} />
-              <Stack.Screen name="ChatConversa" component={OpaqueConversaScreen} />
+              {/* A mesma tela, só com as arquivadas: voltar (botão ou arrastando) cai nas conversas. */}
+              <Stack.Screen name="ChatArquivadas" component={OpaqueConversasScreen} />
+              {/* Aqui arrastar para a direita responde a mensagem: voltar pelo gesto, só puxando da borda.
+                  Sem isto o iOS 26 volta de tela arrastando de qualquer ponto. */}
+              <Stack.Screen
+                name="ChatConversa"
+                component={OpaqueConversaScreen}
+                options={{ fullScreenGestureEnabled: false }}
+              />
+              <Stack.Screen name="ChatDadosMensagem" component={OpaqueDadosMensagemScreen} />
             </Stack.Navigator>
             <NotificationsSheet />
           </>
@@ -350,6 +365,12 @@ function StatusBarComponent() {
   return <StatusBar style={barStyle} />;
 }
 
+/** Deixa a pessoa aparecer como online enquanto usa o app. */
+function PresencaHost() {
+  useBatimentoDePresenca();
+  return null;
+}
+
 export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -359,13 +380,16 @@ export default function App() {
             <AuthProvider>
               <NotificationsProvider>
                 <ChromeVisibilityProvider>
-                  <OfflineSyncHost />
-                  <AuthPromptsHost />
-                  <AppNavigator />
-                  <StatusBarComponent />
-                  <AppToastHost />
-                  <AppUpdateGate />
-                  <RootOverlayToastHost />
+                  <CallProvider>
+                    <OfflineSyncHost />
+                    <PresencaHost />
+                    <AuthPromptsHost />
+                    <AppNavigator />
+                    <StatusBarComponent />
+                    <AppToastHost />
+                    <AppUpdateGate />
+                    <RootOverlayToastHost />
+                  </CallProvider>
                 </ChromeVisibilityProvider>
               </NotificationsProvider>
             </AuthProvider>

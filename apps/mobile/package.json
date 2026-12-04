@@ -20,6 +20,7 @@
     "postinstall": "patch-package"
   },
   "dependencies": {
+    "@config-plugins/react-native-webrtc": "^15.0.2",
     "@expo/vector-icons": "^15.0.2",
     "@hookform/resolvers": "^3.3.2",
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -67,6 +68,7 @@
     "react-native-elements": "^3.4.3",
     "react-native-geolocation-service": "^5.3.1",
     "react-native-gesture-handler": "~3.3.0",
+    "react-native-incall-manager": "^4.3.0",
     "react-native-maps": "1.29.11",
     "react-native-pager-view": "9.0.7",
     "react-native-paper": "^5.11.6",
@@ -77,6 +79,7 @@
     "react-native-tab-view": "^3.5.2",
     "react-native-toast-message": "^2.2.0",
     "react-native-vector-icons": "^10.0.3",
+    "react-native-webrtc": "^155.0.2",
     "zod": "^3.22.4",
     "zustand": "^4.4.7"
   },

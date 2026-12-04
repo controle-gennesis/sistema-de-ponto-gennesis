@@ -1,8 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Animated,
+  BackHandler,
   Platform,
   RefreshControl,
   ScrollView,
@@ -12,11 +13,16 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  Archive,
+  ArchiveRestore,
   Ban,
+  Check,
   CheckCheck,
+  CircleCheck,
   Eraser,
   Info,
   LogOut,
@@ -38,6 +44,7 @@ import {
   StarOff,
   Video,
   X,
+  Trash2,
 } from 'lucide-react-native';
 import { BlurView } from 'expo-blur';
 import AppHeader, { HeaderIconButton } from '../../components/AppHeader';
@@ -47,7 +54,7 @@ import CreateListButton from '../../components/CreateListButton';
 import { GlassBlur } from '../../components/GlassBg';
 import { useAuth } from '../../context/AuthContext';
 import { chatApi, chaves } from '../../chat/api';
-import { MAXIMO_FIXADAS, useFavoritas, useFixadas, useListas } from '../../chat/armazenamento';
+import { MAXIMO_FIXADAS, useApagadas, useArquivadas, useFavoritas, useFixadas, useListas } from '../../chat/armazenamento';
 import { showAppToast } from '../../components/AppToast';
 import LinhaArrastavel from '../../chat/LinhaArrastavel';
 import { erro } from '../../chat/folhasLista';
@@ -63,10 +70,13 @@ import {
   resumoDaMensagem,
   subtituloDaConversa,
 } from '../../chat/format';
+import { useOnline } from '../../chat/presenca';
 import type { Conversa, Ligacao } from '../../chat/types';
-import { ChatAvatar, Chip, Contador, depoisDeFechar, Opcao, useCoresChat, Vazio } from '../../chat/ui';
+import { ChatAvatar, Chip, Contador, depoisDeFechar, Opcao, Opcoes, useCoresChat, Vazio } from '../../chat/ui';
 import { ListasSheet, NovaConversaSheet } from '../../chat/folhasLista';
 import TemaSheet from '../../chat/TemaSheet';
+import Resumo from '../../chat/Resumo';
+import { prepararFundo } from '../../chat/FundoDaConversa';
 
 function situacao(l: Ligacao, userId: string) {
   const atendida = l.status === 'answered';
@@ -95,13 +105,22 @@ export default function ConversasScreen() {
   const navigation = useNavigation<any>();
   const { user } = useAuth();
   const userId = user?.id ?? '';
+  const estaOnline = useOnline();
+  useEffect(() => prepararFundo(userId), [userId]);
   const focada = useIsFocused();
+  const insets = useSafeAreaInsets();
   const { colors, isDark, linha } = useCoresChat();
   const { favoritas, alternarFavorita } = useFavoritas(userId);
   const { fixadas, alternarFixada } = useFixadas(userId);
+  const { apagadas, estaApagada, apagar } = useApagadas(userId);
   // Uma linha arrastada de cada vez.
   const [arrastada, setArrastada] = useState<string | null>(null);
   const { listas, salvarLista, excluirLista } = useListas(userId);
+  const { arquivadas, arquivar, desarquivar } = useArquivadas(userId);
+  const verArquivadas = useRoute().name === 'ChatArquivadas';
+  /** Conversas marcadas; `null` fora do modo de seleção. */
+  const [marcadas, setMarcadas] = useState<string[] | null>(null);
+  const [maisDaSelecao, setMaisDaSelecao] = useState(false);
 
   const [verLigacoes, setVerLigacoes] = useState(false);
   const [busca, setBusca] = useState('');
@@ -131,12 +150,19 @@ export default function ConversasScreen() {
 
   // A conversa com a IA não aparece aqui, como no site.
   const conversas = useMemo(
-    () => (consulta.data ?? []).filter((c) => !ehGennecy(outraPessoa(c, userId))),
-    [consulta.data, userId],
+    () =>
+      (consulta.data ?? []).filter(
+        (c) => !ehGennecy(outraPessoa(c, userId)) && !estaApagada(c.id, c.lastMessageAt),
+      ),
+    // `estaApagada` é nova a cada render; o que muda o resultado é `apagadas`.
+    [consulta.data, userId, apagadas],
   );
 
-  const comNovas = conversas.filter((c) => naoLidas(c, userId) > 0);
-  const visiveis = conversas.filter((c) => {
+  const guardadas = conversas.filter((c) => arquivadas.includes(c.id));
+  const naLista = conversas.filter((c) => !arquivadas.includes(c.id));
+  const comNovas = naLista.filter((c) => naoLidas(c, userId) > 0);
+  const visiveis = (verArquivadas ? guardadas : naLista).filter((c) => {
+    if (verArquivadas) return true;
     if (filtro === 'naoLidas' && !naoLidas(c, userId)) return false;
     if (filtro === 'favoritas' && !favoritas.includes(c.id)) return false;
     if (filtro === 'grupos' && !ehGrupo(c)) return false;
@@ -182,6 +208,42 @@ export default function ConversasScreen() {
 
   const abrir = (chatId: string) => navigation.navigate('ChatConversa', { chatId });
 
+  const selecionando = marcadas !== null;
+  const escolhidas = conversas.filter((c) => marcadas?.includes(c.id));
+  const marcar = (chatId: string) =>
+    setMarcadas((atuais) =>
+      atuais?.includes(chatId) ? atuais.filter((i) => i !== chatId) : [...(atuais ?? []), chatId],
+    );
+  const concluirSelecao = () => setMarcadas(null);
+
+  const marcarComoLidas = (alvo: Conversa[]) => {
+    Promise.all(alvo.filter((c) => naoLidas(c, userId) > 0).map((c) => chatApi.marcarLida(c.id)))
+      .then(() => consulta.refetch())
+      .catch((e) => erro(e, 'Erro ao marcar como lidas'));
+  };
+
+  const trocarArquivo = (chatIds: string[]) => {
+    if (verArquivadas) {
+      desarquivar(chatIds);
+      // Sem mais nenhuma arquivada, volta para a lista.
+      if (guardadas.every((c) => chatIds.includes(c.id))) navigation.goBack();
+      return;
+    }
+    // Arquivada não fica presa no topo.
+    chatIds.filter((id) => fixadas.includes(id)).forEach(fixar);
+    arquivar(chatIds);
+  };
+
+  // No Android, o voltar do aparelho sai da seleção antes de sair da tela.
+  useEffect(() => {
+    if (!focada || !selecionando) return;
+    const volta = BackHandler.addEventListener('hardwareBackPress', () => {
+      setMarcadas(null);
+      return true;
+    });
+    return () => volta.remove();
+  }, [focada, selecionando]);
+
   const atualizar = async () => {
     setPuxando(true);
     await Promise.all([consulta.refetch(), verLigacoes ? ligacoes.refetch() : null]);
@@ -197,7 +259,9 @@ export default function ConversasScreen() {
     />
   );
 
-  const semConversas = busca.trim()
+  const semConversas = verArquivadas
+    ? 'Nenhuma conversa arquivada'
+    : busca.trim()
     ? 'Nenhuma conversa encontrada'
     : filtro === 'favoritas'
       ? 'Nenhuma conversa favorita'
@@ -210,8 +274,14 @@ export default function ConversasScreen() {
             : 'Nenhuma conversa nesta lista';
 
   // Elemento (e não componente) para o campo de busca não perder o foco a cada letra.
-  const inicioDaLista = (
-    <View style={styles.inicio}>
+  const inicioDaLista = verArquivadas ? (
+    <View>
+      <Text style={[styles.aviso, { color: colors.textSecondary, borderColor: linha }]}>
+        Estas conversas continuam arquivadas quando chegam mensagens novas.
+      </Text>
+    </View>
+  ) : (
+    <View style={[styles.inicio, selecionando && styles.apagado]} pointerEvents={selecionando ? 'none' : 'auto'}>
       {/* Mesma barra de busca das listas. */}
       <View style={styles.cabecalho}>
         <View style={styles.busca}>
@@ -237,18 +307,50 @@ export default function ConversasScreen() {
       {!verLigacoes ? (
         <View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtros}>
-            <Chip label="Tudo" total={conversas.length} ativo={filtro === 'tudo'} onPress={() => setFiltro('tudo')} />
+            <Chip label="Tudo" total={naLista.length} ativo={filtro === 'tudo'} onPress={() => setFiltro('tudo')} />
             <Chip label="Não lidas" total={comNovas.length} ativo={filtro === 'naoLidas'} onPress={() => setFiltro('naoLidas')} />
-            <Chip label="Favoritas" total={conversas.filter((c) => favoritas.includes(c.id)).length} ativo={filtro === 'favoritas'} onPress={() => setFiltro('favoritas')} />
-            <Chip label="Grupos" total={conversas.filter(ehGrupo).length} ativo={filtro === 'grupos'} onPress={() => setFiltro('grupos')} />
+            <Chip label="Favoritas" total={naLista.filter((c) => favoritas.includes(c.id)).length} ativo={filtro === 'favoritas'} onPress={() => setFiltro('favoritas')} />
+            <Chip label="Grupos" total={naLista.filter(ehGrupo).length} ativo={filtro === 'grupos'} onPress={() => setFiltro('grupos')} />
             {listas.map((l) => (
-              <Chip key={l.id} label={l.nome} total={conversas.filter((c) => l.chatIds.includes(c.id)).length} ativo={filtro === `lista:${l.id}`} onPress={() => setFiltro(`lista:${l.id}`)} />
+              <Chip key={l.id} label={l.nome} total={naLista.filter((c) => l.chatIds.includes(c.id)).length} ativo={filtro === `lista:${l.id}`} onPress={() => setFiltro(`lista:${l.id}`)} />
             ))}
-            <TouchableOpacity style={styles.novaLista} onPress={() => setFolha('listas')} accessibilityLabel="Minhas listas">
-              <Plus size={18} color={colors.textSecondary} />
+            <TouchableOpacity
+              // Igual ao "+" das listas em Tarefas.
+              style={[
+                styles.novaLista,
+                {
+                  backgroundColor: isDark ? colors.card : colors.surface,
+                  borderColor: isDark ? 'transparent' : 'rgba(15,23,42,0.08)',
+                },
+              ]}
+              onPress={() => setFolha('listas')}
+              accessibilityLabel="Minhas listas"
+            >
+              <Plus size={16} color={colors.textSecondary} strokeWidth={2.4} />
             </TouchableOpacity>
           </ScrollView>
         </View>
+      ) : null}
+
+      {!verLigacoes && filtro === 'tudo' && !busca.trim() ? (
+        <TouchableOpacity
+          style={styles.arquivadas}
+          activeOpacity={0.7}
+          onPress={() => navigation.navigate('ChatArquivadas')}
+        >
+          <View style={styles.arquivadasIcone}>
+            <Archive size={21} color={colors.textSecondary} strokeWidth={2} />
+          </View>
+          <Text style={[styles.arquivadasTexto, { color: colors.textSecondary }]}>Arquivadas</Text>
+          {guardadas.length ? (
+            <Text style={[styles.data, { color: colors.textSecondary }]}>{guardadas.length}</Text>
+          ) : null}
+        </TouchableOpacity>
+      ) : null}
+
+      {/* Linha em cima da primeira, alinhada com as que separam as demais. */}
+      {(verLigacoes ? linhasDeLigacao.length : ordenadas.length) ? (
+        <View style={[styles.linhaDoAlto, { backgroundColor: linha }]} />
       ) : null}
     </View>
   );
@@ -272,18 +374,37 @@ export default function ConversasScreen() {
         </Animated.View>
         <AppHeader
           showBack
-          title={verLigacoes ? 'Ligações' : 'Chat'}
+          title={
+            selecionando && marcadas.length
+              ? `${marcadas.length} ${marcadas.length === 1 ? 'selecionada' : 'selecionadas'}`
+              : verArquivadas
+                ? 'Arquivadas'
+                : verLigacoes
+                  ? 'Ligações'
+                  : 'Chat'
+          }
           onBack={() => navigation.goBack()}
+          leftAction={
+            selecionando ? (
+              <CreateListButton onPress={concluirSelecao} accessibilityLabel="Concluir seleção">
+                <Check size={22} color="#ffffff" strokeWidth={2.6} />
+              </CreateListButton>
+            ) : undefined
+          }
           sideWidth={94}
           rightAction={
-            <View style={styles.acoes}>
-              <HeaderIconButton onPress={() => setFolha('menu')} accessibilityLabel="Mais opções">
-                <MoreVertical size={22} color={colors.text} />
-              </HeaderIconButton>
-              {!verLigacoes ? (
-                <CreateListButton onPress={() => setFolha('nova')} accessibilityLabel="Nova conversa" />
-              ) : null}
-            </View>
+            selecionando ? (
+              <View />
+            ) : (
+              <View style={styles.acoes}>
+                <HeaderIconButton onPress={() => setFolha('menu')} accessibilityLabel="Mais opções">
+                  <MoreVertical size={22} color={colors.text} />
+                </HeaderIconButton>
+                {!verLigacoes && !verArquivadas ? (
+                  <CreateListButton onPress={() => setFolha('nova')} accessibilityLabel="Nova conversa" />
+                ) : null}
+              </View>
+            )
           }
         />
       </View>
@@ -340,19 +461,23 @@ export default function ConversasScreen() {
           scrollIndicatorInsets={{ top: alturaTopo }}
           keyboardDismissMode="on-drag"
           data={ordenadas}
-          extraData={[arrastada, fixadas]}
+          extraData={[arrastada, fixadas, marcadas]}
           onScrollBeginDrag={() => setArrastada(null)}
           keyExtractor={(c) => c.id}
           refreshControl={refresco}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.lista, { paddingTop: alturaTopo }]}
+          contentContainerStyle={[styles.lista, { paddingTop: alturaTopo }, selecionando && styles.folgaDaSelecao]}
           ListEmptyComponent={
             consulta.isLoading ? (
               <ActivityIndicator color={colors.primary} style={styles.carregando} />
             ) : consulta.isError ? (
               <Vazio icon={MessageSquare} titulo="Não foi possível carregar" texto="Puxe a tela para tentar de novo." />
             ) : (
-              <Vazio icon={MessageSquare} titulo={semConversas} />
+              <Vazio
+                icon={verArquivadas ? Archive : MessageSquare}
+                titulo={semConversas}
+                texto={verArquivadas ? 'Segure uma conversa para arquivá-la.' : undefined}
+              />
             )
           }
           renderItem={({ item: c }) => {
@@ -361,8 +486,8 @@ export default function ConversasScreen() {
             const minha = ultima?.senderId === userId && !ultima.isSystem && !ultima.deletedAt;
             return (
               <LinhaArrastavel
-                aberta={arrastada === c.id}
-                onAbrir={() => setArrastada(c.id)}
+                aberta={!selecionando && arrastada === c.id}
+                onAbrir={() => (selecionando ? undefined : setArrastada(c.id))}
                 onFechar={() => setArrastada((id) => (id === c.id ? null : id))}
                 acoes={[
                   { icon: MoreHorizontal, label: 'Mais', cor: '#6b7280', onPress: () => setSelecionada(c) },
@@ -376,11 +501,28 @@ export default function ConversasScreen() {
               >
               <TouchableOpacity
                 style={styles.item}
-                onPress={() => (arrastada ? setArrastada(null) : abrir(c.id))}
-                onLongPress={() => setSelecionada(c)}
+                onPress={() => (selecionando ? marcar(c.id) : arrastada ? setArrastada(null) : abrir(c.id))}
+                onLongPress={() => (selecionando ? marcar(c.id) : setSelecionada(c))}
                 activeOpacity={0.7}
+                accessibilityState={selecionando ? { selected: marcadas.includes(c.id) } : undefined}
               >
-                <ChatAvatar uri={fotoDaConversa(c, userId)} grupo={ehGrupo(c)} size={56} />
+                {selecionando ? (
+                  <View
+                    style={[
+                      styles.marca,
+                      { borderColor: colors.textSecondary },
+                      marcadas.includes(c.id) && { backgroundColor: colors.primary, borderColor: colors.primary },
+                    ]}
+                  >
+                    {marcadas.includes(c.id) ? <Check size={14} color="#ffffff" strokeWidth={3.5} /> : null}
+                  </View>
+                ) : null}
+                <ChatAvatar
+                  uri={fotoDaConversa(c, userId)}
+                  grupo={ehGrupo(c)}
+                  size={56}
+                  online={estaOnline(outraPessoa(c, userId))}
+                />
                 <View style={[styles.corpo, { borderBottomColor: linha }]}>
                   <View style={styles.topo}>
                     <Text style={[styles.nome, { color: colors.text }]} numberOfLines={1}>
@@ -396,12 +538,11 @@ export default function ConversasScreen() {
                   <View style={styles.baixo}>
                     {minha ? <CheckCheck size={15} color={ultima.isRead ? '#0ea5e9' : colors.textSecondary} /> : null}
                     {ultima?.deletedAt ? <Ban size={13} color={colors.textSecondary} /> : null}
-                    <Text
+                    <Resumo
+                      texto={ultima ? resumoDaMensagem(ultima) : subtituloDaConversa(c, userId)}
                       style={[styles.previa, { color: novas ? colors.text : colors.textSecondary }, novas ? styles.negrito : null]}
                       numberOfLines={1}
-                    >
-                      {ultima ? resumoDaMensagem(ultima) : subtituloDaConversa(c, userId)}
-                    </Text>
+                    />
                     {fixadas.includes(c.id) ? <Pin size={14} color={colors.textSecondary} fill={colors.textSecondary} /> : null}
                     <Contador total={novas} />
                   </View>
@@ -413,21 +554,95 @@ export default function ConversasScreen() {
         />
       )}
 
+      {selecionando ? (
+        <View style={[styles.barraDaSelecao, { bottom: insets.bottom + 8 }]} pointerEvents="box-none">
+          <TouchableOpacity
+            style={[styles.botaoDaSelecao, !marcadas.length && styles.apagado]}
+            disabled={!marcadas.length}
+            activeOpacity={0.7}
+            onPress={() => {
+              trocarArquivo(marcadas);
+              concluirSelecao();
+            }}
+          >
+            <GlassBlur white radius={22} />
+            <Text style={[styles.botaoDaSelecaoTexto, { color: colors.text }]}>
+              {verArquivadas ? 'Desarquivar' : 'Arquivar'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.botaoDaSelecao, styles.botaoRedondo, !marcadas.length && styles.apagado]}
+            disabled={!marcadas.length}
+            activeOpacity={0.7}
+            onPress={() => setMaisDaSelecao(true)}
+            accessibilityLabel="Mais ações"
+          >
+            <GlassBlur white radius={22} />
+            <MoreHorizontal size={22} color={colors.text} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      <SheetModal
+        visible={maisDaSelecao}
+        onClose={() => setMaisDaSelecao(false)}
+        title={`${escolhidas.length} ${escolhidas.length === 1 ? 'conversa' : 'conversas'}`}
+      >
+        <Opcoes>
+          <Opcao
+            icon={CheckCheck}
+            label="Marcar como lidas"
+            onPress={() => {
+              setMaisDaSelecao(false);
+              marcarComoLidas(escolhidas);
+              concluirSelecao();
+            }}
+          />
+          <Opcao
+            icon={Star}
+            label="Favoritar"
+            onPress={() => {
+              setMaisDaSelecao(false);
+              escolhidas.filter((c) => !favoritas.includes(c.id)).forEach((c) => alternarFavorita(c.id));
+              concluirSelecao();
+            }}
+          />
+        </Opcoes>
+      </SheetModal>
+
       <MenuSuspenso
         visible={folha === 'menu'}
         onClose={() => setFolha(null)}
         itens={[
-          {
-            icon: verLigacoes ? MessageSquare : Phone,
-            label: verLigacoes ? 'Voltar às conversas' : 'Ligações',
-            onPress: () => {
-              setBusca('');
-              rolagem.setValue(0);
-              setVerLigacoes((v) => !v);
-            },
-          },
-          { icon: Pencil, label: 'Minhas listas', onPress: () => depoisDeFechar(() => setFolha('listas')) },
-          { icon: Palette, label: 'Tema do chat', onPress: () => depoisDeFechar(() => setFolha('tema')) },
+          ...(verLigacoes
+            ? []
+            : [
+                {
+                  icon: CircleCheck,
+                  label: 'Selecionar conversas',
+                  onPress: () => {
+                    setArrastada(null);
+                    setMarcadas([]);
+                  },
+                },
+                { icon: CheckCheck, label: 'Marcar tudo como lido', onPress: () => marcarComoLidas(verArquivadas ? guardadas : conversas) },
+              ]),
+          // Nas arquivadas, só o que age sobre a lista.
+          ...(verArquivadas
+            ? []
+            : [
+              {
+                icon: verLigacoes ? MessageSquare : Phone,
+                label: verLigacoes ? 'Voltar às conversas' : 'Ligações',
+                onPress: () => {
+                  setBusca('');
+                  rolagem.setValue(0);
+                  setVerLigacoes((v) => !v);
+                },
+              },
+              { icon: Pencil, label: 'Minhas listas', onPress: () => depoisDeFechar(() => setFolha('listas')) },
+              { icon: Palette, label: 'Tema do chat', onPress: () => depoisDeFechar(() => setFolha('tema')) },
+              ]),
         ]}
       />
 
@@ -443,7 +658,7 @@ export default function ConversasScreen() {
       >
         {selecionada ? (
           <>
-            <View style={[styles.cartaoMais, { backgroundColor: isDark ? '#1f2937' : colors.background }]}>
+            <Opcoes>
             <Opcao
               icon={fixadas.includes(selecionada.id) ? PinOff : Pin}
               label={fixadas.includes(selecionada.id) ? 'Desafixar conversa' : 'Fixar conversa'}
@@ -452,6 +667,14 @@ export default function ConversasScreen() {
                 setSelecionada(null);
                 // O aviso só aparece depois que a folha sai da tela.
                 depoisDeFechar(() => fixar(id));
+              }}
+            />
+            <Opcao
+              icon={arquivadas.includes(selecionada.id) ? ArchiveRestore : Archive}
+              label={arquivadas.includes(selecionada.id) ? 'Desarquivar conversa' : 'Arquivar conversa'}
+              onPress={() => {
+                trocarArquivo([selecionada.id]);
+                setSelecionada(null);
               }}
             />
             <Opcao
@@ -499,9 +722,31 @@ export default function ConversasScreen() {
                 );
               }}
             />
-            </View>
+            {ehGrupo(selecionada) ? null : (
+              <Opcao
+                icon={Trash2}
+                label="Apagar conversa"
+                perigo
+                onPress={() => {
+                  const { id, lastMessageAt } = selecionada;
+                  setSelecionada(null);
+                  depoisDeFechar(() =>
+                    confirmar(
+                      'Apagar conversa?',
+                      'As mensagens somem só para você e a conversa sai da sua lista até chegar mensagem nova.',
+                      'Apagar',
+                      async () => {
+                        await chatApi.limpar(id);
+                        if (fixadas.includes(id)) fixar(id);
+                        apagar(id, lastMessageAt);
+                      },
+                      'Erro ao apagar a conversa',
+                    ),
+                  );
+                }}
+              />
+            )}
             {ehGrupo(selecionada) ? (
-              <View style={[styles.cartaoMais, { backgroundColor: isDark ? '#1f2937' : colors.background }]}>
               <Opcao
                 icon={LogOut}
                 label="Sair do grupo"
@@ -520,8 +765,8 @@ export default function ConversasScreen() {
                   );
                 }}
               />
-              </View>
             ) : null}
+            </Opcoes>
           </>
         ) : null}
       </SheetModal>
@@ -550,13 +795,45 @@ const styles = StyleSheet.create({
   busca: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderRadius: 22, paddingHorizontal: 14 },
   buscaTexto: { flex: 1, fontSize: 15, paddingVertical: Platform.OS === 'ios' ? 12 : 8 },
   filtros: { gap: 8, paddingHorizontal: 16, paddingVertical: 10, alignItems: 'center' },
-  novaLista: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  novaLista: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth * 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   lista: { paddingBottom: 32 },
-  inicio: { paddingBottom: 4 },
+  inicio: {},
+  linhaDoAlto: { height: StyleSheet.hairlineWidth, marginTop: 4, marginLeft: 84 },
   topoFixo: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
   fio: { position: 'absolute', left: 0, right: 0, bottom: 0, height: StyleSheet.hairlineWidth },
   carregando: { marginTop: 40 },
-  cartaoMais: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 4, marginBottom: 12 },
+  apagado: { opacity: 0.4 },
+  aviso: {
+    textAlign: 'center',
+    fontSize: 13,
+    lineHeight: 18,
+    paddingHorizontal: 32,
+    paddingVertical: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  arquivadas: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16, paddingRight: 16, minHeight: 46 },
+  arquivadasIcone: { width: 56, alignItems: 'center' },
+  arquivadasTexto: { flex: 1, fontSize: 16, fontWeight: '600' },
+  marca: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  folgaDaSelecao: { paddingBottom: 110 },
+  barraDaSelecao: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  botaoDaSelecao: { height: 44, borderRadius: 22, paddingHorizontal: 22, alignItems: 'center', justifyContent: 'center' },
+  botaoRedondo: { width: 44, paddingHorizontal: 0 },
+  botaoDaSelecaoTexto: { fontSize: 16, fontWeight: '600' },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 16 },
   corpo: { flex: 1, minWidth: 0, paddingVertical: 13, paddingRight: 16, borderBottomWidth: StyleSheet.hairlineWidth },
   topo: { flexDirection: 'row', alignItems: 'center', gap: 6 },

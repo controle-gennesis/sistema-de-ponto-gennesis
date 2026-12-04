@@ -69,6 +69,7 @@ export function duracao(seg: number) {
 }
 
 export type Ligacao_ = {
+  callId?: string;
   mode?: 'direct' | 'group';
   type?: 'voice' | 'video';
   durationSec?: number;

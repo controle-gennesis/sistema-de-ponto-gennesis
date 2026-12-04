@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Camera, CheckCheck, LogOut, MoreVertical, UserPlus } from 'lucide-react-native';
 import SheetModal, { SheetPrimaryButton } from '../components/SheetModal';
 import { chatApi } from './api';
 import { CATEGORIAS_EMOJI } from './emojis';
-import { combina, dataHora, ehGrupo, fotoDaConversa, nomeDaConversa, resumoDaMensagem, dataDaLista } from './format';
+import { combina, ehGrupo, fotoDaConversa, nomeDaConversa, resumoDaMensagem, dataDaLista } from './format';
 import { alternar, erro, escolherFoto, EscolherPessoas, useUsuarios } from './folhasLista';
 import type { ChatMessage, Conversa } from './types';
 import { Campo, CampoBusca, ChatAvatar, Chip, LinhaPessoa, Opcao, useCoresChat, Vazio } from './ui';
+import Resumo from './Resumo';
 
 /** Emojis por categoria, com busca. */
 export function EmojiSheet({
@@ -60,49 +60,6 @@ export function EmojiSheet({
   );
 }
 
-/** "Dados da mensagem": quem leu e quem ainda não leu. */
-export function DadosMensagemSheet({ messageId, onClose }: { messageId: string | null; onClose: () => void }) {
-  const { colors } = useCoresChat();
-  const { data, isLoading, isError } = useQuery({
-    queryKey: ['chat', 'leituras', messageId],
-    queryFn: () => chatApi.leituras(messageId!),
-    enabled: Boolean(messageId),
-    refetchInterval: 8_000,
-  });
-
-  return (
-    <SheetModal visible={Boolean(messageId)} onClose={onClose} title="Dados da mensagem">
-      {isLoading ? (
-        <ActivityIndicator color={colors.primary} style={styles.carregando} />
-      ) : isError || !data ? (
-        <Text style={[styles.aviso, { color: colors.textSecondary }]}>Não foi possível carregar.</Text>
-      ) : (
-        <>
-          <View style={styles.tituloLinha}>
-            <CheckCheck size={16} color="#0ea5e9" />
-            <Text style={[styles.titulo, { color: colors.text }]}>Lida por</Text>
-          </View>
-          {data.read.length ? (
-            data.read.map((l) => (
-              <LinhaPessoa key={l.user.id} nome={l.user.name} foto={l.user.profilePhotoUrl} detalhe={dataHora(l.readAt)} />
-            ))
-          ) : (
-            <Text style={{ color: colors.textSecondary }}>Ninguém ainda.</Text>
-          )}
-          {data.unread.length ? (
-            <>
-              <Text style={[styles.titulo, styles.espaco, { color: colors.text }]}>Ainda não leu</Text>
-              {data.unread.map((p) => (
-                <LinhaPessoa key={p.id} nome={p.name} foto={p.profilePhotoUrl} />
-              ))}
-            </>
-          ) : null}
-        </>
-      )}
-    </SheetModal>
-  );
-}
-
 /** Busca dentro da conversa e mensagens favoritas. */
 export function MensagensSheet({
   modo,
@@ -146,9 +103,7 @@ export function MensagensSheet({
             </Text>
             <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{dataDaLista(m.createdAt)}</Text>
           </View>
-          <Text style={{ color: colors.textSecondary }} numberOfLines={2}>
-            {resumoDaMensagem(m)}
-          </Text>
+          <Resumo texto={resumoDaMensagem(m)} style={{ color: colors.textSecondary }} numberOfLines={2} />
         </TouchableOpacity>
       ))}
       {!visiveis.length && (modo === 'favoritas' || busca.trim()) ? (

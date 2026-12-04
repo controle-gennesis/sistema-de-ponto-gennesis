@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { FileText, Mic, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, Video } from 'lucide-react-native';
+import { FileText, Mic, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, Video, VideoOff } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
+import { useLigacoes } from '../calls/CallProvider';
 import { duracao, nomeDoArquivo, tamanho, type Ligacao_ } from './format';
 import { chatApi } from './api';
 import type { CoresDoBalao } from './tema';
@@ -54,6 +55,47 @@ export function FotoCartao({
       />
       {meta ? <View style={styles.metaFoto}>{meta}</View> : null}
     </TouchableOpacity>
+  );
+}
+
+/** Várias fotos na mesma mensagem: duas em pé, três com uma em pé e duas empilhadas, quatro em quadrado; o conjunto é quadrado. */
+export function AlbumCartao({
+  fotos,
+  meta,
+  onPress,
+  onLongPress,
+}: {
+  fotos: { id: string; uri: string }[];
+  meta?: React.ReactNode;
+  onPress: (indice: number) => void;
+  onLongPress: () => void;
+}) {
+  const visiveis = fotos.slice(0, 4);
+  // Com mais de quatro, o último quadrado conta ele e as que não aparecem.
+  const escondidas = fotos.length > 4 ? fotos.length - 3 : 0;
+  const medida = (i: number) =>
+    fotos.length === 2 || (fotos.length === 3 && !i) ? styles.albumEmPe : styles.albumQuadrada;
+  return (
+    <View style={[styles.album, fotos.length === 3 && styles.albumTres]}>
+      {visiveis.map((foto, i) => (
+        <TouchableOpacity
+          key={foto.id}
+          style={medida(i)}
+          activeOpacity={0.9}
+          onPress={() => onPress(i)}
+          onLongPress={onLongPress}
+          accessibilityLabel={`Foto ${i + 1} de ${fotos.length}`}
+        >
+          <Image source={{ uri: foto.uri }} style={styles.albumImagem} resizeMode="cover" />
+          {escondidas && i === 3 ? (
+            <View style={styles.albumMais}>
+              <Text style={styles.albumMaisTexto}>+{escondidas}</Text>
+            </View>
+          ) : null}
+        </TouchableOpacity>
+      ))}
+      {meta ? <View style={styles.metaFoto}>{meta}</View> : null}
+    </View>
   );
 }
 
@@ -117,13 +159,29 @@ export function AudioCartao({
   );
 }
 
-export function LigacaoCartao({ ligacao, minha, cores, meta, onLongPress }: Base & { ligacao: Ligacao_; minha: boolean }) {
+export function LigacaoCartao({
+  ligacao,
+  minha,
+  cores,
+  meta,
+  onLongPress,
+  quando,
+  chatId,
+}: Base & { ligacao: Ligacao_; minha: boolean; quando: string; chatId: string }) {
   const { caixa, selo } = useFundos();
+  const { isDark } = useTheme();
+  const { ligacao: emCurso } = useLigacoes();
   const video = ligacao.type === 'video';
-  const naoCompletou = !ligacao.started && ligacao.status !== 'answered';
-  const Icone = video ? Video : naoCompletou ? PhoneMissed : minha ? PhoneOutgoing : PhoneIncoming;
+  // Começou há um tempo e nunca teve registro de encerramento: ninguém atendeu.
+  const semResposta =
+    ligacao.started && ligacao.mode !== 'group' && Date.now() - new Date(quando).getTime() > 60_000 && emCurso?.chatId !== chatId;
+  const naoCompletou = semResposta || (!ligacao.started && ligacao.status !== 'answered');
+  const Icone = naoCompletou ? (video ? VideoOff : PhoneMissed) : video ? Video : minha ? PhoneOutgoing : PhoneIncoming;
+  const vermelho = isDark ? '#fca5a5' : '#dc2626';
   const titulo = `${video ? 'Videochamada' : 'Ligação de voz'}${ligacao.mode === 'group' ? ' em grupo' : ''}`;
-  const situacao = ligacao.started
+  const situacao = semResposta
+    ? 'Não atendida'
+    : ligacao.started
     ? ligacao.mode === 'group' && !minha
       ? `Iniciada por ${ligacao.initiatorName || 'alguém'}`
       : 'Iniciada'
@@ -138,12 +196,15 @@ export function LigacaoCartao({ ligacao, minha, cores, meta, onLongPress }: Base
   return (
     <TouchableOpacity activeOpacity={0.85} onLongPress={onLongPress} style={[styles.ligacao, { backgroundColor: caixa }]}>
       <View style={styles.ligacaoLinha}>
-        <View style={[styles.redondo, { backgroundColor: selo }]}>
-          <Icone size={18} color={cores.destaque} />
+        <View style={[styles.redondo, { backgroundColor: naoCompletou ? '#dc2626' : selo }]}>
+          <Icone size={18} color={naoCompletou ? '#ffffff' : cores.destaque} />
         </View>
         <View style={styles.cresce}>
           <Text style={[styles.titulo, { color: cores.texto }]}>{titulo}</Text>
-          <Text style={[styles.menor, styles.aoLadoDaHora, { color: cores.suave }]} numberOfLines={1}>
+          <Text
+            style={[styles.menor, styles.aoLadoDaHora, { color: naoCompletou ? vermelho : cores.suave }, naoCompletou && { fontWeight: '600' }]}
+            numberOfLines={1}
+          >
             {situacao}
           </Text>
         </View>
@@ -226,6 +287,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   foto: { width: 252, borderRadius: 13 },
+  album: { width: 252, flexDirection: 'row', flexWrap: 'wrap', gap: 3, borderRadius: 13, overflow: 'hidden' },
+  albumEmPe: { width: 124.5, height: 252 },
+  // Preenche de cima para baixo: a primeira ocupa a coluna e as outras duas ficam ao lado.
+  albumTres: { flexDirection: 'column', height: 252 },
+  albumQuadrada: { width: 124.5, height: 124.5 },
+  albumImagem: { width: '100%', height: '100%' },
+  albumMais: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)' },
+  albumMaisTexto: { color: '#ffffff', fontSize: 28, fontWeight: '700' },
   metaFoto: {
     position: 'absolute',
     right: 6,

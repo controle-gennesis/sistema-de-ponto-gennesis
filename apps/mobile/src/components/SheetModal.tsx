@@ -45,6 +45,8 @@ type Props = {
   bottomPad?: number;
   /** Desenha a folha por cima da tela atual, sem abrir um Modal (para usar dentro de outro Modal/folha). */
   embedded?: boolean;
+  /** Título no meio, como nas folhas do iPhone. */
+  tituloCentro?: boolean;
   /** Desenhado por cima de tudo, na tela inteira (ex.: seletor de opções, avisos). */
   overlay?: React.ReactNode;
   children: React.ReactNode;
@@ -67,6 +69,7 @@ export default function SheetModal({
   scroll = true,
   bottomPad,
   embedded = false,
+  tituloCentro,
   overlay,
   children,
 }: Props) {
@@ -196,7 +199,9 @@ export default function SheetModal({
                 </TouchableOpacity>
               ) : null}
               {leading}
-              <Text style={styles.title} numberOfLines={2}>
+              {/* Mesmo espaço do botão de fechar, para o título ficar no meio. */}
+              {tituloCentro && !onBack ? <View style={{ width: 34 }} /> : null}
+              <Text style={[styles.title, tituloCentro ? { textAlign: 'center', fontSize: 17 } : null]} numberOfLines={2}>
                 {title}
               </Text>
               <TouchableOpacity

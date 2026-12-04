@@ -5,6 +5,7 @@ import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Camera,
+  Phone as Telefone,
   ChevronLeft,
   ChevronRight,
   Eraser,
@@ -226,13 +227,15 @@ export default function DadosConversa(props: Props) {
     enabled: visible && Boolean(pessoa?.id),
     staleTime: 5 * 60 * 1000,
   });
-  const campos = [
-    ['Cargo', pessoa?.employee?.position],
-    ['Setor', pessoa?.employee?.department],
-    ['E-mail', contato.data?.email ?? pessoa?.email],
-    ['CPF', formatarCpf(contato.data?.cpf)],
-    ['Telefone', contato.data?.telefone],
-  ].filter((c): c is [string, string] => Boolean(c[1]));
+  const campos = (
+    [
+      ['Cargo', pessoa?.employee?.position],
+      ['Setor', pessoa?.employee?.department],
+      ['E-mail', contato.data?.email ?? pessoa?.email],
+      ['CPF', formatarCpf(contato.data?.cpf)],
+      ['Telefone', contato.data?.telefone, Telefone],
+    ] as [string, string | null | undefined][]
+  ).filter((c): c is [string, string] => Boolean(c[1]));
 
   useEffect(() => {
     if (!visible) return;
@@ -463,7 +466,8 @@ export default function DadosConversa(props: Props) {
                     <Linha icon={Star} label="Favoritas" valor={favoritas} onPress={props.onFavoritas} />
                   </Cartao>
                   <Cartao>
-                    <Linha primeira icon={Palette} label="Tema da conversa" onPress={props.onTema} />
+                    <Linha primeira icon={Search} label="Pesquisar na conversa" onPress={props.onBuscar} />
+                    <Linha icon={Palette} label="Tema da conversa" onPress={props.onTema} />
                     <Linha icon={Eraser} label="Limpar conversa" perigo onPress={props.onLimpar} />
                   </Cartao>
                 </>
@@ -487,7 +491,7 @@ export default function DadosConversa(props: Props) {
                         </TouchableOpacity>
                       </View>
                       {busca !== null ? (
-                        <CampoBusca value={busca} onChangeText={setBusca} placeholder="Buscar membro..." />
+                        <CampoBusca value={busca} onChangeText={setBusca} placeholder="Buscar membro..." sobreCinza />
                       ) : null}
                       <Cartao>
                         {admin ? (
@@ -550,7 +554,8 @@ export default function DadosConversa(props: Props) {
                       <Cartao>
                         {admin ? <Linha primeira icon={Pencil} label="Editar nome e descrição" onPress={editar} /> : null}
                         {admin ? <Linha icon={Camera} label="Trocar foto" onPress={trocarFoto} /> : null}
-                        <Linha primeira={!admin} icon={Palette} label="Tema da conversa" onPress={props.onTema} />
+                        <Linha primeira={!admin} icon={Search} label="Pesquisar na conversa" onPress={props.onBuscar} />
+                        <Linha icon={Palette} label="Tema da conversa" onPress={props.onTema} />
                       </Cartao>
                       <Cartao>
                         <Linha primeira icon={Eraser} label="Limpar conversa" perigo onPress={props.onLimpar} />
@@ -640,7 +645,7 @@ const styles = StyleSheet.create({
   atalho: { alignItems: 'center', gap: 7, minWidth: 72 },
   atalhoBotao: { width: 66, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center' },
   atalhoTexto: { fontSize: 13 },
-  cartao: { borderRadius: 24, paddingLeft: 16, overflow: 'hidden' },
+  cartao: { borderRadius: 18, paddingLeft: 16, overflow: 'hidden' },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   linhaCorpo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, paddingRight: 14, paddingVertical: 10 },
   linhaTexto: { flexShrink: 1, flexGrow: 1, fontSize: 16 },

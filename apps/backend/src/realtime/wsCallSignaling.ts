@@ -98,6 +98,59 @@ function sendToUser(userId: string, payload: Record<string, unknown>) {
   }
 }
 
+const TOCANDO_MS = 45_000;
+
+/**
+ * Ninguém atendeu: tocou tempo demais, ou quem ligou fechou a página sem desligar.
+ * Sem isto a ligação ficava como "Iniciada" para sempre e as duas pessoas como ocupadas.
+ */
+async function encerrarSemResposta(callId: string) {
+  const rec = activeCalls.get(callId);
+  if (!rec || rec.answeredAt) return;
+  activeCalls.delete(callId);
+  sendToUser(rec.callerId, { type: 'call:ended', callId });
+  sendToUser(rec.calleeId, { type: 'call:ended', callId });
+  void avisarLigacaoPerdida([rec.calleeId], rec.callerId, rec.chatId, rec.video);
+  await persistCallHistory({
+    chatId: rec.chatId,
+    callId,
+    mode: 'direct',
+    callType: rec.video ? 'video' : 'voice',
+    startedAt: rec.startedAt,
+    endedAt: new Date(),
+    participants: [rec.callerId, rec.calleeId],
+    status: 'missed',
+  });
+}
+
+/** Quem abriu o app (ou tocou no aviso) enquanto a ligação ainda toca também recebe a chamada. */
+async function reenviarChamadaTocando(userId: string, ws: ExtWebSocket) {
+  for (const [callId, rec] of activeCalls) {
+    if (rec.calleeId !== userId || rec.answeredAt || Date.now() - rec.startedAt.getTime() > TOCANDO_MS) continue;
+    const from = await prisma.user.findUnique({ where: { id: rec.callerId }, select: { name: true } });
+    // Pode ter sido atendida ou encerrada enquanto o nome era buscado.
+    if (activeCalls.get(callId) !== rec || rec.answeredAt || ws.readyState !== WebSocket.OPEN) continue;
+    ws.send(
+      JSON.stringify({
+        type: 'call:incoming',
+        callId,
+        chatId: rec.chatId,
+        video: rec.video,
+        isGroupCall: false,
+        from: { id: rec.callerId, name: from?.name || 'Usuário' },
+      }),
+    );
+  }
+}
+
+/** Atendeu ou recusou em um aparelho: os outros da mesma pessoa param de tocar. */
+function pararDeTocarNosOutros(userId: string, atual: ExtWebSocket, callId: string) {
+  const raw = JSON.stringify({ type: 'call:ended', callId });
+  for (const s of userSockets.get(userId) ?? []) {
+    if (s !== atual && s.readyState === WebSocket.OPEN) s.send(raw);
+  }
+}
+
 async function assertDirectChatPeers(chatId: string, userA: string, userB: string): Promise<boolean> {
   const chat = await prisma.chat.findFirst({
     where: {
@@ -367,6 +420,7 @@ export function attachCallSignaling(server: Server): void {
         return;
       }
       addSocket(decoded.id, ws);
+      void reenviarChamadaTocando(decoded.id, ws).catch((e) => console.error('[ws/calls]', e));
     } catch {
       ws.close(4002, 'invalid token');
       return;
@@ -404,6 +458,10 @@ export function attachCallSignaling(server: Server): void {
               video,
               startedAt: new Date(),
             });
+            setTimeout(
+              () => void encerrarSemResposta(callId).catch((e) => console.error('[ws/calls]', e)),
+              TOCANDO_MS + 5_000,
+            );
             const fromUser = await prisma.user.findUnique({
               where: { id: uid },
               select: { name: true },
@@ -544,6 +602,7 @@ export function attachCallSignaling(server: Server): void {
             const rec = activeCalls.get(callId);
             if (!rec || rec.calleeId !== uid) return;
             rec.answeredAt = new Date();
+            pararDeTocarNosOutros(uid, ws, callId);
             sendToUser(rec.callerId, { type: 'call:accepted', callId, chatId: rec.chatId });
             break;
           }
@@ -570,6 +629,7 @@ export function attachCallSignaling(server: Server): void {
             const recR = activeCalls.get(callId);
             if (!recR || recR.calleeId !== uid) return;
             activeCalls.delete(callId);
+            pararDeTocarNosOutros(uid, ws, callId);
             sendToUser(recR.callerId, { type: 'call:rejected', callId });
             await persistCallHistory({
               chatId: recR.chatId,
@@ -833,6 +893,23 @@ export function attachCallSignaling(server: Server): void {
             break;
           }
 
+          case 'call:reaction': {
+            const callId = msg.callId as string;
+            const grp = groupSessions.get(callId);
+            const rec = activeCalls.get(callId);
+            const naChamada = grp?.joined.has(uid)
+              ? Array.from(grp.joined)
+              : rec && (rec.callerId === uid || rec.calleeId === uid)
+                ? [rec.callerId, rec.calleeId]
+                : [];
+            const emoji = typeof msg.emoji === 'string' ? msg.emoji.slice(0, 8) : undefined;
+            const mao = typeof msg.mao === 'boolean' ? msg.mao : undefined;
+            naChamada.forEach((peer) => {
+              if (peer !== uid) sendToUser(peer, { type: 'call:reaction', callId, userId: uid, emoji, mao });
+            });
+            break;
+          }
+
           case 'call:group-host-action': {
             const callId = msg.callId as string;
             const action = msg.action as string;
@@ -922,7 +999,18 @@ export function attachCallSignaling(server: Server): void {
     });
 
     ws.on('close', () => {
-      if (ws.userId) removeSocket(ws.userId, ws);
+      const saiu = ws.userId;
+      if (!saiu) return;
+      removeSocket(saiu, ws);
+      if (userSockets.has(saiu)) return;
+      // Dá um tempo para reconectar; se não voltar, a ligação que ainda tocava é encerrada.
+      setTimeout(() => {
+        if (userSockets.has(saiu)) return;
+        for (const [callId, rec] of activeCalls) {
+          if (rec.callerId !== saiu || rec.answeredAt) continue;
+          void encerrarSemResposta(callId).catch((e) => console.error('[ws/calls]', e));
+        }
+      }, 10_000);
     });
   });
 

@@ -2176,6 +2176,55 @@ button[data-form-field-trigger='true']:is(:focus, :focus-visible) {
   animation: app-modal-panel-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Botões da chamada: no passar do mouse muda só a cor. */
+.chamada-botao { transition: background-color 0.2s ease, color 0.2s ease; }
+
+/* Chamada: a tela cheia encolhe até o cartão e cresce a partir dele. */
+@keyframes ligacao-abre {
+  from { opacity: 0; transform: scale(0.18); border-radius: 48px; }
+  to { opacity: 1; transform: none; border-radius: 0; }
+}
+@keyframes ligacao-fecha {
+  from { opacity: 1; transform: none; border-radius: 0; }
+  to { opacity: 0; transform: scale(0.18); border-radius: 48px; }
+}
+@keyframes ligacao-cartao-entra {
+  from { opacity: 0; transform: scale(1.35) translateY(-12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ligacao-cartao-sai {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(1.35) translateY(-12px); }
+}
+@keyframes ligacao-reacao {
+  0% { opacity: 0; transform: translateY(0) scale(0.6); }
+  12% { opacity: 1; transform: translateY(-30px) scale(1.1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-320px) scale(1); }
+}
+.ligacao-abre { animation: ligacao-abre 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.ligacao-fecha { animation: ligacao-fecha 220ms cubic-bezier(0.4, 0, 0.7, 0.4) forwards; }
+.ligacao-cartao-entra { transform-origin: bottom right; animation: ligacao-cartao-entra 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.ligacao-cartao-sai { transform-origin: bottom right; animation: ligacao-cartao-sai 140ms ease-in forwards; }
+.ligacao-reacao { animation: ligacao-reacao 3.4s ease-out forwards; }
+
+/* "Chamando": os pontinhos aparecem um depois do outro (. .. ...). */
+@keyframes ligacao-ponto-2 { 0%, 33% { opacity: 0; } 34%, 100% { opacity: 1; } }
+@keyframes ligacao-ponto-3 { 0%, 66% { opacity: 0; } 67%, 100% { opacity: 1; } }
+.ligacao-ponto-2 { animation: ligacao-ponto-2 1.2s linear infinite; }
+.ligacao-ponto-3 { animation: ligacao-ponto-3 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ligacao-ponto-2,
+  .ligacao-ponto-3 { animation: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ligacao-abre,
+  .ligacao-fecha,
+  .ligacao-cartao-entra,
+  .ligacao-cartao-sai { animation: none; }
+}
+
 .app-popover-panel {
   transform-origin: top right;
   animation: app-popover-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;

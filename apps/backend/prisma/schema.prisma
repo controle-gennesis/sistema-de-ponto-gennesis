@@ -104,6 +104,7 @@ model User {
   chatUserPrivacy                           ChatUserPrivacy[]
   messageHiddenForUser                      MessageHiddenForUser[]
   messageReads                              MessageRead[]
+  messageResponses MessageResponse[]
   extratoCaixaFiltrosSalvos                 ExtratoCaixaFiltroSalvo[]
   kanbanBoardsCreated                       KanbanBoard[]                        @relation("KanbanBoardCreator")
   kanbanBoardShares                         KanbanBoardShare[]                   @relation("KanbanBoardShareUser")
@@ -1144,6 +1145,10 @@ model Message {
   // Anexos
   attachments MessageAttachment[]
 
+  /// Enquete, contato, evento ou localização (ver src/lib/chatExtra.ts)
+  extra     Json?
+  responses MessageResponse[]
+
   // Auditoria
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1188,6 +1193,22 @@ model MessageRead {
   @@unique([messageId, userId])
   @@index([userId])
   @@map("message_reads")
+}
+
+// Voto em enquete ou presença em evento
+model MessageResponse {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  value     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, value])
+  @@index([userId])
+  @@map("message_responses")
 }
 
 // Favoritar mensagem (por usuÃ¡rio; cada um tem seus favoritos)

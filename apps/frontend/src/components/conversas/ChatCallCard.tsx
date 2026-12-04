@@ -2,7 +2,7 @@
 
 import clsx from 'clsx';
 import type { ReactNode } from 'react';
-import { PhoneIncoming, PhoneMissed, PhoneOutgoing, Video } from 'lucide-react';
+import { PhoneIncoming, PhoneMissed, PhoneOutgoing, Video, VideoOff } from 'lucide-react';
 import { ownChatAttachmentIconClass, ownChatMetaTextClass } from '@/components/conversas/chatBubbleTheme';
 
 type CallPayload = {
@@ -39,16 +39,21 @@ export function ChatCallCard({
   call,
   isOwn,
   meta,
+  semResposta,
 }: {
   call: NonNullable<ReturnType<typeof parseCallContent>>;
   isOwn: boolean;
   meta: ReactNode;
+  /** Começou há um tempo e nunca teve registro de encerramento. */
+  semResposta?: boolean;
 }) {
   const video = call.type === 'video';
-  const naoCompletou = !call.started && call.status !== 'answered';
-  const Icone = video ? Video : naoCompletou ? PhoneMissed : isOwn ? PhoneOutgoing : PhoneIncoming;
+  const naoCompletou = semResposta || (!call.started && call.status !== 'answered');
+  const Icone = naoCompletou ? (video ? VideoOff : PhoneMissed) : video ? Video : isOwn ? PhoneOutgoing : PhoneIncoming;
   const titulo = `${video ? 'Videochamada' : 'Ligação de voz'}${call.mode === 'group' ? ' em grupo' : ''}`;
-  const situacao = call.started
+  const situacao = semResposta
+    ? 'Não atendida'
+    : call.started
     ? call.mode === 'group' && !isOwn
       ? `Iniciada por ${call.initiatorName || 'alguém'}`
       : 'Iniciada'
@@ -70,14 +75,27 @@ export function ChatCallCard({
       <span
         className={clsx(
           'flex h-10 w-10 shrink-0 items-center justify-center rounded-full',
-          isOwn ? ownChatAttachmentIconClass : 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-300'
+          naoCompletou
+            ? 'bg-red-600 text-white'
+            : isOwn
+              ? ownChatAttachmentIconClass
+              : 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-300'
         )}
       >
         <Icone size={18} />
       </span>
       <div className="min-w-0">
         <p className="text-sm font-semibold">{titulo}</p>
-        <p className={clsx('mt-0.5 text-xs', isOwn ? ownChatMetaTextClass : 'text-gray-500 dark:text-gray-400')}>
+        <p
+          className={clsx(
+            'mt-0.5 text-xs',
+            naoCompletou
+              ? 'font-semibold text-red-600 dark:text-red-300'
+              : isOwn
+                ? ownChatMetaTextClass
+                : 'text-gray-500 dark:text-gray-400'
+          )}
+        >
           {situacao}
         </p>
       </div>

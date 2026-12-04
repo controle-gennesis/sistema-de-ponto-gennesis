@@ -46,15 +46,30 @@ import {
   Phone,
   Play,
   Pause,
+  Paperclip,
+  BarChart3,
+  UserRound,
+  CalendarDays,
+  MapPin,
+  Archive,
+  ArchiveRestore,
+  CircleCheck,
+  Clock,
+  MoreHorizontal,
 } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
 import { clsx } from 'clsx';
 import { CircularPhotoCropModal } from '@/components/conversas/CircularPhotoCropModal';
+import { FotoPessoa } from '@/components/conversas/FotoPessoa';
 import { ChatMentionPicker } from '@/components/conversas/ChatMentionPicker';
 import { ChatComposerField } from '@/components/conversas/ChatComposerField';
 import { ChatPdfAttachmentCard } from '@/components/conversas/ChatPdfAttachmentCard';
 import { ChatCallCard, parseCallContent } from '@/components/conversas/ChatCallCard';
 import { BotaoMidia, MidiaLinksDocs, totalDeMidia } from '@/components/conversas/MidiaLinksDocs';
+import { OndaGravacao } from '@/components/conversas/OndaGravacao';
+import { CartaoExtra } from '@/components/conversas/CartaoExtra';
+import { CriarExtraModal, MenuAnexar } from '@/components/conversas/AnexarExtra';
+import type { ChatExtra, NovoExtra, RespostaDaMensagem, TipoExtra } from '@/components/conversas/chatExtras';
 import { ConversasListSkeleton } from '@/components/conversas/ConversasSkeleton';
 import { PdfViewerModal } from '@/components/conversas/PdfViewerModal';
 import {
@@ -161,6 +176,9 @@ interface Message {
   favorites?: { id: string }[];
   editedAt?: string | null;
   deletedAt?: string | null;
+  /** Enquete, contato, evento ou localização */
+  extra?: ChatExtra | null;
+  responses?: RespostaDaMensagem[];
 }
 
 interface ChatParticipant {
@@ -208,6 +226,11 @@ function agruparPorDia(mensagens: { createdAt: string }[], itens: React.ReactNod
 
 const fetchUsers = async (): Promise<UserBasic[]> => {
   const res = await api.get('/chats/direct/users');
+  return res.data.data;
+};
+
+const fetchOnlineUsers = async (): Promise<string[]> => {
+  const res = await api.get('/chats/direct/online');
   return res.data.data;
 };
 
@@ -322,18 +345,21 @@ const sendDirectMessage = async ({
   files,
   replyToId,
   topicId,
+  extra,
 }: {
   chatId: string;
   content: string;
   files?: File[];
   replyToId?: string;
   topicId?: string | null;
+  extra?: NovoExtra;
 }): Promise<{ message: Message; gennecyProcessing?: boolean; gennecyMode?: 'task' | 'chat' | null }> => {
   const form = new FormData();
   form.append('chatId', chatId);
   form.append('content', content);
   if (replyToId) form.append('replyToId', replyToId);
   if (topicId) form.append('topicId', topicId);
+  if (extra) form.append('extra', JSON.stringify(extra));
   if (files) files.forEach(f => form.append('attachments', f));
   const res = await api.post('/chats/direct/messages', form);
   return {
@@ -342,6 +368,12 @@ const sendDirectMessage = async ({
     gennecyMode: res.data.gennecyMode ?? null,
   };
 };
+
+/** Começo do id da mensagem que ainda está sendo enviada. */
+const PENDENTE = 'pendente-';
+
+/** Arquivos por mensagem (o servidor aceita o mesmo tanto). */
+const MAXIMO_DE_ANEXOS = 30;
 
 const markAsRead = async (chatId: string) => {
   await api.patch(`/chats/direct/${chatId}/read`);
@@ -405,12 +437,6 @@ function formatListTime(iso: string) {
   if (dias === 1) return 'Ontem';
   if (dias < 7) return d.toLocaleDateString('pt-BR', { weekday: 'long' });
   return d.toLocaleDateString('pt-BR');
-}
-
-function getInitials(name: string) {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return name.substring(0, 2).toUpperCase();
 }
 
 const NAME_COLOR_CLASSES = [
@@ -594,12 +620,17 @@ function messageIsSystemLike(m: Pick<Message, 'isSystem' | 'content'>): boolean 
   return Boolean(m.isSystem) || isCallEventMessageContent(m.content);
 }
 
+/** '📎' e '(anexo)' só preenchem mensagem sem texto; não aparecem na tela. */
+function textoVisivel(content: string | null | undefined) {
+  return content && content !== '📎' && content !== '(anexo)' ? content : '';
+}
+
 function getReplyQuoteSnippet(reply: MessageReplyPreview) {
   if (reply.deletedAt) return 'Mensagem apagada';
   if (reply.isSystem || isCallEventMessageContent(reply.content))
     return formatSystemChatContent(reply.content || '') || 'Evento';
-  if (reply.content && reply.content !== '📎') {
-    const t = reply.content.trim();
+  if (textoVisivel(reply.content)) {
+    const t = textoVisivel(reply.content).trim();
     return t.length > 160 ? `${t.slice(0, 157)}…` : t;
   }
   const att = reply.attachments?.[0];
@@ -655,17 +686,27 @@ function canEditOrDeleteMessage(m: Message, currentUserId: string | undefined): 
 function getMessageSearchPreview(m: Message) {
   if (m.deletedAt) return 'Mensagem apagada';
   if (messageIsSystemLike(m)) return formatSystemChatContent(m.content || '');
-  if (m.content && m.content !== '📎') return m.content;
+  if (textoVisivel(m.content)) return textoVisivel(m.content);
   if (m.attachments?.length) {
     const a0 = m.attachments[0];
     if (isAudioMime(a0.mimeType)) return '🎤 Mensagem de voz';
     if (isImageMime(a0.mimeType)) return '📷 Foto';
-    return a0.fileName || 'Anexo';
+    return `📎 ${normalizeAttachmentName(a0.fileName)}`;
   }
   return 'Mensagem';
 }
 
-/** Na lista, troca o emoji de foto/áudio por ícone, que alinha direito com o texto. */
+const ICONES_DA_PREVIA = [
+  ['📷 ', ImageIcon],
+  ['🎤 ', Mic],
+  ['📎 ', Paperclip],
+  ['📊 ', BarChart3],
+  ['👤 ', UserRound],
+  ['📅 ', CalendarDays],
+  ['📍 ', MapPin],
+] as const;
+
+/** Nas prévias, troca o emoji do começo por ícone, que alinha direito com o texto. */
 function previewComIcone(texto: string) {
   if (texto === 'Mensagem apagada') {
     return (
@@ -675,7 +716,7 @@ function previewComIcone(texto: string) {
       </>
     );
   }
-  const Icone = texto.startsWith('📷 ') ? ImageIcon : texto.startsWith('🎤 ') ? Mic : null;
+  const Icone = ICONES_DA_PREVIA.find(([emoji]) => texto.startsWith(emoji))?.[1];
   if (!Icone) return texto;
   return (
     <>
@@ -685,32 +726,24 @@ function previewComIcone(texto: string) {
   );
 }
 
-const AVATAR_COLORS = [
-  'bg-blue-500',
-  'bg-purple-500',
-  'bg-green-500',
-  'bg-orange-500',
-  'bg-pink-500',
-  'bg-teal-500',
-  'bg-red-500',
-  'bg-indigo-500',
-];
-
-function avatarColor(id: string) {
-  let n = 0;
-  for (let i = 0; i < id.length; i++) n = (n + id.charCodeAt(i)) % AVATAR_COLORS.length;
-  return AVATAR_COLORS[n];
-}
-
 // ─── Avatar component ─────────────────────────────────────────────────────────
 
-function Avatar({ user, size = 'md' }: { user: UserBasic; size?: 'sm' | 'md' | 'lg' | 'list' | 'xl' }) {
+function Avatar({
+  user,
+  size = 'md',
+  online,
+}: {
+  user: UserBasic;
+  size?: 'sm' | 'md' | 'lg' | 'list' | 'xl';
+  /** Sem valor, não mostra a bolinha. */
+  online?: boolean;
+}) {
   const sizeClass = {
-    sm: 'w-8 h-8 text-xs',
-    md: 'w-10 h-10 text-sm',
-    lg: 'w-12 h-12 text-base',
-    list: 'w-12 h-12 text-base',
-    xl: 'w-24 h-24 text-3xl',
+    sm: 'w-8 h-8',
+    md: 'w-10 h-10',
+    lg: 'w-12 h-12',
+    list: 'w-12 h-12',
+    xl: 'w-24 h-24',
   }[size];
   let photoUrl = user.profilePhotoUrl ?? null;
   if (
@@ -719,21 +752,22 @@ function Avatar({ user, size = 'md' }: { user: UserBasic; size?: 'sm' | 'md' | '
   ) {
     photoUrl = GENNECY_BOT_AVATAR_PATH;
   }
-  const resolved = resolveApiMediaUrl(photoUrl);
+  const foto = <FotoPessoa foto={photoUrl} className={sizeClass} />;
+  if (online === undefined) return foto;
+  const estado = online ? 'Online' : 'Offline';
   return (
-    <div
-      className={clsx(
-        'rounded-full flex items-center justify-center overflow-hidden text-white font-semibold flex-shrink-0',
-        sizeClass,
-        resolved ? '' : avatarColor(user.id)
-      )}
-    >
-      {resolved ? (
-        <img src={resolved} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
-      ) : (
-        getInitials(user.name)
-      )}
-    </div>
+    <span className="relative flex shrink-0">
+      {foto}
+      {/* Mesma bolinha da lista de funcionários. */}
+      {/* Aro branco por fora e cor por dentro: com `border`, a cor vazava na beirada do aro. */}
+      <span
+        className="absolute bottom-0 right-0 flex h-3.5 w-3.5 rounded-full bg-white p-[2px] dark:bg-gray-900"
+        title={estado}
+        aria-label={estado}
+      >
+        <span className={clsx('h-full w-full rounded-full', online ? 'bg-emerald-500' : 'bg-red-500')} />
+      </span>
+    </span>
   );
 }
 
@@ -744,7 +778,8 @@ function GroupChatAvatar({ avatarUrl, size = 'md' }: { avatarUrl?: string | null
   return (
     <div
       className={clsx(
-        'rounded-full bg-green-500 text-white flex items-center justify-center overflow-hidden flex-shrink-0',
+        'rounded-full text-white flex items-center justify-center overflow-hidden flex-shrink-0',
+        !resolved && 'bg-red-600',
         box
       )}
     >
@@ -912,7 +947,11 @@ function ConversasContent() {
 
   const layoutRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  /** Mensagens ainda a caminho do servidor. */
+  const [pendentes, setPendentes] = useState<Message[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [menuAnexar, setMenuAnexar] = useState(false);
+  const [criandoExtra, setCriandoExtra] = useState<TipoExtra | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const painelConversaRef = useRef<HTMLDivElement>(null);
   const emojiContainerRef = useRef<HTMLDivElement>(null);
@@ -959,7 +998,29 @@ function ConversasContent() {
   const [showGroupAvatarViewer, setShowGroupAvatarViewer] = useState(false);
   const [pdfViewer, setPdfViewer] = useState<{ url: string; name: string } | null>(null);
   const fecharPdfViewer = useCallback(() => setPdfViewer(null), []);
-  const [messageImageViewer, setMessageImageViewer] = useState<{ src: string; name: string } | null>(null);
+  const [messageImageViewer, setMessageImageViewer] = useState<{
+    src: string;
+    name: string;
+    /** Fotos da mesma mensagem, para passar de uma para outra. */
+    lista?: { src: string; name: string }[];
+  } | null>(null);
+  const passarFoto = useCallback((passo: number) => {
+    setMessageImageViewer((atual) => {
+      if (!atual?.lista) return atual;
+      const i = atual.lista.findIndex((f) => f.src === atual.src);
+      const foto = atual.lista[(i + passo + atual.lista.length) % atual.lista.length]!;
+      return { ...atual, ...foto };
+    });
+  }, []);
+  useEffect(() => {
+    if (!messageImageViewer?.lista) return;
+    const setas = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') passarFoto(-1);
+      if (e.key === 'ArrowRight') passarFoto(1);
+    };
+    window.addEventListener('keydown', setas);
+    return () => window.removeEventListener('keydown', setas);
+  }, [messageImageViewer?.lista, passarFoto]);
   const groupAvatarMenuRef = useRef<HTMLDivElement>(null);
 
   const closeEditModal = useCallback(() => {
@@ -1092,6 +1153,24 @@ function ConversasContent() {
     staleTime: 5 * 60 * 1000,
   });
 
+  const { data: idsOnline } = useQuery({
+    queryKey: ['chatOnline'],
+    queryFn: fetchOnlineUsers,
+    enabled: authReady,
+    refetchInterval: 20_000,
+  });
+  const online = useMemo(() => (idsOnline ? new Set(idsOnline) : null), [idsOnline]);
+  /** Indefinido enquanto não se sabe (e para a Gennecy), para não pintar de offline à toa. */
+  const estaOnline = (user: UserBasic) =>
+    online && !isGennecyBotUser(user) ? online.has(user.id) : undefined;
+
+  /** O cartão guarda a foto do envio; mostra a atual da pessoa, igual ao resto do chat. */
+  const fotoDoContato = (extra: ChatExtra) => {
+    if (extra.type !== 'contact') return null;
+    const pessoa = (users as UserBasic[]).find((u) => u.id === extra.userId);
+    return pessoa ? pessoa.profilePhotoUrl ?? null : extra.photo;
+  };
+
   const { data: activeChat, isLoading: chatLoading } = useQuery({
     queryKey: ['directChat', selectedChatId],
     queryFn: async () => {
@@ -1187,7 +1266,7 @@ function ConversasContent() {
     chatRoladoRef.current = selectedChatId;
     grudadoNoFimRef.current = true;
     caixa.scrollTo({ top: caixa.scrollHeight, behavior: 'instant' });
-  }, [selectedChatId, activeChat?.id, activeChat?.messages]);
+  }, [selectedChatId, activeChat?.id, activeChat?.messages, pendentes.length]);
 
   useEffect(() => {
     if (!showEmojiPicker) return;
@@ -1277,7 +1356,7 @@ function ConversasContent() {
       // Estes já tratam o próprio Esc (ou não podem ser descartados por engano).
       if (
         contactDetailsUser || showAddGroupMembers || editingMessageId || messageContextMenu || mentionMenu ||
-        showNewGroupModal || groupPhotoCrop || voiceRecordingActive || attachedFiles.length > 0 ||
+        showNewGroupModal || groupPhotoCrop || voiceRecordingActive || attachedFiles.length > 0 || criandoExtra ||
         document.querySelector('[role="dialog"]')
       ) return;
       if (messageImageViewer) return setMessageImageViewer(null);
@@ -1463,33 +1542,121 @@ function ConversasContent() {
     },
   });
 
-  const sendMutation = useMutation({
-    mutationFn: sendDirectMessage,
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['directChat', selectedChatId] });
-      queryClient.invalidateQueries({ queryKey: ['directChats'] });
-      if (selectedChatId) {
-        queryClient.invalidateQueries({ queryKey: ['chatTopics', selectedChatId] });
-      }
-      setMessageInput('');
-      setAttachedFiles([]);
-      setReplyingTo(null);
-      if (textareaRef.current) {
-        textareaRef.current.style.height = '44px';
-      }
-      if (result?.gennecyProcessing) {
-        const gennecyToast =
-          result.gennecyMode === 'task'
-            ? 'Gennecy está criando o card no Tasks…'
-            : 'Gennecy está respondendo…';
-        toast(gennecyToast, { icon: '🤖', duration: 5000 });
-        window.setTimeout(() => {
-          queryClient.invalidateQueries({ queryKey: ['directChat', selectedChatId] });
-        }, 3500);
-      }
+  // A mensagem aparece na hora, com um relógio, e o envio segue por trás.
+  /** Um envio de cada vez, para chegarem na ordem em que foram escritos. */
+  const filaDeEnvio = useRef<Promise<void>>(Promise.resolve());
+  const conversaAbertaRef = useRef(selectedChatId);
+  conversaAbertaRef.current = selectedChatId;
+
+  const enviarNaHora = useCallback(
+    (envio: { chatId: string; content: string; files?: File[]; replyToId?: string; topicId?: string }, citada: Message | null) => {
+      if (!currentUser?.id) return;
+      const provisorio = `${PENDENTE}${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const arquivos = (envio.files ?? []).map((f, i) => ({
+        id: `${provisorio}-${i}`,
+        fileName: f.name,
+        fileUrl: URL.createObjectURL(f),
+        fileSize: f.size,
+        mimeType: f.type,
+      }));
+      setPendentes((atuais) => [
+        ...atuais,
+        {
+          id: provisorio,
+          chatId: envio.chatId,
+          senderId: currentUser.id,
+          sender: currentUser as UserBasic,
+          content: envio.content,
+          isRead: false,
+          readAt: null,
+          createdAt: new Date().toISOString(),
+          attachments: arquivos as Message['attachments'],
+          replyTo: citada,
+          topicId: envio.topicId ?? null,
+          favorites: [],
+        },
+      ]);
+      const tirar = (id: string) => setPendentes((atuais) => atuais.filter((m) => m.id !== id));
+
+      filaDeEnvio.current = filaDeEnvio.current.then(async () => {
+        let enviada: Awaited<ReturnType<typeof sendDirectMessage>>;
+        try {
+          enviada = await sendDirectMessage(envio);
+        } catch {
+          tirar(provisorio);
+          toast.error('Erro ao enviar mensagem');
+          // Devolve o que foi escrito, se a pessoa ainda está na conversa e não começou outra.
+          if (conversaAbertaRef.current === envio.chatId) {
+            if (envio.content !== '📎') setMessageInput((atual) => atual || envio.content);
+            if (envio.files?.length) setAttachedFiles((atuais) => (atuais.length ? atuais : envio.files!));
+          }
+          return;
+        }
+        // Já foi: perde o relógio enquanto a conversa é atualizada.
+        setPendentes((atuais) => atuais.map((m) => (m.id === provisorio ? enviada.message : m)));
+        queryClient.invalidateQueries({ queryKey: ['directChats'] });
+        queryClient.invalidateQueries({ queryKey: ['chatTopics', envio.chatId] });
+        void queryClient
+          .invalidateQueries({ queryKey: ['directChat', envio.chatId] })
+          .finally(() => {
+            tirar(enviada.message.id);
+            arquivos.forEach((a) => URL.revokeObjectURL(a.fileUrl));
+          });
+        if (enviada.gennecyProcessing) {
+          toast(
+            enviada.gennecyMode === 'task' ? 'Gennecy está criando o card no Tasks…' : 'Gennecy está respondendo…',
+            { icon: '🤖', duration: 5000 },
+          );
+          window.setTimeout(() => {
+            queryClient.invalidateQueries({ queryKey: ['directChat', envio.chatId] });
+          }, 3500);
+        }
+      });
     },
-    onError: () => toast.error('Erro ao enviar mensagem'),
+    [currentUser, queryClient],
+  );
+
+  // Enquete, contato, evento e localização: não mexem no que está escrito no campo.
+  const sendExtraMutation = useMutation({
+    mutationFn: sendDirectMessage,
+    onSuccess: (_result, enviado) => {
+      queryClient.invalidateQueries({ queryKey: ['directChat', enviado.chatId] });
+      queryClient.invalidateQueries({ queryKey: ['directChats'] });
+      queryClient.invalidateQueries({ queryKey: ['chatTopics', enviado.chatId] });
+      setCriandoExtra(null);
+      setReplyingTo(null);
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || 'Erro ao enviar'),
   });
+
+  /** Mostra o voto na hora e depois confirma com o servidor. */
+  const responderExtra = (msg: Message, values: string[]) => {
+    if (!currentUser?.id) return;
+    const eu = { id: currentUser.id, name: currentUser.name ?? 'Você' };
+    const chave = ['directChat', msg.chatId];
+    queryClient.setQueryData(chave, (old: DirectChat | undefined) =>
+      old
+        ? {
+            ...old,
+            messages: old.messages.map((m) =>
+              m.id === msg.id
+                ? {
+                    ...m,
+                    responses: [
+                      ...(m.responses ?? []).filter((r) => r.userId !== eu.id),
+                      ...values.map((value) => ({ userId: eu.id, value, user: eu })),
+                    ],
+                  }
+                : m,
+            ),
+          }
+        : old,
+    );
+    api
+      .post(`/chats/direct/messages/${msg.id}/responses`, { values })
+      .catch((e: any) => toast.error(e?.response?.data?.message || 'Não foi possível responder'))
+      .finally(() => queryClient.invalidateQueries({ queryKey: chave }));
+  };
 
   const mergeUpdatedMessage = useCallback((base: Message, updated: Message): Message => {
     return {
@@ -1917,14 +2084,23 @@ function ConversasContent() {
     if (!selectedChatId) return;
     const text = messageInput.trim();
     if (!text && attachedFiles.length === 0) return;
-    sendMutation.mutate({
-      chatId: selectedChatId,
-      content: text || '📎',
-      files: attachedFiles,
-      ...(replyingTo ? { replyToId: replyingTo.id } : {}),
-      ...(selectedTopicId ? { topicId: selectedTopicId } : {}),
-    });
-  }, [selectedChatId, selectedTopicId, messageInput, attachedFiles, replyingTo, sendMutation]);
+    enviarNaHora(
+      {
+        chatId: selectedChatId,
+        content: text || '📎',
+        files: attachedFiles,
+        ...(replyingTo ? { replyToId: replyingTo.id } : {}),
+        ...(selectedTopicId ? { topicId: selectedTopicId } : {}),
+      },
+      replyingTo,
+    );
+    setMessageInput('');
+    setAttachedFiles([]);
+    setReplyingTo(null);
+    if (textareaRef.current) {
+      textareaRef.current.style.height = '44px';
+    }
+  }, [selectedChatId, selectedTopicId, messageInput, attachedFiles, replyingTo, enviarNaHora]);
 
   const abortVoiceRecording = useCallback(() => {
     const recorder = mediaRecorderRef.current;
@@ -1981,23 +2157,27 @@ function ConversasContent() {
       const ext = mime.includes('webm') ? 'webm' : mime.includes('mp4') ? 'm4a' : 'webm';
       const file = new File([blob], `mensagem-de-voz-${Date.now()}.${ext}`, { type: mime });
       if (!selectedChatId) return;
-      sendMutation.mutate({
-        chatId: selectedChatId,
-        content: '📎',
-        files: [file],
-        ...(replyingTo ? { replyToId: replyingTo.id } : {}),
-        ...(selectedTopicId ? { topicId: selectedTopicId } : {}),
-      });
+      enviarNaHora(
+        {
+          chatId: selectedChatId,
+          content: '📎',
+          files: [file],
+          ...(replyingTo ? { replyToId: replyingTo.id } : {}),
+          ...(selectedTopicId ? { topicId: selectedTopicId } : {}),
+        },
+        replyingTo,
+      );
+      setReplyingTo(null);
     };
     try {
       recorder.stop();
     } catch {
       abortVoiceRecording();
     }
-  }, [selectedChatId, selectedTopicId, replyingTo, sendMutation, abortVoiceRecording]);
+  }, [selectedChatId, selectedTopicId, replyingTo, enviarNaHora, abortVoiceRecording]);
 
   const startVoiceRecording = useCallback(async () => {
-    if (!selectedChatId || sendMutation.isPending || voiceRecordingActiveRef.current) return;
+    if (!selectedChatId || voiceRecordingActiveRef.current) return;
     if (messageInput.trim() || attachedFiles.length > 0) {
       toast.error('Envie ou apague o texto e os anexos antes de gravar áudio');
       return;
@@ -2031,7 +2211,7 @@ function ConversasContent() {
     } catch {
       toast.error('Não foi possível acessar o microfone');
     }
-  }, [selectedChatId, sendMutation, messageInput, attachedFiles, stopVoiceRecordingAndSend]);
+  }, [selectedChatId, messageInput, attachedFiles, stopVoiceRecordingAndSend]);
 
   useEffect(() => {
     abortVoiceRecording();
@@ -2175,7 +2355,7 @@ function ConversasContent() {
 
   const appendFilesToComposer = useCallback((files: File[]) => {
     if (!files.length) return;
-    setAttachedFiles((prev) => dedupeFiles([...prev, ...files]).slice(0, 5));
+    setAttachedFiles((prev) => dedupeFiles([...prev, ...files]).slice(0, MAXIMO_DE_ANEXOS));
   }, []);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2374,12 +2554,14 @@ function ConversasContent() {
 
   const topicFilteredMessages = useMemo(() => {
     if (!activeChat) return [];
-    return activeChat.messages.filter((m) => {
+    const jaVieram = new Set(activeChat.messages.map((m) => m.id));
+    const aCaminho = pendentes.filter((m) => m.chatId === activeChat.id && !jaVieram.has(m.id));
+    return [...activeChat.messages, ...aCaminho].filter((m) => {
       const msgTopic = m.topicId ?? null;
       if (selectedTopicId) return msgTopic === selectedTopicId;
       return !msgTopic;
     });
-  }, [activeChat, selectedTopicId]);
+  }, [activeChat, selectedTopicId, pendentes]);
 
   // Com o resultado da ligação na tela, o aviso de "iniciada" fica de fora.
   const mensagensNaTela = useMemo(() => {
@@ -2506,6 +2688,44 @@ function ConversasContent() {
     }
   }, [chaveFavoritas]);
 
+  // Arquivadas saem da lista principal (salvo neste navegador, como as favoritas).
+  const [arquivadas, setArquivadas] = useState<string[]>([]);
+  const chaveArquivadas = currentUser?.id ? 'chat-arquivadas:' + currentUser.id : null;
+  const [verArquivadas, setVerArquivadas] = useState(false);
+  /** Conversas marcadas; `null` fora do modo de seleção. */
+  const [marcadas, setMarcadas] = useState<string[] | null>(null);
+  const [maisDaSelecao, setMaisDaSelecao] = useState(false);
+  const selecionando = marcadas !== null;
+
+  useEffect(() => {
+    if (!chaveArquivadas) return;
+    try {
+      const salvas = JSON.parse(localStorage.getItem(chaveArquivadas) || '[]');
+      setArquivadas(Array.isArray(salvas) ? salvas : []);
+    } catch {
+      setArquivadas([]);
+    }
+  }, [chaveArquivadas]);
+
+  const gravarArquivadas = (novas: string[]) => {
+    setArquivadas(novas);
+    try {
+      if (chaveArquivadas) localStorage.setItem(chaveArquivadas, JSON.stringify(novas));
+    } catch {
+      // Sem armazenamento disponível, vale só até recarregar.
+    }
+  };
+
+  const concluirSelecao = () => {
+    setMarcadas(null);
+    setMaisDaSelecao(false);
+  };
+
+  const marcar = (chatId: string) =>
+    setMarcadas((atuais) =>
+      atuais?.includes(chatId) ? atuais.filter((id) => id !== chatId) : [...(atuais ?? []), chatId],
+    );
+
   const alternarFavorita = (chatId: string) => {
     const novas = favoritas.includes(chatId) ? favoritas.filter((id) => id !== chatId) : [...favoritas, chatId];
     setFavoritas(novas);
@@ -2553,18 +2773,50 @@ function ConversasContent() {
     }
   };
 
+  const arquivar = (chatIds: string[]) => {
+    gravarArquivadas([...new Set([...arquivadas, ...chatIds])]);
+    // Arquivada não fica presa no topo.
+    if (!chatIds.some((id) => fixadas.includes(id))) return;
+    const novas = fixadas.filter((id) => !chatIds.includes(id));
+    setFixadas(novas);
+    try {
+      if (chaveFixadas) localStorage.setItem(chaveFixadas, JSON.stringify(novas));
+    } catch {
+      // Sem armazenamento disponível, vale só até recarregar.
+    }
+  };
+
+  const desarquivar = (chatIds: string[]) => {
+    gravarArquivadas(arquivadas.filter((id) => !chatIds.includes(id)));
+    // Sem mais nenhuma arquivada, volta para a lista.
+    if (!chats.some((c) => arquivadas.includes(c.id) && !chatIds.includes(c.id))) setVerArquivadas(false);
+  };
+
+  const marcarComoLidas = async (ids: string[]) => {
+    const alvo = chats.filter((c) => ids.includes(c.id) && getUnreadCount(c) > 0);
+    try {
+      await Promise.all(alvo.map((c) => markAsRead(c.id)));
+    } catch {
+      toast.error('Erro ao marcar como lidas');
+    }
+    void refetchChats();
+  };
+
   const abrirMenuConversa = (id: string, x: number, y: number) =>
     setMenuConversa({
       id,
       x: Math.max(8, Math.min(x, window.innerWidth - 240)),
-      y: Math.max(8, Math.min(y, window.innerHeight - 110)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 160)),
     });
 
   // Conversa com a IA não aparece nesta página.
   const conversasVisiveis = chats.filter((chat) => !isGennecyDirectChat(chat, currentUser?.id));
-  const totalNaoLidas = conversasVisiveis.filter((chat) => getUnreadCount(chat) > 0).length;
-  const gruposNaoLidos = conversasVisiveis.filter((chat) => chat.chatType === 'GROUP' && getUnreadCount(chat) > 0).length;
-  const filteredChats = conversasVisiveis.filter(chat => {
+  const naLista = conversasVisiveis.filter((chat) => !arquivadas.includes(chat.id));
+  const guardadas = conversasVisiveis.filter((chat) => arquivadas.includes(chat.id));
+  const totalNaoLidas = naLista.filter((chat) => getUnreadCount(chat) > 0).length;
+  const gruposNaoLidos = naLista.filter((chat) => chat.chatType === 'GROUP' && getUnreadCount(chat) > 0).length;
+  const filteredChats = (verArquivadas ? guardadas : naLista).filter(chat => {
+    if (verArquivadas) return textMatchesSearch(getChatDisplayName(chat), searchTerm);
     if (filtroLista === 'naoLidas' && getUnreadCount(chat) === 0) return false;
     if (filtroLista === 'favoritas' && !favoritas.includes(chat.id)) return false;
     if (filtroLista === 'grupos' && chat.chatType !== 'GROUP') return false;
@@ -2655,14 +2907,46 @@ function ConversasContent() {
           <div className="px-4 py-3 bg-white dark:bg-gray-900">
             {/* Título e nova conversa; a busca vem embaixo. */}
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="truncate text-xl font-semibold text-gray-900 dark:text-gray-100">
-                {showUsers ? 'Nova conversa' : verLigacoes ? 'Ligações' : 'Conversas'}
-              </h2>
-              <div className="flex shrink-0 items-center gap-1">
+              <div className="flex min-w-0 items-center gap-2">
+                {selecionando ? (
+                  <button
+                    type="button"
+                    onClick={concluirSelecao}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-600 text-white hover:bg-red-700"
+                    title="Concluir seleção"
+                    aria-label="Concluir seleção"
+                  >
+                    <Check size={18} strokeWidth={2.6} />
+                  </button>
+                ) : verArquivadas ? (
+                  <button
+                    type="button"
+                    onClick={() => setVerArquivadas(false)}
+                    className="-ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                    title="Voltar às conversas"
+                    aria-label="Voltar às conversas"
+                  >
+                    <ChevronLeft size={20} />
+                  </button>
+                ) : null}
+                <h2 className="truncate text-xl font-semibold text-gray-900 dark:text-gray-100">
+                  {showUsers
+                    ? 'Nova conversa'
+                    : verLigacoes
+                      ? 'Ligações'
+                      : marcadas?.length
+                        ? `${marcadas.length} ${marcadas.length === 1 ? 'selecionada' : 'selecionadas'}`
+                        : verArquivadas
+                          ? 'Arquivadas'
+                          : 'Conversas'}
+                </h2>
+              </div>
+              <div className={clsx('flex shrink-0 items-center gap-1', selecionando && 'hidden')}>
               <button
                 type="button"
                 onClick={() => {
                   setShowUsers(false);
+                  setVerArquivadas(false);
                   setVerLigacoes((v) => !v);
                 }}
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-gray-500 outline-none transition-colors hover:bg-gray-100 focus-visible:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 dark:focus-visible:bg-gray-800"
@@ -2687,8 +2971,29 @@ function ConversasContent() {
                     <div className="fixed inset-0 z-[60]" onClick={() => setMenuListaAberto(false)} />
                     <div
                       role="menu"
-                      className="absolute right-0 top-[calc(100%+6px)] z-[61] w-52 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-xl dark:border-gray-600 dark:bg-gray-800"
+                      className="absolute right-0 top-[calc(100%+6px)] z-[61] w-60 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-xl dark:border-gray-600 dark:bg-gray-800"
                     >
+                      {!showUsers && !verLigacoes &&
+                        (
+                          [
+                            ['Selecionar conversas', CircleCheck, () => setMarcadas([])],
+                            ['Marcar tudo como lido', CheckCheck, () => void marcarComoLidas(conversasVisiveis.map((c) => c.id))],
+                          ] as const
+                        ).map(([rotulo, Icone, acao]) => (
+                          <button
+                            key={rotulo}
+                            type="button"
+                            role="menuitem"
+                            className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                            onClick={() => {
+                              setMenuListaAberto(false);
+                              acao();
+                            }}
+                          >
+                            <Icone size={16} className="shrink-0 text-slate-400 transition-colors group-hover:text-red-400" aria-hidden />
+                            <span>{rotulo}</span>
+                          </button>
+                        ))}
                       <button
                         type="button"
                         role="menuitem"
@@ -2713,6 +3018,7 @@ function ConversasContent() {
                 type="button"
                 onClick={() => {
                   setVerLigacoes(false);
+                  setVerArquivadas(false);
                   setShowUsers(v => !v);
                 }}
                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white shadow-sm transition-colors hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-500/40 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/60"
@@ -2736,7 +3042,8 @@ function ConversasContent() {
                 className="h-10 w-full rounded-lg border border-transparent bg-gray-100 pl-11 pr-4 text-sm text-gray-900 outline-none transition-colors placeholder:text-gray-500 focus:border-red-500/50 focus:bg-white focus:ring-2 focus:ring-red-500/20 dark:bg-gray-800 dark:text-gray-100 dark:focus:bg-gray-800"
               />
             </div>
-            {!showUsers && !verLigacoes && (
+            {!showUsers && !verLigacoes && !verArquivadas && (
+              <div className={clsx(selecionando && 'pointer-events-none opacity-40')}>
               <FiltrosConversas
                 filtro={filtroLista}
                 onFiltro={setFiltroLista}
@@ -2747,6 +3054,7 @@ function ConversasContent() {
                 onExcluirLista={excluirLista}
                 conversas={conversasVisiveis.map((c) => ({ id: c.id, nome: getChatDisplayName(c) }))}
               />
+              </div>
             )}
           </div>
 
@@ -2803,7 +3111,7 @@ function ConversasContent() {
                           disabled={openChatMutation.isPending}
                           className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors text-left"
                         >
-                          <Avatar user={u} />
+                          <Avatar user={u} size="list" online={estaOnline(u)} />
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">{u.name}</p>
                             {u.employee && (
@@ -2845,6 +3153,26 @@ function ConversasContent() {
             ) : (
               /* ── Chat list ── */
               <>
+                {verArquivadas ? (
+                  <p className="border-y border-gray-100 px-6 py-3 text-center text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
+                    Estas conversas continuam arquivadas quando chegam mensagens novas.
+                  </p>
+                ) : filtroLista === 'tudo' && !searchTerm.trim() ? (
+                  <button
+                    type="button"
+                    disabled={selecionando}
+                    onClick={() => setVerArquivadas(true)}
+                    className="flex w-full items-center gap-3 border-l-4 border-l-transparent pl-3 text-left text-gray-500 hover:bg-gray-50 disabled:opacity-40 dark:text-gray-400 dark:hover:bg-gray-800"
+                  >
+                    <span className="flex w-12 justify-center">
+                      <Archive size={19} />
+                    </span>
+                    <span className="flex flex-1 items-center justify-between gap-2 border-b border-gray-200 py-3 pr-3 dark:border-gray-800">
+                      <span className="text-sm font-semibold">Arquivadas</span>
+                      {guardadas.length > 0 && <span className="text-xs">{guardadas.length}</span>}
+                    </span>
+                  </button>
+                ) : null}
                 {chatsListLoading ? (
                   <ConversasListSkeleton />
                 ) : chatsError ? (
@@ -2860,9 +3188,15 @@ function ConversasContent() {
                   </div>
                 ) : filteredChats.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-40 text-gray-500 dark:text-gray-400 text-sm px-4 text-center">
-                    <MessageSquare size={32} className="mb-2 opacity-40" />
+                    {verArquivadas ? (
+                      <Archive size={32} className="mb-2 opacity-40" />
+                    ) : (
+                      <MessageSquare size={32} className="mb-2 opacity-40" />
+                    )}
                     <p>
-                      {filtroLista === 'naoLidas'
+                      {verArquivadas
+                        ? 'Nenhuma conversa arquivada.'
+                        : filtroLista === 'naoLidas'
                         ? 'Nenhuma conversa não lida.'
                         : filtroLista === 'favoritas'
                           ? 'Nenhuma conversa favorita'
@@ -2872,7 +3206,10 @@ function ConversasContent() {
                               ? 'Nenhuma conversa nesta lista.'
                               : 'Nenhuma conversa ainda.'}
                     </p>
-                    {filtroLista === 'tudo' && (
+                    {verArquivadas && (
+                      <p className="mt-1 text-xs opacity-80">Clique com o botão direito numa conversa para arquivar.</p>
+                    )}
+                    {filtroLista === 'tudo' && !verArquivadas && (
                       <button
                       onClick={() => setShowUsers(true)}
                       className="mt-2 text-blue-600 dark:text-blue-400 hover:underline text-xs"
@@ -2905,23 +3242,38 @@ function ConversasContent() {
                         }}
                       >
                       <button
-                        onClick={() => setSelectedChatId(chat.id)}
+                        onClick={() => (selecionando ? marcar(chat.id) : setSelectedChatId(chat.id))}
+                        aria-pressed={selecionando ? marcadas.includes(chat.id) : undefined}
                         className={clsx(
-                          'w-full flex items-center gap-3 border-l-4 px-3 py-3 transition-colors text-left outline-none',
+                          'w-full flex items-center gap-3 border-l-4 pl-3 transition-colors text-left outline-none',
                           isSelected
                             ? 'border-l-red-600 bg-red-50 dark:bg-red-900/20'
                             : 'border-l-transparent hover:bg-gray-50 dark:hover:bg-gray-800'
                         )}
                       >
+                        {selecionando && (
+                          <span
+                            className={clsx(
+                              'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2',
+                              marcadas.includes(chat.id)
+                                ? 'border-red-600 bg-red-600 text-white'
+                                : 'border-gray-300 dark:border-gray-600',
+                            )}
+                            aria-hidden
+                          >
+                            {marcadas.includes(chat.id) && <Check size={12} strokeWidth={4} />}
+                          </span>
+                        )}
                         <div className="relative">
                           {chat.chatType === 'GROUP' ? (
                             <GroupChatAvatar avatarUrl={chat.groupAvatarUrl} size="list" />
                           ) : (
-                            other && <Avatar user={other} size="list" />
+                            other && <Avatar user={other} size="list" online={estaOnline(other)} />
                           )}
                           <NotificationCountBadge count={unread} rail />
                         </div>
-                        <div className="flex-1 min-w-0 flex flex-col gap-1">
+                        {/* A linha começa no texto, como no app. */}
+                        <div className="flex-1 min-w-0 flex flex-col gap-1 border-b border-gray-200 py-3 pr-3 dark:border-gray-800">
                           <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0 flex items-center gap-2">
                               <p className={clsx('text-sm truncate', unread > 0 ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-900 dark:text-gray-100')}>
@@ -2957,6 +3309,7 @@ function ConversasContent() {
                       <button
                         type="button"
                         aria-label="Opções da conversa"
+                        hidden={selecionando}
                         onClick={(e) => {
                           const r = e.currentTarget.getBoundingClientRect();
                           abrirMenuConversa(chat.id, r.left, r.bottom + 4);
@@ -2972,6 +3325,76 @@ function ConversasContent() {
               </>
             )}
           </div>
+          {selecionando && (
+            <div className="flex items-center justify-between gap-3 border-t border-gray-200 px-4 py-3 dark:border-gray-800">
+              <button
+                type="button"
+                disabled={!marcadas.length}
+                onClick={() => {
+                  (verArquivadas ? desarquivar : arquivar)(marcadas);
+                  concluirSelecao();
+                }}
+                className="h-10 rounded-full border border-gray-200 px-5 text-sm font-semibold text-gray-900 hover:bg-gray-50 disabled:opacity-40 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-gray-800"
+              >
+                {verArquivadas ? 'Desarquivar' : 'Arquivar'}
+              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  disabled={!marcadas.length}
+                  onClick={() => setMaisDaSelecao((v) => !v)}
+                  className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-200 text-gray-900 hover:bg-gray-50 disabled:opacity-40 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-gray-800"
+                  title="Mais ações"
+                  aria-label="Mais ações"
+                  aria-expanded={maisDaSelecao}
+                >
+                  <MoreHorizontal size={20} />
+                </button>
+                {maisDaSelecao && marcadas.length > 0 && (
+                  <>
+                    <div className="fixed inset-0 z-[60]" onClick={() => setMaisDaSelecao(false)} />
+                    <div
+                      role="menu"
+                      className="absolute bottom-[calc(100%+6px)] right-0 z-[61] w-52 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-xl dark:border-gray-600 dark:bg-gray-800"
+                    >
+                      {(
+                        [
+                          ['Marcar como lidas', CheckCheck, () => void marcarComoLidas(marcadas)],
+                          [
+                            'Favoritar',
+                            Star,
+                            () => {
+                              const novas = [...new Set([...favoritas, ...marcadas])];
+                              setFavoritas(novas);
+                              try {
+                                if (chaveFavoritas) localStorage.setItem(chaveFavoritas, JSON.stringify(novas));
+                              } catch {
+                                // Sem armazenamento disponível, vale só até recarregar.
+                              }
+                            },
+                          ],
+                        ] as const
+                      ).map(([rotulo, Icone, acao]) => (
+                        <button
+                          key={rotulo}
+                          type="button"
+                          role="menuitem"
+                          className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                          onClick={() => {
+                            acao();
+                            concluirSelecao();
+                          }}
+                        >
+                          <Icone size={16} className="shrink-0 text-slate-400" aria-hidden />
+                          <span>{rotulo}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -3016,7 +3439,7 @@ function ConversasContent() {
               caption={messageInput}
               onCaption={setMessageInput}
               onSend={() => {
-                if (!sendMutation.isPending) handleSend();
+                handleSend();
               }}
               onAdd={() => fileInputRef.current?.click()}
               onRemove={(i) => {
@@ -3028,7 +3451,7 @@ function ConversasContent() {
                 setComposeImageIndex(0);
               }}
               onPaste={handleComposerPaste}
-              sending={sendMutation.isPending}
+              sending={false}
             />
           )}
           {!selectedChatId ? (
@@ -3107,7 +3530,7 @@ function ConversasContent() {
                             className="flex flex-1 min-w-0 items-center gap-3 rounded-lg px-1 text-left outline-none focus-visible:bg-gray-100 disabled:cursor-default disabled:opacity-60 dark:focus-visible:bg-gray-800"
                             title={other ? 'Ver dados do usuário' : undefined}
                           >
-                            {other && <Avatar user={other} />}
+                            {other && <Avatar user={other} online={estaOnline(other)} />}
                             <div className="min-w-0 flex-1">
                               <p className="font-semibold text-gray-900 dark:text-gray-100 text-sm">
                                 {getChatDisplayName(activeChat)}
@@ -3543,13 +3966,7 @@ function ConversasContent() {
                       Fixada
                     </p>
                     <p className="text-xs text-gray-700 dark:text-gray-300 truncate leading-snug">
-                      {activeChat.pinnedMessage.deletedAt
-                        ? 'Mensagem apagada'
-                        : activeChat.pinnedMessage.content && activeChat.pinnedMessage.content !== '📎'
-                          ? messageIsSystemLike(activeChat.pinnedMessage)
-                            ? formatSystemChatContent(activeChat.pinnedMessage.content)
-                            : activeChat.pinnedMessage.content
-                          : activeChat.pinnedMessage.attachments?.[0]?.fileName || '📎 Anexo'}
+                      {previewComIcone(getMessageSearchPreview(activeChat.pinnedMessage))}
                     </p>
                   </button>
                   <button
@@ -3613,7 +4030,7 @@ function ConversasContent() {
                       (messageIsSystemLike(prevMsg) && !parseCallContent(prevMsg.content)) ||
                       prevMsg.senderId !== msg.senderId;
                     const hasAttachments = msg.attachments.length > 0;
-                    const hasVisibleText = !!(msg.content && msg.content !== '📎');
+                    const hasVisibleText = !msg.extra && !!textoVisivel(msg.content);
                     const hasImageAttachment = msg.attachments.some(
                       (att) => isImageMime(att.mimeType) && !!resolveApiMediaUrl(att.fileUrl ?? null)
                     );
@@ -3635,6 +4052,17 @@ function ConversasContent() {
                         (att) => isImageMime(att.mimeType) && !!resolveApiMediaUrl(att.fileUrl ?? null)
                       );
                     const isImageOnly = isImageBubble && !hasVisibleText;
+                    const fotos = msg.attachments.flatMap((att) => {
+                      const src = isImageMime(att.mimeType) ? resolveApiMediaUrl(att.fileUrl ?? null) : null;
+                      return src ? [{ src, name: normalizeAttachmentName(att.fileName) }] : [];
+                    });
+                    // Várias fotos viram uma grade só.
+                    const emGrade = fotos.length > 1;
+                    // Contato, evento e localização vão num balão de borda fina.
+                    const extraFino = !msg.deletedAt && !!msg.extra && msg.extra.type !== 'poll';
+                    // No contato e na localização a hora fica dentro do bloco.
+                    const horaNoCartao =
+                      !msg.deletedAt && (msg.extra?.type === 'contact' || msg.extra?.type === 'location');
                     const isAudioOnly =
                       shouldOverlayMeta &&
                       msg.attachments.every(
@@ -3663,7 +4091,8 @@ function ConversasContent() {
                         )}
                         {msg.editedAt && !msg.deletedAt && <span>(editada)</span>}
                         <span>{formatMessageTime(msg.createdAt)}</span>
-                        {isOwn && !msg.deletedAt && (
+                        {msg.id.startsWith(PENDENTE) && <Clock size={12} className="flex-shrink-0" aria-label="Enviando" />}
+                        {isOwn && !msg.deletedAt && !msg.id.startsWith(PENDENTE) && (
                           <CheckCheck
                             size={14}
                             strokeWidth={2.4}
@@ -3684,7 +4113,7 @@ function ConversasContent() {
                       showSenderColumn && isClusterStart && (isGennecyMsg || isGroupChat);
                     const nomeClass = clsx(
                       'mb-1 block w-full text-left text-[13px] font-semibold leading-[18px] underline-offset-2 hover:underline',
-                      isImageBubble
+                      isImageBubble || extraFino
                         ? 'px-1.5 pt-0.5'
                         : isFileOnly
                           ? 'px-2.5 pt-1.5'
@@ -3725,7 +4154,18 @@ function ConversasContent() {
                                       : clsx(incomingChatBubbleClass, isClusterStart && 'rounded-tl-[4px]')
                                   )}
                                 >
-                                  <ChatCallCard call={call} isOwn={isOwn} meta={metaItems} />
+                                  <ChatCallCard
+                                    call={call}
+                                    isOwn={isOwn}
+                                    meta={metaItems}
+                                    semResposta={
+                                      // Ligações antigas que ficaram sem registro de encerramento.
+                                      call.started &&
+                                      call.mode !== 'group' &&
+                                      Date.now() - new Date(msg.createdAt).getTime() > 60_000 &&
+                                      !(nativeCall.phase !== 'idle' && nativeCall.activeChatId === selectedChatId)
+                                    }
+                                  />
                                 </div>
                               </div>
                             );
@@ -3751,7 +4191,7 @@ function ConversasContent() {
                             isClusterStart && !showDate && idx > 0 && '!mt-3'
                           )}
                           onContextMenu={e => {
-                            if (msg.deletedAt) return;
+                            if (msg.deletedAt || msg.id.startsWith(PENDENTE)) return;
                             e.preventDefault();
                             setMessageContextMenu({
                               x: e.clientX,
@@ -3762,7 +4202,7 @@ function ConversasContent() {
                             });
                           }}
                           onDoubleClick={() => {
-                            if (msg.deletedAt) return;
+                            if (msg.deletedAt || msg.id.startsWith(PENDENTE)) return;
                             setReplyingTo(msg);
                             textareaRef.current?.focus();
                           }}
@@ -3791,7 +4231,7 @@ function ConversasContent() {
                               <div
                                 className={clsx(
                                   'relative inline-flex w-max min-w-0 max-w-full flex-col items-start overflow-hidden rounded-xl shadow-sm sm:max-w-[min(100%,28rem)]',
-                                  isImageBubble ? 'w-80 p-1' : isFileOnly ? 'w-[18rem] !max-w-full p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-2.5 py-1.5',
+                                  extraFino ? 'p-[3px]' : isImageBubble ? 'w-80 p-1' : isFileOnly ? 'w-[18rem] !max-w-full p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-2.5 py-1.5',
                                   msg.deletedAt
                                     ? isOwn
                                       ? ownChatBubbleDeletedClass
@@ -3850,8 +4290,9 @@ function ConversasContent() {
                                   className={clsx(
                                     'absolute right-2 top-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-md transition-opacity',
                                     'opacity-0 group-hover:opacity-100 focus:opacity-100',
+                                    msg.id.startsWith(PENDENTE) && 'hidden',
                                     // Sem fundo: sobre foto/PDF, branca com sombra (como a hora).
-                                      isImageBubble
+                                      isImageBubble || (extraFino && msg.extra?.type === 'location')
                                         ? 'text-white [filter:drop-shadow(0_1px_3px_rgba(0,0,0,0.8))]'
                                         : isOwn
                                           ? ownChatBubbleMenuBtnClass
@@ -3869,7 +4310,7 @@ function ConversasContent() {
                                     className={clsx(
                                       'relative z-0 mb-1.5 flex min-w-[14rem] items-stretch self-stretch overflow-hidden rounded-lg text-left transition-opacity hover:opacity-90',
                                       // Quase encostado na borda do balão, qualquer que seja o respiro dele.
-                                      isImageBubble
+                                      isImageBubble || extraFino
                                         ? ''
                                         : isFileOnly
                                           ? 'mx-1 mt-1'
@@ -3877,7 +4318,7 @@ function ConversasContent() {
                                             ? '-mx-1'
                                             : '-mx-1.5',
                                       // Sem nome em cima, a citação sobe até a borda; com nome, fica um respiro.
-                                      !isImageBubble && !isFileOnly && !mostraNome
+                                      !isImageBubble && !extraFino && !isFileOnly && !mostraNome
                                         ? '-mt-0.5'
                                         : 'mt-0.5',
                                       isOwn ? ownChatReplyBoxClass : coresDaCitacao(msg.replyTo.sender, currentUser?.id).fundo
@@ -3912,7 +4353,37 @@ function ConversasContent() {
                                   </button>
                                 )}
                                 {/* Attachments */}
+                                {emGrade && (
+                                  <div
+                                    className={clsx(
+                                      'grid aspect-square w-[312px] max-w-full grid-cols-2 grid-rows-2 gap-[3px] overflow-hidden rounded-lg',
+                                      hasVisibleText && !isImageBubble && 'mb-2'
+                                    )}
+                                  >
+                                    {fotos.slice(0, 4).map((foto, i) => (
+                                      <button
+                                        key={foto.src}
+                                        type="button"
+                                        onClick={() => setMessageImageViewer({ ...foto, lista: fotos })}
+                                        className={clsx(
+                                          'relative block min-h-0 overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-red-400',
+                                          // Duas ficam em pé; com três, só a primeira.
+                                          (fotos.length === 2 || (fotos.length === 3 && i === 0)) && 'row-span-2'
+                                        )}
+                                        title="Abrir imagem"
+                                      >
+                                        <img src={foto.src} alt={foto.name} className="absolute inset-0 h-full w-full cursor-zoom-in object-cover" />
+                                        {i === 3 && fotos.length > 4 && (
+                                          <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-2xl font-semibold text-white">
+                                            +{fotos.length - 3}
+                                          </span>
+                                        )}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
                                 {msg.attachments.map(att => {
+                                  if (emGrade && isImageMime(att.mimeType) && resolveApiMediaUrl(att.fileUrl ?? null)) return null;
                                   const resolvedFileUrl = resolveApiMediaUrl(att.fileUrl ?? null);
                                   const normalizedFileName = normalizeAttachmentName(att.fileName);
                                   const isImageAttachment = isImageMime(att.mimeType) && !!resolvedFileUrl;
@@ -3999,6 +4470,22 @@ function ConversasContent() {
                                     </div>
                                   );
                                 })}
+                                {msg.extra && (
+                                  <CartaoExtra
+                                    extra={msg.extra}
+                                    respostas={msg.responses ?? []}
+                                    meuId={currentUser?.id}
+                                    foto={fotoDoContato(msg.extra)}
+                                    onResponder={(values) => responderExtra(msg, values)}
+                                    onConversar={(userId) => openChatMutation.mutate(userId)}
+                                    isOwn={isOwn}
+                                    meta={
+                                      horaNoCartao ? (
+                                        <span className={clsx('inline-flex items-center gap-1', metaClass)}>{metaItems}</span>
+                                      ) : null
+                                    }
+                                  />
+                                )}
                                 {/* Conteúdo */}
                                 {hasVisibleText && (
                                     <p className={clsx('w-full text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]', isImageBubble && 'px-1.5 pb-0.5 pt-1.5')}>
@@ -4026,7 +4513,7 @@ function ConversasContent() {
                               </>
                             )}
                             {/* Time + read status + ícones de estado (com texto, ficam na linha dele) */}
-                            {isAudioOnly || isFileOnly || (hasVisibleText && !msg.deletedAt) ? null : shouldOverlayMeta ? (
+                            {isAudioOnly || isFileOnly || horaNoCartao || (hasVisibleText && !msg.deletedAt) ? null : shouldOverlayMeta ? (
                               <>
                                 {isImageOnly && (
                                   <div className="pointer-events-none absolute inset-x-1 bottom-1 h-14 rounded-b-lg bg-gradient-to-t from-black/55 to-transparent" />
@@ -4042,12 +4529,18 @@ function ConversasContent() {
                                 </div>
                               </>
                             ) : (
-                              <div className={clsx('mt-0.5 inline-flex items-center gap-1 self-end text-[11px] leading-none', metaClass)}>
+                              <div
+                                className={clsx(
+                                  'mt-0.5 inline-flex items-center gap-1 self-end text-[11px] leading-none',
+                                  extraFino && 'pb-1 pr-1.5',
+                                  metaClass
+                                )}
+                              >
                                 {metaItems}
                               </div>
                             )}
                               </div>
-                              {!msg.deletedAt && (
+                              {!msg.deletedAt && !msg.id.startsWith(PENDENTE) && (
                                 <div
                                   className="relative flex shrink-0 flex-col items-center justify-center self-center"
                                   data-reaction-picker-root
@@ -4322,7 +4815,7 @@ function ConversasContent() {
                         </>
                       )}
 
-                      {canEditDeleteContext && contextMenuMessage && (
+                      {canEditDeleteContext && contextMenuMessage && !contextMenuMessage.extra && (
                         <>
                           <div className="mx-4 h-px bg-gray-100 dark:bg-gray-700" role="separator" aria-hidden />
                           <button
@@ -4334,9 +4827,7 @@ function ConversasContent() {
                               setMessageContextMenu(null);
                               setEditingMessageId(contextMenuMessage.id);
                               setEditDraft(
-                                contextMenuMessage.content && contextMenuMessage.content !== '📎'
-                                  ? contextMenuMessage.content
-                                  : ''
+                                textoVisivel(contextMenuMessage.content)
                               );
                             }}
                           >
@@ -4606,12 +5097,11 @@ function ConversasContent() {
                       <span className="text-sm font-medium tabular-nums text-gray-800 dark:text-gray-100">
                         {formatVoiceRecordingTime(voiceRecordingMs)}
                       </span>
-                      <span className="truncate text-sm text-gray-500 dark:text-gray-400">Gravando áudio…</span>
+                      <OndaGravacao stream={mediaStreamRef.current} />
                     </div>
                     <button
                       type="button"
                       onClick={() => stopVoiceRecordingAndSend()}
-                      disabled={sendMutation.isPending}
                       className="flex size-11 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 transition-colors hover:bg-red-100 disabled:opacity-70 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
                       title="Enviar áudio"
                       aria-label="Enviar áudio"
@@ -4631,16 +5121,25 @@ function ConversasContent() {
 
                   {/* Bloco fixo à esquerda: mesma altura visual que os botões direitos — centro optico alinhado à curva */}
                   <div className="flex h-11 shrink-0 items-center gap-0.5">
+                    <div className="relative">
+                    {menuAnexar && (
+                      <MenuAnexar
+                        onArquivo={() => fileInputRef.current?.click()}
+                        onExtra={setCriandoExtra}
+                        onFechar={() => setMenuAnexar(false)}
+                      />
+                    )}
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={sendMutation.isPending}
+                      onClick={() => setMenuAnexar((v) => !v)}
+                      aria-expanded={menuAnexar}
                       className="flex size-11 shrink-0 items-center justify-center rounded-full border border-transparent text-gray-600 transition-colors outline-none focus-visible:bg-black/[0.06] dark:focus-visible:bg-white/10 [backface-visibility:hidden] hover:bg-black/[0.06] dark:text-gray-200 dark:hover:bg-white/10 disabled:pointer-events-none disabled:opacity-40"
                       title="Anexar"
                       aria-label="Anexar arquivo"
                     >
                       <Plus size={22} strokeWidth={2} className="shrink-0" />
                     </button>
+                    </div>
                     <div className="relative flex h-11 shrink-0 items-center justify-center" ref={emojiContainerRef}>
                       <button
                         type="button"
@@ -4689,12 +5188,12 @@ function ConversasContent() {
                   {/* Bloco fixo à direita: sempre h-11 alinhado ao esquerdo */}
                   <div className="flex h-11 shrink-0 items-center justify-center">
                     {(() => {
-                      const temTexto = !!messageInput.trim() || attachedFiles.length > 0 || sendMutation.isPending;
+                      const temTexto = !!messageInput.trim() || attachedFiles.length > 0;
                       return (
                         <button
                           type="button"
                           onClick={temTexto ? handleSend : () => void startVoiceRecording()}
-                          disabled={!selectedChatId || sendMutation.isPending}
+                          disabled={!selectedChatId}
                           className="relative flex size-11 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-70 dark:bg-red-900/20 dark:text-red-400 dark:hover:bg-red-900/30"
                           title={temTexto ? 'Enviar (Enter)' : 'Gravar áudio'}
                           aria-label={temTexto ? 'Enviar mensagem' : 'Gravar áudio'}
@@ -4704,13 +5203,9 @@ function ConversasContent() {
                             strokeWidth={2}
                             className={clsx('absolute transition-all duration-200 ease-out', temTexto ? 'rotate-90 scale-50 opacity-0' : 'rotate-0 scale-100 opacity-100')}
                           />
-                          {sendMutation.isPending ? (
-                            <Loader2 className="absolute h-5 w-5 animate-spin" />
-                          ) : (
-                            <Send
-                              className={clsx('absolute h-5 w-5 transition-all duration-200 ease-out', temTexto ? 'rotate-0 scale-100 opacity-100' : '-rotate-90 scale-50 opacity-0')}
-                            />
-                          )}
+                          <Send
+                            className={clsx('absolute h-5 w-5 transition-all duration-200 ease-out', temTexto ? 'rotate-0 scale-100 opacity-100' : '-rotate-90 scale-50 opacity-0')}
+                          />
                         </button>
                       );
                     })()}
@@ -5768,6 +6263,19 @@ function ConversasContent() {
               />
               <span>{favoritas.includes(menuConversa.id) ? 'Remover das favoritas' : 'Adicionar às favoritas'}</span>
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+              onClick={() => (arquivadas.includes(menuConversa.id) ? desarquivar : arquivar)([menuConversa.id])}
+            >
+              {arquivadas.includes(menuConversa.id) ? (
+                <ArchiveRestore size={16} className="shrink-0 text-slate-400" aria-hidden />
+              ) : (
+                <Archive size={16} className="shrink-0 text-slate-400" aria-hidden />
+              )}
+              <span>{arquivadas.includes(menuConversa.id) ? 'Desarquivar conversa' : 'Arquivar conversa'}</span>
+            </button>
           </div>
         </div>,
         document.body,
@@ -5801,6 +6309,30 @@ function ConversasContent() {
         </Button>
       </div>
     </Modal>
+
+    <CriarExtraModal
+      tipo={criandoExtra}
+      pessoas={users
+        .filter((u) => u.id !== currentUser?.id && !isGennecyBotUser(u))
+        .map((u) => ({
+          id: u.id,
+          name: u.name,
+          foto: resolveApiMediaUrl(u.profilePhotoUrl ?? null),
+          setor: u.employee?.department,
+        }))}
+      enviando={sendExtraMutation.isPending}
+      onClose={() => setCriandoExtra(null)}
+      onEnviar={(extra) => {
+        if (!selectedChatId) return;
+        sendExtraMutation.mutate({
+          chatId: selectedChatId,
+          content: '',
+          extra,
+          ...(replyingTo ? { replyToId: replyingTo.id } : {}),
+          ...(selectedTopicId ? { topicId: selectedTopicId } : {}),
+        });
+      }}
+    />
 
     <DadosMensagemModal
       messageId={mensagemParaDados}
@@ -5865,13 +6397,51 @@ function ConversasContent() {
         >
           <X size={22} />
         </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            void downloadAttachmentFile(messageImageViewer.src, messageImageViewer.name);
+          }}
+          className="absolute top-4 right-16 p-2 rounded-full bg-black/50 text-white hover:bg-black/70 transition-colors"
+          title="Baixar"
+          aria-label="Baixar"
+        >
+          <Download size={22} />
+        </button>
         <img
           src={messageImageViewer.src}
           alt={messageImageViewer.name}
-          className="max-w-[92vw] max-h-[88vh] rounded-2xl object-contain shadow-2xl"
+          className="max-w-[92vw] max-h-[80vh] rounded-2xl object-contain shadow-2xl"
           onClick={(e) => e.stopPropagation()}
           referrerPolicy="no-referrer"
         />
+        {messageImageViewer.lista && (
+          <>
+            {(
+              [
+                [-1, ChevronLeft, 'left-4', 'Foto anterior'],
+                [1, ChevronRight, 'right-4', 'Próxima foto'],
+              ] as const
+            ).map(([passo, Seta, lado, rotulo]) => (
+              <button
+                key={passo}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  passarFoto(passo);
+                }}
+                className={clsx('absolute top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-2 text-white transition-colors hover:bg-black/70', lado)}
+                title={rotulo}
+              >
+                <Seta size={24} />
+              </button>
+            ))}
+            <span className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-sm text-white">
+              {messageImageViewer.lista.findIndex((f) => f.src === messageImageViewer.src) + 1} de {messageImageViewer.lista.length}
+            </span>
+          </>
+        )}
       </div>,
       document.body
     )}

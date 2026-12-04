@@ -1,7 +1,7 @@
 import api from '../services/api';
 import { readApiData } from '../services/http';
 import { formDataFile } from '../utils/formDataFile';
-import type { ArquivoLocal, ChatMessage, ChatUser, Conversa, Leituras, Ligacao, Topico } from './types';
+import type { ArquivoLocal, ChatMessage, ChatUser, Conversa, Leituras, Ligacao, NovoExtra, Topico } from './types';
 
 const BASE = '/api/chats/direct';
 
@@ -15,6 +15,7 @@ export const chaves = {
   lista: ['chat', 'lista'] as const,
   conversa: (id: string) => ['chat', 'conversa', id] as const,
   usuarios: ['chat', 'usuarios'] as const,
+  online: ['chat', 'online'] as const,
   naoLidas: ['chat', 'nao-lidas'] as const,
   topicos: (id: string) => ['chat', 'topicos', id] as const,
 };
@@ -23,6 +24,7 @@ export const chatApi = {
   conversas: () => get<Conversa[]>(BASE),
   conversa: (id: string) => get<Conversa>(`${BASE}/${id}`),
   usuarios: () => get<ChatUser[]>(`${BASE}/users`),
+  online: () => get<string[]>(`${BASE}/online`),
   /** Página de um PDF já como imagem (o servidor desenha). */
   paginaDoPdf: (url: string, page: number, width: number) =>
     get<{ imagem: string; largura: number; altura: number; paginas: number }>(
@@ -42,15 +44,20 @@ export const chatApi = {
     arquivos?: ArquivoLocal[];
     replyToId?: string;
     topicId?: string;
+    extra?: NovoExtra;
   }) => {
     const form = new FormData();
     form.append('chatId', dados.chatId);
     form.append('content', dados.content);
     if (dados.replyToId) form.append('replyToId', dados.replyToId);
     if (dados.topicId) form.append('topicId', dados.topicId);
+    if (dados.extra) form.append('extra', JSON.stringify(dados.extra));
     for (const arquivo of dados.arquivos ?? []) form.append('attachments', formDataFile(arquivo));
     return post<ChatMessage>(`${BASE}/messages`, form);
   },
+
+  responder: (messageId: string, values: string[]) =>
+    post<ChatMessage>(`${BASE}/messages/${messageId}/responses`, { values }),
 
   marcarLida: (chatId: string) => patch<unknown>(`${BASE}/${chatId}/read`),
   editar: (messageId: string, content: string) => patch<ChatMessage>(`${BASE}/messages/${messageId}`, { content }),

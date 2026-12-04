@@ -5,7 +5,7 @@ import { Check, CheckCheck, ImagePlus, Trash2 } from 'lucide-react-native';
 import SheetModal, { SheetPrimaryButton } from '../components/SheetModal';
 import { coresDoTema, MAPA_DE_CORES, TEMA_PADRAO, useTemaChat, type TemaChat } from './tema';
 import { erro, escolherFoto } from './folhasLista';
-import { Caixa, Chip, Opcao, useCoresChat } from './ui';
+import { Caixa, Chip, Opcao, Opcoes, useCoresChat } from './ui';
 import FundoDaConversa from './FundoDaConversa';
 
 /** Copia a foto escolhida para a pasta do app (a original é temporária). */
@@ -124,10 +124,12 @@ export default function TemaSheet({
             <Caixa marcada={rascunho.desenhos} />
             <Text style={{ color: colors.text, fontSize: 15 }}>Mostrar desenhos no fundo</Text>
           </TouchableOpacity>
-          <Opcao icon={ImagePlus} label="Escolher imagem de fundo" onPress={() => void escolherImagem()} />
-          {rascunho.imagem ? (
-            <Opcao icon={Trash2} label="Remover imagem" onPress={() => setRascunho((r) => ({ ...r, imagem: '' }))} perigo />
-          ) : null}
+          <Opcoes>
+            <Opcao icon={ImagePlus} label="Escolher imagem de fundo" onPress={() => void escolherImagem()} />
+            {rascunho.imagem ? (
+              <Opcao icon={Trash2} label="Remover imagem" onPress={() => setRascunho((r) => ({ ...r, imagem: '' }))} perigo />
+            ) : null}
+          </Opcoes>
         </>
       ) : null}
 

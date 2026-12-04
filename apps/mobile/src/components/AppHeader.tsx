@@ -33,9 +33,11 @@ type AppHeaderProps = {
   title?: string;
   /** Substitui o sino de notificações (ex.: trocar quadro) */
   rightAction?: React.ReactNode;
+  /** No lugar da seta de voltar (ex.: concluir uma seleção). */
+  leftAction?: React.ReactNode;
   /** Largura das laterais quando há mais de um botão à direita (as duas, para o título não sair do meio). */
   sideWidth?: number;
-  /** Botão do chat à direita do sino (tela inicial). */
+  /** Botão do chat à direita do sino (páginas da barra de baixo). */
   showChat?: boolean;
 };
 
@@ -112,6 +114,7 @@ export default function AppHeader({
   onBack,
   title,
   rightAction,
+  leftAction,
   sideWidth,
   showChat = false,
 }: AppHeaderProps) {
@@ -139,9 +142,11 @@ export default function AppHeader({
       <View style={[styles.topSafe, { paddingTop: topPad }]}>
         <View style={styles.stackHeader}>
           <View style={[styles.side, sideWidth ? { width: sideWidth } : null]}>
-            <HeaderIconButton onPress={handleBack} accessibilityLabel="Voltar">
-              <ArrowLeft size={22} color={iconColor} strokeWidth={2.2} />
-            </HeaderIconButton>
+            {leftAction ?? (
+              <HeaderIconButton onPress={handleBack} accessibilityLabel="Voltar">
+                <ArrowLeft size={22} color={iconColor} strokeWidth={2.2} />
+              </HeaderIconButton>
+            )}
           </View>
 
           <View style={styles.center} pointerEvents="none">

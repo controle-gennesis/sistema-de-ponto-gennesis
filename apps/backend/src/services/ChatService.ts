@@ -7,6 +7,13 @@ import { prisma } from '../lib/prisma';
 import { avisarMensagem } from '../lib/chatPush';
 import { gennecyBotUserWhereExclude, isGennecyBotUser } from '../lib/gennecyBotUser';
 import { buildS3Location } from '../lib/awsS3Compat';
+import { validarRespostas, type ChatExtra } from '../lib/chatExtra';
+
+/** Quem votou na enquete ou respondeu ao evento. */
+const RESPOSTAS = {
+  select: { userId: true, value: true, user: { select: { id: true, name: true, profilePhotoUrl: true } } },
+  orderBy: { createdAt: 'asc' as const },
+};
 
 const CHAT_TOPIC_DELETE_ALLOWED_EMAILS = new Set(['controle@gennesisengenharia.com.br']);
 
@@ -44,6 +51,8 @@ export interface SendMessageData {
   replyToId?: string | null;
   /** Tópico da conversa (opcional; null = mensagem geral) */
   topicId?: string | null;
+  /** Enquete, contato, evento ou localização, já validados */
+  extra?: ChatExtra;
   attachments?: Array<{
     fileName: string;
     fileUrl: string;
@@ -1122,7 +1131,8 @@ export class ChatService {
         include: {
           sender: { select: this.directChatUserInclude },
           attachments: true,
-          replyTo: this.buildReplyToInclude()
+          replyTo: this.buildReplyToInclude(),
+          responses: RESPOSTAS
         }
       }
     };
@@ -1145,6 +1155,7 @@ export class ChatService {
               sender: { select: this.directChatUserInclude },
               attachments: true,
               replyTo: this.buildReplyToInclude(),
+              responses: RESPOSTAS,
               ...fav
             },
             orderBy: { createdAt: 'asc' as const }
@@ -1157,6 +1168,7 @@ export class ChatService {
               sender: { select: this.directChatUserInclude },
               attachments: true,
               replyTo: this.buildReplyToInclude(),
+              responses: RESPOSTAS,
               ...fav
             }
           }
@@ -1859,6 +1871,7 @@ export class ChatService {
             sender: { select: this.directChatUserInclude },
             attachments: true,
             replyTo: this.buildReplyToInclude(),
+            responses: RESPOSTAS,
             ...fav,
           },
         });
@@ -1882,12 +1895,15 @@ export class ChatService {
    */
   async getDirectChatById(chatId: string, userId: string, options?: { since?: Date }) {
     const baseMw = await this.getPersonalMessagesWhere(userId, chatId);
-    const mw: Prisma.MessageWhereInput =
+    const novas: Prisma.MessageWhereInput | null =
       options?.since != null
-        ? Object.keys(baseMw).length > 0
-          ? { AND: [baseMw, { createdAt: { gt: options.since } }] }
-          : { createdAt: { gt: options.since } }
-        : baseMw;
+        ? { OR: [{ createdAt: { gt: options.since } }, { extra: { not: Prisma.DbNull } }] }
+        : null;
+    const mw: Prisma.MessageWhereInput = novas
+      ? Object.keys(baseMw).length > 0
+        ? { AND: [baseMw, novas] }
+        : novas
+      : baseMw;
     const chat = await prisma.chat.findUnique({
       where: { id: chatId },
       include: this.buildChatInclude(true, userId, mw),
@@ -1968,6 +1984,7 @@ export class ChatService {
         sender: { select: this.directChatUserInclude },
         attachments: true,
         replyTo: this.buildReplyToInclude(),
+        responses: RESPOSTAS,
         ...this.buildMessageFavoriteInclude(userId)
       }
     });
@@ -2012,6 +2029,7 @@ export class ChatService {
     if (!message) throw new Error('Mensagem não encontrada');
     if (message.isSystem) throw new Error('Mensagens de evento não podem ser editadas');
     this.assertCanEditOrDeleteOwnMessage(message, userId);
+    if (message.extra) throw new Error('Este tipo de mensagem não pode ser editado');
 
     return prisma.message.update({
       where: { id: messageId },
@@ -2020,6 +2038,7 @@ export class ChatService {
         sender: { select: this.directChatUserInclude },
         attachments: true,
         replyTo: this.buildReplyToInclude(),
+        responses: RESPOSTAS,
         ...this.buildMessageFavoriteInclude(userId)
       }
     });
@@ -2048,8 +2067,9 @@ export class ChatService {
       prisma.messageFavorite.deleteMany({ where: { messageId } }),
       prisma.message.update({
         where: { id: messageId },
-        data: { content: '', deletedAt: new Date() }
-      })
+        data: { content: '', extra: Prisma.DbNull, deletedAt: new Date() }
+      }),
+      prisma.messageResponse.deleteMany({ where: { messageId } })
     ]);
 
     const out = await prisma.message.findUnique({
@@ -2058,6 +2078,7 @@ export class ChatService {
         sender: { select: this.directChatUserInclude },
         attachments: true,
         replyTo: this.buildReplyToInclude(),
+        responses: RESPOSTAS,
         ...this.buildMessageFavoriteInclude(userId)
       }
     });
@@ -2066,10 +2087,55 @@ export class ChatService {
   }
 
   /**
+   * Vota na enquete ou responde ao evento. A lista substitui a resposta anterior (vazia = retirar).
+   */
+  async respondToMessage(userId: string, messageId: string, valores: unknown) {
+    const message = await prisma.message.findUnique({
+      where: { id: messageId },
+      include: {
+        chat: {
+          select: {
+            chatType: true,
+            initiatorId: true,
+            recipientId: true,
+            participants: { select: { userId: true } }
+          }
+        }
+      }
+    });
+    if (!message || message.deletedAt) throw new Error('Mensagem não encontrada');
+    const { chat } = message;
+    const participa = this.isParticipantManagedDirectChat(chat.chatType)
+      ? chat.participants.some((p) => p.userId === userId)
+      : chat.initiatorId === userId || chat.recipientId === userId;
+    if (!participa) throw new Error('Você não tem acesso a esta mensagem');
+
+    const lista = validarRespostas(message.extra, valores);
+    await prisma.$transaction([
+      prisma.messageResponse.deleteMany({ where: { messageId, userId } }),
+      prisma.messageResponse.createMany({
+        data: lista.map((value) => ({ messageId, userId, value })),
+        skipDuplicates: true
+      })
+    ]);
+
+    return prisma.message.findUnique({
+      where: { id: messageId },
+      include: {
+        sender: { select: this.directChatUserInclude },
+        attachments: true,
+        replyTo: this.buildReplyToInclude(),
+        responses: RESPOSTAS,
+        ...this.buildMessageFavoriteInclude(userId)
+      }
+    });
+  }
+
+  /**
    * Envia uma mensagem em um chat direto ou grupo
    */
   async sendDirectMessage(data: SendMessageData) {
-    const { chatId, senderId, content, attachments = [], replyToId: rawReplyId, topicId: rawTopicId } = data;
+    const { chatId, senderId, content, attachments = [], replyToId: rawReplyId, topicId: rawTopicId, extra } = data;
 
     const chat = await prisma.chat.findUnique({ where: { id: chatId } });
 
@@ -2125,6 +2191,7 @@ export class ChatService {
         senderId,
         content,
         isRead: false,
+        ...(extra ? { extra: extra as Prisma.InputJsonValue } : {}),
         ...(replyToId ? { replyToId } : {}),
         ...(topicId ? { topicId } : {}),
         attachments: {
@@ -2141,21 +2208,15 @@ export class ChatService {
         sender: { select: this.directChatUserInclude },
         attachments: true,
         replyTo: this.buildReplyToInclude(),
+        responses: RESPOSTAS,
         ...this.buildMessageFavoriteInclude(senderId)
       }
     });
 
-    await prisma.chat.update({
-      where: { id: chatId },
-      data: { lastMessageAt: new Date() }
-    });
-
-    if (topicId) {
-      await prisma.chatTopic.update({
-        where: { id: topicId },
-        data: { lastMessageAt: new Date() }
-      });
-    }
+    await Promise.all([
+      prisma.chat.update({ where: { id: chatId }, data: { lastMessageAt: new Date() } }),
+      topicId ? prisma.chatTopic.update({ where: { id: topicId }, data: { lastMessageAt: new Date() } }) : null
+    ]);
 
     // Sem esperar: o aviso não atrasa o envio.
     void avisarMensagem(chat, message);
@@ -2580,6 +2641,15 @@ export class ChatService {
   /**
    * Lista todos os usuários ativos do sistema (para iniciar um chat)
    */
+  async listOnlineUserIds(): Promise<string[]> {
+    // Mesma janela da lista de funcionários. Calculado aqui para não depender do relógio do aparelho.
+    const users = await prisma.user.findMany({
+      where: { isActive: true, lastSeenAt: { gte: new Date(Date.now() - 60_000) } },
+      select: { id: true }
+    });
+    return users.map((u) => u.id);
+  }
+
   async listUsers(currentUserId: string) {
     const users = await prisma.user.findMany({
       where: {

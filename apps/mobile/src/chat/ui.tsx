@@ -4,7 +4,6 @@ import { Check, Search, Users, X, type LucideIcon } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { resolveMediaUrl } from '../utils/resolveMediaUrl';
 import UserAvatar from '../components/UserAvatar';
-import { GlassBlur } from '../components/GlassBg';
 
 /** Fecha uma folha antes de abrir outra (o iPhone não mostra duas janelas ao mesmo tempo). */
 export const depoisDeFechar = (acao: () => void) => setTimeout(acao, 360);
@@ -20,11 +19,47 @@ export function useCoresChat() {
   };
 }
 
-export function ChatAvatar({ uri, grupo, size = 48 }: { uri?: string | null; grupo?: boolean; size?: number }) {
-  const { colors } = useTheme();
+export function ChatAvatar({
+  uri,
+  grupo,
+  size = 48,
+  online,
+}: {
+  uri?: string | null;
+  grupo?: boolean;
+  size?: number;
+  /** Sem valor, não mostra a bolinha. */
+  online?: boolean;
+}) {
+  const { colors, isDark } = useTheme();
   const [falhou, setFalhou] = useState(false);
   const url = resolveMediaUrl(uri);
-  if (!grupo) return <UserAvatar uri={uri} size={size} backgroundColor={colors.primary} />;
+  if (!grupo) {
+    const foto = <UserAvatar uri={uri} size={size} backgroundColor={colors.primary} />;
+    if (online === undefined) return foto;
+    const bola = Math.max(12, Math.round(size * 0.28));
+    return (
+      <View>
+        {foto}
+        <View
+          accessibilityLabel={online ? 'Online' : 'Offline'}
+          style={{
+            position: 'absolute',
+            right: 0,
+            bottom: 0,
+            width: bola,
+            height: bola,
+            borderRadius: bola / 2,
+            padding: 2,
+            // Aro por fora e cor por dentro: com borda, a cor vazava na beirada.
+            backgroundColor: isDark ? colors.background : '#ffffff',
+          }}
+        >
+          <View style={{ flex: 1, borderRadius: bola / 2, backgroundColor: online ? '#10b981' : '#ef4444' }} />
+        </View>
+      </View>
+    );
+  }
   const redondo = { width: size, height: size, borderRadius: size / 2 };
   if (url && !falhou) return <Image source={{ uri: url }} style={redondo} onError={() => setFalhou(true)} />;
   return (
@@ -61,16 +96,18 @@ export function CampoBusca({
   value,
   onChangeText,
   placeholder,
+  sobreCinza,
 }: {
   value: string;
   onChangeText: (t: string) => void;
   placeholder: string;
+  /** Em telas de fundo cinza a barra é branca, para não sumir. */
+  sobreCinza?: boolean;
 }) {
-  const { colors } = useCoresChat();
+  const { colors, isDark, campo } = useCoresChat();
   return (
-    // Mesma barra de busca das listas.
-    <View style={styles.busca}>
-      <GlassBlur white radius={22} />
+    // Mesma cor do botão de fechar das folhas.
+    <View style={[styles.busca, { backgroundColor: sobreCinza && !isDark ? '#ffffff' : campo }]}>
       <Search size={16} color={colors.textSecondary} strokeWidth={2} />
       <TextInput
         style={[styles.buscaTexto, { color: colors.text }]}
@@ -109,6 +146,20 @@ export function Opcao({
       <Icone size={20} color={perigo ? colors.error : colors.textSecondary} strokeWidth={2} />
       <Text style={[styles.opcaoTexto, { color: cor }]}>{label}</Text>
     </TouchableOpacity>
+  );
+}
+
+/** Botões de uma folha: sem fundo, com uma linha entre um e outro. */
+export function Opcoes({ children }: { children: React.ReactNode }) {
+  const { linha } = useCoresChat();
+  return (
+    <View>
+      {React.Children.toArray(children).map((botao, i) => (
+        <View key={(botao as React.ReactElement).key ?? i} style={i ? [styles.entreOpcoes, { borderTopColor: linha }] : null}>
+          {botao}
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -172,7 +223,7 @@ export function Campo(props: React.ComponentProps<typeof TextInput>) {
     <TextInput
       placeholderTextColor={colors.textSecondary}
       {...props}
-      style={[styles.campo, { backgroundColor: campo, color: colors.text }, props.style]}
+      style={[styles.campo, props.multiline ? styles.campoAlto : null, { backgroundColor: campo, color: colors.text }, props.style]}
     />
   );
 }
@@ -227,11 +278,14 @@ const styles = StyleSheet.create({
   buscaTexto: { flex: 1, fontSize: 15, paddingVertical: Platform.OS === 'ios' ? 12 : 8 },
   opcao: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 },
   opcaoTexto: { fontSize: 16, fontWeight: '600' },
+  entreOpcoes: { borderTopWidth: StyleSheet.hairlineWidth },
   pessoa: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 9 },
   pessoaNome: { fontSize: 15, fontWeight: '600' },
   pessoaDetalhe: { fontSize: 13, marginTop: 1 },
   caixa: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   campo: { minHeight: 48, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, marginBottom: 10 },
+  // Com várias linhas o texto começa no alto: este respiro deixa a primeira no meio.
+  campoAlto: { paddingTop: 15, paddingBottom: 15, lineHeight: 18 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

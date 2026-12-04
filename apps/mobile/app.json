@@ -18,7 +18,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "br.com.gennesis.conecta",
       "infoPlist": {
-        "NSCameraUsageDescription": "Este app precisa acessar a câmera para capturar fotos ao bater o ponto.",
+        "NSCameraUsageDescription": "Este app usa a câmera para fotos (ponto e chat) e chamadas de vídeo.",
+        "NSMicrophoneUsageDescription": "Este app usa o microfone para mensagens de voz e ligações.",
+        "UIBackgroundModes": ["audio"],
         "NSLocationWhenInUseUsageDescription": "Este app precisa acessar sua localização para validar o ponto.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Este app precisa acessar sua localização para validar o ponto.",
         "NSFaceIDUsageDescription": "Use o Face ID para entrar no aplicativo com segurança após o primeiro acesso.",
@@ -138,7 +140,14 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Este app usa o microfone para gravar mensagens de voz no chat."
+          "microphonePermission": "Este app usa o microfone para mensagens de voz e ligações."
+        }
+      ],
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Este app usa a câmera para fotos (ponto e chat) e chamadas de vídeo.",
+          "microphonePermission": "Este app usa o microfone para mensagens de voz e ligações."
         }
       ]
     ],

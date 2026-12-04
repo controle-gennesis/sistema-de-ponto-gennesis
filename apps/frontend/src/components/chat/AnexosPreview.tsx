@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Paperclip, Plus, Send, X } from 'lucide-react';
 
@@ -27,7 +27,7 @@ export function AnexosPreview({
   onAdd: () => void;
   onRemove: (i: number) => void;
   onDiscard: () => void;
-  onPaste?: (e: React.ClipboardEvent<HTMLInputElement>) => void;
+  onPaste?: (e: React.ClipboardEvent<HTMLTextAreaElement>) => void;
   sending: boolean;
 }) {
   const [confirmarDescarte, setConfirmarDescarte] = useState(false);
@@ -36,6 +36,15 @@ export function AnexosPreview({
     [files]
   );
   useEffect(() => () => previews.forEach((x) => x.url && URL.revokeObjectURL(x.url)), [previews]);
+
+  // A legenda cresce com as linhas, até um limite.
+  const campoLegenda = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const campo = campoLegenda.current;
+    if (!campo) return;
+    campo.style.height = 'auto';
+    campo.style.height = `${Math.min(campo.scrollHeight, 160)}px`;
+  }, [caption, files.length]);
 
   // Esc pede confirmação para descartar, sem sair da conversa.
   useEffect(() => {
@@ -128,21 +137,25 @@ export function AnexosPreview({
       </div>
 
       <div className="mx-auto w-full max-w-xl px-4 pb-4 pt-3">
-        <input
+        <textarea
+          ref={campoLegenda}
           autoFocus
-          type="text"
+          rows={1}
+          // Com texto já escrito, o cursor começa no fim.
+          onFocus={(e) => e.currentTarget.setSelectionRange(e.currentTarget.value.length, e.currentTarget.value.length)}
           value={caption}
           onChange={(e) => onCaption(e.target.value)}
           onPaste={onPaste}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            // Enter envia; Shift+Enter quebra a linha.
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               onSend();
             }
           }}
           disabled={sending}
           placeholder="Adicione uma legenda"
-          className="h-11 w-full rounded-lg border-0 bg-white px-4 text-sm text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-red-500 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-400"
+          className="block min-h-11 w-full resize-none rounded-lg border-0 bg-white px-4 py-3 text-sm leading-5 text-gray-900 placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-red-500 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-400"
         />
       </div>
 

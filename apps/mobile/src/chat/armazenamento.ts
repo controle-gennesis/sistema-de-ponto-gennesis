@@ -8,6 +8,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const cache = new Map<string, unknown>();
 const ouvintes = new Map<string, Set<(v: unknown) => void>>();
 
+/** Lê de uma vez o que começa com o prefixo, para a tela já abrir com o valor certo. */
+export async function preCarregarGuardados(prefixo: string) {
+  const chaves = (await AsyncStorage.getAllKeys()).filter((c) => c.startsWith(prefixo) && !cache.has(c));
+  for (const [chave, texto] of await AsyncStorage.multiGet(chaves)) {
+    if (texto && !cache.has(chave)) cache.set(chave, JSON.parse(texto));
+  }
+}
+
 export function useGuardado<T>(chave: string | null, padrao: T): [T, (v: T) => void] {
   const [valor, setValor] = useState<T>(() => (chave && cache.has(chave) ? (cache.get(chave) as T) : padrao));
 
@@ -80,6 +88,31 @@ export function useFixadas(userId: string) {
       gravar([...atuais, chatId]);
       return true;
     },
+  };
+}
+
+const SEM_APAGADAS: Record<string, string> = {};
+
+/**
+ * Conversas apagadas da lista, guardando a data da última mensagem daquele momento: chegando
+ * mensagem nova, a data muda e a conversa volta.
+ */
+export function useApagadas(userId: string) {
+  const [apagadas, gravar] = useGuardado<Record<string, string>>(userId ? `chat-apagadas:${userId}` : null, SEM_APAGADAS);
+  return {
+    estaApagada: (chatId: string, ultima?: string | null) => apagadas[chatId] === (ultima ?? ''),
+    apagar: (chatId: string, ultima?: string | null) => gravar({ ...apagadas, [chatId]: ultima ?? '' }),
+    apagadas,
+  };
+}
+
+/** Conversas tiradas da lista principal; continuam arquivadas quando chega mensagem. */
+export function useArquivadas(userId: string) {
+  const [arquivadas, gravar] = useGuardado<string[]>(userId ? `chat-arquivadas:${userId}` : null, SEM_LISTA);
+  return {
+    arquivadas,
+    arquivar: (chatIds: string[]) => gravar([...new Set([...arquivadas, ...chatIds])]),
+    desarquivar: (chatIds: string[]) => gravar(arquivadas.filter((i) => !chatIds.includes(i))),
   };
 }
 

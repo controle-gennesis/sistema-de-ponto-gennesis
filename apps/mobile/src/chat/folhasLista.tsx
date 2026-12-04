@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, Pencil, Plus, Users } from 'lucide-react-native';
+import { Camera, Pencil, Plus } from 'lucide-react-native';
+import ListaDeContatos from './ListaDeContatos';
 import * as ImagePicker from 'expo-image-picker';
 import SheetModal, { SheetPrimaryButton } from '../components/SheetModal';
 import { showAppToast } from '../components/AppToast';
@@ -9,7 +10,7 @@ import { chatApi, chaves } from './api';
 import { combina, ehGennecy, nomeDaConversa, fotoDaConversa, ehGrupo } from './format';
 import type { ListaDeConversas } from './armazenamento';
 import type { ArquivoLocal, ChatUser, Conversa } from './types';
-import { Campo, CampoBusca, ChatAvatar, LinhaPessoa, Opcao, useCoresChat } from './ui';
+import { Campo, CampoBusca, ChatAvatar, LinhaPessoa, Opcao, Opcoes, useCoresChat } from './ui';
 
 export const erro = (e: unknown, padrao: string) =>
   showAppToast({ type: 'error', text1: (e instanceof Error && e.message) || padrao });
@@ -78,7 +79,7 @@ export function NovaConversaSheet({
 }) {
   const { colors } = useCoresChat();
   const queryClient = useQueryClient();
-  const { data: usuarios = [], isLoading } = useUsuarios(visible);
+  const { data: usuarios = [] } = useUsuarios(visible);
   const [modo, setModo] = useState<'direta' | 'grupo'>('direta');
   const [busca, setBusca] = useState('');
   const [marcados, setMarcados] = useState<string[]>([]);
@@ -112,13 +113,10 @@ export function NovaConversaSheet({
     }
   };
 
-  const visiveis = usuarios.filter(
-    (u) => !ehGennecy(u) && (combina(u.name, busca) || combina(u.employee?.department, busca)),
-  );
-
   return (
     <SheetModal
       visible={visible}
+      tituloCentro={modo === 'direta'}
       onClose={onClose}
       title={modo === 'grupo' ? 'Novo grupo' : 'Nova conversa'}
       onBack={modo === 'grupo' ? () => setModo('direta') : undefined}
@@ -128,19 +126,11 @@ export function NovaConversaSheet({
       {modo === 'direta' ? (
         <View style={styles.cheio}>
           <CampoBusca value={busca} onChangeText={setBusca} placeholder="Buscar usuário..." />
-          <ScrollView style={styles.cheio} keyboardShouldPersistTaps="handled">
-            <Opcao icon={Users} label="Novo grupo" onPress={() => setModo('grupo')} />
-            {isLoading ? <Text style={{ color: colors.textSecondary }}>Carregando...</Text> : null}
-            {visiveis.map((u) => (
-              <LinhaPessoa
-                key={u.id}
-                nome={u.name}
-                detalhe={u.employee?.department ?? undefined}
-                foto={u.profilePhotoUrl}
-                onPress={() => void abrir(() => chatApi.abrirDireta(u.id), 'Erro ao abrir conversa')}
-              />
-            ))}
-          </ScrollView>
+          <ListaDeContatos
+            busca={busca}
+            onEscolher={(id) => void abrir(() => chatApi.abrirDireta(id), 'Erro ao abrir conversa')}
+            onNovoGrupo={() => setModo('grupo')}
+          />
         </View>
       ) : (
         <>
@@ -262,7 +252,7 @@ export function ListasSheet({
           ) : null}
         </>
       ) : (
-        <>
+        <Opcoes>
           {listas.map((l) => (
             <Opcao key={l.id} icon={Pencil} label={l.nome} onPress={() => setEdicao(l)} />
           ))}
@@ -271,7 +261,7 @@ export function ListasSheet({
             label="Nova lista"
             onPress={() => setEdicao({ id: `l${Date.now()}`, nome: '', chatIds: [] })}
           />
-        </>
+        </Opcoes>
       )}
     </SheetModal>
   );

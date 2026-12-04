@@ -1,6 +1,6 @@
-import React, { memo } from 'react';
+import React, { memo, useRef } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Ban, Check, CheckCheck, Pin, Star } from 'lucide-react-native';
+import { Ban, Check, CheckCheck, Clock, Pin, Star } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { resolveMediaUrl } from '../utils/resolveMediaUrl';
 import {
@@ -17,8 +17,12 @@ import {
   textoVisivel,
 } from './format';
 import type { CoresDoBalao } from './tema';
-import { ArquivoCartao, AudioCartao, FotoCartao, LigacaoCartao } from './cartoes';
+import { AlbumCartao, ArquivoCartao, AudioCartao, FotoCartao, LigacaoCartao } from './cartoes';
 import type { ChatAttachment, ChatMessage } from './types';
+import ExtraCartao from './ExtraCartao';
+import ArrastarMensagem from './ArrastarMensagem';
+import type { LugarNaTela } from './MenuDaMensagem';
+import Resumo from './Resumo';
 
 type Props = {
   mensagem: ChatMessage;
@@ -33,8 +37,14 @@ type Props = {
   /** Resultado atual da pesquisa na conversa. */
   destacada?: boolean;
   cores: CoresDoBalao;
-  onMenu: (m: ChatMessage) => void;
+  onMenu: (m: ChatMessage, lugar: LugarNaTela) => void;
+  /** Arrastar a mensagem para o lado. */
+  onArrastar?: (m: ChatMessage) => void;
+  /** Arrastar para a esquerda (só nas minhas). */
+  onDados?: (m: ChatMessage) => void;
   onAnexo: (a: ChatAttachment) => void;
+  onResponder: (m: ChatMessage, valores: string[]) => void;
+  onConversar: (userId: string) => void;
 };
 
 /** Destaca as menções (@Nome) dentro do texto. */
@@ -54,8 +64,14 @@ function ComMencoes({ texto, cor, destaque }: { texto: string; cor: string; dest
   );
 }
 
-function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, reacao, destacada, cores, onMenu, onAnexo }: Props) {
+function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, reacao, destacada, cores, onMenu, onArrastar, onDados, onAnexo, onResponder, onConversar }: Props) {
   const { colors, isDark } = useTheme();
+  const linha = useRef<React.ComponentRef<typeof View>>(null);
+  // Ainda enviando: sem menu nem gestos, porque o servidor não a conhece.
+  const pendente = m.id.startsWith('pendente-');
+  const abrirMenu = () => {
+    if (!pendente) linha.current?.measureInWindow((_x, y, _l, altura) => onMenu(m, { y, altura }));
+  };
   const pilula = { backgroundColor: isDark ? '#1f2937' : '#ffffff' };
 
   const dia = novoDia ? (
@@ -90,7 +106,9 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
       {m.favorites?.length ? <Star size={11} color="#f59e0b" fill="#f59e0b" /> : null}
       {m.editedAt && !apagada ? <Text style={[styles.hora, { color: cor }]}>editada</Text> : null}
       <Text style={[styles.hora, { color: cor }]}>{hora(m.createdAt)}</Text>
-      {minha && !apagada ? (
+      {pendente ? (
+        <Clock size={12} color={cor} strokeWidth={2.4} />
+      ) : minha && !apagada ? (
         m.isRead ? (
           <CheckCheck size={14} color={corLida} strokeWidth={2.4} />
         ) : (
@@ -103,18 +121,38 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
   // Ligação, ou um só áudio/arquivo sem texto: a hora vai dentro do cartão.
   const unico = !apagada && !texto && m.attachments.length === 1 ? m.attachments[0] : null;
   const fotoUnica = Boolean(unico && ehImagem(unico.mimeType) && resolveMediaUrl(unico.fileUrl));
-  const metaNoCartao = Boolean(ligacao) || Boolean(unico && (fotoUnica || !ehImagem(unico.mimeType)));
-  // Foto, arquivo e ligação: o balão vira só uma bordinha em volta do cartão.
-  const bordaFina = !apagada && (Boolean(ligacao) || m.attachments.some((a) => !ehAudio(a.mimeType)));
+  const fotos = m.attachments.flatMap((a) => {
+    const uri = ehImagem(a.mimeType) ? resolveMediaUrl(a.fileUrl) : undefined;
+    return uri ? [{ id: a.id, uri, anexo: a }] : [];
+  });
+  const album = fotos.length > 1 ? fotos : [];
+  // Só fotos, sem texto: a hora fica por cima delas.
+  const soAlbum = !apagada && !texto && album.length > 0 && album.length === m.attachments.length;
+  const horaNoBloco = !apagada && (m.extra?.type === 'contact' || m.extra?.type === 'location');
+  const metaNoCartao = Boolean(ligacao) || horaNoBloco || soAlbum || Boolean(unico && (fotoUnica || !ehImagem(unico.mimeType)));
+  // Foto, arquivo, ligação e resposta: o balão vira só uma bordinha em volta do cartão (ou da citação).
+  // Evento, contato e mapa vão até a borda fina; a enquete ganha o respiro do texto.
+  const comBloco = Boolean(m.extra && m.extra.type !== 'poll');
+  const bordaFina =
+    !apagada &&
+    (Boolean(ligacao) || Boolean(citada) || comBloco || m.attachments.some((a) => !ehAudio(a.mimeType)));
   const recuo = bordaFina ? styles.recuo : null;
 
   return (
     <View>
       {dia}
-      <View style={[styles.linha, destacada ? styles.destacada : null, minha ? styles.direita : styles.esquerda, reacao ? styles.comReacao : null]}>
+      <ArrastarMensagem
+        onResponder={onArrastar && !apagada && !pendente ? () => onArrastar(m) : undefined}
+        onDados={onDados && minha && !apagada && !pendente ? () => onDados(m) : undefined}
+      >
+      <View
+        ref={linha}
+        collapsable={false}
+        style={[styles.linha, destacada ? styles.destacada : null, minha ? styles.direita : styles.esquerda, reacao ? styles.comReacao : null]}
+      >
         <TouchableOpacity
           activeOpacity={0.85}
-          onLongPress={() => onMenu(m)}
+          onLongPress={abrirMenu}
           delayLongPress={250}
           style={[
             styles.balao,
@@ -135,23 +173,48 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
               <Text style={[styles.apagadaTexto, { color: cores.suave }]}>Mensagem apagada</Text>
             </View>
           ) : ligacao ? (
-            <LigacaoCartao ligacao={ligacao} minha={minha} cores={cores} meta={meta} onLongPress={() => onMenu(m)} />
+            <LigacaoCartao ligacao={ligacao} minha={minha} cores={cores} meta={meta} onLongPress={abrirMenu} quando={m.createdAt} chatId={m.chatId} />
           ) : (
             <>
               {m.replyTo && citada ? (
-                <View
-                  style={[styles.citacao, minha ? caixa : { backgroundColor: citada.fundo }, { borderLeftColor: citada.cor }]}
-                >
-                  <Text style={[styles.citacaoNome, { color: citada.cor }]} numberOfLines={1}>
-                    {m.replyTo.sender?.name}
-                  </Text>
-                  <Text style={{ color: cores.suave, fontSize: 13 }} numberOfLines={2}>
-                    {resumoDaMensagem(m.replyTo)}
-                  </Text>
+                <View style={[styles.citacao, minha ? caixa : { backgroundColor: citada.fundo }]}>
+                  {/* Faixa à parte: como borda, ela acompanhava a curva do canto. */}
+                  <View style={[styles.citacaoBarra, { backgroundColor: citada.cor }]} />
+                  <View style={styles.citacaoCorpo}>
+                    <Text style={[styles.citacaoNome, { color: citada.cor }]} numberOfLines={1}>
+                      {m.replyTo.sender?.name}
+                    </Text>
+                    <Resumo texto={resumoDaMensagem(m.replyTo)} style={{ color: cores.suave, fontSize: 13 }} numberOfLines={2} />
+                  </View>
                 </View>
               ) : null}
 
+              {m.extra ? (
+                <View style={comBloco ? null : recuo}>
+                  <ExtraCartao
+                    mensagem={m}
+                    extra={m.extra}
+                    meuId={meuId}
+                    cores={cores}
+                    onResponder={onResponder}
+                    onConversar={onConversar}
+                    onLongPress={abrirMenu}
+                    meta={horaNoBloco ? meta : undefined}
+                  />
+                </View>
+              ) : null}
+
+              {album.length ? (
+                <AlbumCartao
+                  fotos={album}
+                  meta={soAlbum ? montarMeta('#ffffff', '#7dd3fc') : undefined}
+                  onPress={(i) => onAnexo(album[i].anexo)}
+                  onLongPress={abrirMenu}
+                />
+              ) : null}
+
               {m.attachments.map((a) => {
+                if (album.some((f) => f.id === a.id)) return null;
                 const url = resolveMediaUrl(a.fileUrl);
                 if (ehImagem(a.mimeType) && url) {
                   return (
@@ -160,21 +223,22 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
                       uri={url}
                       meta={fotoUnica ? montarMeta('#ffffff', '#7dd3fc') : undefined}
                       onPress={() => onAnexo(a)}
-                      onLongPress={() => onMenu(m)}
+                      onLongPress={abrirMenu}
                     />
                   );
                 }
                 const dentro = metaNoCartao ? meta : undefined;
                 return ehAudio(a.mimeType) ? (
-                  <AudioCartao
-                    key={a.id}
-                    anexo={a}
-                    foto={m.sender?.profilePhotoUrl}
-                    cores={cores}
-                    meta={dentro}
-                    onPress={() => onAnexo(a)}
-                    onLongPress={() => onMenu(m)}
-                  />
+                  <View key={a.id} style={recuo}>
+                    <AudioCartao
+                      anexo={a}
+                      foto={m.sender?.profilePhotoUrl}
+                      cores={cores}
+                      meta={dentro}
+                      onPress={() => onAnexo(a)}
+                      onLongPress={abrirMenu}
+                    />
+                  </View>
                 ) : (
                   <ArquivoCartao
                     key={a.id}
@@ -182,12 +246,12 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
                     cores={cores}
                     meta={dentro}
                     onSalvar={() => onAnexo(a)}
-                    onLongPress={() => onMenu(m)}
+                    onLongPress={abrirMenu}
                   />
                 );
               })}
 
-              {texto ? (
+              {texto && !m.extra ? (
                 <View style={recuo}>
                   <ComMencoes texto={texto} cor={cores.texto} destaque={cores.destaque} />
                 </View>
@@ -204,6 +268,7 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
           ) : null}
         </TouchableOpacity>
       </View>
+      </ArrastarMensagem>
     </View>
   );
 }
@@ -232,7 +297,10 @@ const styles = StyleSheet.create({
   texto: { fontSize: 15.5, lineHeight: 21 },
   apagada: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   apagadaTexto: { fontSize: 14, fontStyle: 'italic' },
-  citacao: { borderLeftWidth: 4, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5, marginBottom: 5 },
+  // Mesmo canto dos cartões. A faixa vai de ponta a ponta e é recortada pelo canto, com o lado de dentro reto.
+  citacao: { flexDirection: 'row', borderRadius: 13, overflow: 'hidden', marginBottom: 5 },
+  citacaoBarra: { width: 4 },
+  citacaoCorpo: { flexGrow: 1, flexShrink: 1, paddingLeft: 9, paddingRight: 12, paddingVertical: 10, gap: 6 },
   citacaoNome: { fontSize: 12, fontWeight: '700' },
   balaoFino: { paddingHorizontal: 3, paddingVertical: 3 },
   recuo: { paddingHorizontal: 6 },

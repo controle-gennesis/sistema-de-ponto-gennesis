@@ -3,6 +3,7 @@ import { decodeUploadFileName, fixMulterOriginalName } from '../lib/fixUploadFil
 import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { ChatService } from '../services/ChatService';
+import { lerExtra } from '../lib/chatExtra';
 import { readFuelStoredPhoto } from '../lib/fuelPhotoStorage';
 import { desenharPaginaDoPdf, paginaGuardada } from '../lib/pdfPreview';
 import { duracaoDoAudio } from '../lib/audioDuracao';
@@ -12,7 +13,6 @@ import {
   gennecyChatAssistant,
   getGennecyBotUserId,
   resolveGennecyInvokeMode,
-  shouldProcessGennecyMessage,
 } from '../services/GennecyChatAssistantService';
 import { GENNECY_FUEL_MENU_MESSAGE, isGennecyFuelMenuMessage } from '../services/GennecyFuelFlowService';
 import multer from 'multer';
@@ -26,7 +26,7 @@ const upload = multer({
   storage,
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB
-    files: 5
+    files: 30
   }
 });
 
@@ -414,6 +414,16 @@ export class ChatController {
     }
   }
 
+  /** Ids de quem está online agora. */
+  async listOnlineUsers(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user?.id) throw createError('Usuário não autenticado', 401);
+      res.json({ success: true, data: await chatService.listOnlineUserIds() });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
   /**
    * Abre (ou cria) um chat direto com outro usuário
    */
@@ -677,13 +687,23 @@ export class ChatController {
         }
       }
 
-      if (!rawContent.trim() && attachments.length === 0) {
+      let especial: Awaited<ReturnType<typeof lerExtra>> | undefined;
+      if (req.body.extra) {
+        try {
+          especial = await lerExtra(req.body.extra);
+        } catch (e) {
+          throw createError(e instanceof Error ? e.message : 'Mensagem inválida', 400);
+        }
+      }
+
+      if (!especial && !rawContent.trim() && attachments.length === 0) {
         throw createError('Informe uma mensagem ou anexo', 400);
       }
 
-      const content = rawContent.trim() || '(anexo)';
+      const content = especial?.content ?? (rawContent.trim() || '(anexo)');
 
       const message = await chatService.sendDirectMessage({
+        extra: especial?.extra,
         chatId,
         senderId: userId,
         content,
@@ -692,13 +712,13 @@ export class ChatController {
         topicId: req.body.topicId != null ? String(req.body.topicId).trim() || undefined : undefined
       });
 
+      // A Gennecy não responde a enquete, contato, evento ou localização.
       const hasAttachments = attachments.length > 0;
-      const gennecyMode = await resolveGennecyInvokeMode(chatId, userId, content, {
-        hasAttachments,
-      });
-      const gennecyProcessing = await shouldProcessGennecyMessage(chatId, userId, content, {
-        hasAttachments,
-      });
+      const gennecyMode = especial
+        ? null
+        : await resolveGennecyInvokeMode(chatId, userId, content, { hasAttachments });
+      // Com texto (sempre há), ter um modo é o mesmo que ter de processar: sem consultar de novo.
+      const gennecyProcessing = gennecyMode !== null;
       if (gennecyProcessing) {
         void gennecyChatAssistant
           .processOutgoingMessage({
@@ -718,6 +738,18 @@ export class ChatController {
         gennecyProcessing,
         gennecyMode,
       });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
+  /** Voto em enquete ou presença em evento. */
+  async respondDirectMessage(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const userId = req.user?.id;
+      if (!userId) throw createError('Usuário não autenticado', 401);
+      const data = await chatService.respondToMessage(userId, req.params.messageId, req.body?.values);
+      res.json({ success: true, data });
     } catch (error: any) {
       next(error);
     }
@@ -1001,7 +1033,7 @@ export class ChatController {
   }
 
   static uploadFiles() {
-    return upload.array('attachments', 5);
+    return upload.array('attachments', 30);
   }
 
   static uploadGroupAvatar() {

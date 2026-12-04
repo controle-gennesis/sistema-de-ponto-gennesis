@@ -53,6 +53,11 @@ router.get('/direct/users', (req, res, next) =>
   chatController.listUsers(req, res, next)
 );
 
+// Quem está online agora (bolinha de presença)
+router.get('/direct/online', (req, res, next) =>
+  chatController.listOnlineUsers(req, res, next)
+);
+
 // Contato de quem está na conversa
 router.get('/direct/users/:userId/contact', (req, res, next) =>
   chatController.getDirectUserContact(req, res, next)
@@ -147,6 +152,11 @@ router.patch('/direct/messages/:messageId', (req, res, next) =>
 );
 router.delete('/direct/messages/:messageId', (req, res, next) =>
   chatController.deleteDirectMessage(req, res, next)
+);
+
+// Voto em enquete / presença em evento
+router.post('/direct/messages/:messageId/responses', (req, res, next) =>
+  chatController.respondDirectMessage(req, res, next)
 );
 
 // Quem leu a mensagem
