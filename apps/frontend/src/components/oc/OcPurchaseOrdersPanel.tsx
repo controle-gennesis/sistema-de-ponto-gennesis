@@ -4451,7 +4451,11 @@ export function OcPurchaseOrdersPanel({
 
   const openEditOcWithOrder = (order: PurchaseOrder) => {
     if (order.status !== 'IN_REVIEW' && !order.totvsResendOpenAt && !isOcTotvsNaoEnviada(order)) return;
-    if (!order.creator?.id || order.creator.id !== currentUserId) return;
+    const isCreator = !!order.creator?.id && order.creator.id === currentUserId;
+    if (!isCreator && !(order.status === 'IN_REVIEW' && canActOcCorrection)) {
+      toast.error('Só quem criou a OC pode editá-la.');
+      return;
+    }
 
     const formValues = buildOcFormValuesFromOrder(order, {
       stripCorrectionNotes: stripOcCorrectionBlocksFromNotes,
@@ -5249,8 +5253,8 @@ export function OcPurchaseOrdersPanel({
                                   </button>
                                 )}
                                 {o.status === 'IN_REVIEW' &&
-                                  o.creator?.id &&
-                                  currentUserId === o.creator.id && (
+                                  (canActOcCorrection ||
+                                    (!!o.creator?.id && currentUserId === o.creator.id)) && (
                                     <>
                                       <button
                                         type="button"

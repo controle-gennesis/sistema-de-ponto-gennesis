@@ -131,6 +131,17 @@ export async function userHasOcCorrectionPermission(userId: string): Promise<boo
   return userHasModule(userId, OC_TAB_CORRECTION_KEY);
 }
 
+/** OC em correção: edita e reenvia quem criou, o administrador ou quem tem a permissão de Correção. */
+export async function userMayFixOcInReview(userId: string, createdBy: string | null): Promise<boolean> {
+  if (createdBy === userId) return true;
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { employee: { select: { position: true } } },
+  });
+  if ((user?.employee?.position || '').toLowerCase() === 'administrador') return true;
+  return userHasOcCorrectionPermission(userId);
+}
+
 /** Devolver a OC inteira ao mapa: admin, permissão de devolver item, ou correção (criador / módulo). */
 export async function assertUserCanReturnOrderToQuoteMap(
   userId: string,

@@ -19,6 +19,7 @@ import {
   OC_STATUSES_COVERING_RM_ITEMS,
 } from '../lib/rmProcurementCoverage';
 import {
+  userMayFixOcInReview,
   assertUserCanReturnOcItemToRm,
   assertUserCanReturnOrderToQuoteMap,
   getUserOcFluxos,
@@ -1864,8 +1865,8 @@ export class PurchaseOrderService {
       if (!okFromCompras && !okUnbResubmit) {
         throw new Error('Apenas OC em rascunho ou na fase de compras pode seguir para aprovação do gestor');
       }
-      if (okUnbResubmit && (!userId || order.createdBy !== userId)) {
-        throw new Error('Apenas quem criou a OC pode reenviá-la após correção');
+      if (okUnbResubmit && (!userId || !(await userMayFixOcInReview(userId, order.createdBy)))) {
+        throw new Error('Apenas quem criou a OC ou tem permissão de Correção pode reenviá-la');
       }
     }
 
@@ -1906,8 +1907,8 @@ export class PurchaseOrderService {
     }
 
     if (requestedStatus === 'PENDING_COMPRAS' && st === 'IN_REVIEW') {
-      if (!userId || order.createdBy !== userId) {
-        throw new Error('Apenas quem criou a OC pode reenviá-la após correção');
+      if (!userId || !(await userMayFixOcInReview(userId, order.createdBy))) {
+        throw new Error('Apenas quem criou a OC ou tem permissão de Correção pode reenviá-la');
       }
     }
 
@@ -2240,8 +2241,13 @@ export class PurchaseOrderService {
       throw new Error('Ordem de compra não encontrada');
     }
 
-    if (!userId || order.createdBy !== userId) {
-      throw new Error('Apenas o criador da OC pode editar a OC em correção');
+    // Fora da correção (reenvio ao TOTVS / fluxo direto), continua só quem criou.
+    const mayEdit =
+      !!userId &&
+      (order.createdBy === userId ||
+        (order.status === 'IN_REVIEW' && (await userMayFixOcInReview(userId, order.createdBy))));
+    if (!mayEdit) {
+      throw new Error('Apenas quem criou a OC ou tem permissão de Correção pode editar a OC em correção');
     }
 
     // Reaberta para reenvio ao TOTVS ou do fluxo direto ainda não enviada: edição liberada sem mudar o status.
