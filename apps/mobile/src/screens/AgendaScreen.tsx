@@ -28,7 +28,7 @@ import {
 import { GlassBlur } from '../components/GlassBg';
 import KanbanSheet from '../components/KanbanSheet';
 import { PLANNER_ICON_MAP, PLANNER_ICON_OPTIONS } from '../lib/plannerIcons';
-import { MemberPickerSheet } from '../components/KanbanMemberUi';
+import { MemberAvatar, MemberPickerSheet } from '../components/KanbanMemberUi';
 import FormFieldLabel from '../components/FormFieldLabel';
 import DateField, { formatDateValue } from '../components/DateField';
 import TimeField from '../components/TimeField';
@@ -65,7 +65,6 @@ import {
 } from 'lucide-react-native';
 import Toast from 'react-native-toast-message';
 import AppHeader, { HeaderIconButton } from '../components/AppHeader';
-import UserAvatar from '../components/UserAvatar';
 import { PersonPickerListRow } from '../components/PersonPickerUi';
 import { formatCpfDisplay } from '../lib/cpf';
 import { useAuth } from '../context/AuthContext';
@@ -1158,7 +1157,7 @@ export default function AgendaScreen() {
 
   const addAttendee = (user: KanbanPickerUser) => {
     setEventAttendees((prev) => {
-      if (prev.some((a) => a.id === user.id)) return prev;
+      if (prev.some((a) => a.id === user.id)) return prev.filter((a) => a.id !== user.id);
       return [
         ...prev,
         {
@@ -1169,8 +1168,6 @@ export default function AgendaScreen() {
         },
       ];
     });
-    setMemberPickerOpen(false);
-    setMemberSearch('');
   };
 
   const confirmDeleteEvent = (ev: PlannerEvent) => {
@@ -1947,6 +1944,17 @@ export default function AgendaScreen() {
         onClose={() => setEventModal(null)}
         title={eventModal?.mode === 'edit' ? 'Editar evento' : 'Novo evento'}
         leftHeader
+        // A lista de pessoas fica dentro desta folha: o iPhone não abre uma segunda janela ao lado.
+        overlay={
+          <MemberPickerSheet
+            visible={memberPickerOpen}
+            onClose={() => setMemberPickerOpen(false)}
+            onSelect={(u) => addAttendee(u)}
+            excludeUserIds={meUser?.id ? [meUser.id] : []}
+            selectedIds={eventAttendees.map((a) => a.id)}
+            title="Adicionar pessoa"
+          />
+        }
       >
         <ScrollView
           style={{ maxHeight: winH * 0.7 }}
@@ -2091,12 +2099,7 @@ export default function AgendaScreen() {
               <View style={styles.peopleList}>
                 {eventAttendees.map((u) => (
                   <View key={u.id} style={styles.peopleChip}>
-                    <UserAvatar
-                      uri={u.profilePhotoUrl}
-                      size={28}
-                      backgroundColor={colors.primary}
-                      iconColor="#fff"
-                    />
+                    <MemberAvatar name={u.name} photoUrl={u.profilePhotoUrl} size={28} />
                     <Text style={styles.peopleChipName} numberOfLines={1}>
                       {u.name}
                     </Text>
@@ -2177,21 +2180,25 @@ export default function AgendaScreen() {
         </ScrollView>
       </KanbanSheet>
 
-      {/* Adicionar pessoa: a mesma folha de seleção usada nos cards do Tasks */}
-      <MemberPickerSheet
-        visible={memberPickerOpen}
-        onClose={() => setMemberPickerOpen(false)}
-        onSelect={(u) => addAttendee(u)}
-        excludeUserIds={[...eventAttendees.map((a) => a.id), ...(meUser?.id ? [meUser.id] : [])]}
-        title="Adicionar pessoa"
-      />
-
       {/* Tarefa (criar / editar): folha padrão do app */}
       <KanbanSheet
         visible={taskSheetOpen}
         onClose={() => setTaskSheetOpen(false)}
         title={editingTask ? 'Editar tarefa' : 'Nova tarefa'}
         leftHeader
+        // A lista de pessoas fica dentro desta folha: o iPhone não abre uma segunda janela ao lado.
+        overlay={
+          <MemberPickerSheet
+            visible={taskPickerOpen}
+            onClose={() => setTaskPickerOpen(false)}
+            onSelect={(u) =>
+              setTaskPeople((prev) => (prev.some((p) => p.id === u.id) ? prev.filter((p) => p.id !== u.id) : [...prev, u]))
+            }
+            excludeUserIds={meUser?.id ? [meUser.id] : []}
+            selectedIds={taskPeople.map((p) => p.id)}
+            title="Atribuir a"
+          />
+        }
       >
         <ScrollView
           style={{ maxHeight: winH * 0.68 }}
@@ -2295,7 +2302,7 @@ export default function AgendaScreen() {
               <View style={styles.peopleList}>
                 {taskPeople.map((u) => (
                   <View key={u.id} style={styles.peopleChip}>
-                    <UserAvatar uri={u.profilePhotoUrl} size={28} backgroundColor={colors.primary} iconColor="#fff" />
+                    <MemberAvatar name={u.name} photoUrl={u.profilePhotoUrl} size={28} />
                     <Text style={styles.peopleChipName} numberOfLines={1}>
                       {u.name}
                     </Text>
@@ -2359,14 +2366,6 @@ export default function AgendaScreen() {
           ) : null}
         </ScrollView>
       </KanbanSheet>
-
-      <MemberPickerSheet
-        visible={taskPickerOpen}
-        onClose={() => setTaskPickerOpen(false)}
-        onSelect={(u) => setTaskPeople((prev) => (prev.some((p) => p.id === u.id) ? prev : [...prev, u]))}
-        excludeUserIds={[...taskPeople.map((p) => p.id), ...(meUser?.id ? [meUser.id] : [])]}
-        title="Atribuir a"
-      />
 
       {/* Nova lista: folha padrão do app */}
       <KanbanSheet
@@ -2712,6 +2711,8 @@ function getStyles(colors: any, isDark: boolean) {
       borderColor: isDark ? 'transparent' : 'rgba(15, 23, 42, 0.08)',
     },
     tkChipRound: {
+      backgroundColor: 'transparent',
+      borderColor: 'transparent',
       width: 36,
       height: 36,
       paddingHorizontal: 0,
