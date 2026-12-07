@@ -1,9 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { FileText, Mic, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, Video, VideoOff } from 'lucide-react-native';
+import { FileText, Mic, Pause, PhoneIncoming, PhoneMissed, PhoneOutgoing, Play, Video, VideoOff } from 'lucide-react-native';
+import { resolveMediaUrl } from '../utils/resolveMediaUrl';
+import { useGuardado } from './armazenamento';
+import { mudarVelocidade, tocarOuPausar, useTocando } from './tocador';
 import { useTheme } from '../context/ThemeContext';
 import { useLigacoes } from '../calls/CallProvider';
+import { SituacaoAoVivo } from '../calls/AoVivo';
 import { duracao, nomeDoArquivo, tamanho, type Ligacao_ } from './format';
 import { chatApi } from './api';
 import type { CoresDoBalao } from './tema';
@@ -125,23 +129,46 @@ export function AudioCartao({
     gcTime: 60 * 60 * 1000,
   });
   const segundos = medida.data?.segundos;
+  const atual = useTocando();
+  const deste = atual.id === anexo.id;
+  const [velocidade, guardarVelocidade] = useGuardado<number>('chat-velocidade-audio', 1);
+  const proximaVelocidade = () => {
+    const nova = velocidade === 1 ? 1.5 : velocidade === 1.5 ? 2 : 1;
+    guardarVelocidade(nova);
+    mudarVelocidade(nova);
+  };
+  const ouvir = () => {
+    if (!tocarOuPausar(anexo, resolveMediaUrl(anexo.fileUrl), velocidade, onPress)) onPress();
+  };
   const tempo = segundos ? `${Math.floor(Math.round(segundos) / 60)}:${String(Math.round(segundos) % 60).padStart(2, '0')}` : ' ';
 
   return (
     <TouchableOpacity
       style={styles.audio}
       activeOpacity={0.8}
-      onPress={onPress}
+      onPress={ouvir}
       onLongPress={onLongPress}
       accessibilityLabel="Ouvir mensagem de voz"
     >
       <View style={[styles.play, { backgroundColor: cores.destaque }]}>
-        <Play size={18} color={cores.fundo} fill={cores.fundo} style={styles.playIcone} />
+        {deste && atual.tocando ? (
+          <Pause size={18} color={cores.fundo} fill={cores.fundo} />
+        ) : (
+          <Play size={18} color={cores.fundo} fill={cores.fundo} style={styles.playIcone} />
+        )}
       </View>
       <View style={styles.audioMeio}>
         <View style={styles.ondas}>
           {barras.map((altura, i) => (
-            <View key={i} style={[styles.onda, { height: `${altura}%`, backgroundColor: cores.destaque }]} />
+            <View
+              key={i}
+              style={[
+                styles.onda,
+                { height: `${altura}%`, backgroundColor: cores.destaque },
+                // O que já tocou fica cheio.
+                deste && i / barras.length < atual.progresso ? styles.ouvida : null,
+              ]}
+            />
           ))}
         </View>
         <View style={styles.audioBaixo}>
@@ -149,12 +176,19 @@ export function AudioCartao({
           {meta}
         </View>
       </View>
-      <View>
-        <ChatAvatar uri={foto} size={44} />
-        <View style={[styles.mic, { backgroundColor: selo === 'rgba(255,255,255,0.10)' ? cores.fundo : '#fff' }]}>
-          <Mic size={11} color={cores.destaque} strokeWidth={2.4} />
+      {deste ? (
+        // Enquanto toca, a foto dá lugar à velocidade.
+        <TouchableOpacity style={styles.velocidade} onPress={proximaVelocidade} accessibilityLabel="Mudar velocidade">
+          <Text style={[styles.velocidadeTexto, { color: cores.texto }]}>{String(velocidade).replace('.', ',')}x</Text>
+        </TouchableOpacity>
+      ) : (
+        <View>
+          <ChatAvatar uri={foto} size={44} />
+          <View style={[styles.mic, { backgroundColor: selo === 'rgba(255,255,255,0.10)' ? cores.fundo : '#fff' }]}>
+            <Mic size={11} color={cores.destaque} strokeWidth={2.4} />
+          </View>
         </View>
-      </View>
+      )}
     </TouchableOpacity>
   );
 }
@@ -173,14 +207,23 @@ export function LigacaoCartao({
   const { ligacao: emCurso } = useLigacoes();
   const video = ligacao.type === 'video';
   // Começou há um tempo e nunca teve registro de encerramento: ninguém atendeu.
-  const semResposta =
-    ligacao.started && ligacao.mode !== 'group' && Date.now() - new Date(quando).getTime() > 60_000 && emCurso?.chatId !== chatId;
+  const aoVivo =
+    ligacao.started && emCurso && emCurso.fase !== 'encerrada' && emCurso.callId === ligacao.callId
+      ? emCurso
+      : null;
+  const antiga =
+    ligacao.started && ligacao.mode !== 'group' && !aoVivo && Date.now() - new Date(quando).getTime() > 60_000;
+  const semResposta = antiga && !ligacao.answered;
   const naoCompletou = semResposta || (!ligacao.started && ligacao.status !== 'answered');
+  // Verde só na ligação que recebi e foi atendida; na minha fica a cor do tema.
+  const atendidaDeOutro = !minha && !naoCompletou && (ligacao.started ? Boolean(ligacao.answered) : true);
   const Icone = naoCompletou ? (video ? VideoOff : PhoneMissed) : video ? Video : minha ? PhoneOutgoing : PhoneIncoming;
   const vermelho = isDark ? '#fca5a5' : '#dc2626';
   const titulo = `${video ? 'Videochamada' : 'Ligação de voz'}${ligacao.mode === 'group' ? ' em grupo' : ''}`;
   const situacao = semResposta
     ? 'Não atendida'
+    : antiga
+    ? 'Atendida'
     : ligacao.started
     ? ligacao.mode === 'group' && !minha
       ? `Iniciada por ${ligacao.initiatorName || 'alguém'}`
@@ -197,16 +240,23 @@ export function LigacaoCartao({
     <TouchableOpacity activeOpacity={0.85} onLongPress={onLongPress} style={[styles.ligacao, { backgroundColor: caixa }]}>
       <View style={styles.ligacaoLinha}>
         <View style={[styles.redondo, { backgroundColor: naoCompletou ? '#dc2626' : selo }]}>
-          <Icone size={18} color={naoCompletou ? '#ffffff' : cores.destaque} />
+          <Icone size={18} color={naoCompletou ? '#ffffff' : atendidaDeOutro ? '#10b981' : cores.destaque} />
         </View>
         <View style={styles.cresce}>
           <Text style={[styles.titulo, { color: cores.texto }]}>{titulo}</Text>
-          <Text
-            style={[styles.menor, styles.aoLadoDaHora, { color: naoCompletou ? vermelho : cores.suave }, naoCompletou && { fontWeight: '600' }]}
-            numberOfLines={1}
-          >
-            {situacao}
-          </Text>
+          {aoVivo ? (
+            <SituacaoAoVivo
+              desde={aoVivo.fase === 'emCurso' ? aoVivo.desde : undefined}
+              style={[styles.menor, styles.aoLadoDaHora, { color: '#10b981', fontWeight: '600' }]}
+            />
+          ) : (
+            <Text
+              style={[styles.menor, styles.aoLadoDaHora, { color: naoCompletou ? vermelho : cores.suave }, naoCompletou && { fontWeight: '600' }]}
+              numberOfLines={1}
+            >
+              {situacao}
+            </Text>
+          )}
         </View>
       </View>
       <View style={styles.metaCanto}>{meta}</View>
@@ -275,6 +325,9 @@ const styles = StyleSheet.create({
   playIcone: { marginLeft: 2 },
   ondas: { flexDirection: 'row', alignItems: 'center', gap: 2, height: 24 },
   onda: { flex: 1, borderRadius: 2, opacity: 0.55 },
+  ouvida: { opacity: 1 },
+  velocidade: { width: 44, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(127,127,127,0.25)' },
+  velocidadeTexto: { fontSize: 13, fontWeight: '800' },
   audioBaixo: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 1 },
   mic: {
     position: 'absolute',

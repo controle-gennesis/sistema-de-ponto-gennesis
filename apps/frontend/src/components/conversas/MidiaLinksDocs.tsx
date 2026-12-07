@@ -2,8 +2,9 @@
 
 import React, { useMemo, useState } from 'react';
 import { clsx } from 'clsx';
-import { ArrowLeft, ChevronRight, FileText, Image as ImageIcon, Link2, Mic, Play } from 'lucide-react';
+import { ArrowLeft, FileText, Image as ImageIcon, Link2, Mic, Play } from 'lucide-react';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
+import { LinhaDosDados } from './AcoesDosDados';
 
 type Anexo = {
   id: string;
@@ -71,18 +72,7 @@ const data = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
 
 /** Linha dos dados da conversa que abre o painel. */
 export function BotaoMidia({ total, onClick }: { total: number; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full min-h-[48px] items-center gap-3 px-4 py-3 text-left text-gray-900 transition-colors hover:bg-gray-100/80 dark:text-gray-100 dark:hover:bg-white/10"
-    >
-      <ImageIcon size={20} strokeWidth={1.6} className="flex-shrink-0 text-gray-400" />
-      <span className="flex-1 text-[15px]">Mídia, links e docs</span>
-      <span className="text-sm text-gray-500 dark:text-gray-400">{total}</span>
-      <ChevronRight size={18} className="text-gray-400" />
-    </button>
-  );
+  return <LinhaDosDados icon={ImageIcon} label="Mídia, links e docs" valor={total} onClick={onClick} />;
 }
 
 export function MidiaLinksDocs({

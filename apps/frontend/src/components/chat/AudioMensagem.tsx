@@ -1,7 +1,10 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, CheckCheck, Clock, Mic, Pause, Play } from 'lucide-react';
+
+const VELOCIDADES = [1, 1.5, 2];
+const CHAVE_VELOCIDADE = 'audio-velocidade';
 
 /** Tique de envio: ✓ enviada, ✓✓ entregue, ✓✓ azul lida. */
 export function Ticks({ status, className = '' }: { status?: string | null; className?: string }) {
@@ -31,6 +34,20 @@ export function AudioMensagem({
   foto?: React.ReactNode;
 }) {
   const ref = useRef<HTMLAudioElement>(null);
+  const [velocidade, setVelocidade] = useState(1);
+  // A escolha vale para os próximos áudios também.
+  useEffect(() => {
+    const salva = Number(localStorage.getItem(CHAVE_VELOCIDADE));
+    if (VELOCIDADES.includes(salva)) setVelocidade(salva);
+  }, []);
+  useEffect(() => {
+    if (ref.current) ref.current.playbackRate = velocidade;
+  }, [velocidade]);
+  const trocarVelocidade = () => {
+    const nova = VELOCIDADES[(VELOCIDADES.indexOf(velocidade) + 1) % VELOCIDADES.length];
+    setVelocidade(nova);
+    localStorage.setItem(CHAVE_VELOCIDADE, String(nova));
+  };
   const [tocando, setTocando] = useState(false);
   const [atual, setAtual] = useState(0);
   const [dur, setDur] = useState(0);
@@ -68,7 +85,10 @@ export function AudioMensagem({
         onLoadedMetadata={(e) => setDur(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
         onDurationChange={(e) => setDur(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)}
         onTimeUpdate={(e) => setAtual(e.currentTarget.currentTime)}
-        onPlay={() => setTocando(true)}
+        onPlay={(e) => {
+          e.currentTarget.playbackRate = velocidade;
+          setTocando(true);
+        }}
         onPause={() => setTocando(false)}
         onEnded={() => {
           setTocando(false);
@@ -123,7 +143,18 @@ export function AudioMensagem({
                 : 'text-white/80'
           }`}
         >
-          <span>{fmt(tocando || atual > 0 ? atual : dur)}</span>
+          <span className="inline-flex items-center gap-1.5">
+            {fmt(tocando || atual > 0 ? atual : dur)}
+            <button
+              type="button"
+              onClick={trocarVelocidade}
+              aria-label={`Velocidade ${velocidade}x`}
+              title="Velocidade do áudio"
+              className="rounded-full bg-black/10 px-1.5 py-px text-[10px] font-bold leading-tight hover:bg-black/20 dark:bg-white/15 dark:hover:bg-white/25"
+            >
+              {String(velocidade).replace('.', ',')}x
+            </button>
+          </span>
           <span className="inline-flex items-center gap-1">
             {hora}
             {!doCliente && (

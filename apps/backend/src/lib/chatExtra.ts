@@ -16,7 +16,8 @@ export type ChatExtra =
       photo: string | null;
     }
   | { type: 'event'; title: string; startsAt: string; local: string | null; description: string | null }
-  | { type: 'location'; lat: number; lng: number; label: string | null };
+  | { type: 'location'; lat: number; lng: number; label: string | null }
+  | { type: 'announcement'; text: string };
 
 export const PRESENCAS = ['vou', 'talvez', 'nao'];
 
@@ -111,6 +112,12 @@ export async function lerExtra(bruto: unknown): Promise<{ extra: ChatExtra; cont
       };
     }
 
+    case 'announcement': {
+      const aviso = texto(dados.text, 2000);
+      if (!aviso) throw new Error('Escreva o comunicado');
+      return { extra: { type: 'announcement', text: aviso }, content: `📢 Comunicado: ${aviso}` };
+    }
+
     default:
       throw new Error('Tipo de mensagem desconhecido');
   }
@@ -128,6 +135,11 @@ export function validarRespostas(extra: unknown, valores: unknown): string[] {
   }
   if (dados?.type === 'event') {
     if (lista.length > 1 || lista.some((v) => !PRESENCAS.includes(v))) throw new Error('Resposta inválida');
+    return lista;
+  }
+  if (dados?.type === 'announcement') {
+    // Confirmação de leitura não se desfaz.
+    if (lista.length !== 1 || lista[0] !== 'ciente') throw new Error('Resposta inválida');
     return lista;
   }
   throw new Error('Esta mensagem não aceita respostas');

@@ -173,6 +173,7 @@ import { getPrismaPoolConfig, prisma } from './lib/prisma';
 import { getPasswordHashImplementation } from './lib/passwordHash';
 import { ensureProductionSchema } from './lib/ensureProductionSchema';
 import { attachCallSignaling } from './realtime/wsCallSignaling';
+import { iniciarAgendaDoChat } from './lib/chatAgenda';
 import { realtimeChangeNotifier } from './middleware/realtimeChangeNotifier';
 import pushTokensRoutes from './routes/pushTokens';
 import appFeedbackRoutes from './routes/appFeedback';
@@ -785,6 +786,7 @@ try {
     process.exit(1);
   });
   attachCallSignaling(server);
+  iniciarAgendaDoChat();
   server.listen(PORT, '0.0.0.0', () => {
     listenRetries = 0;
     void (async () => {

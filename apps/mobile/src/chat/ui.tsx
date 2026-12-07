@@ -228,12 +228,25 @@ export function Campo(props: React.ComponentProps<typeof TextInput>) {
   );
 }
 
-export function Chip({ label, ativo, onPress, total }: { label: string; ativo: boolean; onPress: () => void; total?: number }) {
+export function Chip({
+  label,
+  ativo,
+  onPress,
+  onLongPress,
+  total,
+}: {
+  label: string;
+  ativo: boolean;
+  onPress: () => void;
+  onLongPress?: () => void;
+  total?: number;
+}) {
   const { colors, isDark } = useCoresChat();
   // Mesmo filtro em pílula das outras listas do app: cheio quando escolhido.
   return (
     <TouchableOpacity
       onPress={onPress}
+      onLongPress={onLongPress}
       activeOpacity={0.7}
       style={[
         styles.chip,

@@ -1,15 +1,18 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { BarChart3, CalendarDays, Camera, FileText, Images, MapPin, UserRound } from 'lucide-react-native';
+import { BarChart3, CalendarClock, CalendarDays, Camera, FileText, Images, MapPin, Megaphone, UserRound } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 
-export type OrigemAnexo = 'galeria' | 'camera' | 'arquivo' | 'location' | 'contact' | 'poll' | 'event';
+export type OrigemAnexo = 'galeria' | 'camera' | 'arquivo' | 'location' | 'contact' | 'poll' | 'event' | 'announcement' | 'agendar';
 
 /** Grade de anexos que abre no lugar do teclado, como no iPhone. */
 export default function PainelAnexos({
   folga,
+  grupo,
   onEscolher,
 }: {
+  /** Comunicado só existe em grupos. */
+  grupo?: boolean;
   /** Espaço da faixa do gesto, embaixo. */
   folga: number;
   onEscolher: (origem: OrigemAnexo) => void;
@@ -23,6 +26,8 @@ export default function PainelAnexos({
     ['arquivo', FileText, 'Documento', '#0a9bd6'],
     ['poll', BarChart3, 'Enquete', '#f7b12f'],
     ['event', CalendarDays, 'Evento', '#e4113c'],
+    ...(grupo ? [['announcement', Megaphone, 'Comunicado', '#7c3aed'] as const] : []),
+    ['agendar', CalendarClock, 'Agendar', '#0d9488'],
   ] as const;
 
   return (

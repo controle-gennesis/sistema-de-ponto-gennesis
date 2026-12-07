@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import { useQuery } from '@tanstack/react-query';
-import { AlignLeft, Check, Map as IconeMapa, MapPin, Navigation } from 'lucide-react-native';
+import { AlignLeft, Check, Map as IconeMapa, MapPin, Megaphone, Navigation } from 'lucide-react-native';
 import SheetModal from '../components/SheetModal';
 import { useTheme } from '../context/ThemeContext';
 import type { CoresDoBalao } from './tema';
@@ -86,6 +86,59 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
     enabled: extra.type === 'contact',
   });
   const pessoaDoContato = extra.type === 'contact' ? usuarios?.find((u) => u.id === extra.userId) : undefined;
+  // A conversa já está carregada: é daqui que saem os membros do grupo.
+  const { data: conversa } = useQuery({
+    queryKey: chaves.conversa(m.chatId),
+    queryFn: () => chatApi.conversa(m.chatId),
+    enabled: extra.type === 'announcement',
+    staleTime: 30_000,
+  });
+
+  if (extra.type === 'announcement') {
+    const confirmaram = respostas.filter((r) => r.value === 'ciente');
+    const faltam = (conversa?.participants ?? []).filter(
+      (p) => p.userId !== m.senderId && !confirmaram.some((r) => r.userId === p.userId),
+    );
+    const souAutor = m.senderId === meuId;
+    const confirmei = minhas.includes('ciente');
+    return (
+      <View style={styles.cartao}>
+        <View style={styles.cabeca}>
+          <Megaphone size={18} color={cores.destaque} />
+          <Text style={[styles.acao, { color: cores.destaque }]}>Comunicado</Text>
+        </View>
+        <Text style={[styles.comunicado, { color: cores.texto }]}>{extra.text}</Text>
+        {!souAutor ? (
+          <TouchableOpacity
+            style={[styles.ciente, { borderColor: cores.destaque }, confirmei && { backgroundColor: cores.destaque }]}
+            disabled={confirmei}
+            onPress={() => onResponder(m, ['ciente'])}
+            onLongPress={onLongPress}
+          >
+            {confirmei ? <Check size={15} color={cores.fundo} strokeWidth={3} /> : null}
+            <Text style={[styles.acao, { color: confirmei ? cores.fundo : cores.destaque }]}>
+              {confirmei ? 'Você confirmou' : 'Li e estou ciente'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+        <TouchableOpacity style={[styles.rodape, fio]} onPress={() => setVerQuem(true)}>
+          <Text style={[styles.acao, { color: cores.destaque }]}>
+            {confirmaram.length} {confirmaram.length === 1 ? 'confirmou' : 'confirmaram'} · {faltam.length} {faltam.length === 1 ? 'falta' : 'faltam'}
+          </Text>
+        </TouchableOpacity>
+        <QuemRespondeu
+          visible={verQuem}
+          onClose={() => setVerQuem(false)}
+          titulo="Confirmações"
+          grupos={[
+            ['ciente', 'Confirmaram'],
+            ['falta', 'Ainda não confirmaram'],
+          ]}
+          respostas={[...confirmaram, ...faltam.map((p) => ({ userId: p.userId, value: 'falta', user: p.user }))]}
+        />
+      </View>
+    );
+  }
 
   if (extra.type === 'poll') {
     const pessoas = new Set(respostas.map((r) => r.userId)).size;
@@ -330,6 +383,8 @@ const styles = StyleSheet.create({
   preenchido: { height: 6, borderRadius: 3 },
   rodape: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 9, alignItems: 'center' },
   acao: { fontSize: 14, fontWeight: '700' },
+  comunicado: { fontSize: 15.5, lineHeight: 21 },
+  ciente: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingVertical: 8 },
   // Quadrada; o número fica no meio da parte branca.
   folhinha: { width: 44, height: 44, borderRadius: 10, overflow: 'hidden', backgroundColor: '#fff' },
   folhinhaMes: { alignSelf: 'stretch', textAlign: 'center', backgroundColor: '#ce3736', color: '#fff', fontSize: 11, lineHeight: 15, fontWeight: '700' },

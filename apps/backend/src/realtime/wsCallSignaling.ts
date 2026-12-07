@@ -8,6 +8,7 @@ import { ChatService } from '../services/ChatService';
 import { registerOrcamentoSocket } from './orcamentoPresence';
 import { registerKanbanSocket } from './kanbanPresence';
 import { registerAgendaSocket } from './agendaPush';
+import { registerChatSocket } from './chatLive';
 
 const chatService = new ChatService();
 
@@ -36,7 +37,7 @@ type GroupSession = {
   /** Usuários aguardando aprovação quando sala bloqueada. */
   waitingApproval: Set<string>;
   /** Estado de mídia por participante. */
-  mediaState: Map<string, { micMuted: boolean; camOff: boolean }>;
+  mediaState: Map<string, { micMuted: boolean; camOff: boolean; screen?: boolean }>;
   /** Chamada 1:1 que virou grupo: quem está na chamada pode convidar qualquer usuário (não há grupo pai). */
   openInvite?: boolean;
 };
@@ -125,6 +126,22 @@ async function encerrarSemResposta(callId: string) {
 
 /** Quem abriu o app (ou tocou no aviso) enquanto a ligação ainda toca também recebe a chamada. */
 async function reenviarChamadaTocando(userId: string, ws: ExtWebSocket) {
+  for (const [callId, grp] of groupSessions) {
+    if (!grp.ringing.has(userId) || Date.now() - grp.startedAt.getTime() > TOCANDO_MS) continue;
+    const from = await prisma.user.findUnique({ where: { id: grp.initiatorId }, select: { name: true } });
+    if (groupSessions.get(callId) !== grp || !grp.ringing.has(userId) || ws.readyState !== WebSocket.OPEN) continue;
+    ws.send(
+      JSON.stringify({
+        type: 'call:incoming',
+        callId,
+        chatId: grp.chatId,
+        callSideChatId: grp.sideChatId,
+        video: grp.video,
+        isGroupCall: true,
+        from: { id: grp.initiatorId, name: from?.name || 'Usuário' },
+      }),
+    );
+  }
   for (const [callId, rec] of activeCalls) {
     if (rec.calleeId !== userId || rec.answeredAt || Date.now() - rec.startedAt.getTime() > TOCANDO_MS) continue;
     const from = await prisma.user.findUnique({ where: { id: rec.callerId }, select: { name: true } });
@@ -245,6 +262,7 @@ async function notifyGroupEveryone(callId: string, grp: GroupSession) {
     isHost: id === grp.initiatorId,
     micMuted: grp.mediaState.get(id)?.micMuted ?? false,
     camOff: grp.mediaState.get(id)?.camOff ?? !grp.video,
+    screen: grp.mediaState.get(id)?.screen ?? false,
   }));
   const payload = {
     type: 'call:group-sync' as const,
@@ -272,6 +290,11 @@ function meshNotifyNewJoiner(callId: string, grp: GroupSession, joinerUserId: st
       remoteUserId: answerSide,
     });
   }
+}
+
+/** Ligação conta como movimento: a conversa mostra a hora dela e sobe na lista. */
+async function subirConversa(chatId: string) {
+  await prisma.chat.update({ where: { id: chatId }, data: { lastMessageAt: new Date() } });
 }
 
 async function persistCallHistory(params: {
@@ -302,6 +325,7 @@ async function persistCallHistory(params: {
       })}`,
     },
   });
+  await subirConversa(params.chatId);
 }
 
 async function persistCallStartedMessage(params: {
@@ -324,6 +348,24 @@ async function persistCallStartedMessage(params: {
         initiatorName: params.initiatorName,
       })}`,
     },
+  });
+  await subirConversa(params.chatId);
+}
+
+/**
+ * Anota no aviso de "iniciada" que atenderam. Se o registro de encerramento se perder
+ * (servidor reiniciado, navegador travado), o chat não mostra "Não atendida".
+ */
+async function marcarComoAtendida(chatId: string, callId: string) {
+  const aviso = await prisma.message.findFirst({
+    where: { chatId, AND: [{ content: { startsWith: 'CALL_STARTED:' } }, { content: { contains: callId } }] },
+    select: { id: true, content: true },
+  });
+  if (!aviso) return;
+  const dados = JSON.parse(aviso.content.slice('CALL_STARTED:'.length)) as Record<string, unknown>;
+  await prisma.message.update({
+    where: { id: aviso.id },
+    data: { content: `CALL_STARTED:${JSON.stringify({ ...dados, answered: true })}` },
   });
 }
 
@@ -390,6 +432,10 @@ export function attachCallSignaling(server: Server): void {
       ws.userId = decoded.id;
       if (url.searchParams.get('channel') === 'orcamento') {
         void registerOrcamentoSocket(ws, decoded.id, url);
+        return;
+      }
+      if (url.searchParams.get('channel') === 'chat') {
+        registerChatSocket(ws, decoded.id);
         return;
       }
       if (url.searchParams.get('channel') === 'agenda') {
@@ -604,6 +650,7 @@ export function attachCallSignaling(server: Server): void {
             rec.answeredAt = new Date();
             pararDeTocarNosOutros(uid, ws, callId);
             sendToUser(rec.callerId, { type: 'call:accepted', callId, chatId: rec.chatId });
+            await marcarComoAtendida(rec.chatId, callId);
             break;
           }
 
@@ -882,13 +929,23 @@ export function attachCallSignaling(server: Server): void {
           case 'call:group-media-state': {
             const callId = msg.callId as string;
             const grp = groupSessions.get(callId);
-            if (!grp || !grp.joined.has(uid)) return;
-            const micMuted = Boolean(msg.micMuted);
-            const camOff = Boolean(msg.camOff);
-            grp.mediaState.set(uid, { micMuted, camOff });
+            const estado = {
+              micMuted: Boolean(msg.micMuted),
+              camOff: Boolean(msg.camOff),
+              screen: Boolean(msg.screen),
+            };
+            const aviso = { type: 'call:group-media-state', callId, userId: uid, ...estado };
+            if (!grp) {
+              // 1:1: o outro lado precisa saber se a câmera ou a tela estão sendo enviadas.
+              const rec = activeCalls.get(callId);
+              if (!rec || (rec.callerId !== uid && rec.calleeId !== uid)) return;
+              sendToUser(rec.callerId === uid ? rec.calleeId : rec.callerId, aviso);
+              break;
+            }
+            if (!grp.joined.has(uid)) return;
+            grp.mediaState.set(uid, estado);
             grp.joined.forEach((peer) => {
-              if (peer === uid) return;
-              sendToUser(peer, { type: 'call:group-media-state', callId, userId: uid, micMuted, camOff });
+              if (peer !== uid) sendToUser(peer, aviso);
             });
             break;
           }

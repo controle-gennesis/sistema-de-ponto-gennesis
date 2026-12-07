@@ -1,7 +1,13 @@
 import api from './api';
 import { readApiData } from './http';
 
+export type PlannerPessoa = { id: string; name: string; profilePhotoUrl?: string | null };
+
 export type PlannerTask = {
+  /** Falso quando outra pessoa criou e atribuiu a você: dá só para concluir. */
+  isOwner?: boolean;
+  owner?: PlannerPessoa;
+  assignees?: PlannerPessoa[];
   id: string;
   userId: string;
   listId: string;
@@ -30,7 +36,11 @@ export type PlannerTaskInput = {
   starred?: boolean;
   completed?: boolean;
   position?: number;
+  assigneeIds?: string[];
 };
+
+/** Lista que junta o que outras pessoas atribuíram a você (não dá para criar nem renomear nela). */
+export const LISTA_ATRIBUIDAS = 'assigned';
 
 export async function fetchPlannerTaskLists(): Promise<PlannerTaskList[]> {
   const res = await api.get('/api/planner-tasks/lists');

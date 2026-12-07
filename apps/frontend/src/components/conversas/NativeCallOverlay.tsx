@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Mic, MicOff, Video, VideoOff, PhoneOff, Minimize2, Maximize2, Minus, MessageSquare, Send, Users, Copy, Lock, Unlock, VolumeX, UserX, UserPlus } from 'lucide-react';
+import { createPortal, flushSync } from 'react-dom';
+import { Hand, Minimize2, Maximize2, Minus, MessageSquare, UserPlus } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NativeCallHook } from '@/hooks/useNativeWebRTCCall';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
@@ -14,134 +14,25 @@ import { FotoPessoa } from '@/components/conversas/FotoPessoa';
 import { BarraDaChamada } from '@/components/conversas/BarraDaChamada';
 import { Pontinhos } from '@/components/conversas/Pontinhos';
 import { ChamadaDocada, SomDaChamada, type Doca } from '@/components/conversas/ChamadaDocada';
+import {
+  AvatarFalando,
+  BolinhaDeVoz,
+  ContornoDoQuadrado,
+  EtiquetaDoNome,
+  FundoDaFoto,
+  QuadradoDaChamada,
+} from '@/components/conversas/ParticipanteDaChamada';
+import {
+  AdicionarNaChamada,
+  ConversaDaChamada,
+  ehConversa,
+  ParticipantesDaChamada,
+  type MensagemDaChamada,
+} from '@/components/conversas/PaineisDaChamada';
+import { useFalando } from '@/hooks/useFalando';
 
 function CallAvatar({ photoUrl, sizeClass, ringClass = '' }: { photoUrl?: string | null; sizeClass: string; ringClass?: string }) {
   return <FotoPessoa foto={photoUrl} className={`shadow-lg ${sizeClass} ${ringClass}`} />;
-}
-
-function GroupMeshTile({
-  name,
-  stream,
-  callIsVideo,
-  muted,
-  videoClassName,
-  photoUrl,
-  mao,
-  espelhar
-}: {
-  name: string;
-  stream: MediaStream | null;
-  callIsVideo: boolean;
-  muted?: boolean;
-  videoClassName?: string;
-  photoUrl?: string | null;
-  mao?: boolean;
-  /** A própria câmera aparece como num espelho. */
-  espelhar?: boolean;
-}) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [videoLive, setVideoLive] = useState(false);
-
-  useEffect(() => {
-    if (!stream) {
-      setVideoLive(false);
-      return;
-    }
-    const sync = () => {
-      setVideoLive(
-        stream.getVideoTracks().some((t) => t.kind === 'video' && t.readyState === 'live' && t.enabled && !t.muted)
-      );
-    };
-    sync();
-    const cleanups: (() => void)[] = [];
-    stream.getVideoTracks().forEach((t) => {
-      t.addEventListener('mute', sync);
-      t.addEventListener('unmute', sync);
-      t.addEventListener('ended', sync);
-      cleanups.push(() => {
-        t.removeEventListener('mute', sync);
-        t.removeEventListener('unmute', sync);
-        t.removeEventListener('ended', sync);
-      });
-    });
-    return () => cleanups.forEach((c) => c());
-  }, [stream]);
-
-  useEffect(() => {
-    const el = videoRef.current;
-    if (!el) return;
-    el.srcObject = stream;
-    void el.play().catch(() => {});
-    const raf = requestAnimationFrame(() => {
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        void videoRef.current.play().catch(() => {});
-      }
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [stream]);
-
-  const vtLive = callIsVideo && videoLive;
-
-  return (
-    <div
-      className={`relative flex aspect-video min-h-0 w-full items-center justify-center overflow-hidden rounded-2xl bg-[#3c4043] ${videoClassName ?? ''}`}
-    >
-      {stream ? (
-        <video
-          ref={videoRef}
-          playsInline
-          autoPlay
-          muted={muted}
-          className={
-            vtLive
-              ? `absolute inset-0 h-full w-full object-cover ${espelhar ? '-scale-x-100' : ''}`
-              : 'pointer-events-none absolute left-0 top-0 h-px w-px opacity-0'
-          }
-        />
-      ) : null}
-      {!vtLive && (
-        <>
-          <FundoDaFoto foto={photoUrl} />
-          <CallAvatar photoUrl={photoUrl} sizeClass="relative h-20 w-20" />
-        </>
-      )}
-      <div className="pointer-events-none absolute bottom-2.5 left-3 z-10 max-w-[85%] truncate text-sm font-medium text-white drop-shadow">
-        {name}
-      </div>
-      {mao ? <MaoLevantada /> : null}
-    </div>
-  );
-}
-
-function MaoLevantada() {
-  return (
-    <span
-      className="absolute left-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-[#a8c7fa] text-xl shadow-lg"
-      title="Mão levantada"
-      role="img"
-      aria-label="Mão levantada"
-    >
-      ✋
-    </span>
-  );
-}
-
-/** A foto borrada tinge o quadrado, como no Meet. */
-function FundoDaFoto({ foto }: { foto?: string | null }) {
-  const url = resolveApiMediaUrl(foto ?? null);
-  if (!url) return null;
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={url}
-      alt=""
-      aria-hidden
-      draggable={false}
-      className="pointer-events-none absolute inset-0 h-full w-full scale-150 object-cover opacity-35 blur-3xl"
-      referrerPolicy="no-referrer"
-    />
-  );
 }
 
 export function NativeCallOverlay({
@@ -165,6 +56,7 @@ export function NativeCallOverlay({
     peerName,
     callIsVideo,
     isScreenSharing,
+    remoteMedia,
     activeChatId,
     callSideChatId,
     callDurationSec,
@@ -192,21 +84,23 @@ export function NativeCallOverlay({
     getCallPeerUserId,
   } = call;
 
+  /** Foto de quem estava sendo chamado: o cartão de recusada aparece depois que a ligação já fechou. */
+  const ultimaFotoRef = useRef<string | null>(null);
   const localPipRef = useRef<HTMLVideoElement>(null);
   const localMainRef = useRef<HTMLVideoElement>(null);
   const remoteRef = useRef<HTMLVideoElement>(null);
   const remotePipRef = useRef<HTMLVideoElement>(null);
   const dragStateRef = useRef<{ active: boolean; dx: number; dy: number }>({ active: false, dx: 0, dy: 0 });
   const [primaryView, setPrimaryView] = useState<'remote' | 'local'>('remote');
+  /** Posição enquanto o seu quadrado é arrastado; ao soltar, ele vai para um canto. */
   const [pipPos, setPipPos] = useState<{ x: number; y: number } | null>(null);
+  const [pipCanto, setPipCanto] = useState({ cima: false, esquerda: false });
   const [isMinimized, setIsMinimized] = useState(false);
   const [minimizedPos, setMinimizedPos] = useState<{ x: number; y: number } | null>(null);
   const [isCallChatOpen, setIsCallChatOpen] = useState(false);
   const [isGroupPanelOpen, setIsGroupPanelOpen] = useState(false);
   const [addParticipantOpen, setAddParticipantOpen] = useState(false);
-  const [addParticipantPick, setAddParticipantPick] = useState<string[]>([]);
   const [callMessage, setCallMessage] = useState('');
-  const [addPeopleSearch, setAddPeopleSearch] = useState('');
   /** Preenchido quando a chamada está recolhida na barrinha da borda. */
   const [doca, setDoca] = useState<Doca | null>(null);
   /** Animação em curso entre a tela cheia e o cartão. */
@@ -297,10 +191,11 @@ export function NativeCallOverlay({
     };
   }, [remoteStream]);
 
-  const showRemoteVideo = remoteHasLiveVideo;
+  const showRemoteVideo = remoteHasLiveVideo && !remoteMedia?.camOff;
+  const remotoFala = useFalando(remoteStream);
+  const euFalo = useFalando(localStream);
   const semCameraLocal = !localStream || localStream.getVideoTracks().length === 0;
-  /** Em grupo de voz não há como ligar a câmera. */
-  const cameraIndisponivel = !localStream || (isGroupCall && !callIsVideo);
+  const cameraIndisponivel = !localStream;
   const showMain = phase === 'calling' || phase === 'connected';
   const showIncoming = phase === 'ringing' && incoming;
 
@@ -335,13 +230,14 @@ export function NativeCallOverlay({
     if (phase === 'idle') {
       setPrimaryView('remote');
       setPipPos(null);
+      setPipCanto({ cima: false, esquerda: false });
       setIsMinimized(false);
       setMinimizedPos(null);
       setDoca(null);
       setIsCallChatOpen(false);
       setCallMessage('');
       setAddParticipantOpen(false);
-      setAddParticipantPick([]);
+      setIsGroupPanelOpen(false);
     }
   }, [phase]);
 
@@ -374,6 +270,7 @@ export function NativeCallOverlay({
   const peerLabel = peerName || incoming?.from.name || 'Contato';
   const peerPhoto = peerAvatarUrl ?? fotoDe(incoming?.from.id || getCallPeerUserId());
   const localLabel = localDisplayName || 'Você';
+  if (showMain) ultimaFotoRef.current = peerPhoto ?? null;
   const amHost = isGroupCall && !Object.values(groupPeers).some((p) => p.isHost);
   const showLocalAsMain = primaryView === 'local' && !semCameraLocal;
   const chatIdForCallMessages =
@@ -388,7 +285,7 @@ export function NativeCallOverlay({
       return res.data?.data ?? null;
     },
     enabled: canUseCallChat,
-    refetchInterval: canUseCallChat ? 3000 : false,
+    refetchInterval: canUseCallChat && isCallChatOpen ? 3000 : false,
   });
 
   const { data: groupChatForInvite } = useQuery({
@@ -398,6 +295,8 @@ export function NativeCallOverlay({
       const res = await api.get(`/chats/direct/${activeChatId}`);
       return res.data?.data as {
         chatType?: string;
+        groupName?: string | null;
+        groupAvatarUrl?: string | null;
         participants?: Array<{ userId: string; user?: { name?: string | null } | null }>;
       } | null;
     },
@@ -448,15 +347,10 @@ export function NativeCallOverlay({
     }
   });
 
-  const callMessages = useMemo(() => {
-    const raw = (callChatData?.messages ?? []) as Array<{
-      id: string;
-      content?: string;
-      senderId?: string;
-      sender?: { name?: string | null } | null;
-    }>;
-    return raw.filter((m) => !!m?.content?.trim()).slice(-30);
-  }, [callChatData]);
+  const callMessages = useMemo(
+    () => ((callChatData?.messages ?? []) as MensagemDaChamada[]).filter(ehConversa).slice(-50),
+    [callChatData]
+  );
 
   const durationLabel = useMemo(() => {
     const mm = Math.floor(callDurationSec / 60).toString().padStart(2, '0');
@@ -468,7 +362,9 @@ export function NativeCallOverlay({
   const glassBtnClass = 'bg-black/50 hover:bg-black/70 text-white';
   const controlBtnClass = 'bg-[#333537] hover:bg-[#444648] text-white';
   const ladoBtnClass = (aberto: boolean) =>
-    `flex size-11 items-center justify-center rounded-lg ${aberto ? 'bg-white text-gray-900' : 'text-white hover:bg-white/10'}`;
+    `chamada-botao flex size-12 items-center justify-center rounded-lg ${
+      aberto ? 'bg-[#a8c7fa] text-[#062e6f] hover:bg-[#c2d7fb]' : 'bg-[#333537] text-white hover:bg-[#444648]'
+    }`;
 
   const sortedGroupEntries = useMemo(
     () => Object.entries(groupPeers).sort(([a], [b]) => a.localeCompare(b)),
@@ -476,6 +372,52 @@ export function NativeCallOverlay({
   );
 
   const groupTileCount = 1 + sortedGroupEntries.length;
+  /** Grupo de verdade tem nome e foto; 1:1 que virou grupo não. */
+  const grupo = groupChatForInvite?.chatType === 'GROUP' ? groupChatForInvite : null;
+  const nomeDaChamada = isGroupCall ? grupo?.groupName || 'Chamada em grupo' : peerLabel;
+  const fotoDaChamada = isGroupCall ? grupo?.groupAvatarUrl ?? null : peerPhoto;
+  const vozes = isGroupCall
+    ? [localStream, ...sortedGroupEntries.map(([, p]) => p.stream)]
+    : [localStream, remoteStream];
+
+  const recusada = !showMain && !showIncoming ? call.recusada : null;
+  if (recusada) {
+    return createPortal(
+      <div
+        className="ligacao-cartao-entra fixed bottom-4 right-4 z-[210] w-[278px] rounded-2xl border border-white/10 bg-[#202124] p-4 text-white shadow-2xl"
+        role="alertdialog"
+        aria-modal="false"
+        aria-labelledby="native-call-recusada"
+      >
+        <div className="flex min-w-0 flex-col items-center gap-3 pt-2 text-center">
+          <CallAvatar photoUrl={ultimaFotoRef.current} sizeClass="h-20 w-20" />
+          <div className="w-full min-w-0 space-y-1">
+            <p className="truncate text-base font-semibold leading-tight">{recusada.nome}</p>
+            <p id="native-call-recusada" className="text-xs font-medium text-red-300">
+              {recusada.video ? 'Videochamada recusada' : 'Ligação recusada'}
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={call.fecharRecusada}
+            className="flex h-11 items-center justify-center rounded-lg bg-white/10 text-sm font-semibold hover:bg-white/15"
+          >
+            Fechar
+          </button>
+          <button
+            type="button"
+            onClick={() => void call.startOutgoing(recusada.chatId, recusada.peerUserId, recusada.nome, recusada.video)}
+            className="flex h-11 items-center justify-center rounded-lg bg-green-600 text-sm font-semibold hover:bg-green-500"
+          >
+            Ligar de novo
+          </button>
+        </div>
+      </div>,
+      document.body
+    );
+  }
 
   if (!showMain && !showIncoming) return null;
 
@@ -506,9 +448,40 @@ export function NativeCallOverlay({
   const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     if (!dragStateRef.current.active) return;
     dragStateRef.current.active = false;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
+    const quadrado = event.currentTarget;
+    if (quadrado.hasPointerCapture(event.pointerId)) {
+      quadrado.releasePointerCapture(event.pointerId);
     }
+    // Encaixa no canto mais perto de onde foi solto, deslizando até lá.
+    const antes = quadrado.getBoundingClientRect();
+    flushSync(() => {
+      setPipCanto({
+        cima: antes.top + antes.height / 2 < window.innerHeight / 2,
+        esquerda: antes.left + antes.width / 2 < window.innerWidth / 2,
+      });
+      setPipPos(null);
+    });
+    const depois = quadrado.getBoundingClientRect();
+    quadrado.animate(
+      [{ transform: `translate(${antes.left - depois.left}px, ${antes.top - depois.top}px)` }, { transform: 'none' }],
+      { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+    );
+  };
+
+  const painelAberto = isCallChatOpen || addParticipantOpen || isGroupPanelOpen;
+  const arrastarQuadrado = {
+    style: pipPos
+      ? { left: pipPos.x, top: pipPos.y }
+      : {
+          ...(pipCanto.cima ? { top: 76 } : { bottom: 112 }),
+          ...(pipCanto.esquerda ? { left: 28 } : { right: painelAberto ? 408 : 28 }),
+        },
+    onPointerDown: startDrag,
+    onPointerMove: onDrag,
+    onPointerUp: endDrag,
+    onPointerCancel: endDrag,
+    onLostPointerCapture: endDrag,
+    onDragStart: (e: React.DragEvent) => e.preventDefault(),
   };
 
   const startMinDrag = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -547,44 +520,42 @@ export function NativeCallOverlay({
   if (showIncoming && !showMain) {
     return createPortal(
       <div
-        className={`fixed bottom-4 right-4 z-[210] w-[min(92vw,360px)] rounded-2xl p-4 shadow-2xl backdrop-blur-md ${isDark ? 'border border-white/10 bg-[#202124] text-white' : 'border border-gray-300 bg-white/95 text-gray-900'}`}
+        className="ligacao-cartao-entra fixed bottom-4 right-4 z-[210] w-[278px] rounded-2xl border border-white/10 bg-[#202124] p-4 text-white shadow-2xl"
         role="dialog"
         aria-modal="false"
         aria-labelledby="native-call-incoming-title"
       >
-          <p id="native-call-incoming-title" className={`text-[11px] font-semibold uppercase tracking-wide ${isDark ? 'text-white/55' : 'text-gray-500'}`}>
-            Chamada recebida
-          </p>
-          <div className="mt-3 flex items-center gap-3">
-            <CallAvatar photoUrl={peerPhoto} sizeClass="h-14 w-14 text-lg" ringClass="ring-2 ring-white/15" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-base font-semibold">{incoming!.from.name}</p>
-              <p className={`text-xs ${footerTextClass}`}>
-                {incoming!.isGroupCall
-                  ? `Chamada em grupo (${incoming!.groupExpectedCount ?? 'vários'} pessoas)`
-                  : incoming!.video
-                    ? 'Videochamada'
-                    : 'Somente áudio'}
-              </p>
-            </div>
+        <div className="flex min-w-0 flex-col items-center gap-3 pt-2 text-center">
+          <span className="ligacao-voz flex rounded-full">
+            <CallAvatar photoUrl={peerPhoto} sizeClass="h-20 w-20" />
+          </span>
+          <div className="w-full min-w-0 space-y-1">
+            <p className="truncate text-base font-semibold leading-tight">{incoming!.from.name}</p>
+            <p id="native-call-incoming-title" className={`text-xs ${footerTextClass}`}>
+              {incoming!.isGroupCall
+                ? incoming!.video ? 'Videochamada em grupo' : 'Chamada em grupo'
+                : incoming!.video ? 'Videochamada recebida' : 'Ligação de voz recebida'}
+              <Pontinhos />
+            </p>
           </div>
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={rejectIncoming}
-              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-            >
-              Recusar
-            </button>
-            <button
-              type="button"
-              onClick={() => void acceptIncoming()}
-              className="rounded-lg bg-green-600 px-5 py-2 text-sm font-medium text-white hover:bg-green-700"
-            >
-              Atender
-            </button>
-          </div>
-        </div>,
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={rejectIncoming}
+            className="flex h-11 items-center justify-center rounded-lg bg-red-600 text-sm font-semibold hover:bg-red-500"
+          >
+            Recusar
+          </button>
+          <button
+            type="button"
+            onClick={() => void acceptIncoming()}
+            className="flex h-11 items-center justify-center rounded-lg bg-green-600 text-sm font-semibold hover:bg-green-500"
+          >
+            Atender
+          </button>
+        </div>
+      </div>,
       document.body
     );
   }
@@ -607,8 +578,9 @@ export function NativeCallOverlay({
           call={call}
           doca={doca}
           onMudar={setDoca}
-          nome={peerLabel}
-          foto={peerPhoto}
+          nome={nomeDaChamada}
+          foto={fotoDaChamada}
+          vozes={vozes}
           situacao={situacaoCurta}
           chamando={!isGroupCall && phase !== 'connected'}
           onCartao={() => setDoca(null)}
@@ -637,11 +609,13 @@ export function NativeCallOverlay({
           className="mb-4 flex min-w-0 cursor-grab touch-none select-none flex-col items-center gap-3 pt-2 text-center active:cursor-grabbing"
           onPointerDown={startMinDrag}
         >
-          <CallAvatar photoUrl={peerPhoto} sizeClass="h-20 w-20" />
+          <AvatarFalando foto={fotoDaChamada} streams={vozes} className="h-20 w-20" />
           <div className="w-full min-w-0 space-y-1">
-            <p className="truncate text-base font-semibold leading-tight">{peerLabel}</p>
+            <p className="truncate text-base font-semibold leading-tight">{nomeDaChamada}</p>
             <p className={`text-xs ${footerTextClass}`}>
-              {isGroupCall
+              {isScreenSharing
+                ? `Você está apresentando · ${durationLabel}`
+                : isGroupCall
                 ? `${1 + Object.keys(groupPeers).length} na chamada · ${durationLabel}`
                 : phase === 'connected'
                   ? `Em chamada · ${durationLabel}`
@@ -687,13 +661,10 @@ export function NativeCallOverlay({
   }
 
   /** Com um painel aberto, o vídeo encolhe para o lado em vez de ficar por baixo. */
-  const painelAberto = isCallChatOpen || (isGroupCall ? isGroupPanelOpen : addParticipantOpen);
   const abrirPainel = (qual: 'conversa' | 'adicionar' | 'participantes') => {
     setIsCallChatOpen((v) => (qual === 'conversa' ? !v : false));
     setIsGroupPanelOpen((v) => (qual === 'participantes' ? !v : false));
     setAddParticipantOpen((v) => (qual === 'adicionar' ? !v : false));
-    setAddParticipantPick([]);
-    setAddPeopleSearch('');
   };
   const estado =
     phase === 'calling'
@@ -703,6 +674,10 @@ export function NativeCallOverlay({
       : durationLabel;
   /** Só a minha visão é espelhada; quem recebe vê normal. A tela compartilhada nunca é invertida. */
   const espelho = isScreenSharing ? '' : '-scale-x-100';
+  const ajusteLocal = isScreenSharing ? 'bg-black object-contain' : 'object-cover';
+  const ajusteRemoto = remoteMedia?.screen ? 'bg-black object-contain' : 'object-cover';
+  /** Quem aparece no quadrado grande está falando? */
+  const falaNaTela = showLocalAsMain ? euFalo : remotoFala;
   const peerNaTela = showLocalAsMain ? localLabel : peerLabel;
   const fotoNaTela = showLocalAsMain ? localAvatarUrl : peerPhoto;
   const mostrarAvatar = (!showRemoteVideo && !showLocalAsMain) || (showLocalAsMain && camOff);
@@ -716,9 +691,96 @@ export function NativeCallOverlay({
         ? null
         : !remoteStream
           ? 'Sem vídeo do outro participante'
-          : !remoteHasLiveVideo
+          : !showRemoteVideo
             ? `${peerLabel} está com a câmera desligada`
             : null;
+  /** Em grupo, quem está apresentando ocupa o quadrado grande. */
+  const apresentando = isScreenSharing ? 'eu' : sortedGroupEntries.find(([, p]) => p.screen)?.[0];
+  const meuQuadrado = (extra: string, pequeno?: boolean) => (
+    <QuadradoDaChamada
+      key="eu"
+      nome="Você"
+      stream={localStream}
+      semVideo={camOff}
+      tela={isScreenSharing}
+      mudo={micMuted}
+      foto={localAvatarUrl}
+      mao={call.minhaMao}
+      espelhar={!isScreenSharing}
+      semSom
+      pequeno={pequeno}
+      className={extra}
+    />
+  );
+  const quadradoDe = ([pid, pv]: (typeof sortedGroupEntries)[number], extra: string, pequeno?: boolean) => (
+    <QuadradoDaChamada
+      key={pid}
+      nome={pv.name}
+      stream={pv.stream}
+      semVideo={pv.camOff}
+      tela={pv.screen}
+      mudo={pv.micMuted}
+      foto={fotoDe(pid)}
+      mao={call.maosLevantadas.includes(pid)}
+      pequeno={pequeno}
+      className={extra}
+    />
+  );
+  const convidar = (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (isGroupCall) inviteMoreToGroupCall(ids);
+    else addPeopleToCall(ids);
+    toast.success(ids.length === 1 ? 'Convite enviado' : `${ids.length} convites enviados`);
+    setAddParticipantOpen(false);
+  };
+
+  const idDoOutro = getCallPeerUserId() ?? '';
+  const outraMao = !isGroupCall && call.maosLevantadas.length > 0;
+  const pessoasNaChamada = [
+    {
+      id: user?.id ?? 'eu',
+      nome: localLabel,
+      foto: localAvatarUrl,
+      stream: localStream,
+      micMuted,
+      mao: call.minhaMao,
+      organizador: isGroupCall && amHost,
+      eu: true,
+    },
+    ...(isGroupCall
+      ? sortedGroupEntries.map(([pid, p]) => ({
+          id: pid,
+          nome: p.name,
+          foto: fotoDe(pid),
+          stream: p.stream,
+          micMuted: p.micMuted,
+          mao: call.maosLevantadas.includes(pid),
+          organizador: p.isHost,
+        }))
+      : phase === 'connected'
+        ? [
+            {
+              id: idDoOutro || 'outro',
+              nome: peerLabel,
+              foto: peerPhoto,
+              stream: remoteStream,
+              micMuted: remoteMedia?.micMuted,
+              mao: outraMao,
+            },
+          ]
+        : []),
+  ];
+  const comMao = pessoasNaChamada.filter((p) => !('eu' in p) && p.mao);
+  const avisoDoTopo =
+    isGroupCall && amHost && groupPendingJoinIds.length > 0
+      ? {
+          icone: <UserPlus size={17} />,
+          texto: `${groupPendingJoinIds.length} ${groupPendingJoinIds.length === 1 ? 'pessoa aguardando' : 'pessoas aguardando'}`,
+        }
+      : comMao.length > 0
+        ? { icone: <Hand size={17} />, texto: comMao.length === 1 ? comMao[0].nome : `${comMao.length} mãos levantadas` }
+        : null;
+
   const totalNaChamada = isGroupCall ? groupTileCount : phase === 'connected' ? 2 : 1;
   /** Detalhes da conexão ficam no passar do mouse, para não poluir a tela. */
   const detalhes =
@@ -758,17 +820,44 @@ export function NativeCallOverlay({
                   {phase === 'calling' ? <Pontinhos /> : null}
                 </span>
                 <span className="h-4 w-px bg-white/30" aria-hidden />
-                <span className="truncate">{isGroupCall ? 'Chamada em grupo' : peerLabel}</span>
+                <span className="truncate">{nomeDaChamada}</span>
                 {alerta ? (
                   <span className="shrink-0 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-xs text-amber-300" role="status">
                     {alerta}
                   </span>
                 ) : null}
               </p>
-              <span className="flex h-10 items-center gap-2 rounded-lg bg-[#2b2d2f] pl-2 pr-3 text-sm font-semibold" title="Pessoas na chamada">
-                <CallAvatar photoUrl={localAvatarUrl} sizeClass="h-6 w-6" />
+              {avisoDoTopo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isGroupPanelOpen) abrirPainel('participantes');
+                  }}
+                  className="flex h-10 max-w-[40vw] items-center gap-2 rounded-lg bg-[#81c995] py-1 pl-1 pr-3 text-sm font-semibold text-[#0d3a1c] hover:bg-[#93d3a4]"
+                >
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-[#0d652d] text-white">
+                    {avisoDoTopo.icone}
+                  </span>
+                  <span className="truncate">{avisoDoTopo.texto}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => abrirPainel('participantes')}
+                className={`flex h-10 shrink-0 items-center gap-2 rounded-lg pl-2 pr-3 text-sm font-semibold transition-colors ${
+                  isGroupPanelOpen ? 'bg-[#a8c7fa] text-[#062e6f] hover:bg-[#c2d7fb]' : 'bg-[#2b2d2f] hover:bg-[#3c4043]'
+                }`}
+                aria-label="Pessoas na chamada"
+                aria-expanded={isGroupPanelOpen}
+                title="Pessoas"
+              >
+                <span className="flex -space-x-2">
+                  {pessoasNaChamada.slice(0, 3).map((p) => (
+                    <CallAvatar key={p.id} photoUrl={p.foto} sizeClass="h-6 w-6" />
+                  ))}
+                </span>
                 {totalNaChamada}
-              </span>
+              </button>
               <button
                 type="button"
                 onClick={minimizar}
@@ -783,27 +872,43 @@ export function NativeCallOverlay({
             <div
               className={`absolute bottom-[6.5rem] left-3 right-3 top-16 sm:left-4 ${painelAberto ? 'sm:right-[392px]' : 'sm:right-4'}`}
             >
-              {isGroupCall ? (
+              {isGroupCall && apresentando ? (
+                <div className="flex h-full w-full flex-col gap-3 sm:flex-row">
+                  {apresentando === 'eu'
+                    ? meuQuadrado('min-h-0 flex-1')
+                    : quadradoDe(sortedGroupEntries.find(([pid]) => pid === apresentando)!, 'min-h-0 flex-1')}
+                  <div className="flex shrink-0 gap-3 overflow-auto sm:w-52 sm:flex-col">
+                    {apresentando !== 'eu' && meuQuadrado('aspect-video w-40 shrink-0 sm:w-full', true)}
+                    {sortedGroupEntries
+                      .filter(([pid]) => pid !== apresentando)
+                      .map((entrada) => quadradoDe(entrada, 'aspect-video w-40 shrink-0 sm:w-full', true))}
+                  </div>
+                </div>
+              ) : isGroupCall ? (
                 <div
-                  className={`mx-auto grid h-full w-full max-w-6xl content-center gap-3 overflow-y-auto ${
-                    groupTileCount <= 2
-                      ? 'grid-cols-1 sm:grid-cols-2'
-                      : groupTileCount <= 4
-                        ? 'grid-cols-2'
-                        : 'grid-cols-2 lg:grid-cols-3'
+                  className={`grid h-full w-full auto-rows-fr gap-3 overflow-y-auto ${
+                    groupTileCount === 1
+                      ? 'grid-cols-1'
+                      : groupTileCount === 2
+                        ? 'grid-cols-1 sm:grid-cols-2'
+                        : groupTileCount === 3
+                          ? 'grid-cols-1 sm:grid-cols-3'
+                          : groupTileCount === 4
+                            ? 'grid-cols-2'
+                            : groupTileCount <= 9
+                              ? 'grid-cols-2 lg:grid-cols-3'
+                              : 'grid-cols-3 lg:grid-cols-4'
                   }`}
                 >
-                  <GroupMeshTile espelhar name="Você" stream={localStream} callIsVideo={callIsVideo} photoUrl={localAvatarUrl} mao={call.minhaMao} muted />
-                  {sortedGroupEntries.map(([pid, pv]) => (
-                    <GroupMeshTile key={pid} name={pv.name} stream={pv.stream} callIsVideo={callIsVideo} photoUrl={fotoDe(pid)} mao={call.maosLevantadas.includes(pid)} />
-                  ))}
+                  {meuQuadrado('h-full min-h-[8rem]')}
+                  {sortedGroupEntries.map((entrada) => quadradoDe(entrada, 'h-full min-h-[8rem]'))}
                 </div>
               ) : (
                 <div className="relative mx-auto flex h-full w-full max-w-[1400px] items-center justify-center overflow-hidden rounded-2xl bg-[#3c4043]">
                   {mostrarAvatar && <FundoDaFoto foto={fotoNaTela} />}
                   {/* Áudio continua saindo do <video> mesmo quando mostramos a foto (vídeo invisível). */}
                   {showLocalAsMain ? (
-                    <video ref={localMainRef} playsInline autoPlay muted className={`absolute inset-0 h-full w-full object-cover ${espelho}`} />
+                    <video ref={localMainRef} playsInline autoPlay muted className={`absolute inset-0 h-full w-full ${ajusteLocal} ${espelho}`} />
                   ) : (
                     <video
                       ref={remoteRef}
@@ -811,7 +916,7 @@ export function NativeCallOverlay({
                       autoPlay
                       className={
                         showRemoteVideo
-                          ? 'absolute inset-0 h-full w-full object-cover'
+                          ? `absolute inset-0 h-full w-full ${ajusteRemoto}`
                           : 'pointer-events-none absolute left-0 top-0 h-px w-px opacity-0'
                       }
                       aria-hidden={!showRemoteVideo}
@@ -819,7 +924,9 @@ export function NativeCallOverlay({
                   )}
                   {mostrarAvatar && (
                     <div className="relative z-10 flex flex-col items-center gap-4 px-6 text-center">
-                      <CallAvatar photoUrl={fotoNaTela} sizeClass="h-28 w-28 sm:h-36 sm:w-36" />
+                      <span className={`flex rounded-full ${falaNaTela ? 'ligacao-voz' : ''}`}>
+                        <CallAvatar photoUrl={fotoNaTela} sizeClass="h-28 w-28 sm:h-36 sm:w-36" />
+                      </span>
                       {avisoDoVideo ? (
                         <p className="text-sm text-white/75">
                           {avisoDoVideo}
@@ -828,43 +935,47 @@ export function NativeCallOverlay({
                       ) : null}
                     </div>
                   )}
-                  <p className="pointer-events-none absolute bottom-3 left-4 z-10 max-w-[70%] truncate text-sm font-medium drop-shadow">
-                    {peerNaTela}
-                  </p>
-                  {call.maosLevantadas.length > 0 && !showLocalAsMain ? <MaoLevantada /> : null}
+                  <ContornoDoQuadrado falando={falaNaTela} mao={showLocalAsMain ? call.minhaMao : outraMao} />
+                  {phase === 'connected' && (
+                    <span className="absolute right-3 top-3 z-20">
+                      <BolinhaDeVoz
+                        stream={showLocalAsMain ? localStream : remoteStream}
+                        mudo={showLocalAsMain ? micMuted : remoteMedia?.micMuted}
+                        soFalando
+                      />
+                    </span>
+                  )}
+                  <EtiquetaDoNome nome={peerNaTela} mao={showLocalAsMain ? call.minhaMao : outraMao} />
                 </div>
               )}
             </div>
 
             {/* Chamada de voz: o seu quadrado no canto. */}
             {!callIsVideo && semCameraLocal && !isGroupCall && !painelAberto && (
-              <div className="absolute bottom-28 right-7 z-20 hidden h-32 w-52 items-center justify-center overflow-hidden rounded-xl bg-[#2b2d2f] shadow-2xl sm:flex">
+              <div
+                className="absolute z-20 hidden h-32 w-52 cursor-grab touch-none select-none items-center justify-center overflow-hidden rounded-xl bg-[#2b2d2f] shadow-2xl active:cursor-grabbing sm:flex"
+                {...arrastarQuadrado}
+              >
                 <FundoDaFoto foto={localAvatarUrl} />
-                <CallAvatar photoUrl={localAvatarUrl} sizeClass="relative h-14 w-14" />
-                {micMuted && (
-                  <span className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-full bg-black/55">
-                    <MicOff className="h-3.5 w-3.5" aria-label="Microfone desligado" />
-                  </span>
-                )}
-                <p className="absolute bottom-2 left-2.5 max-w-[85%] truncate text-xs font-medium drop-shadow">Você</p>
-                {call.minhaMao ? <MaoLevantada /> : null}
+                <span className={`relative flex rounded-full ${euFalo ? 'ligacao-voz' : ''}`}>
+                  <CallAvatar photoUrl={localAvatarUrl} sizeClass="h-14 w-14" />
+                </span>
+                <ContornoDoQuadrado falando={euFalo} mao={call.minhaMao} />
+                <span className="absolute right-2 top-2 z-20">
+                  <BolinhaDeVoz stream={localStream} mudo={micMuted} soFalando />
+                </span>
+                <EtiquetaDoNome nome="Você" mao={call.minhaMao} />
               </div>
             )}
 
             {!isGroupCall && !semCameraLocal && (
               <div
                 className="absolute z-20 h-28 w-40 cursor-grab touch-none select-none overflow-hidden rounded-xl bg-[#2b2d2f] shadow-2xl active:cursor-grabbing sm:h-36 sm:w-60"
-                style={pipPos ? { left: pipPos.x, top: pipPos.y } : { right: painelAberto ? 408 : 28, bottom: 112 }}
-                onPointerDown={startDrag}
-                onPointerMove={onDrag}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                onLostPointerCapture={endDrag}
-                onDragStart={(e) => e.preventDefault()}
+                {...arrastarQuadrado}
               >
                 {showLocalAsMain ? (
                   <>
-                    <video ref={remotePipRef} playsInline autoPlay className="h-full w-full object-cover" />
+                    <video ref={remotePipRef} playsInline autoPlay className={`h-full w-full ${ajusteRemoto}`} />
                     {!showRemoteVideo && (
                       <div className="absolute inset-0 flex items-center justify-center bg-[#2b2d2f]">
                         <CallAvatar photoUrl={peerPhoto} sizeClass="h-12 w-12" />
@@ -873,7 +984,7 @@ export function NativeCallOverlay({
                   </>
                 ) : (
                   <>
-                    <video ref={localPipRef} playsInline autoPlay muted className={`h-full w-full object-cover ${espelho}`} />
+                    <video ref={localPipRef} playsInline autoPlay muted className={`h-full w-full ${ajusteLocal} ${espelho}`} />
                     {camOff && (
                       <div className="absolute inset-0 flex items-center justify-center bg-[#2b2d2f]">
                         <CallAvatar photoUrl={localAvatarUrl} sizeClass="h-12 w-12" />
@@ -881,9 +992,21 @@ export function NativeCallOverlay({
                     )}
                   </>
                 )}
-                <p className="pointer-events-none absolute bottom-2 left-2.5 max-w-[80%] truncate text-xs font-medium drop-shadow">
-                  {showLocalAsMain ? peerLabel : 'Você'}
-                </p>
+                <ContornoDoQuadrado
+                  falando={showLocalAsMain ? remotoFala : euFalo}
+                  mao={showLocalAsMain ? outraMao : call.minhaMao}
+                />
+                <span className="pointer-events-none absolute left-2 top-2 z-20">
+                  <BolinhaDeVoz
+                    stream={showLocalAsMain ? remoteStream : localStream}
+                    mudo={showLocalAsMain ? remoteMedia?.micMuted : micMuted}
+                    soFalando
+                  />
+                </span>
+                <EtiquetaDoNome
+                  nome={showLocalAsMain ? peerLabel : 'Você'}
+                  mao={showLocalAsMain ? outraMao : call.minhaMao}
+                />
                 <button
                   type="button"
                   onPointerDown={(e) => {
@@ -901,249 +1024,53 @@ export function NativeCallOverlay({
               </div>
             )}
             {isCallChatOpen && (
-              <div className={`absolute bottom-24 right-4 top-16 z-30 flex w-[min(92vw,360px)] flex-col overflow-hidden rounded-2xl backdrop-blur-md ${isDark ? 'bg-[#1f2123]' : 'border border-gray-300 bg-white/90'}`}>
-                <div className={`border-b px-3 py-2 text-sm font-semibold ${isDark ? 'border-white/15' : 'border-gray-300'}`}>Chat da ligação</div>
-                <div className="flex-1 space-y-2 overflow-y-auto px-3 py-3">
-                  {callMessages.length === 0 ? (
-                    <p className={`text-xs ${footerTextClass}`}>Sem mensagens nessa conversa ainda.</p>
-                  ) : (
-                    callMessages.map((m) => (
-                      <div key={m.id} className={`rounded-lg px-2 py-1.5 text-xs ${isDark ? 'bg-white/10' : 'bg-slate-100 border border-gray-300/60'}`}>
-                        <p className={`mb-0.5 text-[10px] font-semibold ${isDark ? 'text-white/70' : 'text-gray-600'}`}>
-                          {m.senderId === user?.id ? 'Você' : m.sender?.name || 'Contato'}
-                        </p>
-                        {m.content}
-                      </div>
-                    ))
-                  )}
-                </div>
-                <form
-                  className={`flex items-center gap-2 border-t p-2 ${isDark ? 'border-white/15' : 'border-gray-300'}`}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!callMessage.trim() || sendMessageMutation.isPending) return;
-                    sendMessageMutation.mutate();
-                  }}
-                >
-                  <input
-                    value={callMessage}
-                    onChange={(e) => setCallMessage(e.target.value)}
-                    placeholder="Digite uma mensagem..."
-                    className={`h-9 flex-1 rounded-lg px-3 text-sm outline-none ${isDark ? 'border border-white/15 bg-white/10 text-white placeholder:text-white/50 focus:border-white/30' : 'border border-gray-300 bg-white text-gray-900 placeholder:text-gray-500 focus:border-gray-500'}`}
-                  />
-                  <button
-                    type="submit"
-                    disabled={!callMessage.trim() || sendMessageMutation.isPending}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50"
-                    aria-label="Enviar mensagem"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                </form>
-              </div>
+              <ConversaDaChamada
+                mensagens={callMessages}
+                euId={user?.id}
+                texto={callMessage}
+                onTexto={setCallMessage}
+                enviando={sendMessageMutation.isPending}
+                onEnviar={() => sendMessageMutation.mutate()}
+                onFechar={() => setIsCallChatOpen(false)}
+              />
             )}
-            {!isGroupCall && addParticipantOpen && phase === 'connected' && (
-              <div className={`absolute right-4 top-16 z-30 flex max-h-[60vh] w-[min(92vw,320px)] flex-col overflow-hidden rounded-2xl backdrop-blur-md ${isDark ? 'bg-[#1f2123]' : 'border border-gray-300 bg-white/90'}`}>
-                <div className={`border-b px-3 py-2 text-sm font-semibold ${isDark ? 'border-white/15' : 'border-gray-300'}`}>
-                  Adicionar à chamada
-                </div>
-                <div className="px-3 pt-2">
-                  <input
-                    value={addPeopleSearch}
-                    onChange={(e) => setAddPeopleSearch(e.target.value)}
-                    placeholder="Buscar pessoa..."
-                    className={`h-8 w-full rounded-lg px-2 text-xs outline-none ${isDark ? 'border border-white/15 bg-white/10 text-white placeholder:text-white/50' : 'border border-gray-300 bg-white text-gray-900'}`}
-                  />
-                </div>
-                <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 py-2">
-                  {eligibleAddParticipants
-                    .filter((p) => (p.user?.name ?? '').toLowerCase().includes(addPeopleSearch.trim().toLowerCase()))
-                    .map((p) => {
-                      const checked = addParticipantPick.includes(p.userId);
-                      return (
-                        <label
-                          key={p.userId}
-                          className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${isDark ? 'hover:bg-white/10' : 'hover:bg-white'}`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() =>
-                              setAddParticipantPick((prev) =>
-                                checked ? prev.filter((id) => id !== p.userId) : [...prev, p.userId]
-                              )
-                            }
-                            className="rounded border-gray-400"
-                          />
-                          <span className="truncate">{p.user?.name?.trim() || 'Usuário'}</span>
-                        </label>
-                      );
-                    })}
-                  {eligibleAddParticipants.length === 0 && (
-                    <p className="text-xs opacity-80">Carregando pessoas…</p>
-                  )}
-                </div>
-                <div className="px-3 pb-3">
-                  <button
-                    type="button"
-                    disabled={addParticipantPick.length === 0}
-                    onClick={() => {
-                      if (addParticipantPick.length === 0) return;
-                      addPeopleToCall(addParticipantPick);
-                      toast.success(
-                        addParticipantPick.length === 1 ? 'Convite enviado' : `${addParticipantPick.length} convites enviados`
-                      );
-                      setAddParticipantPick([]);
-                      setAddParticipantOpen(false);
-                    }}
-                    className="w-full rounded-lg bg-emerald-600 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    Convidar selecionados
-                  </button>
-                </div>
-              </div>
+            {addParticipantOpen && phase === 'connected' && (
+              <AdicionarNaChamada
+                pessoas={eligibleAddParticipants.map((p) => ({
+                  id: p.userId,
+                  nome: p.user?.name?.trim() || 'Usuário',
+                  foto: fotoDe(p.userId),
+                }))}
+                carregando={needsOpenInviteList ? !openInviteUsers : !groupChatForInvite}
+                onFechar={() => setAddParticipantOpen(false)}
+                onConvidar={convidar}
+              />
             )}
-            {isGroupCall && isGroupPanelOpen && (
-              <div className={`absolute bottom-24 right-4 top-16 z-30 flex w-[min(92vw,340px)] flex-col overflow-hidden rounded-2xl backdrop-blur-md ${isDark ? 'bg-[#1f2123]' : 'border border-gray-300 bg-white/90'}`}>
-                <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-sm font-semibold ${isDark ? 'border-white/15' : 'border-gray-300'}`}>
-                  <span>Participantes</span>
-                  <div className="flex flex-wrap items-center justify-end gap-1">
-                    {phase === 'connected' && eligibleAddParticipants.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAddParticipantOpen((v) => !v);
-                          setAddParticipantPick([]);
-                        }}
-                        className={`rounded-md px-2 py-1 text-xs ${addParticipantOpen ? 'bg-emerald-700 text-white' : 'bg-emerald-600 text-white hover:bg-emerald-700'}`}
-                      >
-                        <UserPlus className="mr-1 inline h-3 w-3" />
-                        Adicionar
-                      </button>
-                    )}
-                    {groupInviteLink && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await navigator.clipboard.writeText(groupInviteLink);
-                          toast.success('Link da chamada copiado');
-                        }}
-                        className="rounded-md bg-blue-600 px-2 py-1 text-xs text-white hover:bg-blue-700"
-                      >
-                        <Copy className="mr-1 inline h-3 w-3" />
-                        Copiar link
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {addParticipantOpen && phase === 'connected' && (
-                  <div className={`max-h-48 space-y-2 overflow-y-auto border-b px-3 py-2 ${isDark ? 'border-white/15 bg-white/5' : 'border-gray-300 bg-slate-50'}`}>
-                    <p className={`text-[11px] ${footerTextClass}`}>Membros do grupo ainda fora desta chamada:</p>
-                    {eligibleAddParticipants.length === 0 ? (
-                      <p className="text-xs opacity-80">Ninguém disponível para adicionar.</p>
-                    ) : (
-                      <>
-                        {eligibleAddParticipants.map((p) => {
-                          const checked = addParticipantPick.includes(p.userId);
-                          return (
-                            <label
-                              key={p.userId}
-                              className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs ${isDark ? 'hover:bg-white/10' : 'hover:bg-white'}`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => {
-                                  setAddParticipantPick((prev) =>
-                                    checked ? prev.filter((id) => id !== p.userId) : [...prev, p.userId]
-                                  );
-                                }}
-                                className="rounded border-gray-400"
-                              />
-                              <span className="truncate">{p.user?.name?.trim() || 'Membro'}</span>
-                            </label>
-                          );
-                        })}
-                        <button
-                          type="button"
-                          disabled={addParticipantPick.length === 0}
-                          onClick={() => {
-                            if (addParticipantPick.length === 0) return;
-                            inviteMoreToGroupCall(addParticipantPick);
-                            toast.success(
-                              addParticipantPick.length === 1
-                                ? 'Convite enviado'
-                                : `${addParticipantPick.length} convites enviados`
-                            );
-                            setAddParticipantPick([]);
-                            setAddParticipantOpen(false);
-                          }}
-                          className="mt-1 w-full rounded-lg bg-emerald-600 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          Convidar selecionados
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-                <div className="space-y-2 overflow-y-auto px-3 py-3">
-                  <div className={`rounded-lg border px-2 py-1.5 text-xs ${isDark ? 'border-white/20 bg-white/5' : 'border-gray-300 bg-white'}`}>
-                    <div className="flex items-center justify-between">
-                      <span>{localLabel} (você)</span>
-                      {amHost ? <span className="text-[10px] text-amber-500">Host</span> : null}
-                    </div>
-                    <p className={`${footerTextClass}`}>Mic: {micMuted ? 'mutado' : 'ativo'} · Câmera: {camOff ? 'off' : 'on'}</p>
-                  </div>
-                  {sortedGroupEntries.map(([pid, p]) => (
-                    <div key={pid} className={`rounded-lg border px-2 py-1.5 text-xs ${isDark ? 'border-white/20 bg-white/5' : 'border-gray-300 bg-white'}`}>
-                      <div className="flex items-center justify-between">
-                        <span className="truncate">{p.name}</span>
-                        {p.isHost ? <span className="text-[10px] text-amber-500">Host</span> : null}
-                      </div>
-                      <p className={`${footerTextClass}`}>Mic: {p.micMuted ? 'mutado' : 'ativo'} · Câmera: {p.camOff ? 'off' : 'on'}</p>
-                      {amHost && (
-                        <div className="mt-1 flex gap-1">
-                          <button type="button" onClick={() => muteGroupPeer(pid)} className="rounded bg-slate-700 px-2 py-1 text-[10px] text-white hover:bg-slate-600">
-                            <VolumeX className="mr-1 inline h-3 w-3" />
-                            Silenciar
-                          </button>
-                          <button type="button" onClick={() => kickGroupPeer(pid)} className="rounded bg-red-700 px-2 py-1 text-[10px] text-white hover:bg-red-600">
-                            <UserX className="mr-1 inline h-3 w-3" />
-                            Remover
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                {amHost && (
-                  <div className={`space-y-2 border-t px-3 py-2 ${isDark ? 'border-white/15' : 'border-gray-300'}`}>
-                    <button
-                      type="button"
-                      onClick={() => setGroupLock(!groupCallLocked)}
-                      className="w-full rounded bg-indigo-600 px-2 py-1 text-xs text-white hover:bg-indigo-700"
-                    >
-                      {groupCallLocked ? <Unlock className="mr-1 inline h-3 w-3" /> : <Lock className="mr-1 inline h-3 w-3" />}
-                      {groupCallLocked ? 'Desbloquear entradas' : 'Bloquear novas entradas'}
-                    </button>
-                    {groupPendingJoinIds.length > 0 && (
-                      <div className="space-y-1">
-                        <p className={`text-[11px] font-medium ${footerTextClass}`}>Aguardando aprovação</p>
-                        {groupPendingJoinIds.map((uid) => (
-                          <button
-                            key={uid}
-                            type="button"
-                            onClick={() => approveGroupJoin(uid)}
-                            className="w-full rounded bg-emerald-600 px-2 py-1 text-xs text-white hover:bg-emerald-700"
-                          >
-                            Aprovar {uid.slice(0, 8)}...
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
+            {isGroupPanelOpen && (
+              <ParticipantesDaChamada
+                pessoas={pessoasNaChamada}
+                souAnfitriao={isGroupCall && amHost}
+                pendentes={groupPendingJoinIds.map((id) => ({
+                  id,
+                  nome: pessoas?.find((p) => p.id === id)?.name ?? 'Alguém',
+                  foto: fotoDe(id),
+                }))}
+                trancada={groupCallLocked}
+                onFechar={() => setIsGroupPanelOpen(false)}
+                onAdicionar={phase === 'connected' ? () => abrirPainel('adicionar') : undefined}
+                onCopiarLink={
+                  groupInviteLink
+                    ? () => {
+                        void navigator.clipboard.writeText(groupInviteLink);
+                        toast.success('Link da chamada copiado');
+                      }
+                    : undefined
+                }
+                onTrancar={() => setGroupLock(!groupCallLocked)}
+                onAprovar={approveGroupJoin}
+                onSilenciar={muteGroupPeer}
+                onRemover={kickGroupPeer}
+              />
             )}
           </div>
 
@@ -1165,30 +1092,15 @@ export function NativeCallOverlay({
               semCamera={cameraIndisponivel}
               onMinimizar={minimizar}
               onConversa={canUseCallChat ? () => abrirPainel('conversa') : undefined}
-              onPessoas={
-                isGroupCall
-                  ? () => abrirPainel('participantes')
-                  : phase === 'connected'
-                    ? () => abrirPainel('adicionar')
-                    : undefined
-              }
+              onPessoas={() => abrirPainel('participantes')}
             />
 
             <div className="pointer-events-auto flex items-center gap-1 sm:absolute sm:right-4">
               {canUseCallChat && (
                 <button type="button" onClick={() => abrirPainel('conversa')} className={ladoBtnClass(isCallChatOpen)} aria-label="Abrir chat da ligação" title="Chat da ligação">
-                  <MessageSquare size={20} />
+                  <MessageSquare size={21} />
                 </button>
               )}
-              {isGroupCall ? (
-                <button type="button" onClick={() => abrirPainel('participantes')} className={ladoBtnClass(isGroupPanelOpen)} aria-label="Painel de participantes" title="Participantes">
-                  <Users size={20} />
-                </button>
-              ) : phase === 'connected' ? (
-                <button type="button" onClick={() => abrirPainel('adicionar')} className={ladoBtnClass(addParticipantOpen)} aria-label="Adicionar pessoas à chamada" title="Adicionar pessoas">
-                  <UserPlus size={20} />
-                </button>
-              ) : null}
             </div>
           </div>
         </>

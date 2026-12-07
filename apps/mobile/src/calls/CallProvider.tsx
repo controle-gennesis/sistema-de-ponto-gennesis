@@ -14,43 +14,77 @@ const SERVIDORES_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:
 const SEM_RESPOSTA_MS = 45_000;
 const SEM_CONEXAO_MS = 30_000;
 const PING_MS = 25_000;
+const REACAO_MS = 3_500;
 
 export type FaseDaLigacao = 'recebendo' | 'chamando' | 'conectando' | 'emCurso' | 'encerrada';
 
 export type Ligacao = {
   callId: string;
   chatId: string;
+  /** A outra pessoa; em grupo, quem chamou. */
   peerId: string;
   nome: string;
   foto?: string | null;
   video: boolean;
+  grupo: boolean;
+  /** Sala de mensagens da chamada em grupo. */
+  sideChatId?: string;
   euLiguei: boolean;
   fase: FaseDaLigacao;
   /** Por que acabou, mostrado por um instante antes de fechar. */
   motivo?: string;
-  /** Quando as duas pontas se conectaram. */
+  /** Recusaram: a tela fica aberta oferecendo ligar de novo. */
+  recusada?: boolean;
+  /** Quando as pontas se conectaram. */
   desde?: number;
   instavel?: boolean;
 };
 
-export type NovaLigacao = { chatId: string; peerId: string; nome: string; foto?: string | null; video: boolean };
+/** Quem está do outro lado: uma pessoa na ligação comum, várias no grupo. */
+export type Pessoa = {
+  nome: string;
+  foto?: string | null;
+  stream: MediaStream | null;
+  /** Muda a cada faixa recebida, para o vídeo ser redesenhado. */
+  faixas: number;
+  mudo: boolean;
+  semCamera: boolean;
+  tela: boolean;
+  mao: boolean;
+};
+
+export type Reacao = { id: string; de: string; emoji: string };
+
+export type NovaLigacao = {
+  chatId: string;
+  peerId?: string;
+  nome: string;
+  foto?: string | null;
+  video: boolean;
+  grupo?: boolean;
+};
 
 type Contexto = {
   ligacao: Ligacao | null;
   local: MediaStream | null;
-  remoto: MediaStream | null;
+  pessoas: Record<string, Pessoa>;
+  reacoes: Reacao[];
+  minhaMao: boolean;
   mudo: boolean;
   semCamera: boolean;
   cameraFrontal: boolean;
   altoFalante: boolean;
   minimizada: boolean;
   ligar: (nova: NovaLigacao) => void;
+  ligarDeNovo: () => void;
   atender: () => void;
   desligar: () => void;
   alternarMudo: () => void;
   alternarCamera: () => void;
   virarCamera: () => void;
   alternarAltoFalante: () => void;
+  enviarReacao: (emoji: string) => void;
+  alternarMao: () => void;
   minimizar: (valor: boolean) => void;
 };
 
@@ -68,11 +102,24 @@ const novoId = () =>
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
   });
 
+const novaPessoa = (nome: string, video: boolean, foto?: string | null): Pessoa => ({
+  nome,
+  foto,
+  stream: null,
+  faixas: 0,
+  mudo: false,
+  semCamera: !video,
+  tela: false,
+  mao: false,
+});
+
 export function CallProvider({ children }: { children: React.ReactNode }) {
   const { user, isAuthenticated } = useAuth();
   const [ligacao, setLigacao] = useState<Ligacao | null>(null);
   const [local, setLocal] = useState<MediaStream | null>(null);
-  const [remoto, setRemoto] = useState<MediaStream | null>(null);
+  const [pessoas, setPessoas] = useState<Record<string, Pessoa>>({});
+  const [reacoes, setReacoes] = useState<Reacao[]>([]);
+  const [minhaMao, setMinhaMao] = useState(false);
   const [mudo, setMudo] = useState(false);
   const [semCamera, setSemCamera] = useState(false);
   const [cameraFrontal, setCameraFrontal] = useState(true);
@@ -82,10 +129,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const atual = useRef<Ligacao | null>(null);
   const ws = useRef<WebSocket | null>(null);
   const fila = useRef<string[]>([]);
-  const pc = useRef<any>(null);
-  const localRef = useRef<MediaStream | null>(null);
+  /** Uma conexão por pessoa. */
+  const conexoes = useRef(new Map<string, any>());
   /** Candidatos que chegaram antes da descrição do outro lado. */
-  const candidatos = useRef<any[]>([]);
+  const candidatos = useRef(new Map<string, any[]>());
+  const localRef = useRef<MediaStream | null>(null);
+  const fotos = useRef(new Map<string, string | null | undefined>());
+  const mudoRef = useRef(false);
+  const semCameraRef = useRef(false);
   const prazo = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fechamento = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -99,6 +150,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     },
     [mudar],
   );
+  const ajustarPessoa = useCallback((id: string, parte: Partial<Pessoa>) => {
+    setPessoas((antes) => (antes[id] ? { ...antes, [id]: { ...antes[id], ...parte } } : antes));
+  }, []);
 
   const enviar = useCallback((dados: Record<string, unknown>) => {
     const texto = JSON.stringify(dados);
@@ -106,6 +160,19 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     // Sem conexão agora: vai assim que reconectar (o "desligar" não pode se perder).
     else fila.current.push(texto);
   }, []);
+
+  /** Conta aos outros se meu microfone e minha câmera estão ligados. */
+  const avisarMidia = useCallback(() => {
+    const c = atual.current;
+    if (!c || c.fase === 'recebendo' || c.fase === 'encerrada') return;
+    enviar({
+      type: 'call:group-media-state',
+      callId: c.callId,
+      micMuted: mudoRef.current,
+      camOff: !c.video || semCameraRef.current,
+      screen: false,
+    });
+  }, [enviar]);
 
   const pararPrazo = () => {
     if (prazo.current) clearTimeout(prazo.current);
@@ -118,27 +185,37 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     Vibration.cancel();
   };
 
-  const soltarMidia = useCallback(() => {
-    pararPrazo();
-    pararToques();
+  const fecharConexao = (id: string) => {
+    const conexao = conexoes.current.get(id);
+    conexoes.current.delete(id);
+    candidatos.current.delete(id);
     try {
-      pc.current?.close();
+      conexao?.close();
     } catch {
       /* já fechada */
     }
-    pc.current = null;
+  };
+
+  const fecharConexoes = () => [...conexoes.current.keys()].forEach(fecharConexao);
+
+  const soltarMidia = useCallback(() => {
+    pararPrazo();
+    pararToques();
+    fecharConexoes();
+    candidatos.current.clear();
     localRef.current?.getTracks().forEach((t) => t.stop());
     localRef.current = null;
-    candidatos.current = [];
     audioDaChamada?.setKeepScreenOn(false);
     audioDaChamada?.stop();
     setLocal(null);
-    setRemoto(null);
+    setPessoas({});
+    setReacoes([]);
+    setMinhaMao(false);
   }, []);
 
   /** Fecha tudo; com `motivo`, a tela mostra o porquê antes de sumir. */
   const encerrar = useCallback(
-    (motivo?: string) => {
+    (motivo?: string, recusada?: boolean) => {
       const c = atual.current;
       if (!c) return;
       if (c.fase === 'encerrada') {
@@ -150,14 +227,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         mudar(null);
         return;
       }
-      mudar({ ...c, fase: 'encerrada', motivo });
+      mudar({ ...c, fase: 'encerrada', motivo, recusada });
       setMinimizada(false);
-      fechamento.current = setTimeout(() => mudar(null), 1800);
+      if (!recusada) fechamento.current = setTimeout(() => mudar(null), 1800);
     },
     [mudar, soltarMidia],
   );
 
-  /** Desliga ou, tocando, recusa. */
+  /** Desliga, recusa (tocando) ou fecha o aviso de que acabou. */
   const desligar = useCallback(() => {
     const c = atual.current;
     if (!c) return;
@@ -188,6 +265,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const prepararTela = useCallback((video: boolean) => {
     if (fechamento.current) clearTimeout(fechamento.current);
     Keyboard.dismiss();
+    mudoRef.current = false;
+    semCameraRef.current = false;
+    fotos.current.clear();
+    setPessoas({});
+    setReacoes([]);
+    setMinhaMao(false);
     setMudo(false);
     setSemCamera(false);
     setCameraFrontal(true);
@@ -202,48 +285,94 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     audioDaChamada?.setKeepScreenOn(true);
   }, []);
 
+  /** Busca fotos (e o nome do grupo) para a tela da ligação. */
+  const carregarFotos = useCallback(
+    (callId: string, chatId: string) => {
+      chatApi
+        .conversa(chatId)
+        .then((conversa) => {
+          const c = atual.current;
+          if (!c || c.callId !== callId) return;
+          [conversa.initiator, conversa.recipient, ...(conversa.participants ?? []).map((p) => p.user)].forEach((p) => {
+            if (p) fotos.current.set(p.id, p.profilePhotoUrl);
+          });
+          setPessoas((antes) =>
+            Object.fromEntries(Object.entries(antes).map(([id, p]) => [id, { ...p, foto: fotos.current.get(id) }])),
+          );
+          if (!c.grupo) ajustar({ foto: fotos.current.get(c.peerId) });
+          else if (conversa.groupName) ajustar({ nome: conversa.groupName });
+        })
+        .catch(() => {});
+    },
+    [ajustar],
+  );
+
   const criarConexao = useCallback(
-    (c: Ligacao, stream: MediaStream) => {
+    (c: Ligacao, peerId: string, stream: MediaStream, ofertando: boolean) => {
       const conexao: any = new webrtc!.RTCPeerConnection({ iceServers: SERVIDORES_ICE });
-      pc.current = conexao;
+      conexoes.current.set(peerId, conexao);
       stream.getTracks().forEach((t) => conexao.addTrack(t, stream));
+      // Ligação de voz: pede o canal de vídeo para ver a câmera ou a tela do outro.
+      if (ofertando && stream.getVideoTracks().length === 0) conexao.addTransceiver('video', { direction: 'recvonly' });
       conexao.addEventListener('track', (ev: any) => {
         const [recebido] = ev.streams;
-        if (recebido) setRemoto(recebido);
+        if (!recebido) return;
+        setPessoas((antes) => {
+          const p = antes[peerId] ?? novaPessoa('Participante', c.video, fotos.current.get(peerId));
+          return { ...antes, [peerId]: { ...p, stream: recebido, faixas: p.faixas + 1 } };
+        });
       });
       conexao.addEventListener('icecandidate', (ev: any) => {
         if (ev.candidate) {
-          enviar({ type: 'rtc:candidate', callId: c.callId, to: c.peerId, candidate: ev.candidate.toJSON() });
+          enviar({ type: 'rtc:candidate', callId: c.callId, to: peerId, candidate: ev.candidate.toJSON() });
         }
       });
       conexao.addEventListener('connectionstatechange', () => {
-        if (pc.current !== conexao) return;
+        if (conexoes.current.get(peerId) !== conexao) return;
         const estado = conexao.connectionState;
+        const grupo = atual.current?.grupo;
         if (estado === 'connected') {
           pararPrazo();
           pararToques();
           ajustar({ fase: 'emCurso', desde: atual.current?.desde ?? Date.now(), instavel: false });
-        } else if (estado === 'disconnected') {
+          avisarMidia();
+        } else if (estado === 'disconnected' && !grupo) {
           ajustar({ instavel: true });
         } else if (estado === 'failed') {
-          falhar('Não foi possível conectar nesta rede');
+          // No grupo, a falha com uma pessoa não derruba a chamada das outras.
+          if (grupo) ajustarPessoa(peerId, { stream: null });
+          else falhar('Não foi possível conectar nesta rede');
         }
       });
       return conexao;
     },
-    [ajustar, enviar, falhar],
+    [ajustar, ajustarPessoa, avisarMidia, enviar, falhar],
   );
 
-  const aplicarCandidatos = async () => {
-    const pendentes = candidatos.current.splice(0);
+  const aplicarCandidatos = async (peerId: string) => {
+    const conexao = conexoes.current.get(peerId);
+    if (!conexao?.remoteDescription) return;
+    const pendentes = candidatos.current.get(peerId) ?? [];
+    candidatos.current.delete(peerId);
     for (const candidato of pendentes) {
       try {
-        await pc.current?.addIceCandidate(new webrtc!.RTCIceCandidate(candidato));
+        await conexao.addIceCandidate(new webrtc!.RTCIceCandidate(candidato));
       } catch {
         /* candidato que não serve para esta rede */
       }
     }
   };
+
+  const ofertar = useCallback(
+    async (c: Ligacao, peerId: string) => {
+      if (conexoes.current.has(peerId) || !localRef.current) return;
+      const conexao = criarConexao(c, peerId, localRef.current, true);
+      const oferta = await conexao.createOffer({});
+      await conexao.setLocalDescription(oferta);
+      enviar({ type: 'rtc:offer', callId: c.callId, to: peerId, sdp: conexao.localDescription ?? oferta });
+    },
+    [criarConexao, enviar],
+  );
 
   const esperarConexao = useCallback(() => {
     pararPrazo();
@@ -251,7 +380,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, [falhar]);
 
   const ligar = useCallback(
-    async ({ chatId, peerId, nome, foto, video }: NovaLigacao) => {
+    async ({ chatId, peerId = '', nome, foto, video, grupo = false }: NovaLigacao) => {
       if (!chamadasDisponiveis) {
         Alert.alert('Ligações', 'Atualize o app para fazer ligações por aqui.');
         return;
@@ -264,11 +393,28 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         showAppToast({ type: 'error', text1: 'Sem conexão', text2: 'Aguarde um instante e tente de novo.' });
         return;
       }
-      const c: Ligacao = { callId: novoId(), chatId, peerId, nome, foto, video, euLiguei: true, fase: 'chamando' };
-      prepararTela(video);
+      // Grupo com chamada em andamento: entra nela em vez de começar outra.
+      const andamento = grupo ? await chatApi.chamadaAtiva(chatId).catch(() => null) : null;
+      // Enquanto consultava, pode ter chegado outra ligação.
+      if (atual.current && atual.current.fase !== 'encerrada') return;
+      const entrando = Boolean(andamento?.active && andamento.callId);
+      const c: Ligacao = {
+        callId: entrando ? andamento!.callId! : novoId(),
+        chatId,
+        peerId,
+        nome,
+        foto,
+        video: entrando ? Boolean(andamento!.video) : video,
+        grupo,
+        euLiguei: !entrando,
+        fase: entrando ? 'conectando' : 'chamando',
+      };
+      prepararTela(c.video);
       mudar(c);
+      if (!grupo) setPessoas({ [peerId]: novaPessoa(nome, c.video, foto) });
+      carregarFotos(c.callId, chatId);
       try {
-        await abrirMidia(video);
+        await abrirMidia(c.video);
       } catch {
         mudar(null);
         Alert.alert('Ligação', 'Libere o microfone e a câmera nos ajustes do aparelho.');
@@ -279,12 +425,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         soltarMidia();
         return;
       }
-      iniciarAudio(video, true);
-      enviar({ type: 'call:invite', callId: c.callId, chatId, video, targetUserId: peerId });
+      iniciarAudio(c.video, !entrando);
+      if (entrando) {
+        enviar({ type: 'call:request-join', callId: c.callId });
+        esperarConexao();
+        return;
+      }
+      if (grupo) enviar({ type: 'call:invite-group', callId: c.callId, chatId, video: c.video });
+      else enviar({ type: 'call:invite', callId: c.callId, chatId, video: c.video, targetUserId: peerId });
       prazo.current = setTimeout(() => falhar('Sem resposta'), SEM_RESPOSTA_MS);
     },
-    [abrirMidia, enviar, falhar, iniciarAudio, mudar, prepararTela, soltarMidia],
+    [abrirMidia, carregarFotos, enviar, esperarConexao, falhar, iniciarAudio, mudar, prepararTela, soltarMidia],
   );
+
+  const ligarDeNovo = useCallback(() => {
+    const c = atual.current;
+    if (!c?.recusada) return;
+    void ligar({ chatId: c.chatId, peerId: c.peerId, nome: c.nome, foto: c.foto, video: c.video });
+  }, [ligar]);
 
   const atender = useCallback(async () => {
     const c = atual.current;
@@ -309,91 +467,185 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     esperarConexao();
   }, [abrirMidia, ajustar, encerrar, enviar, esperarConexao, iniciarAudio, soltarMidia]);
 
+  const mostrarReacao = useCallback((de: string, emoji: string) => {
+    const id = novoId();
+    setReacoes((antes) => [...antes.slice(-11), { id, de, emoji }]);
+    setTimeout(() => setReacoes((antes) => antes.filter((r) => r.id !== id)), REACAO_MS);
+  }, []);
+
   /** Mensagem do servidor de ligações. */
   const receber = useCallback(
     async (msg: any) => {
       const c = atual.current;
       if (msg.type === 'call:incoming') {
         if (c && c.fase !== 'encerrada') return;
-        if (msg.isGroupCall) {
-          showAppToast({ type: 'info', text1: 'Chamada em grupo', text2: 'Por enquanto, atenda pelo computador.' });
-          return;
-        }
+        const grupo = Boolean(msg.isGroupCall);
         const nova: Ligacao = {
           callId: msg.callId,
           chatId: msg.chatId,
           peerId: msg.from.id,
           nome: msg.from.name,
           video: Boolean(msg.video),
+          grupo,
+          sideChatId: msg.callSideChatId,
           euLiguei: false,
           fase: 'recebendo',
         };
         prepararTela(nova.video);
         mudar(nova);
+        if (!grupo) setPessoas({ [nova.peerId]: novaPessoa(nova.nome, nova.video) });
         audioDaChamada?.startRingtone('_DEFAULT_', [0, 800, 400, 800], 'playback', 45);
         prazo.current = setTimeout(() => encerrar('Chamada perdida'), SEM_RESPOSTA_MS);
-        chatApi
-          .conversa(nova.chatId)
-          .then((conversa) => {
-            const pessoa = [
-              conversa.initiator,
-              conversa.recipient,
-              ...(conversa.participants ?? []).map((p) => p.user),
-            ].find((p) => p?.id === nova.peerId);
-            if (atual.current?.callId === nova.callId) ajustar({ foto: pessoa?.profilePhotoUrl });
-          })
-          .catch(() => {});
+        carregarFotos(nova.callId, nova.chatId);
         return;
       }
 
       if (!c || msg.callId !== c.callId || c.fase === 'encerrada') return;
+      const de: string = msg.from ?? c.peerId;
       switch (msg.type) {
-        case 'call:accepted': {
-          if (!c.euLiguei || pc.current || !localRef.current) return;
+        case 'call:accepted':
+          if (!c.euLiguei || c.grupo || !localRef.current) return;
           audioDaChamada?.stopRingback();
           ajustar({ fase: 'conectando' });
           esperarConexao();
-          const conexao = criarConexao(c, localRef.current);
-          const oferta = await conexao.createOffer({});
-          await conexao.setLocalDescription(oferta);
-          enviar({ type: 'rtc:offer', callId: c.callId, sdp: conexao.localDescription ?? oferta });
+          await ofertar(c, c.peerId);
+          break;
+        case 'call:invite-link':
+          ajustar({ sideChatId: msg.callSideChatId });
+          break;
+        case 'call:group-progress':
+        case 'call:group-signaling-offer':
+          if (!c.grupo) return;
+          if (c.fase === 'chamando') {
+            audioDaChamada?.stopRingback();
+            ajustar({ fase: 'conectando' });
+            esperarConexao();
+          }
+          if (msg.remoteUserId) await ofertar(atual.current!, msg.remoteUserId);
+          break;
+        case 'call:group-sync': {
+          if (msg.callSideChatId) ajustar({ sideChatId: msg.callSideChatId });
+          const membros: any[] = msg.members ?? [];
+          setPessoas((antes) => {
+            const depois = { ...antes };
+            membros.forEach((m) => {
+              if (!m.id || m.id === user?.id) return;
+              const p = depois[m.id] ?? novaPessoa('Participante', c.video, fotos.current.get(m.id));
+              depois[m.id] = {
+                ...p,
+                nome: m.name || p.nome,
+                mudo: Boolean(m.micMuted),
+                semCamera: Boolean(m.camOff),
+                tela: Boolean(m.screen),
+              };
+            });
+            return depois;
+          });
+          // O servidor começa com o padrão da chamada; se o meu estado for outro, aviso.
+          const eu = membros.find((m) => m.id === user?.id);
+          if (eu && (Boolean(eu.micMuted) !== mudoRef.current || Boolean(eu.camOff) !== (!c.video || semCameraRef.current))) {
+            avisarMidia();
+          }
           break;
         }
+        case 'call:group-media-state':
+          ajustarPessoa(msg.userId, {
+            mudo: Boolean(msg.micMuted),
+            semCamera: Boolean(msg.camOff),
+            tela: Boolean(msg.screen),
+          });
+          break;
+        case 'call:group-peer-left':
+          fecharConexao(msg.userId);
+          setPessoas((antes) => {
+            const depois = { ...antes };
+            delete depois[msg.userId];
+            return depois;
+          });
+          break;
+        case 'call:reaction':
+          if (!msg.userId) return;
+          if (typeof msg.emoji === 'string') mostrarReacao(msg.userId, msg.emoji);
+          if (typeof msg.mao === 'boolean') ajustarPessoa(msg.userId, { mao: msg.mao });
+          break;
         case 'rtc:offer': {
-          if (c.euLiguei || pc.current || !localRef.current) return;
-          const conexao = criarConexao(c, localRef.current);
+          if ((!c.grupo && c.euLiguei) || !localRef.current) return;
+          const conexao = conexoes.current.get(de) ?? criarConexao(c, de, localRef.current, false);
           await conexao.setRemoteDescription(new webrtc!.RTCSessionDescription(msg.sdp));
-          await aplicarCandidatos();
+          await aplicarCandidatos(de);
           const resposta = await conexao.createAnswer();
           await conexao.setLocalDescription(resposta);
-          enviar({ type: 'rtc:answer', callId: c.callId, to: c.peerId, sdp: conexao.localDescription ?? resposta });
+          enviar({ type: 'rtc:answer', callId: c.callId, to: de, sdp: conexao.localDescription ?? resposta });
           break;
         }
-        case 'rtc:answer':
-          if (!c.euLiguei || !pc.current) return;
-          await pc.current.setRemoteDescription(new webrtc!.RTCSessionDescription(msg.sdp));
-          await aplicarCandidatos();
+        case 'rtc:answer': {
+          const conexao = conexoes.current.get(de);
+          if (!conexao) return;
+          await conexao.setRemoteDescription(new webrtc!.RTCSessionDescription(msg.sdp));
+          await aplicarCandidatos(de);
           break;
+        }
         case 'rtc:candidate':
           if (!msg.candidate) return;
-          candidatos.current.push(msg.candidate);
-          if (pc.current?.remoteDescription) await aplicarCandidatos();
+          candidatos.current.set(de, [...(candidatos.current.get(de) ?? []), msg.candidate]);
+          await aplicarCandidatos(de);
+          break;
+        case 'call:upgraded-to-group':
+          // A ligação a dois vira grupo: o servidor manda refazer as conexões.
+          fecharConexoes();
+          ajustar({ grupo: true, sideChatId: msg.callSideChatId });
+          ajustarPessoa(c.peerId, { stream: null });
+          break;
+        case 'call:group-join-pending':
+          pararPrazo();
+          showAppToast({ type: 'info', text1: 'Aguardando quem criou a chamada liberar sua entrada' });
+          break;
+        case 'call:force-mute':
+          localRef.current?.getAudioTracks().forEach((t) => {
+            t.enabled = false;
+          });
+          mudoRef.current = true;
+          setMudo(true);
+          showAppToast({ type: 'info', text1: 'Seu microfone foi silenciado' });
+          break;
+        case 'call:kicked':
+          encerrar('Você foi removido da chamada');
           break;
         case 'call:busy':
           encerrar('Ocupado em outra ligação');
           break;
+        case 'call:group-busy':
+          encerrar('Alguém do grupo já está em outra ligação');
+          break;
+        case 'call:busy-self':
+          encerrar('Você já está em outra ligação');
+          break;
+        case 'call:error':
+          encerrar(msg.code === 'group-too-big' ? 'Grupo grande demais para uma chamada' : 'Não foi possível ligar');
+          break;
         case 'call:rejected':
-          encerrar('Chamada recusada');
+          encerrar('Ligação recusada', true);
           break;
         case 'call:ended':
           encerrar('Chamada encerrada');
           break;
-        case 'call:upgraded-to-group':
-          falhar('Virou chamada em grupo: continue pelo computador');
-          break;
       }
     },
-    [ajustar, criarConexao, encerrar, enviar, esperarConexao, falhar, mudar, prepararTela],
+    [
+      ajustar,
+      ajustarPessoa,
+      avisarMidia,
+      carregarFotos,
+      criarConexao,
+      encerrar,
+      enviar,
+      esperarConexao,
+      mostrarReacao,
+      mudar,
+      ofertar,
+      prepararTela,
+      user?.id,
+    ],
   );
 
   const receberRef = useRef(receber);
@@ -475,22 +727,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, [isAuthenticated, user?.id, mudar, soltarMidia]);
 
   const alternarMudo = useCallback(() => {
-    setMudo((antes) => {
-      localRef.current?.getAudioTracks().forEach((t) => {
-        t.enabled = antes;
-      });
-      return !antes;
+    const novo = !mudoRef.current;
+    mudoRef.current = novo;
+    localRef.current?.getAudioTracks().forEach((t) => {
+      t.enabled = !novo;
     });
-  }, []);
+    setMudo(novo);
+    avisarMidia();
+  }, [avisarMidia]);
 
   const alternarCamera = useCallback(() => {
-    setSemCamera((antes) => {
-      localRef.current?.getVideoTracks().forEach((t) => {
-        t.enabled = antes;
-      });
-      return !antes;
+    const novo = !semCameraRef.current;
+    semCameraRef.current = novo;
+    localRef.current?.getVideoTracks().forEach((t) => {
+      t.enabled = !novo;
     });
-  }, []);
+    setSemCamera(novo);
+    avisarMidia();
+  }, [avisarMidia]);
 
   const virarCamera = useCallback(() => {
     const trilha: any = localRef.current?.getVideoTracks()[0];
@@ -506,41 +760,68 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const enviarReacao = useCallback(
+    (emoji: string) => {
+      const c = atual.current;
+      if (!c) return;
+      enviar({ type: 'call:reaction', callId: c.callId, emoji });
+      mostrarReacao('eu', emoji);
+    },
+    [enviar, mostrarReacao],
+  );
+
+  const alternarMao = useCallback(() => {
+    const c = atual.current;
+    if (!c) return;
+    enviar({ type: 'call:reaction', callId: c.callId, mao: !minhaMao });
+    setMinhaMao(!minhaMao);
+  }, [enviar, minhaMao]);
+
   const valor = useMemo<Contexto>(
     () => ({
       ligacao,
       local,
-      remoto,
+      pessoas,
+      reacoes,
+      minhaMao,
       mudo,
       semCamera,
       cameraFrontal,
       altoFalante,
       minimizada,
       ligar: (nova) => void ligar(nova),
+      ligarDeNovo,
       atender: () => void atender(),
       desligar,
       alternarMudo,
       alternarCamera,
       virarCamera,
       alternarAltoFalante,
+      enviarReacao,
+      alternarMao,
       minimizar: setMinimizada,
     }),
     [
       ligacao,
       local,
-      remoto,
+      pessoas,
+      reacoes,
+      minhaMao,
       mudo,
       semCamera,
       cameraFrontal,
       altoFalante,
       minimizada,
       ligar,
+      ligarDeNovo,
       atender,
       desligar,
       alternarMudo,
       alternarCamera,
       virarCamera,
       alternarAltoFalante,
+      enviarReacao,
+      alternarMao,
     ],
   );
 

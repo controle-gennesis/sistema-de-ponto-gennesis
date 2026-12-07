@@ -1,14 +1,68 @@
 import { Response, NextFunction } from 'express';
+import { Prisma } from '@prisma/client';
 import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { sendPushToUsers } from '../services/PushNotificationService';
+
+/** Lista que não existe no banco: junta o que outras pessoas atribuíram a quem está pedindo. */
+const LISTA_ATRIBUIDAS = 'assigned';
+
+const PESSOA = { select: { id: true, name: true, profilePhotoUrl: true } } as const;
+const COM_PESSOAS = {
+  user: PESSOA,
+  assignees: { orderBy: { createdAt: 'asc' }, include: { user: PESSOA } },
+} satisfies Prisma.PlannerTaskInclude;
+
+const ORDEM: Prisma.PlannerTaskOrderByWithRelationInput[] = [
+  { completed: 'asc' },
+  { starred: 'desc' },
+  { dueDate: 'asc' },
+  { position: 'asc' },
+  { createdAt: 'desc' },
+];
+
+type TarefaComPessoas = Prisma.PlannerTaskGetPayload<{ include: typeof COM_PESSOAS }>;
+
+/** Formato que o app recebe. Quem só recebeu a tarefa não vê a lista nem a estrela do dono. */
+function paraResposta(task: TarefaComPessoas, userId: string) {
+  const { user, assignees, ...campos } = task;
+  const isOwner = task.userId === userId;
+  return {
+    ...campos,
+    listId: isOwner ? task.listId : LISTA_ATRIBUIDAS,
+    starred: isOwner ? task.starred : false,
+    isOwner,
+    owner: user,
+    assignees: assignees.map((a) => a.user),
+  };
+}
+
+/** Tarefas que a pessoa enxerga: as dela e as que atribuíram a ela. */
+const visiveisPara = (userId: string): Prisma.PlannerTaskWhereInput => ({
+  OR: [{ userId }, { assignees: { some: { userId } } }],
+});
+
+/** Ids pedidos que são de usuários ativos, sem o próprio dono. */
+async function lerResponsaveis(value: unknown, donoId: string): Promise<string[]> {
+  if (!Array.isArray(value)) throw createError('Responsáveis inválidos', 400);
+  const ids = [...new Set(value.map((v) => String(v || '').trim()))].filter((id) => id && id !== donoId);
+  if (!ids.length) return [];
+  const users = await prisma.user.findMany({ where: { id: { in: ids }, isActive: true }, select: { id: true } });
+  if (users.length !== ids.length) throw createError('Pessoa não encontrada', 404);
+  return ids;
+}
+
+function avisar(userIds: string[], title: string, body: string, taskId: string) {
+  if (userIds.length) void sendPushToUsers(userIds, { title, body, data: { type: 'planner-task', taskId } });
+}
 
 /** Aceita YYYY-MM-DD, YYYY-MM-DDTHH:mm ou ISO completo (fuso local). */
 function parseDueDateTime(value: unknown): Date | null {
   if (value === null || value === undefined || String(value).trim() === '') return null;
   const raw = String(value).trim();
 
-  const localDt = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/);
+  const localDt = raw.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/);
   if (localDt) {
     return new Date(
       Number(localDt[1]),
@@ -62,22 +116,29 @@ export class PlannerTaskController {
     try {
       const userId = req.user!.id;
       await ensureDefaultList(userId);
-      const lists = await prisma.plannerTaskList.findMany({
-        where: { userId },
-        orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-        include: {
-          tasks: {
-            orderBy: [
-              { completed: 'asc' },
-              { starred: 'desc' },
-              { dueDate: 'asc' },
-              { position: 'asc' },
-              { createdAt: 'desc' },
-            ],
-          },
-        },
-      });
-      res.json({ success: true, data: lists });
+      const [lists, recebidas] = await Promise.all([
+        prisma.plannerTaskList.findMany({
+          where: { userId },
+          orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
+          include: { tasks: { orderBy: ORDEM, include: COM_PESSOAS } },
+        }),
+        prisma.plannerTask.findMany({
+          where: { userId: { not: userId }, assignees: { some: { userId } } },
+          orderBy: ORDEM,
+          include: COM_PESSOAS,
+        }),
+      ]);
+      const data: unknown[] = lists.map((l) => ({ ...l, tasks: l.tasks.map((t) => paraResposta(t, userId)) }));
+      if (recebidas.length) {
+        data.push({
+          id: LISTA_ATRIBUIDAS,
+          userId,
+          title: 'Atribuídas a mim',
+          position: lists.length,
+          tasks: recebidas.map((t) => paraResposta(t, userId)),
+        });
+      }
+      res.json({ success: true, data });
     } catch (error) {
       next(error);
     }
@@ -126,19 +187,9 @@ export class PlannerTaskController {
       const updated = await prisma.plannerTaskList.update({
         where: { id },
         data,
-        include: {
-          tasks: {
-            orderBy: [
-              { completed: 'asc' },
-              { starred: 'desc' },
-              { dueDate: 'asc' },
-              { position: 'asc' },
-              { createdAt: 'desc' },
-            ],
-          },
-        },
+        include: { tasks: { orderBy: ORDEM, include: COM_PESSOAS } },
       });
-      res.json({ success: true, data: updated });
+      res.json({ success: true, data: { ...updated, tasks: updated.tasks.map((t) => paraResposta(t, userId)) } });
     } catch (error) {
       next(error);
     }
@@ -170,36 +221,20 @@ export class PlannerTaskController {
       const includeCompleted = String(req.query.includeCompleted || '1') !== '0';
       const listId = req.query.listId ? String(req.query.listId) : undefined;
 
-      const where: {
-        userId: string;
-        listId?: string;
-        completed?: boolean;
-        dueDate?: { gte?: Date; lt?: Date; not?: null };
-      } = { userId };
-
-      if (listId) where.listId = listId;
-      if (!includeCompleted) where.completed = false;
-      if (onlyWithDue) where.dueDate = { not: null };
-      if (from || to) {
-        where.dueDate = {
-          ...(where.dueDate || {}),
-          ...(from ? { gte: from } : {}),
-          ...(to ? { lt: to } : {}),
-        };
-      }
+      const filtros: Prisma.PlannerTaskWhereInput[] = [visiveisPara(userId)];
+      if (listId === LISTA_ATRIBUIDAS) filtros.push({ userId: { not: userId } });
+      else if (listId) filtros.push({ userId, listId });
+      if (!includeCompleted) filtros.push({ completed: false });
+      if (onlyWithDue) filtros.push({ dueDate: { not: null } });
+      if (from || to) filtros.push({ dueDate: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } });
 
       const tasks = await prisma.plannerTask.findMany({
-        where,
-        orderBy: [
-          { completed: 'asc' },
-          { starred: 'desc' },
-          { dueDate: 'asc' },
-          { position: 'asc' },
-          { createdAt: 'desc' },
-        ],
+        where: { AND: filtros },
+        orderBy: ORDEM,
+        include: COM_PESSOAS,
       });
 
-      res.json({ success: true, data: tasks });
+      res.json({ success: true, data: tasks.map((t) => paraResposta(t, userId)) });
     } catch (error) {
       next(error);
     }
@@ -212,6 +247,9 @@ export class PlannerTaskController {
       if (!title) throw createError('Título é obrigatório', 400);
 
       let listId = String(req.body?.listId || '').trim();
+      if (listId === LISTA_ATRIBUIDAS) listId = '';
+      const responsaveis =
+        req.body?.assigneeIds === undefined ? [] : await lerResponsaveis(req.body.assigneeIds, userId);
       if (listId) {
         const list = await prisma.plannerTaskList.findFirst({ where: { id: listId, userId } });
         if (!list) throw createError('Lista não encontrada', 404);
@@ -234,10 +272,14 @@ export class PlannerTaskController {
           dueDate: parseDueDateTime(req.body?.dueDate),
           starred: Boolean(req.body?.starred),
           position: (maxPos._max.position ?? 0) + 1,
+          assignees: { create: responsaveis.map((id) => ({ userId: id })) },
         },
+        include: COM_PESSOAS,
       });
 
-      res.status(201).json({ success: true, data: created });
+      avisar(responsaveis, 'Nova tarefa para você', `${created.user.name}: ${created.title}`, created.id);
+
+      res.status(201).json({ success: true, data: paraResposta(created, userId) });
     } catch (error) {
       next(error);
     }
@@ -247,8 +289,15 @@ export class PlannerTaskController {
     try {
       const userId = req.user!.id;
       const id = String(req.params.id || '');
-      const existing = await prisma.plannerTask.findFirst({ where: { id, userId } });
+      const existing = await prisma.plannerTask.findFirst({
+        where: { id, ...visiveisPara(userId) },
+        include: { assignees: { select: { userId: true } } },
+      });
       if (!existing) throw createError('Tarefa não encontrada', 404);
+      const isOwner = existing.userId === userId;
+      if (!isOwner && Object.keys(req.body || {}).some((campo) => campo !== 'completed')) {
+        throw createError('Só quem criou a tarefa pode editá-la', 403);
+      }
 
       const data: {
         title?: string;
@@ -290,12 +339,32 @@ export class PlannerTaskController {
         data.completedAt = completed ? new Date() : null;
       }
 
+      let novos: string[] = [];
+      let responsaveis: Prisma.PlannerTaskUpdateInput['assignees'];
+      if (req.body?.assigneeIds !== undefined) {
+        const ids = await lerResponsaveis(req.body.assigneeIds, userId);
+        const antes = existing.assignees.map((a) => a.userId);
+        novos = ids.filter((i) => !antes.includes(i));
+        responsaveis = {
+          deleteMany: { userId: { notIn: ids } },
+          create: novos.map((i) => ({ userId: i })),
+        };
+      }
+
       const updated = await prisma.plannerTask.update({
         where: { id },
-        data,
+        data: { ...data, ...(responsaveis ? { assignees: responsaveis } : {}) } as Prisma.PlannerTaskUncheckedUpdateInput,
+        include: COM_PESSOAS,
       });
 
-      res.json({ success: true, data: updated });
+      avisar(novos, 'Nova tarefa para você', `${updated.user.name}: ${updated.title}`, id);
+      // Quem passou a tarefa fica sabendo quando outra pessoa a conclui.
+      if (!isOwner && data.completed && !existing.completed) {
+        const quem = updated.assignees.find((a) => a.userId === userId)?.user.name ?? 'Alguém';
+        avisar([updated.userId], 'Tarefa concluída', `${quem} concluiu: ${updated.title}`, id);
+      }
+
+      res.json({ success: true, data: paraResposta(updated, userId) });
     } catch (error) {
       next(error);
     }
@@ -305,8 +374,9 @@ export class PlannerTaskController {
     try {
       const userId = req.user!.id;
       const id = String(req.params.id || '');
-      const existing = await prisma.plannerTask.findFirst({ where: { id, userId } });
+      const existing = await prisma.plannerTask.findFirst({ where: { id, ...visiveisPara(userId) } });
       if (!existing) throw createError('Tarefa não encontrada', 404);
+      if (existing.userId !== userId) throw createError('Só quem criou a tarefa pode excluí-la', 403);
       await prisma.plannerTask.delete({ where: { id } });
       res.json({ success: true, data: { id } });
     } catch (error) {

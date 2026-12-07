@@ -12,6 +12,7 @@ type CallPayload = {
   durationSec?: number;
   status?: 'answered' | 'missed' | 'rejected' | 'cancelled';
   initiatorName?: string;
+  answered?: boolean;
 };
 
 /** Lê o conteúdo CALL_LOG:/CALL_STARTED: de uma mensagem de ligação. */
@@ -40,18 +41,28 @@ export function ChatCallCard({
   isOwn,
   meta,
   semResposta,
+  agora,
 }: {
   call: NonNullable<ReturnType<typeof parseCallContent>>;
   isOwn: boolean;
   meta: ReactNode;
   /** Começou há um tempo e nunca teve registro de encerramento. */
   semResposta?: boolean;
+  /** A ligação está acontecendo nesta aba: texto ao vivo ("Em chamada · 02:10"). */
+  agora?: ReactNode;
 }) {
   const video = call.type === 'video';
-  const naoCompletou = semResposta || (!call.started && call.status !== 'answered');
+  // Sem registro de encerramento, mas atenderam.
+  const atendidaSemFim = semResposta && call.answered;
+  const naoCompletou = !atendidaSemFim && (semResposta || (!call.started && call.status !== 'answered'));
+  const atendida = atendidaSemFim || (!call.started && call.status === 'answered');
   const Icone = naoCompletou ? (video ? VideoOff : PhoneMissed) : video ? Video : isOwn ? PhoneOutgoing : PhoneIncoming;
   const titulo = `${video ? 'Videochamada' : 'Ligação de voz'}${call.mode === 'group' ? ' em grupo' : ''}`;
-  const situacao = semResposta
+  const situacao = agora
+    ? agora
+    : atendidaSemFim
+    ? 'Atendida'
+    : semResposta
     ? 'Não atendida'
     : call.started
     ? call.mode === 'group' && !isOwn
@@ -75,8 +86,12 @@ export function ChatCallCard({
       <span
         className={clsx(
           'flex h-10 w-10 shrink-0 items-center justify-center rounded-full',
-          naoCompletou
+          agora
+            ? 'bg-emerald-600 text-white'
+            : naoCompletou
             ? 'bg-red-600 text-white'
+            : atendida && !isOwn
+            ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300'
             : isOwn
               ? ownChatAttachmentIconClass
               : 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-300'
@@ -89,7 +104,9 @@ export function ChatCallCard({
         <p
           className={clsx(
             'mt-0.5 text-xs',
-            naoCompletou
+            agora
+              ? 'font-semibold tabular-nums text-emerald-600 dark:text-emerald-400'
+              : naoCompletou
               ? 'font-semibold text-red-600 dark:text-red-300'
               : isOwn
                 ? ownChatMetaTextClass

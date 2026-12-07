@@ -26,6 +26,7 @@ type ChatMessageSnapshot = {
 type DirectChatSnapshot = {
   id: string;
   messages?: ChatMessageSnapshot[];
+  mute?: { until: string | null } | null;
 };
 
 function shouldSuppressMessageSound(chatId: string): boolean {
@@ -113,7 +114,10 @@ export function useChatSounds(opts: {
       const fp = `${last.id}:${last.createdAt}`;
       const prev = fingerprintsRef.current.get(chat.id);
 
-      if (prev && prev !== fp && last.senderId !== userId && !shouldSuppressMessageSound(chat.id)) {
+      // Conversa silenciada não toca.
+      const silenciada = !!chat.mute && (!chat.mute.until || +new Date(chat.mute.until) > Date.now());
+
+      if (prev && prev !== fp && last.senderId !== userId && !silenciada && !shouldSuppressMessageSound(chat.id)) {
         playNewMessageSound();
       }
 

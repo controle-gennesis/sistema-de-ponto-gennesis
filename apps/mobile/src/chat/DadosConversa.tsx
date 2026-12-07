@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Image, Linking, Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Image, Linking, Modal, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Camera,
   Phone as Telefone,
+  Bell,
+  BellOff,
   ChevronLeft,
   ChevronRight,
   Eraser,
@@ -72,6 +74,8 @@ type Props = {
   onFavoritas: () => void;
   onTema: () => void;
   onLimpar: () => void;
+  silenciada: boolean;
+  onSilenciar: () => void;
   onImagem: (a: ChatAttachment) => void;
   onArquivo: (a: ChatAttachment) => void;
 };
@@ -467,6 +471,7 @@ export default function DadosConversa(props: Props) {
                   </Cartao>
                   <Cartao>
                     <Linha primeira icon={Search} label="Pesquisar na conversa" onPress={props.onBuscar} />
+                    <Linha icon={props.silenciada ? BellOff : Bell} label="Notificações" valor={props.silenciada ? 'Silenciadas' : 'Ativas'} onPress={props.onSilenciar} />
                     <Linha icon={Palette} label="Tema da conversa" onPress={props.onTema} />
                     <Linha icon={Eraser} label="Limpar conversa" perigo onPress={props.onLimpar} />
                   </Cartao>
@@ -555,7 +560,21 @@ export default function DadosConversa(props: Props) {
                         {admin ? <Linha primeira icon={Pencil} label="Editar nome e descrição" onPress={editar} /> : null}
                         {admin ? <Linha icon={Camera} label="Trocar foto" onPress={trocarFoto} /> : null}
                         <Linha primeira={!admin} icon={Search} label="Pesquisar na conversa" onPress={props.onBuscar} />
+                        <Linha icon={props.silenciada ? BellOff : Bell} label="Notificações" valor={props.silenciada ? 'Silenciadas' : 'Ativas'} onPress={props.onSilenciar} />
                         <Linha icon={Palette} label="Tema da conversa" onPress={props.onTema} />
+                        {admin ? (
+                          <View style={styles.chave}>
+                            <Text style={[styles.linhaTexto, styles.cresce, { color: colors.text }]}>Só administradores enviam</Text>
+                            <Switch
+                              value={Boolean(conversa.onlyAdminsSend)}
+                              disabled={salvando}
+                              trackColor={{ true: colors.primary }}
+                              onValueChange={(onlyAdminsSend) =>
+                                void fazer(() => chatApi.editarGrupo(conversa.id, { onlyAdminsSend }), 'Erro ao salvar')
+                              }
+                            />
+                          </View>
+                        ) : null}
                       </Cartao>
                       <Cartao>
                         <Linha primeira icon={Eraser} label="Limpar conversa" perigo onPress={props.onLimpar} />
@@ -646,6 +665,7 @@ const styles = StyleSheet.create({
   atalhoBotao: { width: 66, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center' },
   atalhoTexto: { fontSize: 13 },
   cartao: { borderRadius: 18, paddingLeft: 16, overflow: 'hidden' },
+  chave: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 52 },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   linhaCorpo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, paddingRight: 14, paddingVertical: 10 },
   linhaTexto: { flexShrink: 1, flexGrow: 1, fontSize: 16 },

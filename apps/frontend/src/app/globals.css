@@ -2178,6 +2178,9 @@ button[data-form-field-trigger='true']:is(:focus, :focus-visible) {
 
 /* Botões da chamada: no passar do mouse muda só a cor. */
 .chamada-botao { transition: background-color 0.2s ease, color 0.2s ease; }
+/* Sem o contorno branco do navegador; no teclado, um anel azul discreto. */
+.chamada-botao:focus { outline: none; }
+.chamada-botao:focus-visible { box-shadow: 0 0 0 2px rgba(147, 197, 253, 0.55); }
 
 /* Chamada: a tela cheia encolhe até o cartão e cresce a partir dele. */
 @keyframes ligacao-abre {
@@ -2748,4 +2751,14 @@ html.dark [data-chat-imagem] .app-theme-bg {
 [data-chat-desenhos='nao'].app-theme-bg::before,
 [data-chat-desenhos='nao'] .app-theme-bg::before {
   display: none;
+}
+
+/* Quem está falando na chamada: anel azul que pulsa em volta da foto. */
+@keyframes ligacao-voz {
+  0% { box-shadow: 0 0 0 0 rgba(168, 199, 250, 0.8); }
+  100% { box-shadow: 0 0 0 16px rgba(168, 199, 250, 0); }
+}
+.ligacao-voz { animation: ligacao-voz 1.1s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ligacao-voz { animation: none; box-shadow: 0 0 0 4px rgba(168, 199, 250, 0.8); }
 }

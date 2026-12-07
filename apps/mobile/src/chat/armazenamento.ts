@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 /**
  * Preferências do chat guardadas no aparelho (no site ficam no navegador): favoritas, listas,
- * reações, tema e emojis recentes. Todas as telas que usam a mesma chave se atualizam juntas.
+ * tema e emojis recentes. Favoritas, listas, fixadas e arquivadas também vão para o servidor. Todas as telas que usam a mesma chave se atualizam juntas.
  */
 const cache = new Map<string, unknown>();
 const ouvintes = new Map<string, Set<(v: unknown) => void>>();
@@ -127,21 +127,5 @@ export function useListas(userId: string) {
           : [...listas, lista],
       ),
     excluirLista: (id: string) => gravar(listas.filter((l) => l.id !== id)),
-  };
-}
-
-const SEM_REACOES: Record<string, string> = {};
-
-/** Reações ficam só no aparelho, como no site (o servidor ainda não as guarda). */
-export function useReacoes(chatId: string) {
-  const [reacoes, gravar] = useGuardado<Record<string, string>>(`chat-reacoes:${chatId}`, SEM_REACOES);
-  return {
-    reacoes,
-    reagir: (messageId: string, emoji: string) => {
-      const novas = { ...reacoes };
-      if (novas[messageId] === emoji) delete novas[messageId];
-      else novas[messageId] = emoji;
-      gravar(novas);
-    },
   };
 }

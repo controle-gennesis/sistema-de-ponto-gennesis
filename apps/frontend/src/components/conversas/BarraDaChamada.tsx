@@ -16,7 +16,6 @@ import {
   MoreVertical,
   PhoneOff,
   Smile,
-  UserPlus,
   Users,
   Video,
   VideoOff,
@@ -24,7 +23,6 @@ import {
 import type { NativeCallHook } from '@/hooks/useNativeWebRTCCall';
 
 const EMOJIS = ['👍', '❤️', '😂', '😮', '👏', '🎉', '😢', '👎'];
-const SO_EM_VIDEO = 'Disponível em chamadas de vídeo';
 
 type Menu = 'mic' | 'camera' | 'emoji' | 'mais' | null;
 
@@ -38,7 +36,7 @@ export function BarraDaChamada({
   compacta,
 }: {
   call: NativeCallHook;
-  /** Não dá para usar a câmera nesta chamada (grupo de voz). */
+  /** Não dá para usar a câmera agora (sem áudio e vídeo locais ainda). */
   semCamera: boolean;
   onMinimizar?: () => void;
   /** No cartão minimizado: só microfone, câmera e desligar. */
@@ -46,12 +44,14 @@ export function BarraDaChamada({
   onConversa?: () => void;
   onPessoas?: () => void;
 }) {
-  const { micMuted, camOff, callIsVideo, isGroupCall, isScreenSharing, minhaMao, phase, localStream } = call;
+  const { micMuted, camOff, isScreenSharing, minhaMao, phase, localStream } = call;
   const [menu, setMenu] = useState<Menu>(null);
   const [dispositivos, setDispositivos] = useState<MediaDeviceInfo[]>([]);
   const conectada = phase === 'connected';
   const raiz = useRef<HTMLDivElement>(null);
-  const temCamera = !!localStream?.getVideoTracks().length;
+  // Apresentando, o vídeo local é a tela: a câmera aparece desligada.
+  const temCamera = !isScreenSharing && !!localStream?.getVideoTracks().length;
+  const semVideo = camOff || semCamera || isScreenSharing;
 
   useEffect(() => {
     if (!menu) return;
@@ -76,7 +76,7 @@ export function BarraDaChamada({
   const redondo =
     'chamada-botao flex h-12 w-12 shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-40';
   const normal = 'rounded-lg bg-[#333537] hover:bg-[#444648]';
-  const aceso = 'rounded-lg bg-white text-gray-900';
+  const aceso = 'rounded-lg bg-[#a8c7fa] text-[#062e6f] hover:bg-[#c2d7fb]';
 
   const listaDe = (tipo: 'audio' | 'video') => {
     const emUso = localStream?.getTracks().find((t) => t.kind === tipo)?.getSettings().deviceId;
@@ -134,7 +134,7 @@ export function BarraDaChamada({
           desligado ? 'bg-red-900/70' : 'bg-emerald-700/80'
         )}
         aria-label={tipo === 'mic' ? 'Microfone' : 'Câmera'}
-        title={indisponivel ? SO_EM_VIDEO : rotulo}
+        title={indisponivel ? 'Aguarde a chamada começar' : rotulo}
       >
         <span
           className={clsx(
@@ -169,29 +169,21 @@ export function BarraDaChamada({
         )}
         {duplo(
           'camera',
-          camOff || semCamera,
+          semVideo,
           semCamera,
-          camOff || semCamera ? 'Ligar câmera' : 'Desligar câmera',
-          call.toggleCam,
-          camOff || semCamera ? <VideoOff size={21} /> : <Video size={21} />
+          semVideo ? 'Ligar câmera' : 'Desligar câmera',
+          () => void call.toggleCam(),
+          semVideo ? <VideoOff size={21} /> : <Video size={21} />
         )}
         {compacta ? null : (
           <>
         <button
           type="button"
           onClick={() => void call.toggleScreenShare()}
-          disabled={!callIsVideo || isGroupCall || !conectada}
+          disabled={!conectada}
           className={clsx(redondo, isScreenSharing ? aceso : normal)}
           aria-label={isScreenSharing ? 'Parar de apresentar' : 'Apresentar a tela'}
-          title={
-            !callIsVideo
-              ? SO_EM_VIDEO
-              : isGroupCall
-                ? 'Não disponível em chamada em grupo'
-                : isScreenSharing
-                  ? 'Parar de apresentar'
-                  : 'Apresentar a tela'
-          }
+          title={isScreenSharing ? 'Parar de apresentar' : 'Apresentar a tela'}
         >
           <MonitorUp size={21} />
         </button>
@@ -262,8 +254,8 @@ export function BarraDaChamada({
               ) : null}
               {onPessoas ? (
                 <Item onClick={fechar(onPessoas)}>
-                  {isGroupCall ? <Users size={16} /> : <UserPlus size={16} />}
-                  {isGroupCall ? 'Participantes' : 'Adicionar pessoas'}
+                  <Users size={16} />
+                  Pessoas
                 </Item>
               ) : null}
             </Caixa>

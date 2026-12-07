@@ -32,8 +32,12 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as Sharing from 'expo-sharing';
 import { Directory, File, Paths } from 'expo-file-system';
 import {
+  AlarmClock,
   ArrowLeft,
+  Bell,
+  BellOff,
   Camera,
+  ListTodo,
   Download,
   Eraser,
   FileText,
@@ -76,7 +80,9 @@ import { dismissChatNotifications, setOpenChat } from '../../notifications/syste
 import { useAuth } from '../../context/AuthContext';
 import { resolveMediaUrl } from '../../utils/resolveMediaUrl';
 import { chatApi, chaves } from '../../chat/api';
-import { useReacoes } from '../../chat/armazenamento';
+import { textoDeEscrevendo, useChatAoVivo } from '../../chat/aoVivo';
+import { pararAudio } from '../../chat/tocador';
+import { AgendarSheet, estaSilenciada, LembrarSheet, SilenciarSheet, TarefaSheet } from '../../chat/folhasRecursos';
 import {
   apelidoDeMencao,
   ehGennecy,
@@ -110,7 +116,6 @@ import {
   EncaminharSheet,
   MensagensSheet,
   NovoTopicoSheet,
-  VazioConversa,
 } from '../../chat/folhasConversa';
 import Resumo from '../../chat/Resumo';
 
@@ -129,6 +134,8 @@ type Folha =
   | 'topico'
   | 'favoritas'
   | 'encaminhar'
+  | 'silenciar'
+  | 'agendar'
   | null;
 
 /** Baixa o arquivo e abre o menu do celular (salvar, abrir em outro app, enviar). */
@@ -152,7 +159,11 @@ async function baixar(anexo: ChatAttachment) {
 
 export default function ConversaScreen() {
   const navigation = useNavigation<any>();
-  const { chatId, dados: pedirDadosDaRota } = useRoute<RouteProp<{ c: { chatId: string; dados?: boolean } }, 'c'>>().params;
+  const {
+    chatId,
+    dados: pedirDadosDaRota,
+    mensagem: mensagemDaRota,
+  } = useRoute<RouteProp<{ c: { chatId: string; dados?: boolean; mensagem?: string } }, 'c'>>().params;
   const { user } = useAuth();
   const userId = user?.id ?? '';
   const estaOnline = useOnline();
@@ -162,7 +173,9 @@ export default function ConversaScreen() {
   const { colors, isDark, linha, campo, painel } = useCoresChat();
   const { tema } = useTemaChat(userId, chatId);
   const cores = useMemo(() => coresDoTema(tema, isDark), [tema.bolha, tema.fundo, isDark]);
-  const { reacoes, reagir } = useReacoes(chatId);
+  const { escrevendo, avisar } = useChatAoVivo();
+  const [aLembrar, setALembrar] = useState<ChatMessage | null>(null);
+  const [aTarefa, setATarefa] = useState<ChatMessage | null>(null);
 
   const consulta = useQuery({
     queryKey: chaves.conversa(chatId),
@@ -174,6 +187,10 @@ export default function ConversaScreen() {
 
   const { ligar } = useLigacoes();
   const telefonar = (video: boolean) => {
+    if (conversa?.chatType === 'GROUP') {
+      ligar({ chatId, nome: nomeDaConversa(conversa, userId), video, grupo: true });
+      return;
+    }
     const pessoa = conversa ? outraPessoa(conversa, userId) : null;
     if (pessoa) ligar({ chatId, peerId: pessoa.id, nome: pessoa.name, foto: pessoa.profilePhotoUrl, video });
   };
@@ -184,6 +201,29 @@ export default function ConversaScreen() {
     enabled: grupo,
     refetchInterval: focada ? 30_000 : false,
   });
+  const { data: podeExcluirTopicos = false } = useQuery({
+    queryKey: [...chaves.topicos(chatId), 'excluir'],
+    queryFn: () => chatApi.podeExcluirTopicos(chatId),
+    enabled: grupo,
+    staleTime: 300_000,
+  });
+  const excluirTopico = (id: string, titulo: string) =>
+    Alert.alert('Excluir tópico?', `"${titulo}" será excluído. As mensagens continuam na conversa.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Excluir',
+        style: 'destructive',
+        onPress: () =>
+          void chatApi
+            .excluirTopico(chatId, id)
+            .then(() => {
+              setTopico((atualId) => (atualId === id ? null : atualId));
+              void queryClient.invalidateQueries({ queryKey: chaves.topicos(chatId) });
+              void queryClient.invalidateQueries({ queryKey: chaves.conversa(chatId) });
+            })
+            .catch(() => showAppToast({ type: 'error', text1: 'Não foi possível excluir o tópico' })),
+      },
+    ]);
   const { data: conversas = [] } = useQuery({ queryKey: chaves.lista, queryFn: chatApi.conversas });
 
   const [texto, setTexto] = useState('');
@@ -274,6 +314,7 @@ export default function ConversaScreen() {
     return () => {
       voltou.remove();
       setOpenChat(null);
+      pararAudio();
     };
   }, [focada, chatId]);
 
@@ -348,9 +389,43 @@ export default function ConversaScreen() {
     });
   };
 
+  const escrever = (t: string) => {
+    setTexto(t);
+    if (!editando) avisar(chatId, t.trim() ? 'typing' : 'stop');
+  };
+
+  const minhaReacao = (m?: ChatMessage) => m?.reactions?.find((r) => r.userId === userId)?.emoji;
+  /** Mostra na hora; tocar na mesma reação tira. */
+  const reagir = (messageId: string, emoji: string) => {
+    const novo = minhaReacao(conversa?.messages.find((m) => m.id === messageId)) === emoji ? null : emoji;
+    queryClient.setQueryData<Conversa>(chaves.conversa(chatId), (atual) =>
+      atual
+        ? {
+            ...atual,
+            messages: atual.messages.map((m) =>
+              m.id === messageId
+                ? {
+                    ...m,
+                    reactions: [
+                      ...(m.reactions ?? []).filter((r) => r.userId !== userId),
+                      ...(novo ? [{ userId, emoji: novo }] : []),
+                    ],
+                  }
+                : m,
+            ),
+          }
+        : atual,
+    );
+    chatApi
+      .reagir(messageId, novo)
+      .catch((e) => erro(e, 'Não foi possível reagir'))
+      .finally(() => void queryClient.invalidateQueries({ queryKey: chaves.conversa(chatId) }));
+  };
+
   const enviar = async () => {
     const conteudo = texto.trim();
     if (enviando || (!conteudo && !anexos.length)) return;
+    avisar(chatId, 'stop');
     if (!editando) {
       enviarNaHora(conteudo, anexos);
       limparCampo();
@@ -564,16 +639,27 @@ export default function ConversaScreen() {
     if (index >= 0) depoisDeFechar(() => lista.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }));
   };
 
-  // Menções (@) nos grupos: sugere enquanto a última palavra começa com @.
-  const mencao = grupo ? /(?:^|\s)@([^\s@]*)$/.exec(texto)?.[1] : undefined;
+  // Veio da busca geral: vai até a mensagem assim que a conversa carregar.
+  const foiAteADaRota = useRef('');
+  useEffect(() => {
+    if (!mensagemDaRota || foiAteADaRota.current === mensagemDaRota || !conversa) return;
+    foiAteADaRota.current = mensagemDaRota;
+    irPara(mensagemDaRota);
+  }, [mensagemDaRota, conversa]);
+
+  // Menções (@): sugere enquanto a última palavra começa com @.
+  const mencao = /(?:^|\s)@([^\s@]*)$/.exec(texto)?.[1];
+  const participantes = grupo
+    ? (conversa?.participants ?? []).map((p) => p.user)
+    : [conversa?.initiator, conversa?.recipient].flatMap((u) => (u ? [u] : []));
   const sugestoes =
     mencao === undefined
       ? []
       : [
           { id: 'gennecy', name: 'Gennecy', foto: null as string | null | undefined },
-          ...(conversa?.participants ?? [])
-            .filter((p) => p.userId !== userId && !ehGennecy(p.user))
-            .map((p) => ({ id: p.userId, name: p.user.name, foto: p.user.profilePhotoUrl })),
+          ...participantes
+            .filter((u) => u.id !== userId && !ehGennecy(u))
+            .map((u) => ({ id: u.id, name: u.name, foto: u.profilePhotoUrl })),
         ]
           .filter((u) => combina(u.name, mencao))
           .slice(0, 6);
@@ -620,7 +706,8 @@ export default function ConversaScreen() {
   const encaminhar = async (destino: string) => {
     setFolha(null);
     try {
-      await chatApi.enviar({ chatId: destino, content: aEncaminhar });
+      // O servidor copia texto, anexos e cartões.
+      await chatApi.encaminhar(aEncaminhar, destino);
       await queryClient.invalidateQueries({ queryKey: chaves.lista });
       showAppToast({ type: 'success', text1: 'Mensagem encaminhada' });
     } catch (e) {
@@ -731,15 +818,18 @@ export default function ConversaScreen() {
     if (grupo && !minha && !ehGennecy(m.sender)) {
       itens.push({ icon: MessageCircle, label: 'Falar em particular', onPress: depoisDoMenu((x) => conversarCom(x.senderId)) });
     }
-    if (temTexto) {
+    const comum = !ehSistema(m);
+    if (comum) {
       itens.push({
         icon: Forward,
         label: 'Encaminhar',
         onPress: depoisDoMenu((x) => {
-          setAEncaminhar(x.content);
+          setAEncaminhar(x.id);
           setFolha('encaminhar');
         }),
       });
+    }
+    if (temTexto) {
       itens.push({
         icon: Share2,
         label: 'Copiar ou enviar',
@@ -750,6 +840,10 @@ export default function ConversaScreen() {
 
     for (const a of m.attachments) {
       mais.push({ icon: Download, label: `Salvar ${a.fileName}`, onPress: depoisDoMenu(() => void baixar(a)) });
+    }
+    if (comum) {
+      mais.push({ icon: ListTodo, label: 'Criar tarefa', onPress: depoisDoMenu(setATarefa) });
+      mais.push({ icon: AlarmClock, label: 'Lembrar depois', onPress: depoisDoMenu(setALembrar) });
     }
     const favorita = Boolean(m.favorites?.length);
     mais.push({
@@ -780,6 +874,28 @@ export default function ConversaScreen() {
     if (minha) mais.push({ icon: Info, label: 'Dados da mensagem', onPress: depoisDoMenu(verDados) });
     return { itens, mais };
   };
+  // "Digitando…" no lugar do subtítulo.
+  const digitando = textoDeEscrevendo(
+    escrevendo[chatId],
+    (id) => conversa?.participants?.find((p) => p.userId === id)?.user.name,
+    grupo,
+  );
+  const daLista = conversas.find((c) => c.id === chatId);
+  const silenciada = estaSilenciada(daLista);
+  const soAdmins =
+    conversa?.chatType === 'GROUP' &&
+    Boolean(conversa.onlyAdminsSend) &&
+    !conversa.participants?.some((p) => p.userId === userId && p.isAdmin);
+  // Enquanto grava, quem está na conversa vê "gravando áudio…".
+  useEffect(() => {
+    if (!gravando) return;
+    avisar(chatId, 'recording');
+    const repetir = setInterval(() => avisar(chatId, 'recording'), 3_500);
+    return () => {
+      clearInterval(repetir);
+      avisar(chatId, 'stop');
+    };
+  }, [gravando, chatId, avisar]);
   const corResposta = !editando && respondendo ? coresDaCitacao(respondendo.sender, userId, isDark).cor : colors.primary;
   const podeEnviar = Boolean(texto.trim() || (anexos.length && !editando));
   const topPad = insets.top + 6;
@@ -792,6 +908,7 @@ export default function ConversaScreen() {
   const comMicrofone = !editando && !podeEnviar;
   const gravar = () => {
     setPainel(false);
+    pararAudio();
     if (gravacaoDisponivel) setGravando(true);
     else showAppToast({ type: 'info', text1: 'Atualize o app para gravar áudio.' });
   };
@@ -805,15 +922,18 @@ export default function ConversaScreen() {
       const anterior = mensagens[index + 1];
       const novoDia = !anterior || new Date(anterior.createdAt).toDateString() !== new Date(item.createdAt).toDateString();
       const minha = item.senderId === userId;
+      // Canto "com ponta" só na primeira da sequência. Ligação é balão como os outros; só avisos centralizados quebram o grupo.
+      const comecaSequencia =
+        novoDia || anterior.senderId !== item.senderId || (ehSistema(anterior) && !lerLigacao(anterior.content));
       return (
         <Mensagem
+          comPonta={comecaSequencia}
           mensagem={item}
           minha={minha}
           meuId={userId}
           novoDia={novoDia}
-          mostrarNome={grupo && !minha && (novoDia || anterior?.senderId !== item.senderId || ehSistema(anterior))}
+          mostrarNome={grupo && !minha && comecaSequencia}
           fixada={fixada?.id === item.id}
-          reacao={reacoes[item.id]}
           destacada={destacada === item.id}
           cores={minha ? cores.minha : cores.deles}
           onMenu={abrirMenu}
@@ -825,7 +945,7 @@ export default function ConversaScreen() {
         />
       );
     },
-    [mensagens, userId, grupo, fixada?.id, reacoes, destacada, cores, abrirMenu, responderA, verDados, abrirAnexo, responder, conversarCom],
+    [mensagens, userId, grupo, fixada?.id, destacada, cores, abrirMenu, responderA, verDados, abrirAnexo, responder, conversarCom],
   );
 
   return (
@@ -869,16 +989,16 @@ export default function ConversaScreen() {
                 <Text style={[styles.titulo, { color: colors.text }]} numberOfLines={1}>
                   {nomeDaConversa(conversa, userId)}
                 </Text>
-                <Text style={[styles.subtitulo, { color: colors.textSecondary }]} numberOfLines={1}>
-                  {subtituloDaConversa(conversa, userId)}
+                <Text style={[styles.subtitulo, { color: digitando ? colors.primary : colors.textSecondary }]} numberOfLines={1}>
+                  {digitando ?? subtituloDaConversa(conversa, userId)}
                 </Text>
               </View>
             </TouchableOpacity>
           ) : (
             <View style={styles.cresce} />
           )}
-          {/* Pessoa: ligar. As opções da conversa ficam nos dados, tocando no nome. */}
-          {conversa?.chatType === 'DIRECT' ? (
+          {/* Ligar. As opções da conversa ficam nos dados, tocando no nome. */}
+          {conversa?.chatType === 'DIRECT' || conversa?.chatType === 'GROUP' ? (
             <View style={[styles.ligar, Platform.OS === 'ios' && styles.ligarSombra]}>
               {Platform.OS === 'ios' ? <GlassBlur radius={22} /> : null}
               <TouchableOpacity style={styles.ligarBotao} onPress={() => telefonar(true)} accessibilityLabel="Chamada de vídeo">
@@ -887,6 +1007,12 @@ export default function ConversaScreen() {
               <TouchableOpacity style={styles.ligarBotao} onPress={() => telefonar(false)} accessibilityLabel="Ligação de voz">
                 <Phone size={20} color={colors.text} strokeWidth={1.9} />
               </TouchableOpacity>
+              {/* No grupo o menu continua à mão, junto dos botões de ligar. */}
+              {grupo ? (
+                <TouchableOpacity style={styles.ligarBotao} onPress={() => setFolha('menu')} accessibilityLabel="Mais opções">
+                  <MoreVertical size={20} color={colors.text} strokeWidth={2.1} />
+                </TouchableOpacity>
+              ) : null}
             </View>
           ) : (
             <HeaderIconButton onPress={() => setFolha('menu')} accessibilityLabel="Mais opções">
@@ -902,7 +1028,13 @@ export default function ConversaScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.topicosLinha}>
               <Chip label="Todas" ativo={!topico} onPress={() => setTopico(null)} />
               {topicos.map((t) => (
-                <Chip key={t.id} label={t.title} ativo={topico === t.id} onPress={() => setTopico(t.id)} />
+                <Chip
+                  key={t.id}
+                  label={t.title}
+                  ativo={topico === t.id}
+                  onPress={() => setTopico(t.id)}
+                  onLongPress={podeExcluirTopicos ? () => excluirTopico(t.id, t.title) : undefined}
+                />
               ))}
               <TouchableOpacity style={styles.novoTopico} onPress={() => setFolha('topico')} accessibilityLabel="Novo tópico">
                 <Plus size={18} color={colors.textSecondary} />
@@ -940,11 +1072,7 @@ export default function ConversaScreen() {
           <ActivityIndicator color={colors.primary} style={{ marginTop: alturaTopo + 40 }} />
         ) : consulta.isError && !conversa ? (
           <Text style={[styles.falha, { color: colors.textSecondary, marginTop: alturaTopo + 40 }]}>Não foi possível carregar a conversa.</Text>
-        ) : !mensagens.length ? (
-          <View style={[styles.cheio, { paddingTop: alturaTopo, paddingBottom: alturaRodape }]}>
-            <VazioConversa />
-          </View>
-        ) : (
+        ) : !mensagens.length ? null : (
           <FlatList
             ref={lista}
             inverted
@@ -1065,6 +1193,8 @@ export default function ConversaScreen() {
           />
         ) : gravando ? (
           <Gravando onEnviar={enviarAudio} onFechar={() => setGravando(false)} />
+        ) : soAdmins ? (
+          <Text style={[styles.aviso, { color: colors.textSecondary }]}>Só administradores podem enviar mensagens neste grupo.</Text>
         ) : (
         <View style={styles.composer}>
           {!editando ? (
@@ -1083,7 +1213,7 @@ export default function ConversaScreen() {
               onFocus={() => setPainel(false)}
               style={[styles.entrada, { color: colors.text }]}
               value={texto}
-              onChangeText={setTexto}
+              onChangeText={escrever}
               placeholder="Mensagem"
               placeholderTextColor={colors.textSecondary}
               multiline
@@ -1127,12 +1257,14 @@ export default function ConversaScreen() {
           </CreateListButton>
         </View>
         )}
-        {anexando && !editando && !gravando && pesquisa === null ? (
+        {anexando && !editando && !gravando && !soAdmins && pesquisa === null ? (
           <PainelAnexos
+            grupo={conversa?.chatType === 'GROUP'}
             folga={Platform.OS === 'ios' ? insets.bottom : 0}
             onEscolher={(origem) => {
               setPainel(false);
               if (origem === 'galeria' || origem === 'camera' || origem === 'arquivo') void anexar(origem);
+              else if (origem === 'agendar') setFolha('agendar');
               else setCriando(origem);
             }}
           />
@@ -1147,7 +1279,7 @@ export default function ConversaScreen() {
           lugar={alvo}
           minha={alvo.m.senderId === userId}
           emojis={REACOES_RAPIDAS}
-          reacao={reacoes[alvo.m.id]}
+          reacao={minhaReacao(alvo.m)}
           onReagir={alvo.m.deletedAt ? undefined : (emoji) => reagir(alvo.m.id, emoji)}
           onMaisEmojis={depoisDoMenu((m) => setReagindo(m.id))}
           onClose={() => setAlvo(null)}
@@ -1160,7 +1292,6 @@ export default function ConversaScreen() {
             novoDia={false}
             mostrarNome={grupo && alvo.m.senderId !== userId}
             fixada={fixada?.id === alvo.m.id}
-            reacao={reacoes[alvo.m.id]}
             cores={alvo.m.senderId === userId ? cores.minha : cores.deles}
             onMenu={() => {}}
             onAnexo={() => {}}
@@ -1180,6 +1311,11 @@ export default function ConversaScreen() {
             onPress: () => depoisDeFechar(() => setFolha('grupo')),
           },
           { icon: Search, label: 'Buscar', onPress: () => depoisDeFechar(abrirPesquisa) },
+          {
+            icon: silenciada ? Bell : BellOff,
+            label: silenciada ? 'Reativar notificações' : 'Silenciar',
+            onPress: () => depoisDeFechar(() => setFolha('silenciar')),
+          },
           { icon: Star, label: 'Mensagens favoritas', onPress: () => depoisDeFechar(() => setFolha('favoritas')) },
           { icon: Palette, label: 'Tema do chat', onPress: () => depoisDeFechar(() => setFolha('tema')) },
           { icon: Eraser, label: 'Limpar conversa', perigo: true, onPress: () => depoisDeFechar(limparConversa) },
@@ -1187,6 +1323,27 @@ export default function ConversaScreen() {
       />
 
       <CriarExtra tipo={criando} enviando={enviando} onClose={() => setCriando(null)} onEnviar={enviarExtra} />
+      <SilenciarSheet
+        conversa={folha === 'silenciar' ? { id: chatId, mute: daLista?.mute } : null}
+        onClose={() => setFolha(null)}
+      />
+      <AgendarSheet
+        visible={folha === 'agendar'}
+        onClose={() => setFolha(null)}
+        chatId={chatId}
+        topicId={topico ?? undefined}
+        textoInicial={texto}
+        onAgendada={() => {
+          setTexto('');
+          avisar(chatId, 'stop');
+        }}
+      />
+      <LembrarSheet mensagem={aLembrar} onClose={() => setALembrar(null)} />
+      <TarefaSheet
+        mensagem={aTarefa}
+        texto={aTarefa ? textoVisivel(aTarefa.content) || resumoDaMensagem(aTarefa) : ''}
+        onClose={() => setATarefa(null)}
+      />
       <EmojiSheet
         visible={folha === 'emoji' || Boolean(reagindo)}
         onClose={() => {
@@ -1229,6 +1386,8 @@ export default function ConversaScreen() {
           onFavoritas={() => depoisDaqui(() => setFolha('favoritas'))}
           onTema={() => depoisDaqui(() => setFolha('tema'))}
           onLimpar={() => depoisDaqui(limparConversa)}
+          silenciada={silenciada}
+          onSilenciar={() => depoisDaqui(() => setFolha('silenciar'))}
           onImagem={(anexo) => depoisDaqui(() => setImagem(anexo))}
           onArquivo={(anexo) => void baixar(anexo)}
         />
@@ -1369,6 +1528,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  aviso: { textAlign: 'center', fontSize: 13.5, paddingVertical: 14, paddingHorizontal: 20 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
   caixa: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', borderRadius: 22, paddingRight: 2 },
   botaoCampo: { width: 40, height: 43, alignItems: 'center', justifyContent: 'center' },

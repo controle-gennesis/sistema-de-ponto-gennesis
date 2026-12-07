@@ -26,20 +26,25 @@ export type ChatExtra =
       photo: string | null;
     }
   | { type: 'event'; title: string; startsAt: string; local: string | null; description: string | null }
-  | { type: 'location'; lat: number; lng: number; label: string | null };
+  | { type: 'location'; lat: number; lng: number; label: string | null }
+  | { type: 'announcement'; text: string };
 
 /** O que o app manda; o servidor completa e valida. */
 export type NovoExtra =
   | { type: 'poll'; question: string; options: string[]; multiple: boolean }
   | { type: 'contact'; userId: string }
   | { type: 'event'; title: string; startsAt: string; local: string; description: string }
-  | { type: 'location'; lat: number; lng: number; label: string };
+  | { type: 'location'; lat: number; lng: number; label: string }
+  | { type: 'announcement'; text: string };
+
+export type Reacao = { userId: string; emoji: string; user?: { id: string; name: string } };
 
 export type RespostaDaMensagem = { userId: string; value: string; user: ChatUser };
 
 export type ChatMessage = {
   extra?: ChatExtra | null;
   responses?: RespostaDaMensagem[];
+  reactions?: Reacao[];
   id: string;
   chatId: string;
   senderId: string;
@@ -80,7 +85,26 @@ export type Conversa = {
   recipient: ChatUser | null;
   participants?: ChatParticipant[];
   messages: ChatMessage[];
+  /** Vem só na lista de conversas, que traz apenas a última mensagem. */
+  unreadCount?: number;
+  /** Notificações desligadas por mim (`until` vazio = até reativar). Vem só na lista. */
+  mute?: { until: string | null } | null;
+  /** Grupo em que só os administradores escrevem. */
+  onlyAdminsSend?: boolean;
 };
+
+export type ResultadoDaBusca = {
+  id: string;
+  chatId: string;
+  content: string;
+  createdAt: string;
+  sender?: { id: string; name: string } | null;
+  attachments: { fileName: string }[];
+};
+
+export type Agendada = { id: string; content: string; sendAt: string; error: string | null };
+
+export type PreviaDeLink = { url: string; title: string; description: string | null; image: string | null; site: string };
 
 export type Topico = { id: string; title: string; isPinned: boolean; messageCount: number };
 

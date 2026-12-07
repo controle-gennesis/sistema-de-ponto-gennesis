@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
-import { BarChart3, CalendarDays, FileImage, MapPin, Search, UserRound, X } from 'lucide-react';
+import { BarChart3, CalendarClock, CalendarDays, FileImage, MapPin, Megaphone, Search, UserRound, X } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { FotoPessoa } from './FotoPessoa';
@@ -21,9 +21,14 @@ export function MenuAnexar({
   onArquivo,
   onExtra,
   onFechar,
+  onAgendar,
+  onComunicado,
 }: {
   onArquivo: () => void;
   onExtra: (tipo: TipoExtra) => void;
+  onAgendar?: () => void;
+  /** Só em grupos. */
+  onComunicado?: () => void;
   onFechar: () => void;
 }) {
   useEffect(() => {
@@ -46,6 +51,8 @@ export function MenuAnexar({
             ['Contato', UserRound, '#6b7280', () => onExtra('contact')],
             ['Enquete', BarChart3, '#f0a30a', () => onExtra('poll')],
             ['Evento', CalendarDays, '#e4113c', () => onExtra('event')],
+            ...(onComunicado ? [['Comunicado', Megaphone, '#7c3aed', onComunicado] as const] : []),
+            ...(onAgendar ? [['Agendar mensagem', CalendarClock, '#0d9488', onAgendar] as const] : []),
           ] as const
         ).map(([nome, Icone, cor, acao]) => (
           <button
@@ -234,6 +241,8 @@ const TITULOS: Record<TipoExtra, string> = {
   contact: 'Enviar contato',
   event: 'Novo evento',
   location: 'Enviar localização',
+  // O comunicado tem janela própria (RecursosDoChat).
+  announcement: 'Novo comunicado',
 };
 
 /** Janela de criação de enquete, contato, evento ou localização. */

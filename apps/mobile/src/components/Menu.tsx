@@ -243,7 +243,9 @@ export default function Menu({ visible, onClose }: MenuProps) {
 
   const handleLogout = () => {
     // Fecha o menu e abre a confirmação «Sair da conta?» (janela do app, na raiz).
-    closeThen(() => requestLogoutConfirm());
+    // No iPhone, uma janela aberta enquanto o menu ainda está saindo não aparece: espera mais.
+    onClose();
+    setTimeout(requestLogoutConfirm, Platform.OS === 'ios' ? 550 : 200);
   };
 
   const headerOpacity = itemsAnim.interpolate({

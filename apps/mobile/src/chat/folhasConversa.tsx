@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Camera, CheckCheck, LogOut, MoreVertical, UserPlus } from 'lucide-react-native';
+import { Camera, LogOut, MoreVertical, UserPlus } from 'lucide-react-native';
 import SheetModal, { SheetPrimaryButton } from '../components/SheetModal';
 import { chatApi } from './api';
 import { CATEGORIAS_EMOJI } from './emojis';
 import { combina, ehGrupo, fotoDaConversa, nomeDaConversa, resumoDaMensagem, dataDaLista } from './format';
 import { alternar, erro, escolherFoto, EscolherPessoas, useUsuarios } from './folhasLista';
 import type { ChatMessage, Conversa } from './types';
-import { Campo, CampoBusca, ChatAvatar, Chip, LinhaPessoa, Opcao, useCoresChat, Vazio } from './ui';
+import { Campo, CampoBusca, ChatAvatar, Chip, LinhaPessoa, Opcao, useCoresChat } from './ui';
 import Resumo from './Resumo';
 
 /** Emojis por categoria, com busca. */
@@ -191,10 +191,6 @@ export function NovoTopicoSheet({
       />
     </SheetModal>
   );
-}
-
-export function VazioConversa() {
-  return <Vazio icon={CheckCheck} titulo="Nenhuma mensagem ainda" texto="Escreva a primeira mensagem." />;
 }
 
 const styles = StyleSheet.create({

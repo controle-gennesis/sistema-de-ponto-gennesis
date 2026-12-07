@@ -44,6 +44,7 @@ import {
   Copy,
   Video,
   Phone,
+  PhoneOutgoing,
   Play,
   Pause,
   Paperclip,
@@ -56,6 +57,10 @@ import {
   CircleCheck,
   Clock,
   MoreHorizontal,
+  Mail,
+  Building2,
+  Briefcase,
+  IdCard,
 } from 'lucide-react';
 import { usePermissions } from '@/hooks/usePermissions';
 import { clsx } from 'clsx';
@@ -65,6 +70,7 @@ import { ChatMentionPicker } from '@/components/conversas/ChatMentionPicker';
 import { ChatComposerField } from '@/components/conversas/ChatComposerField';
 import { ChatPdfAttachmentCard } from '@/components/conversas/ChatPdfAttachmentCard';
 import { ChatCallCard, parseCallContent } from '@/components/conversas/ChatCallCard';
+import { Pontinhos } from '@/components/conversas/Pontinhos';
 import { BotaoMidia, MidiaLinksDocs, totalDeMidia } from '@/components/conversas/MidiaLinksDocs';
 import { OndaGravacao } from '@/components/conversas/OndaGravacao';
 import { CartaoExtra } from '@/components/conversas/CartaoExtra';
@@ -88,6 +94,25 @@ import {
   ownChatUnreadCheckClass,
 } from '@/components/conversas/chatBubbleTheme';
 import { AudioMensagem } from '@/components/chat/AudioMensagem';
+import {
+  AgendarModal,
+  ComunicadoModal,
+  EncaminharModal,
+  LembrarModal,
+  PreviaDeLink,
+  ReacoesDaMensagem,
+  ResultadosDaBusca,
+  SilenciarModal,
+  TarefaDaMensagem,
+} from '@/components/conversas/RecursosDoChat';
+import {
+  recursosApi,
+  textoDeEscrevendo,
+  useChatAoVivo,
+  usePreferenciaSincronizada,
+  type Reacao,
+} from '@/lib/chatRecursos';
+import { AlarmClock, BellOff, Bell, Forward, ListTodo, Megaphone as IconeAvisos } from 'lucide-react';
 import { AnexosPreview } from '@/components/chat/AnexosPreview';
 import { ChatTopicsSidebar, fetchChatTopics } from '@/components/conversas/ChatTopicsSidebar';
 import { MentionHighlightedText } from '@/components/conversas/MentionHighlightedText';
@@ -113,6 +138,12 @@ import { visibleTabRefetchInterval } from '@/hooks/useVisibleTabRefetchInterval'
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { Modal } from '@/components/ui/Modal';
 import { TemaConversaModal, useTemaChat } from '@/components/conversas/TemaConversa';
+import {
+  BlocoDosDados,
+  CabecalhoDosDados,
+  InfoDosDados,
+  LinhaDosDados,
+} from '@/components/conversas/AcoesDosDados';
 import { FiltrosConversas, useListasConversas, type FiltroConversas } from '@/components/conversas/FiltrosConversas';
 import { Button } from '@/components/ui/Button';
 import { DadosMensagemModal } from '@/components/conversas/DadosMensagemModal';
@@ -172,6 +203,7 @@ interface Message {
   replyToId?: string | null;
   topicId?: string | null;
   replyTo?: MessageReplyPreview | null;
+  reactions?: Reacao[];
   /** Preenchido pela API para o usuário logado: favoritou esta mensagem */
   favorites?: { id: string }[];
   editedAt?: string | null;
@@ -199,12 +231,29 @@ interface DirectChat {
   initiatorId: string;
   recipientId: string | null;
   lastMessageAt: string | null;
+  /** Vem só na lista de conversas, que traz apenas a última mensagem. */
+  unreadCount?: number;
   pinnedMessageId?: string | null;
   pinnedMessage?: Message | null;
+  /** Conversa silenciada por mim (vem na lista). */
+  mute?: { until: string | null } | null;
+  onlyAdminsSend?: boolean;
   initiator: UserBasic;
   recipient: UserBasic | null;
   participants?: ChatParticipant[];
   messages: Message[];
+}
+
+/** Empurra um balão flutuante para o lado, se ele passar das bordas da conversa. */
+function encaixarNaConversa(el: HTMLElement | null) {
+  if (!el) return;
+  el.style.translate = '';
+  const area = el.closest('.overflow-y-auto')?.getBoundingClientRect();
+  const caixa = el.getBoundingClientRect();
+  const esquerda = (area?.left ?? 0) + 8;
+  const direita = (area?.right ?? window.innerWidth) - 8;
+  const desvio = caixa.left < esquerda ? esquerda - caixa.left : caixa.right > direita ? direita - caixa.right : 0;
+  if (desvio) el.style.translate = `${desvio}px 0`;
 }
 
 /** Um bloco por dia: é o que faz a data presa no topo dar lugar à seguinte. */
@@ -585,7 +634,7 @@ function formatSystemChatContent(raw: string): string {
         }
         return isVideo ? 'Videochamada perdida' : 'Ligação perdida';
       }
-      return `${kindGroup} · duração ${dur}`;
+      return kindGroup;
     } catch {
       return raw;
     }
@@ -595,14 +644,9 @@ function formatSystemChatContent(raw: string): string {
       const payload = JSON.parse(raw.slice('CALL_STARTED:'.length)) as {
         mode: 'direct' | 'group';
         type: 'voice' | 'video';
-        initiatorName: string;
       };
-      const n = payload.initiatorName || 'Alguém';
-      const video = payload.type === 'video';
-      if (payload.mode === 'group') {
-        return video ? `${n} iniciou uma videochamada em grupo.` : `${n} iniciou uma ligação de voz em grupo.`;
-      }
-      return video ? `${n} iniciou uma videochamada.` : `${n} iniciou uma ligação de voz.`;
+      const tipo = payload.type === 'video' ? 'Videochamada' : 'Ligação de voz';
+      return payload.mode === 'group' ? `${tipo} em grupo` : tipo;
     } catch {
       return raw;
     }
@@ -648,31 +692,8 @@ function isMessageFavorited(m: Message) {
 
 const MESSAGE_EDIT_WINDOW_MS = 15 * 60 * 1000;
 
-const CHAT_REACTIONS_STORAGE_KEY = 'gennesis-chat-message-reactions';
-
-/** Reações rápidas (estilo WhatsApp) — persistidas por chat/mensagem no dispositivo */
+/** Reações rápidas (estilo WhatsApp) — salvas no servidor, todos veem */
 const QUICK_REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'] as const;
-
-function loadChatReactionsFromStorage(): Record<string, Record<string, string>> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = localStorage.getItem(CHAT_REACTIONS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as Record<string, Record<string, string>>;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function persistChatReactions(data: Record<string, Record<string, string>>) {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(CHAT_REACTIONS_STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    /* ignore quota */
-  }
-}
 
 /** Só o remetente, mensagem não apagada, até 15 min após o envio */
 function canEditOrDeleteMessage(m: Message, currentUserId: string | undefined): boolean {
@@ -685,7 +706,11 @@ function canEditOrDeleteMessage(m: Message, currentUserId: string | undefined): 
 
 function getMessageSearchPreview(m: Message) {
   if (m.deletedAt) return 'Mensagem apagada';
-  if (messageIsSystemLike(m)) return formatSystemChatContent(m.content || '');
+  if (messageIsSystemLike(m)) {
+    const texto = formatSystemChatContent(m.content || '');
+    const call = parseCallContent(m.content);
+    return call ? `${call.type === 'video' ? '📹' : '📞'} ${texto}` : texto;
+  }
   if (textoVisivel(m.content)) return textoVisivel(m.content);
   if (m.attachments?.length) {
     const a0 = m.attachments[0];
@@ -697,6 +722,8 @@ function getMessageSearchPreview(m: Message) {
 }
 
 const ICONES_DA_PREVIA = [
+  ['📞 ', Phone],
+  ['📹 ', Video],
   ['📷 ', ImageIcon],
   ['🎤 ', Mic],
   ['📎 ', Paperclip],
@@ -926,8 +953,10 @@ function ConversasContent() {
   } | null>(null);
   /** Mensagem sendo respondida (envio usa `replyToId` na API) */
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
-  /** Reações locais: chatId → messageId → emoji */
-  const [reactionsByChat, setReactionsByChat] = useState<Record<string, Record<string, string>>>({});
+  const [acaoNaMensagem, setAcaoNaMensagem] = useState<{ tipo: 'encaminhar' | 'lembrar' | 'tarefa'; mensagem: Message } | null>(null);
+  const [silenciando, setSilenciando] = useState<string | null>(null);
+  const [agendando, setAgendando] = useState(false);
+  const [comunicando, setComunicando] = useState(false);
   const [reactionPickerForMessageId, setReactionPickerForMessageId] = useState<string | null>(null);
   const [reactionPickerShowMore, setReactionPickerShowMore] = useState(false);
   /** Espaço livre na conversa acima e abaixo do botão de reagir. */
@@ -1228,12 +1257,6 @@ function ConversasContent() {
       activeNativeGroupCall.callId
   );
 
-  useEffect(() => {
-    if (!nativeCall.callSideChatId || !nativeCall.isGroupCall) return;
-    if (nativeCall.phase !== 'connected') return;
-    if (selectedChatId === nativeCall.callSideChatId) return;
-    setSelectedChatId(nativeCall.callSideChatId);
-  }, [nativeCall.callSideChatId, nativeCall.isGroupCall, nativeCall.phase, selectedChatId]);
 
   useEffect(() => {
     setContactDetailsUser(null);
@@ -1341,12 +1364,15 @@ function ConversasContent() {
   useEffect(() => {
     if (!contactDetailsUser) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || document.querySelector('[role="dialog"]')) return;
+      if (midiaAberta) return setMidiaAberta(false);
+      if (showMsgSearch) return setShowMsgSearch(false);
+      if (showStarredMsgSidebar) return setShowStarredMsgSidebar(false);
       setContactDetailsUser(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [contactDetailsUser]);
+  }, [contactDetailsUser, midiaAberta, showMsgSearch, showStarredMsgSidebar]);
 
   // Esc fecha o que estiver aberto por cima e, sem nada aberto, fecha a conversa (como na Central).
   useEffect(() => {
@@ -1383,19 +1409,28 @@ function ConversasContent() {
   ]);
 
   // Mark as read
-  const ultimaLidaRef = useRef('');
+  // Guarda a última tentativa por conversa: sem isso a tela repetia o pedido dezenas de vezes
+  // por segundo (as mensagens seguiam como não lidas) e estourava o limite do servidor.
+  const ultimaLidaRef = useRef(new Map<string, { id: string; quando: number }>());
   useEffect(() => {
     if (!selectedChatId || !activeChat || !currentUser || activeChat.id !== selectedChatId) return;
     const dosOutros = activeChat.messages.filter((m) => m.senderId !== currentUser.id);
-    const ultima = `${selectedChatId}:${dosOutros[dosOutros.length - 1]?.id ?? ''}`;
-    const nova = activeChat.chatType !== 'DIRECT' && dosOutros.length > 0 && ultimaLidaRef.current !== ultima;
+    const ultima = dosOutros[dosOutros.length - 1]?.id;
+    if (!ultima) return;
+    const anterior = ultimaLidaRef.current.get(selectedChatId);
+    const nova = anterior?.id !== ultima;
     const unread = dosOutros.some((m) => !m.isRead);
-    if (unread || (nova && document.visibilityState === 'visible')) {
-      ultimaLidaRef.current = ultima;
-      markAsRead(selectedChatId).then(() => {
+    // Mesma mensagem: só tenta de novo se continuar não lida, e no máximo a cada 30 s.
+    if (!nova && !(unread && Date.now() - anterior!.quando > 30_000)) return;
+    if (!unread && (activeChat.chatType === 'DIRECT' || document.visibilityState !== 'visible')) return;
+    ultimaLidaRef.current.set(selectedChatId, { id: ultima, quando: Date.now() });
+    markAsRead(selectedChatId)
+      .then(() => {
         queryClient.invalidateQueries({ queryKey: ['directChats'] });
+      })
+      .catch(() => {
+        /* tenta de novo na próxima atualização, depois da espera */
       });
-    }
   }, [activeChat, selectedChatId, currentUser, queryClient]);
 
   // Mutations
@@ -1616,6 +1651,17 @@ function ConversasContent() {
     [currentUser, queryClient],
   );
 
+  const { escrevendo, avisar: avisarEscrevendo } = useChatAoVivo(Boolean(currentUser?.id));
+  useEffect(() => {
+    if (!voiceRecordingActive || !selectedChatId) return;
+    avisarEscrevendo(selectedChatId, 'recording');
+    const t = window.setInterval(() => avisarEscrevendo(selectedChatId, 'recording'), 3500);
+    return () => {
+      window.clearInterval(t);
+      avisarEscrevendo(selectedChatId, 'stop');
+    };
+  }, [voiceRecordingActive, selectedChatId, avisarEscrevendo]);
+
   // Enquete, contato, evento e localização: não mexem no que está escrito no campo.
   const sendExtraMutation = useMutation({
     mutationFn: sendDirectMessage,
@@ -1624,6 +1670,7 @@ function ConversasContent() {
       queryClient.invalidateQueries({ queryKey: ['directChats'] });
       queryClient.invalidateQueries({ queryKey: ['chatTopics', enviado.chatId] });
       setCriandoExtra(null);
+      setComunicando(false);
       setReplyingTo(null);
     },
     onError: (e: any) => toast.error(e?.response?.data?.message || 'Erro ao enviar'),
@@ -1992,10 +2039,6 @@ function ConversasContent() {
   }, [mentionMenu, mentionableUsers, activeChat, currentUser?.id]);
 
   useEffect(() => {
-    setReactionsByChat(loadChatReactionsFromStorage());
-  }, []);
-
-  useEffect(() => {
     setReactionPickerForMessageId(null);
     setReactionPickerShowMore(false);
   }, [selectedChatId]);
@@ -2011,19 +2054,36 @@ function ConversasContent() {
     return () => document.removeEventListener('mousedown', close, true);
   }, [reactionPickerForMessageId]);
 
-  const applyMessageReaction = useCallback((messageId: string, emoji: string) => {
-    if (!selectedChatId) return;
-    setReactionsByChat((prev) => {
-      const chatMap = { ...(prev[selectedChatId] || {}) };
-      if (chatMap[messageId] === emoji) delete chatMap[messageId];
-      else chatMap[messageId] = emoji;
-      const next = { ...prev, [selectedChatId]: chatMap };
-      persistChatReactions(next);
-      return next;
-    });
+  const applyMessageReaction = useCallback((messageId: string, emoji: string | null) => {
+    if (!selectedChatId || !currentUser?.id) return;
     setReactionPickerForMessageId(null);
     setReactionPickerShowMore(false);
-  }, [selectedChatId]);
+    const chave = ['directChat', selectedChatId];
+    const atual = queryClient.getQueryData<DirectChat>(chave)?.messages?.find((m) => m.id === messageId);
+    const minha = atual?.reactions?.find((r) => r.userId === currentUser.id)?.emoji;
+    // Tocar na reação que já é minha tira.
+    const nova = emoji === minha ? null : emoji;
+    queryClient.setQueryData<DirectChat>(chave, (chat) =>
+      chat && {
+        ...chat,
+        messages: chat.messages?.map((m) =>
+          m.id !== messageId
+            ? m
+            : {
+                ...m,
+                reactions: [
+                  ...(m.reactions ?? []).filter((r) => r.userId !== currentUser.id),
+                  ...(nova ? [{ userId: currentUser.id, emoji: nova }] : []),
+                ],
+              },
+        ),
+      },
+    );
+    void recursosApi.reagir(messageId, nova).catch(() => {
+      toast.error('Não foi possível reagir');
+      void queryClient.invalidateQueries({ queryKey: chave });
+    });
+  }, [selectedChatId, currentUser?.id, queryClient]);
 
   const downloadAttachmentFile = useCallback(async (url: string, fileName: string) => {
     const triggerLinkDownload = (targetUrl: string, targetName: string) => {
@@ -2094,6 +2154,7 @@ function ConversasContent() {
       },
       replyingTo,
     );
+    avisarEscrevendo(selectedChatId, 'stop');
     setMessageInput('');
     setAttachedFiles([]);
     setReplyingTo(null);
@@ -2478,7 +2539,17 @@ function ConversasContent() {
     return getOtherUser(chat)?.employee?.department ?? 'Conversa direta';
   };
 
+  const souAdmin = Boolean(activeChat?.participants?.find((p) => p.userId === currentUser?.id)?.isAdmin);
+  const somenteAdmins = activeChat?.chatType === 'GROUP' && !!activeChat.onlyAdminsSend && !souAdmin;
+  const silenciada = !!chats.find((c) => c.id === activeChat?.id)?.mute;
+  const nomeDoParticipante = (chat: DirectChat) => (userId: string) =>
+    chat.participants?.find((p) => p.userId === userId)?.user?.name;
+  const escrevendoNaAberta = activeChat
+    ? textoDeEscrevendo(escrevendo[activeChat.id], nomeDoParticipante(activeChat), activeChat.chatType !== 'DIRECT')
+    : null;
+
   const getUnreadCount = (chat: DirectChat): number => {
+    if (chat.unreadCount !== undefined) return chat.unreadCount;
     if (!currentUser) return 0;
     return chat.messages.filter(
       (m) => !messageIsSystemLike(m) && !m.isRead && m.senderId !== currentUser.id
@@ -2655,6 +2726,16 @@ function ConversasContent() {
     if (!showGroupDetails && !contactDetailsUser) setMidiaAberta(false);
   }, [showGroupDetails, contactDetailsUser]);
 
+  const limparConversa = () => {
+    if (
+      !window.confirm(
+        'Limpar o histórico só para você? Os outros continuam vendo as mensagens. Novas mensagens continuarão aparecendo.'
+      )
+    )
+      return;
+    if (selectedChatId) clearConversationForMeMutation.mutate(selectedChatId);
+  };
+
   const painelLateralAberto = Boolean(
     selectedChatId &&
       (showMsgSearch || contactDetailsUser || (activeChat?.chatType === 'GROUP' && showGroupDetails))
@@ -2716,6 +2797,46 @@ function ConversasContent() {
     }
   };
 
+  // Apagadas da lista, com a data da última mensagem daquele momento: chegando outra, a conversa
+  // volta (mesma regra do app do celular). Fica salvo neste navegador.
+  const [apagadas, setApagadas] = useState<Record<string, string>>({});
+  const chaveApagadas = currentUser?.id ? 'chat-apagadas:' + currentUser.id : null;
+
+  useEffect(() => {
+    if (!chaveApagadas) return;
+    try {
+      const salvas = JSON.parse(localStorage.getItem(chaveApagadas) || '{}');
+      setApagadas(salvas && typeof salvas === 'object' ? salvas : {});
+    } catch {
+      setApagadas({});
+    }
+  }, [chaveApagadas]);
+
+  const apagarConversa = async (chatId: string) => {
+    if (!window.confirm('Apagar conversa? As mensagens somem só para você e a conversa sai da sua lista até chegar mensagem nova.'))
+      return;
+    const ultima = chats.find((c) => c.id === chatId)?.lastMessageAt ?? '';
+    try {
+      await clearConversationForMeApi(chatId);
+    } catch {
+      toast.error('Erro ao apagar a conversa');
+      return;
+    }
+    const novas = { ...apagadas, [chatId]: ultima };
+    setApagadas(novas);
+    try {
+      if (chaveApagadas) localStorage.setItem(chaveApagadas, JSON.stringify(novas));
+    } catch {
+      // Sem armazenamento disponível, vale só até recarregar.
+    }
+    if (fixadas.includes(chatId)) alternarFixada(chatId);
+    setContactDetailsUser(null);
+    setSelectedChatId(null);
+    queryClient.removeQueries({ queryKey: ['directChat', chatId] });
+    queryClient.invalidateQueries({ queryKey: ['directChats'] });
+    queryClient.invalidateQueries({ queryKey: ['chat-unread-count', currentUser?.id] });
+  };
+
   const concluirSelecao = () => {
     setMarcadas(null);
     setMaisDaSelecao(false);
@@ -2751,6 +2872,27 @@ function ConversasContent() {
       setFixadas([]);
     }
   }, [chaveFixadas]);
+
+  // Iguais no site e no celular.
+  const guardarNoNavegador = (chave: string | null, valor: unknown) => {
+    try {
+      if (chave) localStorage.setItem(chave, JSON.stringify(valor));
+    } catch {
+      // Sem armazenamento disponível, vale só até recarregar.
+    }
+  };
+  usePreferenciaSincronizada<string>('favorites', favoritas, (v) => {
+    setFavoritas(v);
+    guardarNoNavegador(chaveFavoritas, v);
+  }, !!currentUser?.id);
+  usePreferenciaSincronizada<string>('archived', arquivadas, (v) => {
+    setArquivadas(v);
+    guardarNoNavegador(chaveArquivadas, v);
+  }, !!currentUser?.id);
+  usePreferenciaSincronizada<string>('pinned', fixadas, (v) => {
+    setFixadas(v);
+    guardarNoNavegador(chaveFixadas, v);
+  }, !!currentUser?.id);
 
   const alternarFixada = (chatId: string) => {
     let novas: string[];
@@ -2810,11 +2952,21 @@ function ConversasContent() {
     });
 
   // Conversa com a IA não aparece nesta página.
-  const conversasVisiveis = chats.filter((chat) => !isGennecyDirectChat(chat, currentUser?.id));
+  const conversasVisiveis = chats.filter(
+    (chat) => !isGennecyDirectChat(chat, currentUser?.id) && apagadas[chat.id] !== (chat.lastMessageAt ?? ''),
+  );
   const naLista = conversasVisiveis.filter((chat) => !arquivadas.includes(chat.id));
   const guardadas = conversasVisiveis.filter((chat) => arquivadas.includes(chat.id));
-  const totalNaoLidas = naLista.filter((chat) => getUnreadCount(chat) > 0).length;
-  const gruposNaoLidos = naLista.filter((chat) => chat.chatType === 'GROUP' && getUnreadCount(chat) > 0).length;
+  // Quantas conversas cada filtro mostra, como no app.
+  const totaisDosFiltros: Record<string, number> = {
+    tudo: naLista.length,
+    naoLidas: naLista.filter((chat) => getUnreadCount(chat) > 0).length,
+    favoritas: naLista.filter((chat) => favoritas.includes(chat.id)).length,
+    grupos: naLista.filter((chat) => chat.chatType === 'GROUP').length,
+    ...Object.fromEntries(
+      listas.map((l) => [`lista:${l.id}`, naLista.filter((chat) => l.chatIds.includes(chat.id)).length]),
+    ),
+  };
   const filteredChats = (verArquivadas ? guardadas : naLista).filter(chat => {
     if (verArquivadas) return textMatchesSearch(getChatDisplayName(chat), searchTerm);
     if (filtroLista === 'naoLidas' && getUnreadCount(chat) === 0) return false;
@@ -3047,8 +3199,7 @@ function ConversasContent() {
               <FiltrosConversas
                 filtro={filtroLista}
                 onFiltro={setFiltroLista}
-                totalNaoLidas={totalNaoLidas}
-                gruposNaoLidos={gruposNaoLidos}
+                totais={totaisDosFiltros}
                 listas={listas}
                 onSalvarLista={salvarLista}
                 onExcluirLista={excluirLista}
@@ -3279,23 +3430,50 @@ function ConversasContent() {
                               <p className={clsx('text-sm truncate', unread > 0 ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-900 dark:text-gray-100')}>
                                 {getChatDisplayName(chat)}
                               </p>
-                              {isChatInCall && (
-                                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-900/35 dark:text-emerald-300">
-                                  Em chamada
-                                </span>
-                              )}
                             </div>
                             <span className="ml-1 flex-shrink-0 text-xs leading-5 text-gray-400">
                               {chat.lastMessageAt ? formatListTime(chat.lastMessageAt) : ''}
                             </span>
                           </div>
+                          {isChatInCall ? (
+                            <p className="flex items-center gap-1.5 text-xs">
+                              {nativeCall.callIsVideo ? (
+                                <Video size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                              ) : (
+                                <PhoneOutgoing size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                              )}
+                              <span className="truncate font-medium text-emerald-600 dark:text-emerald-400">
+                                {nativeCall.phase === 'connected' ? (
+                                  'Em chamada'
+                                ) : (
+                                  <>
+                                    {nativeCall.callIsVideo ? 'Videochamada' : 'Ligação de voz'}
+                                    <Pontinhos />
+                                  </>
+                                )}
+                              </span>
+                            </p>
+                          ) : (
                           <div className="flex items-center gap-1">
                             {lastMsg && lastMsg.senderId === currentUser?.id && (
                               <CheckCheck size={14} strokeWidth={2.4} className={clsx('flex-shrink-0', lastMsg.isRead ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-300')} />
                             )}
-                            <p className={clsx('text-xs truncate', unread > 0 ? 'font-medium text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400')}>
-                              {lastMsg ? previewComIcone(getMessageSearchPreview(lastMsg)) : getChatSubtitle(chat)}
-                            </p>
+                            {escrevendo[chat.id] && Object.keys(escrevendo[chat.id]).length > 0 ? (
+                              <p className="truncate text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                                {textoDeEscrevendo(escrevendo[chat.id], nomeDoParticipante(chat), chat.chatType !== 'DIRECT')}
+                              </p>
+                            ) : (
+                              <p className={clsx('text-xs truncate', unread > 0 ? 'font-medium text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400')}>
+                                {/* Em grupo, diz quem mandou. */}
+                                {lastMsg && chat.chatType !== 'DIRECT' && !lastMsg.isSystem && !lastMsg.deletedAt &&
+                                  `${lastMsg.senderId === currentUser?.id ? 'Você' : (lastMsg.sender?.name?.trim().split(' ')[0] ?? 'Alguém')}: `}
+                                {/* Sem mensagem fica vazio (o setor ali parecia algo que a pessoa escreveu). */}
+                                {lastMsg
+                                  ? previewComIcone(getMessageSearchPreview(lastMsg))
+                                  : chat.chatType === 'GROUP_CALL' ? getChatSubtitle(chat) : ' '}
+                              </p>
+                            )}
+                            {chat.mute && <BellOff size={13} className="flex-shrink-0 text-gray-400" aria-label="Silenciada" />}
                             {fixada && (
                               <Pin
                                 size={14}
@@ -3304,6 +3482,7 @@ function ConversasContent() {
                               />
                             )}
                           </div>
+                          )}
                         </div>
                       </button>
                       <button
@@ -3321,6 +3500,16 @@ function ConversasContent() {
                       </div>
                     );
                   })
+                )}
+                {!verArquivadas && !selecionando && (
+                  <ResultadosDaBusca
+                    termo={searchTerm}
+                    nomeDaConversa={(id) => {
+                      const chat = chats.find((c) => c.id === id);
+                      return chat ? getChatDisplayName(chat) : 'Chamada em grupo';
+                    }}
+                    onAbrir={setSelectedChatId}
+                  />
                 )}
               </>
             )}
@@ -3495,8 +3684,13 @@ function ConversasContent() {
                             <GroupChatAvatar avatarUrl={activeChat.groupAvatarUrl} />
                             <div className="min-w-0">
                               <p className="font-semibold text-gray-900 dark:text-gray-100 text-sm">{getChatDisplayName(activeChat)}</p>
-                              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                                {getChatSubtitle(activeChat)}
+                              <p
+                                className={clsx(
+                                  'truncate text-xs',
+                                  escrevendoNaAberta ? 'font-medium text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400',
+                                )}
+                              >
+                                {escrevendoNaAberta ?? getChatSubtitle(activeChat)}
                               </p>
                             </div>
                           </button>
@@ -3535,8 +3729,13 @@ function ConversasContent() {
                               <p className="font-semibold text-gray-900 dark:text-gray-100 text-sm">
                                 {getChatDisplayName(activeChat)}
                               </p>
-                              <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                                {getChatSubtitle(activeChat)}
+                              <p
+                                className={clsx(
+                                  'truncate text-xs',
+                                  escrevendoNaAberta ? 'font-medium text-emerald-600 dark:text-emerald-400' : 'text-gray-500 dark:text-gray-400',
+                                )}
+                              >
+                                {escrevendoNaAberta ?? getChatSubtitle(activeChat)}
                               </p>
                             </div>
                           </button>
@@ -3711,6 +3910,41 @@ function ConversasContent() {
                                     {favoritas.includes(activeChat.id) ? 'Remover das favoritas' : 'Adicionar às favoritas'}
                                   </span>
                                 </button>
+                                {activeChat.chatType !== 'GROUP_CALL' && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="group flex w-full items-center gap-3 border-t border-gray-100 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                                    onClick={() => {
+                                      setChatHeaderMenuOpen(false);
+                                      if (!silenciada) setSilenciando(activeChat.id);
+                                      else
+                                        void recursosApi
+                                          .silenciar(activeChat.id, false)
+                                          .then(() => queryClient.invalidateQueries({ queryKey: ['directChats'] }));
+                                    }}
+                                  >
+                                    {silenciada ? <Bell size={16} className="shrink-0 text-slate-400" /> : <BellOff size={16} className="shrink-0 text-slate-400" />}
+                                    <span>{silenciada ? 'Reativar avisos' : 'Silenciar conversa'}</span>
+                                  </button>
+                                )}
+                                {activeChat.chatType === 'GROUP' && souAdmin && (
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="group flex w-full items-center gap-3 border-t border-gray-100 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                                    onClick={() => {
+                                      setChatHeaderMenuOpen(false);
+                                      void api
+                                        .patch(`/chats/direct/groups/${activeChat.id}`, { onlyAdminsSend: !activeChat.onlyAdminsSend })
+                                        .then(() => queryClient.invalidateQueries({ queryKey: ['directChat', activeChat.id] }))
+                                        .catch(() => toast.error('Não foi possível mudar o grupo'));
+                                    }}
+                                  >
+                                    <IconeAvisos size={16} className="shrink-0 text-slate-400" />
+                                    <span>{activeChat.onlyAdminsSend ? 'Todos podem enviar' : 'Só administradores enviam'}</span>
+                                  </button>
+                                )}
                                 <div className="mx-4 h-px shrink-0 bg-gray-100 dark:bg-gray-700" aria-hidden role="presentation" />
                                 <button
                                   type="button"
@@ -3871,15 +4105,7 @@ function ConversasContent() {
                                   className="group flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 disabled:opacity-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
                                   onClick={() => {
                                     setChatHeaderMenuOpen(false);
-                                    if (
-                                      typeof window !== 'undefined' &&
-                                      !window.confirm(
-                                        'Limpar o histórico só para você? Os outros continuam vendo as mensagens. Novas mensagens continuarão aparecendo.'
-                                      )
-                                    )
-                                      return;
-                                    if (!activeChat?.id) return;
-                                    clearConversationForMeMutation.mutate(activeChat.id);
+                                    limparConversa();
                                   }}
                                 >
                                   <MinusCircle
@@ -4002,15 +4228,7 @@ function ConversasContent() {
                   <div className="flex items-center justify-center h-full">
                     <Loader2 size={28} className="animate-spin text-gray-500 dark:text-gray-400" />
                   </div>
-                ) : topicFilteredMessages.length === 0 ? (
-                  <div className="flex h-full items-center justify-center px-6 text-center">
-                    <p className="text-sm text-gray-500 dark:text-gray-400">
-                      {selectedTopicId
-                        ? 'Nenhuma mensagem neste tópico ainda. Seja o primeiro a responder.'
-                        : 'Nenhuma mensagem na conversa geral. Crie um tópico ao lado para organizar assuntos.'}
-                    </p>
-                  </div>
-                ) : (
+                ) : topicFilteredMessages.length === 0 ? null : (
                   agruparPorDia(mensagensNaTela, mensagensNaTela.map((msg, idx) => {
                     const isOwn = Boolean(
                       currentUser?.id &&
@@ -4162,8 +4380,14 @@ function ConversasContent() {
                                       // Ligações antigas que ficaram sem registro de encerramento.
                                       call.started &&
                                       call.mode !== 'group' &&
-                                      Date.now() - new Date(msg.createdAt).getTime() > 60_000 &&
-                                      !(nativeCall.phase !== 'idle' && nativeCall.activeChatId === selectedChatId)
+                                      Date.now() - new Date(msg.createdAt).getTime() > 60_000
+                                    }
+                                    agora={
+                                      call.started && nativeCall.phase !== 'idle' && call.callId === nativeCall.activeCallId
+                                        ? nativeCall.phase === 'connected'
+                                          ? `Em chamada · ${String(Math.floor(nativeCall.callDurationSec / 60)).padStart(2, '0')}:${String(nativeCall.callDurationSec % 60).padStart(2, '0')}`
+                                          : <>Chamando<Pontinhos /></>
+                                        : undefined
                                     }
                                   />
                                 </div>
@@ -4477,6 +4701,8 @@ function ConversasContent() {
                                     meuId={currentUser?.id}
                                     foto={fotoDoContato(msg.extra)}
                                     onResponder={(values) => responderExtra(msg, values)}
+                                    membros={activeChat?.participants?.map((p) => ({ id: p.userId, name: p.user.name }))}
+                                    autorId={msg.senderId}
                                     onConversar={(userId) => openChatMutation.mutate(userId)}
                                     isOwn={isOwn}
                                     meta={
@@ -4486,6 +4712,7 @@ function ConversasContent() {
                                     }
                                   />
                                 )}
+                                {hasVisibleText && !msg.deletedAt && <PreviaDeLink texto={msg.content} />}
                                 {/* Conteúdo */}
                                 {hasVisibleText && (
                                     <p className={clsx('w-full text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]', isImageBubble && 'px-1.5 pb-0.5 pt-1.5')}>
@@ -4556,10 +4783,10 @@ function ConversasContent() {
                                       const posicao = clsx(
                                         'absolute z-[85]',
                                         paraBaixo ? 'top-full mt-1.5' : 'bottom-full mb-1.5',
-                                        isOwn ? 'left-0' : 'right-0'
+                                        isOwn ? 'right-0' : 'left-0'
                                       );
                                       return reactionPickerShowMore ? (
-                                        <div className={posicao} style={{ height: alturaCheia }}>
+                                        <div ref={encaixarNaConversa} className={posicao} style={{ height: alturaCheia }}>
                                           <SeletorEmojis
                                             onEscolher={(em) => applyMessageReaction(msg.id, em)}
                                             className="!h-full w-[min(320px,calc(100vw-4rem))]"
@@ -4567,6 +4794,7 @@ function ConversasContent() {
                                         </div>
                                       ) : (
                                         <div
+                                          ref={encaixarNaConversa}
                                           className={clsx(
                                             posicao,
                                             'flex w-max items-center gap-0.5 rounded-full border border-gray-200 bg-white px-2 py-1.5 shadow-xl dark:border-gray-600 dark:bg-gray-800'
@@ -4628,29 +4856,15 @@ function ConversasContent() {
                                 </div>
                               )}
                             </div>
-                            {selectedChatId &&
-                              reactionsByChat[selectedChatId]?.[msg.id] &&
-                              !msg.deletedAt && (
-                                <button
-                                  type="button"
-                                  className={clsx(
-                                    'group/reacao relative z-10 -mt-1.5 mb-0.5 inline-flex min-w-0 max-w-full rounded-full outline-none',
-                                    isOwn ? 'mr-2 self-end' : 'ml-2 self-start'
-                                  )}
-                                  title="Toque para remover sua reação"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    applyMessageReaction(
-                                      msg.id,
-                                      reactionsByChat[selectedChatId]![msg.id]!
-                                    );
-                                  }}
-                                >
-                                  <span className="inline-flex h-6 min-w-[1.75rem] cursor-pointer items-center justify-center rounded-full bg-white px-1.5 text-sm leading-none shadow-[0_1px_3px_rgba(0,0,0,0.2)] transition-transform group-hover/reacao:scale-110 group-focus-visible/reacao:scale-110 dark:bg-gray-700">
-                                    {reactionsByChat[selectedChatId]![msg.id]}
-                                  </span>
-                                </button>
-                              )}
+                            {!msg.deletedAt && !!msg.reactions?.length && (
+                              <div className={clsx('relative z-10 -mt-1.5 mb-0.5', isOwn ? 'mr-2 self-end' : 'ml-2 self-start')}>
+                                <ReacoesDaMensagem
+                                  reacoes={msg.reactions}
+                                  meuId={currentUser?.id}
+                                  onReagir={(emoji) => applyMessageReaction(msg.id, emoji)}
+                                />
+                              </div>
+                            )}
                           </div>
                         </div>
                         )}
@@ -4753,6 +4967,27 @@ function ConversasContent() {
                             />
                             <span className="font-medium">Responder</span>
                           </button>
+                          {(
+                            [
+                              ['encaminhar', 'Encaminhar', Forward],
+                              ['lembrar', 'Lembrar depois', AlarmClock],
+                              ['tarefa', 'Criar tarefa', ListTodo],
+                            ] as const
+                          ).map(([tipo, rotulo, Icone]) => (
+                            <button
+                              key={tipo}
+                              type="button"
+                              role="menuitem"
+                              className="group flex w-full items-center gap-3 border-t border-gray-100 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                              onClick={() => {
+                                setAcaoNaMensagem({ tipo, mensagem: contextMenuMessage });
+                                setMessageContextMenu(null);
+                              }}
+                            >
+                              <Icone size={16} className="flex-shrink-0 text-slate-400 transition-colors group-hover:text-sky-500" />
+                              <span className="font-medium">{rotulo}</span>
+                            </button>
+                          ))}
                         </>
                       )}
 
@@ -5036,9 +5271,14 @@ function ConversasContent() {
                   document.body
                 )}
 
+              {somenteAdmins && (
+                <p className="app-theme-bg flex-shrink-0 px-4 py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                  Só administradores podem enviar mensagens neste grupo.
+                </p>
+              )}
               {/* Barra de digitação, no mesmo estilo da Central */}
               <div
-                className="app-theme-bg flex-shrink-0 px-3 pb-3 pt-2"
+                className={clsx('app-theme-bg flex-shrink-0 px-3 pb-3 pt-2', somenteAdmins && 'hidden')}
                 onDragOver={handleComposerDragOver}
                 onDragLeave={handleComposerDragLeave}
                 onDrop={handleComposerDrop}
@@ -5126,6 +5366,8 @@ function ConversasContent() {
                       <MenuAnexar
                         onArquivo={() => fileInputRef.current?.click()}
                         onExtra={setCriandoExtra}
+                        onAgendar={() => setAgendando(true)}
+                        onComunicado={activeChat?.chatType === 'GROUP' ? () => setComunicando(true) : undefined}
                         onFechar={() => setMenuAnexar(false)}
                       />
                     )}
@@ -5162,7 +5404,10 @@ function ConversasContent() {
                   <ChatComposerField
                     textareaRef={textareaRef}
                     value={messageInput}
-                    onChange={handleTextareaChange}
+                    onChange={(e) => {
+                      handleTextareaChange(e);
+                      if (selectedChatId) avisarEscrevendo(selectedChatId, e.target.value.trim() ? 'typing' : 'stop');
+                    }}
                     onKeyDown={handleKeyDown}
                     onPaste={handleComposerPaste}
                     onResize={resizeComposerTextarea}
@@ -5320,8 +5565,8 @@ function ConversasContent() {
 
               {activeChat?.chatType === 'GROUP' && showGroupDetails && (
                 <>
-                  <aside className="absolute right-0 top-0 z-50 flex h-full w-full flex-col overflow-y-auto [&>*]:shrink-0 border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 lg:w-[420px] xl:w-[500px] 2xl:w-[600px]">
-                    <div className="sticky top-0 z-10 flex flex-row-reverse items-center justify-between gap-2 bg-white px-3 py-3 sm:px-4 dark:bg-gray-900">
+                  <aside className="absolute right-0 top-0 z-50 flex h-full w-full flex-col gap-3 overflow-y-auto [&>*]:shrink-0 border-l border-gray-200 px-3 pb-3 dark:border-gray-800 lg:w-[420px] xl:w-[500px] 2xl:w-[600px] bg-gray-100 dark:bg-gray-950">
+                    <div className="sticky top-0 z-10 -mx-3 -mb-0 flex flex-row-reverse items-center justify-between gap-2 bg-gray-100 px-3 py-3 sm:px-4 dark:bg-gray-950">
                       <button
                         type="button"
                         onClick={() => setShowGroupDetails(false)}
@@ -5335,10 +5580,9 @@ function ConversasContent() {
                       </h3>
                     </div>
 
-                    <div className="px-4 pt-4 pb-0">
-                      <div className="flex flex-col items-center text-center">
-                        {/* Avatar interativo */}
-                        <div className="relative mb-4 group/avatar" ref={groupAvatarMenuRef}>
+                    <CabecalhoDosDados
+                      foto={
+                        <div className="relative group/avatar" ref={groupAvatarMenuRef}>
                           {/* Círculo da foto — maior que antes */}
                           <button
                             type="button"
@@ -5441,8 +5685,10 @@ function ConversasContent() {
                             </div>
                           )}
                         </div>
+                      }
+                    >
                         {editingGroupName ? (
-                          <div className="w-full mt-1 space-y-2">
+                          <div className="w-full mt-3 space-y-2">
                             <input
                               type="text"
                               value={groupNameDraft}
@@ -5485,7 +5731,7 @@ function ConversasContent() {
                             </div>
                           </div>
                         ) : (
-                          <div className="relative w-full mt-1 min-h-[2.25rem] flex justify-center items-center px-10">
+                          <div className="relative w-full mt-3 min-h-[2.25rem] flex justify-center items-center px-10">
                             <p className="text-2xl font-semibold text-gray-900 dark:text-gray-100 text-center break-words max-w-full">
                               {activeChat.groupName || 'Grupo'}
                             </p>
@@ -5505,51 +5751,16 @@ function ConversasContent() {
                             )}
                           </div>
                         )}
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                          {activeChat.participants?.length ?? 0}{' '}
+                        <p className="mt-1 rounded-full bg-gray-100 px-3 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">
+                          Grupo · {activeChat.participants?.length ?? 0}{' '}
                           {activeChat.participants?.length === 1 ? 'membro' : 'membros'}
                         </p>
+                    </CabecalhoDosDados>
 
-                        <div className="mt-5 flex items-start justify-center gap-1">
-                          {isCurrentUserGroupMember && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowAddGroupMembers(true);
-                                setAddMemberPickSearch('');
-                                setAddMemberPickSelection([]);
-                              }}
-                              className="flex w-[72px] flex-col items-center gap-1.5 py-1 text-center outline-none transition-opacity hover:opacity-80 focus-visible:opacity-70"
-                            >
-                              <span className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
-                                <UserPlus className="h-5 w-5 text-red-600 sm:h-6 sm:w-6 dark:text-red-400" />
-                              </span>
-                              <span className="text-xs font-semibold text-gray-900 dark:text-gray-100">
-                                Adicionar
-                              </span>
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowMsgSearch(true);
-                              setMsgSearchQuery('');
-                            }}
-                            className="flex w-[72px] flex-col items-center gap-1.5 py-1 text-center outline-none transition-opacity hover:opacity-80 focus-visible:opacity-70"
-                          >
-                            <span className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
-                              <Search className="h-5 w-5 text-red-600 sm:h-6 sm:w-6 dark:text-red-400" />
-                            </span>
-                            <span className="text-xs font-semibold text-gray-900 dark:text-gray-100">
-                              Pesquisar
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="mt-4 w-full text-left">
+                    <BlocoDosDados className="!p-4">
+                      <div className="w-full text-left">
                         <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                          <span className="text-xs text-gray-500 dark:text-gray-400">
                             Descrição
                           </span>
                           {isCurrentUserGroupMember && !editingGroupDescription && (
@@ -5618,7 +5829,7 @@ function ConversasContent() {
                       </div>
 
 
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-4">
+                      <p className="mt-3 border-t border-gray-100 pt-3 text-xs text-gray-500 dark:border-white/5 dark:text-gray-400">
                         Grupo criado por {activeChat.initiator?.name || 'Usuário'}
                         {/* O chat não guarda a criação: vale a entrada do primeiro membro (lista em ordem). */}
                         {activeChat.participants?.[0]?.joinedAt
@@ -5627,34 +5838,32 @@ function ConversasContent() {
                             ).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
                           : ''}
                       </p>
+                    </BlocoDosDados>
 
-                      {/* Faixa de altura alinhada à busca: hover cobre tudo entre as bordas */}
-                      <div
-                        className="-mx-4 mt-4 border-t border-b border-gray-200 dark:border-gray-800"
-                        role="group"
-                        aria-label="Mídia e mensagens favoritas"
-                      >
+                    <BlocoDosDados>
                         <BotaoMidia total={totalDeMidia(activeChat.messages ?? [])} onClick={() => setMidiaAberta(true)} />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowStarredMsgSidebar(true);
-                            setStarredMsgSearchQuery('');
-                          }}
-                          className="flex w-full min-h-[48px] items-center gap-3 px-4 py-3 text-left text-gray-900 transition-colors hover:bg-gray-100/80 focus-visible:ring-2 focus-visible:ring-red-500/30 dark:text-gray-100 dark:hover:bg-white/10"
-                        >
-                          <Star
-                            size={20}
-                            strokeWidth={1.6}
-                            className="flex-shrink-0 text-gray-400"
-                            fill="none"
-                          />
-                          <span className="text-[15px]">Mensagens favoritas</span>
-                        </button>
-                      </div>
-                    </div>
+                        <LinhaDosDados
+                          icon={Star}
+                          label="Mensagens favoritas"
+                          valor={favoritedMessagesInChat.length}
+                          onClick={() => setShowStarredMsgSidebar(true)}
+                        />
+                    </BlocoDosDados>
 
-                    <div className="flex items-center justify-between gap-2 px-4 pt-3">
+                    <BlocoDosDados>
+                        <LinhaDosDados
+                          icon={Search}
+                          label="Pesquisar na conversa"
+                          onClick={() => {
+                            setShowMsgSearch(true);
+                            setMsgSearchQuery('');
+                          }}
+                        />
+                        <LinhaDosDados icon={Palette} label="Tema da conversa" onClick={() => setTemaAberto('conversa')} />
+                    </BlocoDosDados>
+
+                    <BlocoDosDados>
+                    <div className="flex items-center justify-between gap-2 pl-2.5 pr-1">
                       <span className="text-sm font-medium text-gray-500 dark:text-gray-400">
                         {activeChat.participants?.length ?? 0}{' '}
                         {activeChat.participants?.length === 1 ? 'membro' : 'membros'}
@@ -5673,7 +5882,7 @@ function ConversasContent() {
                       </button>
                     </div>
 
-                    <div className="px-2 py-2">
+                    <div>
                       {isCurrentUserGroupMember && (
                         <button
                           type="button"
@@ -5757,26 +5966,28 @@ function ConversasContent() {
                           </div>
                       ))}
                     </div>
+                    </BlocoDosDados>
 
-                    <div className="mt-auto border-t border-gray-200 dark:border-gray-800 p-3">
-                      <button
-                        type="button"
-                        disabled={leaveGroupMutation.isPending}
-                        onClick={() => {
-                          if (!activeChat?.id) return;
-                          if (!confirm('Sair deste grupo?')) return;
-                          leaveGroupMutation.mutate(activeChat.id);
-                        }}
-                        className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                      >
-                        {leaveGroupMutation.isPending ? (
-                          <Loader2 size={20} className="animate-spin flex-shrink-0" />
-                        ) : (
-                          <LogOut size={20} className="flex-shrink-0" />
-                        )}
-                        <span className="text-sm font-medium">Sair do grupo</span>
-                      </button>
-                    </div>
+                    <BlocoDosDados>
+                        <LinhaDosDados
+                          icon={MinusCircle}
+                          label="Limpar conversa"
+                          perigo
+                          disabled={clearConversationForMeMutation.isPending}
+                          onClick={limparConversa}
+                        />
+                        <LinhaDosDados
+                          icon={LogOut}
+                          label="Sair do grupo"
+                          perigo
+                          disabled={leaveGroupMutation.isPending}
+                          onClick={() => {
+                            if (!activeChat?.id) return;
+                            if (!confirm('Sair deste grupo?')) return;
+                            leaveGroupMutation.mutate(activeChat.id);
+                          }}
+                        />
+                    </BlocoDosDados>
                   </aside>
 
                   <Modal
@@ -5974,7 +6185,9 @@ function ConversasContent() {
                 </>
               )}
 
-              {activeChat?.chatType === 'GROUP' && showGroupDetails && showStarredMsgSidebar && (
+              {showStarredMsgSidebar &&
+                ((activeChat?.chatType === 'GROUP' && showGroupDetails) ||
+                  (activeChat?.chatType === 'DIRECT' && contactDetailsUser)) && (
                 <>
                   <aside className="absolute right-0 top-0 z-[55] flex h-full w-full flex-col border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 lg:w-[420px] xl:w-[500px] 2xl:w-[600px]">
                     <div className="flex flex-shrink-0 items-center gap-2 px-3 py-3 sm:px-4">
@@ -5982,7 +6195,7 @@ function ConversasContent() {
                         type="button"
                         onClick={() => setShowStarredMsgSidebar(false)}
                         className="h-9 w-9 -ml-1 inline-flex flex-shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
-                        aria-label="Voltar aos dados do grupo"
+                        aria-label="Voltar aos dados"
                       >
                         <ChevronLeft size={22} strokeWidth={2} />
                       </button>
@@ -6090,7 +6303,7 @@ function ConversasContent() {
 
               {contactDetailsUser && (
                 <>
-                  <aside className="absolute right-0 top-0 z-[53] flex h-full w-full flex-col border-l border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900 lg:w-[420px] xl:w-[500px] 2xl:w-[600px]">
+                  <aside className="absolute right-0 top-0 z-[53] flex h-full w-full flex-col border-l border-gray-200 bg-gray-100 dark:border-gray-800 dark:bg-gray-950 lg:w-[420px] xl:w-[500px] 2xl:w-[600px]">
                     <div
                       className={clsx(
                         'flex flex-shrink-0 items-center gap-2 px-3 py-3 sm:px-4',
@@ -6123,13 +6336,12 @@ function ConversasContent() {
                       </h3>
                     </div>
 
-                    <div className="min-h-0 flex-1 overflow-y-auto">
-                      <div className="flex flex-col items-center border-b border-gray-200 px-4 py-6 text-center dark:border-gray-800">
-                        <Avatar user={contactDetailsUser} size="xl" />
-                        <p className="mt-4 text-2xl font-semibold text-gray-900 dark:text-gray-100">
+                    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 [&>*]:shrink-0">
+                      <CabecalhoDosDados foto={<Avatar user={contactDetailsUser} size="xl" />}>
+                        <p className="mt-3 break-words text-2xl font-semibold text-gray-900 dark:text-gray-100">
                           {contactDetailsUser.name}
                         </p>
-                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        <p className="mt-1 rounded-full bg-gray-100 px-3 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">
                           {contactDetailsUser.employee?.department || 'Contato interno'}
                         </p>
 
@@ -6144,70 +6356,83 @@ function ConversasContent() {
                                 setContactDetailsUser(null);
                                 setShowGroupDetails(false);
                               }}
-                              className="mt-5 flex w-full max-w-[160px] flex-col items-center gap-1.5 px-4 py-1 text-center outline-none transition-opacity hover:opacity-80 focus-visible:opacity-70 disabled:opacity-50"
+                              className="mt-4 inline-flex items-center gap-2 rounded-full bg-red-600 px-5 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
                             >
-                              <span className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
-                                <MessageSquare className="h-5 w-5 text-red-600 sm:h-6 sm:w-6 dark:text-red-400" />
-                              </span>
-                              <span className="text-xs font-semibold text-gray-900 dark:text-gray-100">
-                                Conversar
-                              </span>
+                              <MessageSquare className="h-4 w-4" />
+                              Conversar
                             </button>
                           )}
-                      </div>
+                      </CabecalhoDosDados>
 
-                      {activeChat?.chatType === 'DIRECT' && (
-                        <div className="border-b border-gray-200 dark:border-gray-800">
-                          <BotaoMidia total={totalDeMidia(activeChat.messages ?? [])} onClick={() => setMidiaAberta(true)} />
-                        </div>
-                      )}
-
-                      <div className="px-4 py-4">
-                        <div className="mb-4 text-left">
-                          <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                            E-mail
-                          </span>
+                      <BlocoDosDados>
+                        <InfoDosDados icon={Mail} label="E-mail">
                           <a
                             href={`mailto:${contactDetailsUser.email}`}
-                            className="mt-1 block break-all text-sm text-blue-600 hover:underline dark:text-blue-400"
+                            className="text-blue-600 hover:underline dark:text-blue-400"
                           >
                             {contactDetailsUser.email}
                           </a>
-                        </div>
-
+                        </InfoDosDados>
                         {contactDetailsUser.employee?.department && (
-                          <div className="mb-4 text-left">
-                            <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                              Departamento
-                            </span>
-                            <p className="mt-1 text-sm text-gray-900 dark:text-gray-100">
-                              {contactDetailsUser.employee.department}
-                            </p>
-                          </div>
+                          <InfoDosDados icon={Building2} label="Departamento">
+                            {contactDetailsUser.employee.department}
+                          </InfoDosDados>
                         )}
-
                         {contactDetailsUser.employee?.position && (
-                          <div className="mb-4 text-left">
-                            <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                              Cargo
-                            </span>
-                            <p className="mt-1 text-sm text-gray-900 dark:text-gray-100">
-                              {contactDetailsUser.employee.position}
-                            </p>
-                          </div>
+                          <InfoDosDados icon={Briefcase} label="Cargo">
+                            {contactDetailsUser.employee.position}
+                          </InfoDosDados>
                         )}
-
                         {contactDetailsUser.employee?.employeeId && (
-                          <div className="text-left">
-                            <span className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                              Matrícula
-                            </span>
-                            <p className="mt-1 text-sm text-gray-900 dark:text-gray-100">
-                              {contactDetailsUser.employee.employeeId}
-                            </p>
-                          </div>
+                          <InfoDosDados icon={IdCard} label="Matrícula">
+                            {contactDetailsUser.employee.employeeId}
+                          </InfoDosDados>
                         )}
-                      </div>
+                      </BlocoDosDados>
+
+                      {activeChat?.chatType === 'DIRECT' && (
+                        <>
+                          <BlocoDosDados>
+                            <BotaoMidia total={totalDeMidia(activeChat.messages ?? [])} onClick={() => setMidiaAberta(true)} />
+                            <LinhaDosDados
+                              icon={Star}
+                              label="Mensagens favoritas"
+                              valor={favoritedMessagesInChat.length}
+                              onClick={() => setShowStarredMsgSidebar(true)}
+                            />
+                          </BlocoDosDados>
+                          <BlocoDosDados>
+                            <LinhaDosDados
+                              icon={Search}
+                              label="Pesquisar na conversa"
+                              onClick={() => {
+                                setShowMsgSearch(true);
+                                setMsgSearchQuery('');
+                              }}
+                            />
+                            <LinhaDosDados
+                              icon={Palette}
+                              label="Tema da conversa"
+                              onClick={() => setTemaAberto('conversa')}
+                            />
+                          </BlocoDosDados>
+                          <BlocoDosDados>
+                            <LinhaDosDados
+                              icon={MinusCircle}
+                              label="Limpar conversa"
+                              perigo
+                              disabled={clearConversationForMeMutation.isPending}
+                              onClick={limparConversa}
+                            />
+                            <LinhaDosDados
+                              icon={Trash2}
+                              label="Apagar conversa"
+                              perigo
+                              onClick={() => void apagarConversa(activeChat.id)}
+                            />
+                          </BlocoDosDados>
+                        </>
+                      )}
                     </div>
                   </aside>
                 </>
@@ -6310,6 +6535,49 @@ function ConversasContent() {
       </div>
     </Modal>
 
+    {acaoNaMensagem?.tipo === 'encaminhar' && (
+      <EncaminharModal
+        messageId={acaoNaMensagem.mensagem.id}
+        conversas={chats.map((c) => ({ id: c.id, nome: getChatDisplayName(c) }))}
+        onClose={() => setAcaoNaMensagem(null)}
+      />
+    )}
+    {acaoNaMensagem?.tipo === 'lembrar' && (
+      <LembrarModal messageId={acaoNaMensagem.mensagem.id} onClose={() => setAcaoNaMensagem(null)} />
+    )}
+    {acaoNaMensagem?.tipo === 'tarefa' && (
+      <TarefaDaMensagem
+        conteudo={acaoNaMensagem.mensagem.content}
+        autor={acaoNaMensagem.mensagem.sender?.name || 'Usuário'}
+        conversa={activeChat ? getChatDisplayName(activeChat) : 'Conversa'}
+        data={acaoNaMensagem.mensagem.createdAt}
+        onClose={() => setAcaoNaMensagem(null)}
+      />
+    )}
+    {silenciando && <SilenciarModal chatId={silenciando} onClose={() => setSilenciando(null)} />}
+    {agendando && selectedChatId && (
+      <AgendarModal
+        chatId={selectedChatId}
+        topicId={selectedTopicId}
+        textoInicial={messageInput}
+        onClose={() => setAgendando(false)}
+        onAgendada={() => setMessageInput('')}
+      />
+    )}
+    {comunicando && (
+      <ComunicadoModal
+        onClose={() => setComunicando(false)}
+        onEnviar={(text) => {
+          if (!selectedChatId) return;
+          sendExtraMutation.mutate({
+            chatId: selectedChatId,
+            content: '',
+            extra: { type: 'announcement', text },
+            ...(selectedTopicId ? { topicId: selectedTopicId } : {}),
+          });
+        }}
+      />
+    )}
     <CriarExtraModal
       tipo={criandoExtra}
       pessoas={users

@@ -1,14 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FullWindowOverlay } from 'react-native-screens';
 import {
+  Hand,
   MessageCircle,
   Mic,
   MicOff,
   Minimize2,
   Phone,
   PhoneOff,
+  SmilePlus,
   SwitchCamera,
   Video,
   VideoOff,
@@ -18,11 +20,15 @@ import {
 import { navigationRef } from '../navigation/navigationRef';
 import { ChatAvatar } from '../chat/ui';
 import { webrtc } from './webrtc';
-import { useLigacoes } from './CallProvider';
+import { useLigacoes, type Pessoa, type Reacao } from './CallProvider';
 
 const FUNDO = '#0b141a';
-const VERMELHO = '#ef4444';
-const VERDE = '#22c55e';
+const VERMELHO = '#dc2626';
+const VERDE = '#16a34a';
+const EMOJIS = ['👍', '❤️', '😂', '😮', '👏', '🎉'];
+
+/** A câmera ou a tela da pessoa estão chegando? */
+const mostraVideo = (p?: Pessoa) => !!p?.stream && p.stream.getVideoTracks().length > 0 && (p.tela || !p.semCamera);
 
 const relogio = (segundos: number) => {
   const h = Math.floor(segundos / 3600);
@@ -31,49 +37,160 @@ const relogio = (segundos: number) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
 };
 
-function Redondo({
+/** Botão quadrado de cantos arredondados, o mesmo da barra do site. */
+function Quadrado({
   icon: Icone,
   rotulo,
   onPress,
   ligado,
   cor,
-  legenda,
-  pequeno,
 }: {
   icon: LucideIcon;
   rotulo: string;
   onPress: () => void;
-  /** Botão aceso: fundo branco com ícone escuro. */
+  /** Botão aceso: azul claro com ícone azul escuro. */
   ligado?: boolean;
   cor?: string;
-  legenda?: boolean;
-  pequeno?: boolean;
 }) {
-  const lado = pequeno ? 44 : 58;
   return (
-    <View style={styles.redondoCaixa}>
-      <TouchableOpacity
-        onPress={onPress}
-        activeOpacity={0.7}
-        accessibilityLabel={rotulo}
-        accessibilityState={{ selected: ligado }}
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.7}
+      accessibilityLabel={rotulo}
+      accessibilityState={{ selected: ligado }}
+      style={[styles.quadrado, { backgroundColor: cor ?? (ligado ? '#a8c7fa' : '#333537') }]}
+    >
+      <Icone size={22} color={ligado && !cor ? '#062e6f' : '#ffffff'} strokeWidth={2.1} />
+    </TouchableOpacity>
+  );
+}
+
+/** Chave de microfone e câmera: o ícone desliza para a direita ligado e para a esquerda desligado. */
+function Chave({
+  ligada,
+  icon: Icone,
+  rotulo,
+  onPress,
+}: {
+  ligada: boolean;
+  icon: LucideIcon;
+  rotulo: string;
+  onPress: () => void;
+}) {
+  const posicao = useRef(new Animated.Value(ligada ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(posicao, { toValue: ligada ? 1 : 0, duration: 200, useNativeDriver: true }).start();
+  }, [ligada, posicao]);
+
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.8}
+      accessibilityRole="switch"
+      accessibilityLabel={rotulo}
+      accessibilityState={{ checked: ligada }}
+      style={[styles.chave, { backgroundColor: ligada ? '#04704f' : '#6e1717' }]}
+    >
+      <Animated.View
         style={[
-          styles.redondo,
-          { width: lado, height: lado, borderRadius: lado / 2 },
-          { backgroundColor: cor ?? (ligado ? '#ffffff' : 'rgba(255,255,255,0.14)') },
+          styles.pino,
+          {
+            backgroundColor: ligada ? '#d1fae5' : '#fee2e2',
+            transform: [{ translateX: posicao.interpolate({ inputRange: [0, 1], outputRange: [0, 36] }) }],
+          },
         ]}
       >
-        <Icone size={pequeno ? 21 : 26} color={ligado && !cor ? FUNDO : '#ffffff'} strokeWidth={2.1} />
-      </TouchableOpacity>
-      {legenda ? <Text style={styles.legenda}>{rotulo}</Text> : null}
+        <Icone size={21} color={ligada ? '#047857' : '#b91c1c'} strokeWidth={2.1} />
+      </Animated.View>
+    </TouchableOpacity>
+  );
+}
+
+/** Quadro de uma pessoa na chamada em grupo. */
+function Quadro({
+  nome,
+  foto,
+  video,
+  mudo,
+  mao,
+  espelhar,
+  inteiro,
+  colunas,
+  linhas,
+}: {
+  nome: string;
+  foto?: string | null;
+  video: string | null;
+  mudo: boolean;
+  mao: boolean;
+  espelhar?: boolean;
+  /** Tela compartilhada: mostra inteira, sem cortar. */
+  inteiro?: boolean;
+  colunas: number;
+  linhas: number;
+}) {
+  const RTCView = webrtc?.RTCView;
+  return (
+    <View style={{ width: `${100 / colunas}%`, height: `${100 / linhas}%`, padding: 4 }}>
+      <View style={styles.quadro}>
+        {RTCView && video ? (
+          <RTCView
+            streamURL={video}
+            style={StyleSheet.absoluteFill}
+            objectFit={inteiro ? 'contain' : 'cover'}
+            mirror={espelhar}
+            zOrder={0}
+          />
+        ) : (
+          <ChatAvatar uri={foto} size={linhas > 3 ? 40 : 72} />
+        )}
+        <View style={styles.quadroNome}>
+          {mudo ? <MicOff size={13} color="#fca5a5" /> : null}
+          <Text style={styles.quadroTexto} numberOfLines={1}>
+            {nome}
+          </Text>
+        </View>
+        {mao ? (
+          <View style={styles.quadroMao}>
+            <Hand size={16} color="#422006" />
+          </View>
+        ) : null}
+      </View>
     </View>
+  );
+}
+
+/** Emoji que sobe e some, com o nome de quem mandou. */
+function Subindo({ reacao, nome }: { reacao: Reacao; nome: string }) {
+  const andamento = useRef(new Animated.Value(0)).current;
+  const [esquerda] = useState(() => 16 + Math.random() * 90);
+  useEffect(() => {
+    Animated.timing(andamento, { toValue: 1, duration: 3200, useNativeDriver: true }).start();
+  }, [andamento]);
+  return (
+    <Animated.View
+      style={[
+        styles.subindo,
+        {
+          left: esquerda,
+          opacity: andamento.interpolate({ inputRange: [0, 0.1, 0.75, 1], outputRange: [0, 1, 1, 0] }),
+          transform: [{ translateY: andamento.interpolate({ inputRange: [0, 1], outputRange: [0, -300] }) }],
+        },
+      ]}
+    >
+      <Text style={styles.subindoEmoji}>{reacao.emoji}</Text>
+      <Text style={styles.subindoNome} numberOfLines={1}>
+        {nome}
+      </Text>
+    </Animated.View>
   );
 }
 
 /** Tela da ligação: por cima de tudo, no padrão do WhatsApp. */
 export default function TelaDeLigacao() {
   const chamada = useLigacoes();
-  const { ligacao, local, remoto, mudo, semCamera, cameraFrontal, altoFalante, minimizada } = chamada;
+  const { ligacao, local, pessoas, reacoes, minhaMao, mudo, semCamera, cameraFrontal, altoFalante, minimizada } = chamada;
+  const [reagindo, setReagindo] = useState(false);
   const insets = useSafeAreaInsets();
   const [segundos, setSegundos] = useState(0);
   /** Controles escondidos com um toque no vídeo. */
@@ -93,11 +210,12 @@ export default function TelaDeLigacao() {
   useEffect(() => {
     setLimpa(false);
     setTrocado(false);
+    setReagindo(false);
   }, [ligacao?.callId]);
 
   if (!ligacao) return null;
 
-  const { fase, video, nome, foto } = ligacao;
+  const { fase, video, nome, foto, grupo } = ligacao;
   const estado =
     fase === 'recebendo'
       ? video
@@ -130,9 +248,18 @@ export default function TelaDeLigacao() {
   }
 
   const RTCView = webrtc?.RTCView;
-  const emVideo = video && fase !== 'encerrada' && fase !== 'recebendo';
-  const temRemoto = emVideo && !!remoto && remoto.getVideoTracks().length > 0;
-  const temLocal = emVideo && !!local && !semCamera;
+  const emCurso = fase !== 'encerrada' && fase !== 'recebendo';
+  const outro = grupo ? undefined : pessoas[ligacao.peerId];
+  const remoto = outro?.stream ?? null;
+  const temRemoto = emCurso && !grupo && mostraVideo(outro);
+  // Numa ligação de voz a tela vira de vídeo quando o outro liga a câmera ou apresenta.
+  const emVideo = emCurso && !grupo && (video || temRemoto);
+  const temLocal = emCurso && video && !!local && !semCamera;
+  const lista = Object.entries(pessoas);
+  const quadros = lista.length + 1;
+  const colunas = quadros <= 2 ? 1 : 2;
+  const linhas = Math.ceil(quadros / colunas);
+  const maos = lista.filter(([, p]) => p.mao).map(([, p]) => p.nome);
   // Enquanto o outro não aparece, a própria câmera ocupa a tela; depois ela vira a miniatura.
   const grande = temRemoto ? (trocado && temLocal ? local : remoto) : temLocal ? local : null;
   const pequeno = temRemoto && temLocal ? (trocado ? remoto : local) : null;
@@ -141,7 +268,7 @@ export default function TelaDeLigacao() {
 
   const abrirConversa = () => {
     chamada.minimizar(true);
-    if (navigationRef.isReady()) navigationRef.navigate('ChatConversa', { chatId: ligacao.chatId });
+    if (navigationRef.isReady()) navigationRef.navigate('ChatConversa', { chatId: ligacao.sideChatId ?? ligacao.chatId });
   };
 
   const tela = (
@@ -149,9 +276,10 @@ export default function TelaDeLigacao() {
       {RTCView && grande ? (
         <RTCView
           streamURL={grande.toURL()}
+          key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
           style={StyleSheet.absoluteFill}
-          objectFit="cover"
           mirror={grande === local && cameraFrontal}
+          objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
           zOrder={0}
         />
       ) : null}
@@ -163,7 +291,7 @@ export default function TelaDeLigacao() {
         {semBotoesNoTopo ? (
           <View style={styles.vaga} />
         ) : (
-          <Redondo pequeno icon={Minimize2} rotulo="Minimizar" onPress={() => chamada.minimizar(true)} />
+          <Quadrado icon={Minimize2} rotulo="Minimizar" onPress={() => chamada.minimizar(true)} />
         )}
         <View style={styles.titulos} pointerEvents="none">
           <Text style={styles.nome} numberOfLines={1}>
@@ -176,23 +304,90 @@ export default function TelaDeLigacao() {
         {semBotoesNoTopo ? (
           <View style={styles.vaga} />
         ) : (
-          <Redondo pequeno icon={MessageCircle} rotulo="Abrir conversa" onPress={abrirConversa} />
+          <Quadrado icon={MessageCircle} rotulo="Abrir conversa" onPress={abrirConversa} />
         )}
       </View>
 
       {controles && temLocal ? (
         <View style={[styles.lateral, { top: insets.top + 74 }]}>
-          <Redondo pequeno icon={SwitchCamera} rotulo="Virar câmera" onPress={chamada.virarCamera} />
+          <Quadrado icon={SwitchCamera} rotulo="Virar câmera" onPress={chamada.virarCamera} />
         </View>
       ) : null}
 
-      <View style={styles.meio} pointerEvents="none">
-        {grande ? null : <ChatAvatar uri={foto} size={188} />}
+      {grupo && emCurso ? (
+        <View style={styles.grade}>
+          <Quadro
+            nome="Você"
+            video={video && local && !semCamera ? local.toURL() : null}
+            mudo={mudo}
+            mao={minhaMao}
+            espelhar={cameraFrontal}
+            colunas={colunas}
+            linhas={linhas}
+          />
+          {lista.map(([id, p]) => (
+            <Quadro
+              key={`${id}-${p.faixas}`}
+              nome={p.nome}
+              foto={p.foto}
+              video={mostraVideo(p) ? p.stream!.toURL() : null}
+              mudo={p.mudo}
+              mao={p.mao}
+              inteiro={p.tela}
+              colunas={colunas}
+              linhas={linhas}
+            />
+          ))}
+        </View>
+      ) : (
+        <View style={styles.meio} pointerEvents="none">
+          {grande ? null : <ChatAvatar uri={foto} size={188} />}
+        </View>
+      )}
+
+      {!grupo && emCurso && (maos.length || minhaMao) ? (
+        <View style={[styles.aviso, { top: insets.top + 74 }]} pointerEvents="none">
+          <Hand size={15} color="#422006" />
+          <Text style={styles.avisoTexto} numberOfLines={1}>
+            {maos.length ? `${maos[0]} levantou a mão` : 'Você levantou a mão'}
+          </Text>
+        </View>
+      ) : null}
+
+      <View style={[styles.reacoes, { bottom: insets.bottom + 90 }]} pointerEvents="none">
+        {reacoes.map((r) => (
+          <Subindo key={r.id} reacao={r} nome={r.de === 'eu' ? 'Você' : (pessoas[r.de]?.nome ?? '')} />
+        ))}
       </View>
+
+      {reagindo && emCurso && controles ? (
+        <View style={styles.bandeja}>
+          {EMOJIS.map((emoji) => (
+            <TouchableOpacity
+              key={emoji}
+              style={styles.emoji}
+              onPress={() => chamada.enviarReacao(emoji)}
+              accessibilityLabel={`Reagir com ${emoji}`}
+            >
+              <Text style={styles.emojiTexto}>{emoji}</Text>
+            </TouchableOpacity>
+          ))}
+          <TouchableOpacity
+            style={[styles.emoji, minhaMao && styles.maoAcesa]}
+            onPress={() => {
+              chamada.alternarMao();
+              setReagindo(false);
+            }}
+            accessibilityLabel={minhaMao ? 'Baixar a mão' : 'Levantar a mão'}
+          >
+            <Hand size={22} color={minhaMao ? '#062e6f' : '#ffffff'} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {RTCView && pequeno ? (
         <TouchableOpacity
-          style={[styles.miniatura, { bottom: insets.bottom + (controles ? 108 : 18) }]}
+          style={[styles.miniatura, { bottom: insets.bottom + (controles ? 100 : 18) }]}
           activeOpacity={0.9}
           onPress={() => setTrocado((v) => !v)}
           accessibilityLabel="Trocar os vídeos"
@@ -210,35 +405,39 @@ export default function TelaDeLigacao() {
       ) : null}
 
       {fase === 'recebendo' ? (
-        <View style={[styles.atender, { paddingBottom: insets.bottom + 34 }]}>
-          <Redondo legenda icon={PhoneOff} rotulo="Recusar" cor={VERMELHO} onPress={chamada.desligar} />
-          <Redondo legenda icon={video ? Video : Phone} rotulo="Atender" cor={VERDE} onPress={chamada.atender} />
+        <View style={[styles.atender, { paddingBottom: insets.bottom + 28 }]}>
+          <TouchableOpacity style={[styles.responder, { backgroundColor: VERMELHO }]} onPress={chamada.desligar}>
+            <Text style={styles.responderTexto}>Recusar</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.responder, { backgroundColor: VERDE }]} onPress={chamada.atender}>
+            <Text style={styles.responderTexto}>Atender</Text>
+          </TouchableOpacity>
+        </View>
+      ) : fase === 'encerrada' && ligacao.recusada ? (
+        <View style={[styles.atender, { paddingBottom: insets.bottom + 28 }]}>
+          <TouchableOpacity style={[styles.responder, { backgroundColor: '#333537' }]} onPress={chamada.desligar}>
+            <Text style={styles.responderTexto}>Fechar</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.responder, { backgroundColor: VERDE }]} onPress={chamada.ligarDeNovo}>
+            <Text style={styles.responderTexto}>Ligar de novo</Text>
+          </TouchableOpacity>
         </View>
       ) : fase === 'encerrada' || !controles ? (
         <View style={{ height: insets.bottom }} />
-      ) : video ? (
-        <View style={[styles.pilula, { marginBottom: insets.bottom + 14 }]}>
-          <Redondo icon={Volume2} rotulo="Alto-falante" ligado={altoFalante} onPress={chamada.alternarAltoFalante} />
-          <Redondo
-            icon={semCamera ? VideoOff : Video}
-            rotulo="Câmera"
-            ligado={!semCamera}
-            onPress={chamada.alternarCamera}
-          />
-          <Redondo icon={mudo ? MicOff : Mic} rotulo="Silenciar" ligado={mudo} onPress={chamada.alternarMudo} />
-          <Redondo icon={PhoneOff} rotulo="Encerrar" cor={VERMELHO} onPress={chamada.desligar} />
-        </View>
       ) : (
-        <View style={[styles.painel, { paddingBottom: insets.bottom + 22 }]}>
-          <Redondo
-            legenda
-            icon={Volume2}
-            rotulo="Alto-falante"
-            ligado={altoFalante}
-            onPress={chamada.alternarAltoFalante}
-          />
-          <Redondo legenda icon={mudo ? MicOff : Mic} rotulo="Silenciar" ligado={mudo} onPress={chamada.alternarMudo} />
-          <Redondo legenda icon={PhoneOff} rotulo="Encerrar" cor={VERMELHO} onPress={chamada.desligar} />
+        <View style={[styles.barra, { marginBottom: insets.bottom + 18 }]}>
+          <Quadrado icon={Volume2} rotulo="Alto-falante" ligado={altoFalante} onPress={chamada.alternarAltoFalante} />
+          <Chave ligada={!mudo} icon={mudo ? MicOff : Mic} rotulo="Microfone" onPress={chamada.alternarMudo} />
+          {video ? (
+            <Chave
+              ligada={!semCamera}
+              icon={semCamera ? VideoOff : Video}
+              rotulo="Câmera"
+              onPress={chamada.alternarCamera}
+            />
+          ) : null}
+          <Quadrado icon={SmilePlus} rotulo="Reagir" ligado={reagindo} onPress={() => setReagindo((v) => !v)} />
+          <Quadrado icon={PhoneOff} rotulo="Encerrar" cor={VERMELHO} onPress={chamada.desligar} />
         </View>
       )}
     </View>
@@ -264,7 +463,7 @@ const sombra = { textShadowColor: 'rgba(0,0,0,0.55)', textShadowRadius: 6 } as c
 const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: FUNDO },
   topo: { flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: 14, gap: 10 },
-  vaga: { width: 44 },
+  vaga: { width: 48 },
   titulos: { flex: 1, alignItems: 'center', gap: 2, paddingTop: 2 },
   nome: { color: '#ffffff', fontSize: 20, fontWeight: '700', ...sombra },
   estado: { color: 'rgba(255,255,255,0.82)', fontSize: 14.5, textAlign: 'center', fontVariant: ['tabular-nums'], ...sombra },
@@ -280,27 +479,72 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
   },
   miniaturaVideo: { width: '100%', height: '100%' },
-  redondoCaixa: { alignItems: 'center', gap: 8 },
-  redondo: { alignItems: 'center', justifyContent: 'center' },
-  legenda: { color: '#ffffff', fontSize: 12.5 },
-  atender: { flexDirection: 'row', justifyContent: 'space-around' },
-  pilula: {
+  quadrado: { width: 48, height: 48, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  chave: { width: 84, height: 48, borderRadius: 8, padding: 4 },
+  pino: { width: 40, height: 40, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  atender: { flexDirection: 'row', gap: 12, paddingHorizontal: 24 },
+  responder: { flex: 1, height: 52, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  responderTexto: { color: '#ffffff', fontSize: 16, fontWeight: '700' },
+  barra: {
     flexDirection: 'row',
     alignSelf: 'center',
-    gap: 16,
-    padding: 10,
-    borderRadius: 40,
-    backgroundColor: 'rgba(32,44,51,0.82)',
+    gap: 8,
+    padding: 6,
+    borderRadius: 12,
+    backgroundColor: '#1e1f20',
   },
-  painel: {
+  grade: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', padding: 6 },
+  quadro: {
+    flex: 1,
+    borderRadius: 12,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1e1f20',
+  },
+  quadroNome: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    maxWidth: '90%',
     flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingTop: 22,
-    paddingHorizontal: 12,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    backgroundColor: '#1c272d',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: 'rgba(0,0,0,0.55)',
   },
+  quadroTexto: { flexShrink: 1, color: '#ffffff', fontSize: 12.5, fontWeight: '600' },
+  quadroMao: { position: 'absolute', top: 6, right: 6, padding: 5, borderRadius: 6, backgroundColor: '#fcd34d' },
+  aviso: {
+    position: 'absolute',
+    alignSelf: 'center',
+    maxWidth: '75%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    backgroundColor: '#fcd34d',
+  },
+  avisoTexto: { flexShrink: 1, color: '#422006', fontSize: 13, fontWeight: '700' },
+  reacoes: { position: 'absolute', left: 0, width: 160 },
+  subindo: { position: 'absolute', bottom: 0, alignItems: 'center', maxWidth: 90 },
+  subindoEmoji: { fontSize: 34 },
+  subindoNome: { color: '#ffffff', fontSize: 11, fontWeight: '600', ...sombra },
+  bandeja: {
+    flexDirection: 'row',
+    alignSelf: 'center',
+    marginBottom: 8,
+    padding: 4,
+    borderRadius: 12,
+    backgroundColor: '#1e1f20',
+  },
+  emoji: { width: 46, height: 46, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  emojiTexto: { fontSize: 26 },
+  maoAcesa: { backgroundColor: '#a8c7fa' },
   minimizada: {
     position: 'absolute',
     alignSelf: 'center',

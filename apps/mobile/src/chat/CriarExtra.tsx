@@ -192,7 +192,27 @@ function Localizacao({ enviando, onEnviar }: FormProps) {
   );
 }
 
+function Comunicado({ enviando, onEnviar }: FormProps) {
+  const { colors } = useTheme();
+  const [aviso, setAviso] = useState('');
+  return (
+    <View style={styles.form}>
+      <Campo value={aviso} onChangeText={setAviso} placeholder="Escreva o comunicado" multiline maxLength={2000} />
+      <Text style={[styles.texto, { color: colors.textSecondary }]}>
+        Cada pessoa do grupo toca em "Li e estou ciente", e você vê quem ainda não confirmou.
+      </Text>
+      <SheetPrimaryButton
+        label="Enviar comunicado"
+        loading={enviando}
+        disabled={!aviso.trim()}
+        onPress={() => onEnviar({ type: 'announcement', text: aviso.trim() })}
+      />
+    </View>
+  );
+}
+
 const TELAS = {
+  announcement: ['Novo comunicado', Comunicado],
   poll: ['Nova enquete', Enquete],
   contact: ['Enviar contato', Contato],
   event: ['Novo evento', Evento],

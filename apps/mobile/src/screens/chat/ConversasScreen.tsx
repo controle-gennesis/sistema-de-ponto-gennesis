@@ -20,6 +20,8 @@ import {
   Archive,
   ArchiveRestore,
   Ban,
+  Bell,
+  BellOff,
   Check,
   CheckCheck,
   CircleCheck,
@@ -68,7 +70,6 @@ import {
   nomeDaConversa,
   outraPessoa,
   resumoDaMensagem,
-  subtituloDaConversa,
 } from '../../chat/format';
 import { useOnline } from '../../chat/presenca';
 import type { Conversa, Ligacao } from '../../chat/types';
@@ -76,7 +77,13 @@ import { ChatAvatar, Chip, Contador, depoisDeFechar, Opcao, Opcoes, useCoresChat
 import { ListasSheet, NovaConversaSheet } from '../../chat/folhasLista';
 import TemaSheet from '../../chat/TemaSheet';
 import Resumo from '../../chat/Resumo';
+import { useLigacoes } from '../../calls/CallProvider';
+import { Pontinhos } from '../../calls/AoVivo';
 import { prepararFundo } from '../../chat/FundoDaConversa';
+import { textoDeEscrevendo, useChatAoVivo } from '../../chat/aoVivo';
+import { estaSilenciada, SilenciarSheet } from '../../chat/folhasRecursos';
+import { useSincronizarPreferencias } from '../../chat/preferencias';
+import ResultadosDaBusca from '../../chat/ResultadosDaBusca';
 
 function situacao(l: Ligacao, userId: string) {
   const atendida = l.status === 'answered';
@@ -106,7 +113,12 @@ export default function ConversasScreen() {
   const { user } = useAuth();
   const userId = user?.id ?? '';
   const estaOnline = useOnline();
+  const { ligacao } = useLigacoes();
+  const emLigacao = ligacao && ligacao.fase !== 'encerrada' ? ligacao : null;
   useEffect(() => prepararFundo(userId), [userId]);
+  useSincronizarPreferencias(userId);
+  const { escrevendo } = useChatAoVivo();
+  const [aSilenciar, setASilenciar] = useState<Conversa | null>(null);
   const focada = useIsFocused();
   const insets = useSafeAreaInsets();
   const { colors, isDark, linha } = useCoresChat();
@@ -461,7 +473,17 @@ export default function ConversasScreen() {
           scrollIndicatorInsets={{ top: alturaTopo }}
           keyboardDismissMode="on-drag"
           data={ordenadas}
-          extraData={[arrastada, fixadas, marcadas]}
+          extraData={[arrastada, fixadas, marcadas, escrevendo, favoritas]}
+          ListFooterComponent={
+            verArquivadas ? undefined : (
+              <ResultadosDaBusca
+                busca={busca}
+                conversas={conversas}
+                userId={userId}
+                onAbrir={(chatId, mensagem) => navigation.navigate('ChatConversa', { chatId, mensagem })}
+              />
+            )
+          }
           onScrollBeginDrag={() => setArrastada(null)}
           keyExtractor={(c) => c.id}
           refreshControl={refresco}
@@ -484,6 +506,11 @@ export default function ConversasScreen() {
             const ultima = c.messages[c.messages.length - 1];
             const novas = naoLidas(c, userId);
             const minha = ultima?.senderId === userId && !ultima.isSystem && !ultima.deletedAt;
+            const digitando = textoDeEscrevendo(
+              escrevendo[c.id],
+              (id) => c.participants?.find((p) => p.userId === id)?.user.name,
+              ehGrupo(c),
+            );
             return (
               <LinhaArrastavel
                 aberta={!selecionando && arrastada === c.id}
@@ -536,13 +563,41 @@ export default function ConversasScreen() {
                     ) : null}
                   </View>
                   <View style={styles.baixo}>
-                    {minha ? <CheckCheck size={15} color={ultima.isRead ? '#0ea5e9' : colors.textSecondary} /> : null}
-                    {ultima?.deletedAt ? <Ban size={13} color={colors.textSecondary} /> : null}
-                    <Resumo
-                      texto={ultima ? resumoDaMensagem(ultima) : subtituloDaConversa(c, userId)}
-                      style={[styles.previa, { color: novas ? colors.text : colors.textSecondary }, novas ? styles.negrito : null]}
-                      numberOfLines={1}
-                    />
+                    {minha && !digitando ? <CheckCheck size={15} color={ultima.isRead ? '#0ea5e9' : colors.textSecondary} /> : null}
+                    {ultima?.deletedAt && !digitando ? <Ban size={13} color={colors.textSecondary} /> : null}
+                    {emLigacao?.chatId === c.id ? (
+                      <View style={styles.aoVivo}>
+                        {emLigacao.video ? <Video size={15} color="#10b981" /> : <Phone size={15} color="#10b981" />}
+                        <Text style={[styles.previa, styles.aoVivoTexto]} numberOfLines={1}>
+                          {emLigacao.fase === 'emCurso' ? (
+                            'Em chamada'
+                          ) : (
+                            <>
+                              {emLigacao.video ? 'Videochamada' : 'Ligação de voz'}
+                              <Pontinhos />
+                            </>
+                          )}
+                        </Text>
+                      </View>
+                    ) : digitando ? (
+                      <Text style={[styles.previa, { color: colors.primary, fontWeight: '600' }]} numberOfLines={1}>
+                        {digitando}
+                      </Text>
+                    ) : (
+                      <Resumo
+                        // Em grupo, diz quem mandou.
+                        prefixo={
+                          ehGrupo(c) && ultima && !ultima.isSystem && !ultima.deletedAt
+                            ? `${minha ? 'Você' : (ultima.sender?.name?.trim().split(' ')[0] ?? 'Alguém')}: `
+                            : ''
+                        }
+                        // Sem mensagem fica vazio (o setor ali parecia algo que a pessoa escreveu).
+                        texto={ultima ? resumoDaMensagem(ultima) : ''}
+                        style={[styles.previa, { color: novas ? colors.text : colors.textSecondary }, novas ? styles.negrito : null]}
+                        numberOfLines={1}
+                      />
+                    )}
+                    {estaSilenciada(c) ? <BellOff size={14} color={colors.textSecondary} /> : null}
                     {fixadas.includes(c.id) ? <Pin size={14} color={colors.textSecondary} fill={colors.textSecondary} /> : null}
                     <Contador total={novas} />
                   </View>
@@ -678,6 +733,15 @@ export default function ConversasScreen() {
               }}
             />
             <Opcao
+              icon={estaSilenciada(selecionada) ? Bell : BellOff}
+              label={estaSilenciada(selecionada) ? 'Reativar notificações' : 'Silenciar conversa'}
+              onPress={() => {
+                const alvo = selecionada;
+                setSelecionada(null);
+                depoisDeFechar(() => setASilenciar(alvo));
+              }}
+            />
+            <Opcao
               icon={Info}
               label={ehGrupo(selecionada) ? 'Dados do grupo' : 'Dados do usuário'}
               onPress={() => {
@@ -771,6 +835,7 @@ export default function ConversasScreen() {
         ) : null}
       </SheetModal>
 
+      <SilenciarSheet conversa={aSilenciar} onClose={() => setASilenciar(null)} />
       <NovaConversaSheet visible={folha === 'nova'} onClose={() => setFolha(null)} onAbrir={abrir} />
       <ListasSheet
         visible={folha === 'listas'}
@@ -841,6 +906,8 @@ const styles = StyleSheet.create({
   data: { fontSize: 12, fontWeight: '500' },
   baixo: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3, minHeight: 20 },
   previa: { flex: 1, fontSize: 14 },
+  aoVivo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  aoVivoTexto: { color: '#10b981', fontWeight: '600' },
   negrito: { fontWeight: '600' },
   acoes: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

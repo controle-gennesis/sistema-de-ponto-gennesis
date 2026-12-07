@@ -75,6 +75,8 @@ export type Ligacao_ = {
   durationSec?: number;
   status?: 'answered' | 'missed' | 'rejected' | 'cancelled';
   initiatorName?: string;
+  /** O servidor marca no aviso de início quando alguém atende. */
+  answered?: boolean;
   started: boolean;
 };
 
@@ -118,12 +120,12 @@ export function textoDeSistema(raw: string): string {
         }
         return video ? 'Videochamada perdida' : 'Ligação perdida';
       }
-      return `${tipo} · duração ${duracao(p.durationSec ?? 0)}`;
+      return tipo;
     }
     if (raw.startsWith('CALL_STARTED:')) {
       const p = JSON.parse(raw.slice('CALL_STARTED:'.length));
-      const tipo = p.type === 'video' ? 'uma videochamada' : 'uma ligação de voz';
-      return `${p.initiatorName || 'Alguém'} iniciou ${tipo}${p.mode === 'group' ? ' em grupo' : ''}.`;
+      const tipo = p.type === 'video' ? 'Videochamada' : 'Ligação de voz';
+      return p.mode === 'group' ? `${tipo} em grupo` : tipo;
     }
   } catch {
     return raw;
@@ -145,7 +147,12 @@ export function resumoDaMensagem(m: {
   attachments?: { fileName: string; mimeType: string | null }[];
 }) {
   if (m.deletedAt) return 'Mensagem apagada';
-  if (ehSistema(m)) return textoDeSistema(m.content || '') || 'Evento';
+  if (ehSistema(m)) {
+    const evento = textoDeSistema(m.content || '') || 'Evento';
+    const ligacao = lerLigacao(m.content);
+    // O emoji vira ícone no <Resumo>.
+    return ligacao ? `${ligacao.type === 'video' ? '📹' : '📞'} ${evento}` : evento;
+  }
   const texto = textoVisivel(m.content);
   if (texto) return texto;
   const anexo = m.attachments?.[0];
@@ -179,7 +186,7 @@ export function subtituloDaConversa(c: Conversa, userId: string) {
 }
 
 export const naoLidas = (c: Conversa, userId: string) =>
-  c.messages.filter((m) => !ehSistema(m) && !m.isRead && m.senderId !== userId).length;
+  c.unreadCount ?? c.messages.filter((m) => !ehSistema(m) && !m.isRead && m.senderId !== userId).length;
 
 const CORES_DE_NOME = ['#0369a1', '#047857', '#6d28d9', '#b45309', '#be123c', '#0e7490'];
 const CORES_DE_NOME_ESCURO = ['#7dd3fc', '#6ee7b7', '#c4b5fd', '#fcd34d', '#fda4af', '#67e8f9'];

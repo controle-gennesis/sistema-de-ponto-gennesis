@@ -15,6 +15,12 @@ const RESPOSTAS = {
   orderBy: { createdAt: 'asc' as const },
 };
 
+/** Quem reagiu e com qual emoji. */
+const REACOES = {
+  select: { userId: true, emoji: true, user: { select: { id: true, name: true } } },
+  orderBy: { createdAt: 'asc' as const },
+};
+
 const CHAT_TOPIC_DELETE_ALLOWED_EMAILS = new Set(['controle@gennesisengenharia.com.br']);
 
 function normalizeTopicTitle(title: string): string {
@@ -1132,7 +1138,7 @@ export class ChatService {
           sender: { select: this.directChatUserInclude },
           attachments: true,
           replyTo: this.buildReplyToInclude(),
-          responses: RESPOSTAS
+          responses: RESPOSTAS, reactions: REACOES
         }
       }
     };
@@ -1155,7 +1161,7 @@ export class ChatService {
               sender: { select: this.directChatUserInclude },
               attachments: true,
               replyTo: this.buildReplyToInclude(),
-              responses: RESPOSTAS,
+              responses: RESPOSTAS, reactions: REACOES,
               ...fav
             },
             orderBy: { createdAt: 'asc' as const }
@@ -1168,7 +1174,7 @@ export class ChatService {
               sender: { select: this.directChatUserInclude },
               attachments: true,
               replyTo: this.buildReplyToInclude(),
-              responses: RESPOSTAS,
+              responses: RESPOSTAS, reactions: REACOES,
               ...fav
             }
           }
@@ -1526,7 +1532,7 @@ export class ChatService {
   async updateGroupChat(
     chatId: string,
     userId: string,
-    data: { groupName?: string; groupDescription?: string | null }
+    data: { groupName?: string; groupDescription?: string | null; onlyAdminsSend?: boolean }
   ) {
     const chat = await prisma.chat.findUnique({
       where: { id: chatId },
@@ -1542,7 +1548,12 @@ export class ChatService {
     const participant = chat.participants.find((p) => String(p.userId) === uid);
     if (!participant) throw new Error('Você não participa deste grupo');
 
-    const updateData: { groupName?: string; groupDescription?: string | null } = {};
+    const updateData: { groupName?: string; groupDescription?: string | null; onlyAdminsSend?: boolean } = {};
+
+    if (data.onlyAdminsSend !== undefined) {
+      if (!participant.isAdmin) throw new Error('Só administradores podem mudar quem envia mensagens');
+      updateData.onlyAdminsSend = Boolean(data.onlyAdminsSend);
+    }
 
     if (data.groupName !== undefined) {
       const cleaned = String(data.groupName || '').trim();
@@ -1871,7 +1882,7 @@ export class ChatService {
             sender: { select: this.directChatUserInclude },
             attachments: true,
             replyTo: this.buildReplyToInclude(),
-            responses: RESPOSTAS,
+            responses: RESPOSTAS, reactions: REACOES,
             ...fav,
           },
         });
@@ -1881,9 +1892,23 @@ export class ChatService {
     await this.applyViewerReadState(userId, lastByChatId.flatMap((row) => row.last));
     const lastMap = new Map(lastByChatId.map((row) => [row.chatId, row.last]));
 
+    // A lista só leva a última mensagem: o total de não lidas vai à parte.
+    const porConversa = await this.naoLidasPorConversa(userId);
+    const silenciadas = new Map(
+      (
+        await prisma.chatMute.findMany({
+          where: { userId, OR: [{ until: null }, { until: { gt: new Date() } }] },
+          select: { chatId: true, until: true },
+        })
+      ).map((m) => [m.chatId, m.until]),
+    );
     for (const c of chats) {
+      (c as unknown as { mute: { until: Date | null } | null }).mute = silenciadas.has(c.id)
+        ? { until: silenciadas.get(c.id) ?? null }
+        : null;
       (c as unknown as { messages: typeof lastByChatId[0]['last'] }).messages =
         lastMap.get(c.id) ?? [];
+      (c as unknown as { unreadCount: number }).unreadCount = porConversa.get(c.id) ?? 0;
     }
 
     return chats;
@@ -1897,7 +1922,13 @@ export class ChatService {
     const baseMw = await this.getPersonalMessagesWhere(userId, chatId);
     const novas: Prisma.MessageWhereInput | null =
       options?.since != null
-        ? { OR: [{ createdAt: { gt: options.since } }, { extra: { not: Prisma.DbNull } }] }
+        ? {
+            OR: [
+              { createdAt: { gt: options.since } },
+              { updatedAt: { gt: options.since } },
+              { extra: { not: Prisma.DbNull } },
+            ],
+          }
         : null;
     const mw: Prisma.MessageWhereInput = novas
       ? Object.keys(baseMw).length > 0
@@ -1984,7 +2015,7 @@ export class ChatService {
         sender: { select: this.directChatUserInclude },
         attachments: true,
         replyTo: this.buildReplyToInclude(),
-        responses: RESPOSTAS,
+        responses: RESPOSTAS, reactions: REACOES,
         ...this.buildMessageFavoriteInclude(userId)
       }
     });
@@ -2038,7 +2069,7 @@ export class ChatService {
         sender: { select: this.directChatUserInclude },
         attachments: true,
         replyTo: this.buildReplyToInclude(),
-        responses: RESPOSTAS,
+        responses: RESPOSTAS, reactions: REACOES,
         ...this.buildMessageFavoriteInclude(userId)
       }
     });
@@ -2078,7 +2109,7 @@ export class ChatService {
         sender: { select: this.directChatUserInclude },
         attachments: true,
         replyTo: this.buildReplyToInclude(),
-        responses: RESPOSTAS,
+        responses: RESPOSTAS, reactions: REACOES,
         ...this.buildMessageFavoriteInclude(userId)
       }
     });
@@ -2125,7 +2156,7 @@ export class ChatService {
         sender: { select: this.directChatUserInclude },
         attachments: true,
         replyTo: this.buildReplyToInclude(),
-        responses: RESPOSTAS,
+        responses: RESPOSTAS, reactions: REACOES,
         ...this.buildMessageFavoriteInclude(userId)
       }
     });
@@ -2155,6 +2186,13 @@ export class ChatService {
         }))
       : chat.initiatorId === senderId || chat.recipientId === senderId;
     if (!canSend) throw new Error('Você não tem permissão para enviar mensagem neste chat');
+    if (chat.onlyAdminsSend && chat.chatType === ChatType.GROUP) {
+      const admin = await prisma.chatParticipant.findUnique({
+        where: { chatId_userId: { chatId, userId: senderId } },
+        select: { isAdmin: true },
+      });
+      if (!admin?.isAdmin) throw new Error('Só administradores podem enviar mensagens neste grupo');
+    }
 
     let replyToId: string | undefined;
     const trimmedReply = typeof rawReplyId === 'string' ? rawReplyId.trim() : '';
@@ -2208,7 +2246,7 @@ export class ChatService {
         sender: { select: this.directChatUserInclude },
         attachments: true,
         replyTo: this.buildReplyToInclude(),
-        responses: RESPOSTAS,
+        responses: RESPOSTAS, reactions: REACOES,
         ...this.buildMessageFavoriteInclude(senderId)
       }
     });
@@ -2513,7 +2551,24 @@ export class ChatService {
   /**
    * Conta mensagens não lidas em chats diretos/grupos de um usuário
    */
+  /**
+   * Total do botão do chat. Conta o mesmo que a lista mostra: a conversa com a Gennecy não
+   * aparece nela, então não entra.
+   */
   async getDirectUnreadCount(userId: string) {
+    const porConversa = await this.naoLidasPorConversa(userId);
+    if (porConversa.size === 0) return 0;
+    const bot = { OR: [{ name: { equals: 'gennecy', mode: 'insensitive' as const } }, { email: { contains: 'gennecy-bot', mode: 'insensitive' as const } }] };
+    const comBot = await prisma.chat.findMany({
+      where: { id: { in: [...porConversa.keys()] }, chatType: ChatType.DIRECT, OR: [{ initiator: bot }, { recipient: bot }] },
+      select: { id: true }
+    });
+    comBot.forEach((c) => porConversa.delete(c.id));
+    return [...porConversa.values()].reduce((total, n) => total + n, 0);
+  }
+
+  /** Quantas mensagens a pessoa ainda não leu em cada conversa. */
+  private async naoLidasPorConversa(userId: string) {
     const candidates = await prisma.message.findMany({
       where: {
         chat: {
@@ -2554,15 +2609,15 @@ export class ChatService {
       hiddenRows.map((h: { messageId: string }) => h.messageId)
     );
 
-    let total = 0;
+    const porConversa = new Map<string, number>();
     for (const m of candidates) {
       if (hiddenSet.has(m.id)) continue;
       const clearedAt = clearedByChat.get(m.chatId);
       if (clearedAt && m.createdAt.getTime() <= clearedAt.getTime()) continue;
-      total++;
+      porConversa.set(m.chatId, (porConversa.get(m.chatId) ?? 0) + 1);
     }
 
-    return total;
+    return porConversa;
   }
 
   /**

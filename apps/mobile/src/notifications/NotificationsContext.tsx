@@ -426,7 +426,7 @@ ${i.preview}` : ''}`,
     const open = ({ data, action, text }: NotificationOpen) => {
       // Mensagem, ligação ou ligação perdida: abre a conversa.
       if (
-        (data?.type === 'chat' || data?.type === 'call' || data?.type === 'call-missed') &&
+        (data?.type === 'chat' || data?.type === 'chat-reminder' || data?.type === 'call' || data?.type === 'call-missed') &&
         typeof data.chatId === 'string'
       ) {
         const chatId = data.chatId;
@@ -444,6 +444,10 @@ ${i.preview}` : ''}`,
       }
       if (typeof data?.kind === 'string' && data.kind.startsWith('kanban-') && typeof data.cardId === 'string') {
         navigationRef.navigate('KanbanCard', { cardId: data.cardId });
+        return;
+      }
+      if (data?.type === 'planner-task') {
+        navigationRef.navigate('Tarefas');
         return;
       }
       if (data?.kind === 'punch-reminder' && navigationRef.isReady()) {

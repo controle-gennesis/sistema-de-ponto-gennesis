@@ -6,12 +6,13 @@ import { Check, ChevronDown, Pencil, Plus, Search } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { textMatchesSearch } from '@/lib/normalizeSearchText';
+import { usePreferenciaSincronizada } from '@/lib/chatRecursos';
 
 export type ListaConversas = { id: string; nome: string; chatIds: string[] };
 /** 'tudo', 'naoLidas', 'favoritas', 'grupos' ou 'lista:<id>'. */
 export type FiltroConversas = string;
 
-/** Listas criadas pela pessoa, guardadas neste navegador. */
+/** Listas criadas pela pessoa; iguais no site e no celular. */
 export function useListasConversas(userId: string | undefined) {
   const [listas, setListas] = useState<ListaConversas[]>([]);
   const chave = userId ? `chat-listas:${userId}` : null;
@@ -35,6 +36,8 @@ export function useListasConversas(userId: string | undefined) {
     }
   };
 
+  usePreferenciaSincronizada<ListaConversas>('lists', listas, gravar, !!userId);
+
   return {
     listas,
     salvarLista: (lista: ListaConversas) =>
@@ -49,9 +52,10 @@ export function useListasConversas(userId: string | undefined) {
 
 const chip = (ativo: boolean) =>
   clsx(
-    'shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-sm font-medium transition-colors',
+    'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-sm font-semibold transition-colors',
+    // Mesmo vermelho cheio do chat no celular.
     ativo
-      ? 'border-transparent bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+      ? 'border-[#ce3736] bg-[#ce3736] text-white dark:border-[#ef4444] dark:bg-[#ef4444]'
       : 'border-gray-200 text-gray-600 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800'
   );
 
@@ -61,8 +65,7 @@ const itemMenu =
 export function FiltrosConversas({
   filtro,
   onFiltro,
-  totalNaoLidas,
-  gruposNaoLidos,
+  totais,
   listas,
   onSalvarLista,
   onExcluirLista,
@@ -70,8 +73,8 @@ export function FiltrosConversas({
 }: {
   filtro: FiltroConversas;
   onFiltro: (f: FiltroConversas) => void;
-  totalNaoLidas: number;
-  gruposNaoLidos: number;
+  /** Quantas conversas cada filtro mostra. */
+  totais: Record<string, number>;
   listas: ListaConversas[];
   onSalvarLista: (l: ListaConversas) => void;
   onExcluirLista: (id: string) => void;
@@ -83,12 +86,12 @@ export function FiltrosConversas({
 
   // Todos os filtros em ordem; os que não couberem na largura vão para o menu.
   const filtros = [
-    { valor: 'tudo', rotulo: 'Tudo', total: 0 },
-    { valor: 'naoLidas', rotulo: 'Não lidas', total: totalNaoLidas },
-    { valor: 'favoritas', rotulo: 'Favoritas', total: 0 },
-    { valor: 'grupos', rotulo: 'Grupos', total: gruposNaoLidos },
-    ...listas.map((l) => ({ valor: `lista:${l.id}`, rotulo: l.nome, total: 0 })),
-  ];
+    { valor: 'tudo', rotulo: 'Tudo' },
+    { valor: 'naoLidas', rotulo: 'Não lidas' },
+    { valor: 'favoritas', rotulo: 'Favoritas' },
+    { valor: 'grupos', rotulo: 'Grupos' },
+    ...listas.map((l) => ({ valor: `lista:${l.id}`, rotulo: l.nome })),
+  ].map((f) => ({ ...f, total: totais[f.valor] ?? 0 }));
 
   const linhaRef = useRef<HTMLDivElement>(null);
   const medidaRef = useRef<HTMLDivElement>(null);
@@ -161,7 +164,7 @@ export function FiltrosConversas({
         {filtros.map((f) => (
           <span key={f.valor} className={chip(false)}>
             {f.rotulo}
-            {f.total > 0 ? ` ${f.total}` : ''}
+            <span className="text-xs font-bold">{f.total}</span>
           </span>
         ))}
       </div>
@@ -174,7 +177,7 @@ export function FiltrosConversas({
           className={chip(filtro === f.valor)}
         >
           {f.rotulo}
-          {f.total > 0 ? ` ${f.total}` : ''}
+          <span className={clsx('text-xs font-bold', filtro === f.valor && 'text-white/85')}>{f.total}</span>
         </button>
       ))}
 
@@ -201,7 +204,7 @@ export function FiltrosConversas({
                   <div key={f.valor} className="flex items-center">
                     <button type="button" role="menuitem" className={itemMenu} onClick={() => escolher(f.valor)}>
                       <span className="flex-1 truncate">{f.rotulo}</span>
-                      {f.total > 0 && <span className="text-xs text-gray-500">{f.total}</span>}
+                      <span className="text-xs text-gray-500">{f.total}</span>
                     </button>
                     {lista && (
                       <button

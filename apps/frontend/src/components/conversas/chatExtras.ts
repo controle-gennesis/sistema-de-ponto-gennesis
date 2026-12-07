@@ -11,14 +11,16 @@ export type ChatExtra =
       photo: string | null;
     }
   | { type: 'event'; title: string; startsAt: string; local: string | null; description: string | null }
-  | { type: 'location'; lat: number; lng: number; label: string | null };
+  | { type: 'location'; lat: number; lng: number; label: string | null }
+  | { type: 'announcement'; text: string };
 
 /** O que o site manda; o servidor completa e valida. */
 export type NovoExtra =
   | { type: 'poll'; question: string; options: string[]; multiple: boolean }
   | { type: 'contact'; userId: string }
   | { type: 'event'; title: string; startsAt: string; local: string; description: string }
-  | { type: 'location'; lat: number; lng: number; label: string };
+  | { type: 'location'; lat: number; lng: number; label: string }
+  | { type: 'announcement'; text: string };
 
 export type TipoExtra = NovoExtra['type'];
 

@@ -1,13 +1,26 @@
 import api from '../services/api';
-import { readApiData } from '../services/http';
+import { readApiData, readApiJson } from '../services/http';
 import { formDataFile } from '../utils/formDataFile';
-import type { ArquivoLocal, ChatMessage, ChatUser, Conversa, Leituras, Ligacao, NovoExtra, Topico } from './types';
+import type {
+  Agendada,
+  ArquivoLocal,
+  ChatMessage,
+  ChatUser,
+  Conversa,
+  Leituras,
+  Ligacao,
+  NovoExtra,
+  PreviaDeLink,
+  ResultadoDaBusca,
+  Topico,
+} from './types';
 
 const BASE = '/api/chats/direct';
 
 const get = async <T>(url: string) => readApiData<T>(await api.get(url));
 const post = async <T>(url: string, body?: unknown) => readApiData<T>(await api.post(url, body));
 const patch = async <T>(url: string, body?: unknown) => readApiData<T>(await api.patch(url, body));
+const put = async <T>(url: string, body?: unknown) => readApiData<T>(await api.put(url, body));
 const del = async <T>(url: string) => readApiData<T>(await api.delete(url));
 
 /** Chaves do react-query, num lugar só para invalidar sem erro de digitação. */
@@ -18,6 +31,8 @@ export const chaves = {
   online: ['chat', 'online'] as const,
   naoLidas: ['chat', 'nao-lidas'] as const,
   topicos: (id: string) => ['chat', 'topicos', id] as const,
+  preferencias: ['chat', 'preferencias'] as const,
+  agendadas: (id: string) => ['chat', 'agendadas', id] as const,
 };
 
 export const chatApi = {
@@ -80,7 +95,7 @@ export const chatApi = {
     if (dados.foto) form.append('groupAvatar', formDataFile(dados.foto));
     return post<Conversa>(`${BASE}/groups`, form);
   },
-  editarGrupo: (chatId: string, body: { groupName?: string; groupDescription?: string }) =>
+  editarGrupo: (chatId: string, body: { groupName?: string; groupDescription?: string; onlyAdminsSend?: boolean }) =>
     patch<unknown>(`${BASE}/groups/${chatId}`, body),
   fotoDoGrupo: (chatId: string, foto: ArquivoLocal) => {
     const form = new FormData();
@@ -93,7 +108,33 @@ export const chatApi = {
   sairDoGrupo: (chatId: string) => del<unknown>(`${BASE}/groups/${chatId}/leave`),
 
   topicos: (chatId: string) => get<Topico[]>(`${BASE}/${chatId}/topics`),
+  /** Chamada em grupo em andamento neste chat. */
+  chamadaAtiva: (chatId: string) =>
+    get<{ active: boolean; callId?: string; video?: boolean }>(`${BASE}/${chatId}/active-native-call`),
   criarTopico: (chatId: string, title: string) => post<Topico>(`${BASE}/${chatId}/topics`, { title }),
+  excluirTopico: (chatId: string, topicId: string) => del<unknown>(`${BASE}/${chatId}/topics/${topicId}`),
+  /** Só algumas contas podem excluir tópicos; o servidor diz junto com a lista. */
+  podeExcluirTopicos: async (chatId: string) =>
+    Boolean((await readApiJson<{ canDeleteTopics?: boolean }>(await api.get(`${BASE}/${chatId}/topics`))).canDeleteTopics),
 
   ligacoes: () => get<Ligacao[]>('/api/call-history'),
+
+  /** Uma reação por pessoa; sem emoji, tira. */
+  reagir: (messageId: string, emoji: string | null) =>
+    put<unknown>(`${BASE}/messages/${messageId}/reaction`, { emoji }),
+  silenciar: (chatId: string, muted: boolean, minutes?: number) =>
+    put<unknown>(`${BASE}/${chatId}/mute`, { muted, minutes }),
+  encaminhar: (messageId: string, chatId: string) =>
+    post<unknown>(`${BASE}/messages/${messageId}/forward`, { chatId }),
+  preferencias: () =>
+    get<{ preferences: Record<string, unknown[]> }>(`${BASE}/preferences`),
+  salvarPreferencia: (key: string, value: unknown[]) => put<unknown>(`${BASE}/preferences`, { key, value }),
+  buscar: (q: string) => get<ResultadoDaBusca[]>(`${BASE}/search?q=${encodeURIComponent(q)}`),
+  lembrar: (messageId: string, remindAt: string) =>
+    post<unknown>(`${BASE}/messages/${messageId}/reminder`, { remindAt }),
+  agendadas: (chatId: string) => get<Agendada[]>(`${BASE}/${chatId}/scheduled`),
+  agendar: (chatId: string, content: string, sendAt: string, topicId?: string) =>
+    post<unknown>(`${BASE}/${chatId}/scheduled`, { content, sendAt, topicId }),
+  cancelarAgendada: (id: string) => del<unknown>(`${BASE}/scheduled/${id}`),
+  previaDoLink: (url: string) => get<PreviaDeLink | null>(`${BASE}/link-preview?url=${encodeURIComponent(url)}`),
 };

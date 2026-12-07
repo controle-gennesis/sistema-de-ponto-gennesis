@@ -533,14 +533,16 @@ export class ChatController {
       if (!userId) throw createError('Usuário não autenticado', 401);
 
       const { id } = req.params;
-      const { groupName, groupDescription } = req.body as {
+      const { groupName, groupDescription, onlyAdminsSend } = req.body as {
         groupName?: string;
         groupDescription?: string | null;
+        onlyAdminsSend?: boolean;
       };
 
       const chat = await chatService.updateGroupChat(id, userId, {
         groupName,
-        groupDescription
+        groupDescription,
+        onlyAdminsSend
       });
       res.json({ success: true, message: 'Grupo atualizado', data: chat });
     } catch (error: any) {

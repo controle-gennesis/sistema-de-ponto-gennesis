@@ -48,7 +48,7 @@ async function pessoa(userId: string) {
   return { nome: u?.name?.trim() || 'Alguém', foto: enderecoPublico(u?.profilePhotoUrl) };
 }
 
-/** Ligação chegando. O aviso abre a conversa; atender é pela tela do Conecta no computador. */
+/** Ligação chegando. Tocar no aviso abre o Conecta, que recebe a chamada enquanto ela ainda toca. */
 export async function avisarLigacao(userId: string, chamada: Record<string, unknown>) {
   try {
     const de = chamada.from as { id?: string; name?: string } | undefined;
@@ -101,7 +101,18 @@ export async function avisarMensagem(
           (p) => p.userId
         )
       : [chat.initiatorId, chat.recipientId];
-    const destinatarios = participantes.filter((id): id is string => !!id && id !== mensagem.senderId);
+    // Quem silenciou a conversa não recebe aviso.
+    const silenciaram = new Set(
+      (
+        await prisma.chatMute.findMany({
+          where: { chatId: chat.id, OR: [{ until: null }, { until: { gt: new Date() } }] },
+          select: { userId: true },
+        })
+      ).map((m) => m.userId)
+    );
+    const destinatarios = participantes.filter(
+      (id): id is string => !!id && id !== mensagem.senderId && !silenciaram.has(id)
+    );
     if (!destinatarios.length) return;
 
     const remetente = await pessoa(mensagem.senderId);

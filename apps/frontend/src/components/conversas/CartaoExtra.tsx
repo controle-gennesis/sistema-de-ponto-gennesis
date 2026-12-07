@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { clsx } from 'clsx';
-import { AlignLeft, Check, MapPin } from 'lucide-react';
+import { AlignLeft, Check, Megaphone, MapPin } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { FotoPessoa } from '@/components/conversas/FotoPessoa';
 import { PRESENCAS, type ChatExtra, type RespostaDaMensagem } from './chatExtras';
@@ -21,6 +21,10 @@ type Props = {
   isOwn: boolean;
   /** Hora e tiques, que no contato e na localização ficam dentro do bloco. */
   meta?: ReactNode;
+  /** Quem está na conversa, para o comunicado mostrar quem falta confirmar. */
+  membros?: { id: string; name: string }[];
+  /** Quem escreveu o comunicado (não precisa confirmar). */
+  autorId?: string;
 };
 
 const rodape =
@@ -102,7 +106,18 @@ function Caixa({ children, className }: { children: ReactNode; className?: strin
 }
 
 /** Enquete, contato, evento ou localização dentro do balão. */
-export function CartaoExtra({ extra, respostas, meuId, foto, onResponder, onConversar, isOwn, meta }: Props) {
+export function CartaoExtra({
+  extra,
+  respostas,
+  meuId,
+  foto,
+  onResponder,
+  onConversar,
+  isOwn,
+  meta,
+  membros = [],
+  autorId,
+}: Props) {
   const [verQuem, setVerQuem] = useState(false);
   const de = isOwn ? 'minha' : 'deles';
   const minhas = respostas.filter((r) => r.userId === meuId).map((r) => r.value);
@@ -223,6 +238,51 @@ export function CartaoExtra({ extra, respostas, meuId, foto, onResponder, onConv
           </button>
         </div>
         <Quem titulo="Respostas" aberta={verQuem} onFechar={() => setVerQuem(false)} grupos={PRESENCAS} respostas={respostas} />
+      </Caixa>
+    );
+  }
+
+  if (extra.type === 'announcement') {
+    const cientes = new Set(respostas.map((r) => r.userId));
+    const faltam = membros.filter((m) => m.id !== autorId && !cientes.has(m.id));
+    const total = membros.filter((m) => m.id !== autorId).length;
+    return (
+      <Caixa>
+        <div className={bloco}>
+          <p className={clsx('mb-1 flex items-center gap-1.5 text-xs font-bold uppercase', destaque.texto[de])}>
+            <Megaphone size={14} /> Comunicado
+          </p>
+          <p className="whitespace-pre-wrap text-[15px] leading-snug [overflow-wrap:anywhere]">{extra.text}</p>
+        </div>
+        {meuId !== autorId &&
+          (cientes.has(meuId ?? '') ? (
+            <p className="flex items-center justify-center gap-1 py-1 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+              <Check size={15} /> Você confirmou
+            </p>
+          ) : (
+            <button type="button" onClick={() => onResponder(['ciente'])} className={clsx(rodape, destaque.texto[de])}>
+              Li e estou ciente
+            </button>
+          ))}
+        <button type="button" onClick={() => setVerQuem(true)} className={clsx(rodape, 'opacity-80')}>
+          {total - faltam.length} de {total} confirmaram
+        </button>
+        <Modal isOpen={verQuem} onClose={() => setVerQuem(false)} title="Confirmações" size="sm">
+          <div className="max-h-[60vh] space-y-4 overflow-y-auto text-sm text-gray-800 dark:text-gray-200">
+            <div>
+              <p className="mb-1 font-bold text-emerald-600">Confirmaram ({respostas.length})</p>
+              {respostas.map((r) => (
+                <p key={r.userId} className="py-0.5">{r.user.name}</p>
+              ))}
+            </div>
+            <div>
+              <p className="mb-1 font-bold text-red-600">Faltam ({faltam.length})</p>
+              {faltam.map((m) => (
+                <p key={m.id} className="py-0.5">{m.name}</p>
+              ))}
+            </div>
+          </div>
+        </Modal>
       </Caixa>
     );
   }

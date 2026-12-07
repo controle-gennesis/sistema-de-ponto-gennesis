@@ -118,6 +118,7 @@ model User {
   plannerEvents                             PlannerEvent[]                       @relation("PlannerEventOwner")
   plannerEventAttendances                   PlannerEventAttendee[]               @relation("PlannerEventAttendeeUser")
   plannerTasks                              PlannerTask[]                        @relation("PlannerTaskOwner")
+  plannerTaskAssignments                    PlannerTaskAssignee[]                @relation("PlannerTaskAssignee")
   plannerTaskLists                          PlannerTaskList[]                    @relation("PlannerTaskListOwner")
   plannerAgendaSharesOwned                  PlannerAgendaShare[]                 @relation("PlannerAgendaShareOwner")
   plannerAgendaSharesReceived               PlannerAgendaShare[]                 @relation("PlannerAgendaShareSharedWith")
@@ -170,6 +171,12 @@ model User {
   trainingCoursesCreated                    TrainingCourse[]                     @relation("TrainingCourseCreator")
   trainingEnrollments                       TrainingEnrollment[]                 @relation("TrainingEnrollmentUser")
   totvsCredential                           UserTotvsCredential?
+
+  messageReactions  MessageReaction[]
+  chatMutes         ChatMute[]
+  chatPreference    ChatUserPreference?
+  messageReminders  MessageReminder[]
+  scheduledMessages ScheduledMessage[]
 
   @@map("users")
 }
@@ -882,10 +889,10 @@ model DpRequest {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([contabDireta, displayNumber])
   @@index([employeeId])
   @@index([status])
   @@index([costCenterId])
-  @@unique([contabDireta, displayNumber])
   @@map("dp_requests")
 }
 
@@ -1058,6 +1065,8 @@ model Chat {
   closedBy            String? // Quem encerrou
   closedAt            DateTime? // Quando foi encerrada
   lastMessageAt       DateTime? // Ãltima mensagem enviada
+  /// Grupo de avisos: só administradores enviam mensagens
+  onlyAdminsSend      Boolean    @default(false)
   pinnedMessageId     String? // Mensagem fixada no topo
   /// Quando `chatType` = GROUP_CALL: conversa âsalaâ da chamada nativa (histÃ³rico fora do grupo).
   parentGroupChatId   String?
@@ -1078,6 +1087,9 @@ model Chat {
   parentGroupChat     Chat?             @relation("GroupCallSideChat", fields: [parentGroupChatId], references: [id], onDelete: SetNull)
   groupCallSideChats  Chat[]            @relation("GroupCallSideChat")
   topics              ChatTopic[]
+
+  mutes             ChatMute[]
+  scheduledMessages ScheduledMessage[]
 
   @@index([initiatorId])
   @@index([recipientDepartment])
@@ -1169,6 +1181,9 @@ model Message {
   pinnedInChats  Chat[]                 @relation("ChatPinnedMessage")
   hiddenForUsers MessageHiddenForUser[]
   reads          MessageRead[]
+
+  reactions MessageReaction[]
+  reminders MessageReminder[]
 
   @@index([chatId])
   @@index([senderId])
@@ -3419,7 +3434,6 @@ model UserOrcamentoUnlockCostCenter {
   @@map("user_orcamento_unlock_cost_centers")
 }
 
-
 /// UsuÃ¡rios autorizados a ver a pÃ¡gina de um aprovador especÃ­fico no Fluig (fluxos G3/G5).
 model FluigWorkflowApproverViewer {
   id              String   @id @default(cuid())
@@ -3970,11 +3984,26 @@ model PlannerTask {
 
   user User            @relation("PlannerTaskOwner", fields: [userId], references: [id], onDelete: Cascade)
   list PlannerTaskList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  assignees PlannerTaskAssignee[]
 
   @@index([userId, completed, position])
   @@index([userId, dueDate])
   @@index([listId, completed, position])
   @@map("planner_tasks")
+}
+
+/// Pessoas que receberam a tarefa. Elas veem a tarefa e podem concluí-la; só o dono edita.
+model PlannerTaskAssignee {
+  taskId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  task PlannerTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User        @relation("PlannerTaskAssignee", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
+  @@map("planner_task_assignees")
 }
 
 /// ConexÃ£o OAuth do Google Calendar por usuÃ¡rio.
@@ -6502,4 +6531,83 @@ model MaterialRequestItemCorrectionReview {
 
   @@index([materialRequestId])
   @@map("material_request_item_correction_reviews")
+}
+
+/// Reação a uma mensagem (uma por pessoa, como no WhatsApp)
+model MessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+  @@map("message_reactions")
+}
+
+/// Conversa silenciada por uma pessoa (`until` vazio = até reativar)
+model ChatMute {
+  userId String
+  chatId String
+  until  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@id([userId, chatId])
+  @@index([chatId])
+  @@map("chat_mutes")
+}
+
+/// Favoritas, listas, fixadas e arquivadas do chat, iguais no site e no app
+model ChatUserPreference {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("chat_user_preferences")
+}
+
+/// "Me lembre desta mensagem"
+model MessageReminder {
+  id        String    @id @default(cuid())
+  userId    String
+  messageId String
+  remindAt  DateTime
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sentAt, remindAt])
+  @@map("message_reminders")
+}
+
+/// Mensagem escrita agora para ser enviada depois
+model ScheduledMessage {
+  id        String    @id @default(cuid())
+  chatId    String
+  senderId  String
+  topicId   String?
+  content   String
+  sendAt    DateTime
+  sentAt    DateTime?
+  /// Por que não saiu (ex.: a pessoa deixou o grupo)
+  error     String?
+  createdAt DateTime  @default(now())
+
+  chat   Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender User @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([sentAt, sendAt])
+  @@index([senderId, chatId])
+  @@map("scheduled_messages")
 }

@@ -149,7 +149,7 @@ async function tokensForUsers(userIds: string[]): Promise<string[]> {
  * que o app cria; num app antigo, sem o canal, o aviso cai no canal padrão e aparece igual.
  */
 function androidChannel(data?: Record<string, unknown>): string {
-  if (data?.type === 'chat') return 'chat';
+  if (data?.type === 'chat' || data?.type === 'chat-reminder') return 'chat';
   if (data?.type === 'call') return 'calls';
   return 'gennesis-activity';
 }

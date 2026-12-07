@@ -243,7 +243,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   };
 
   const logout = async () => {
-    try {
+    const avisarServidor = async () => {
       // Antes de apagar a sessão: este aparelho para de receber push da conta que está saindo.
       await unregisterPushTokenFromServer();
       const token = await storage.getItem('token');
@@ -253,6 +253,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           headers: { Authorization: `Bearer ${token}` },
         });
       }
+    };
+    try {
+      // Sair não pode depender do servidor: sem resposta em poucos segundos, sai assim mesmo.
+      await Promise.race([avisarServidor(), new Promise<void>((resolve) => setTimeout(resolve, 3000))]);
     } catch (error) {
       console.error('Erro ao fazer logout:', error);
     } finally {

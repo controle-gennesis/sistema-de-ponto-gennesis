@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { clsx } from 'clsx';
 import { Maximize2, Mic, MicOff, PhoneOff, PictureInPicture2, Video, VideoOff } from 'lucide-react';
 import type { NativeCallHook } from '@/hooks/useNativeWebRTCCall';
-import { FotoPessoa } from '@/components/conversas/FotoPessoa';
 import { Pontinhos } from '@/components/conversas/Pontinhos';
+import { AvatarFalando } from '@/components/conversas/ParticipanteDaChamada';
 
 export type Borda = 'baixo' | 'topo' | 'esquerda' | 'direita';
 /** Em qual borda a barrinha está e onde, ao longo dela (centro, em pixels). */
@@ -40,6 +40,7 @@ export function ChamadaDocada({
   foto,
   situacao,
   chamando,
+  vozes,
   onCartao,
   onAbrir,
 }: {
@@ -51,6 +52,8 @@ export function ChamadaDocada({
   situacao: string;
   /** Ainda não atenderam: mostra os pontinhos correndo. */
   chamando?: boolean;
+  /** Áudios da chamada: a foto pulsa quando alguém fala. */
+  vozes: Array<MediaStream | null>;
   onCartao: () => void;
   onAbrir: () => void;
 }) {
@@ -63,7 +66,7 @@ export function ChamadaDocada({
   useLayoutEffect(() => {
     const el = ref.current;
     if (el) setMetade((deLado ? el.offsetHeight : el.offsetWidth) / 2);
-  }, [deLado, nome, situacao, call.callIsVideo]);
+  }, [deLado, nome, situacao]);
 
   const tela = deLado ? window.innerHeight : window.innerWidth;
   const centro = Math.min(Math.max(doca.posicao, metade + 8), Math.max(metade + 8, tela - metade - 8));
@@ -136,7 +139,7 @@ export function ChamadaDocada({
       aria-label={`Chamada com ${nome}`}
     >
       <span title={`${nome} · ${situacao}`}>
-        <FotoPessoa foto={foto} className="h-8 w-8" />
+        <AvatarFalando foto={foto} streams={vozes} className="h-8 w-8" />
       </span>
       {deLado ? null : (
         <div className="mr-1 min-w-0 max-w-[11rem] leading-tight">
@@ -153,14 +156,14 @@ export function ChamadaDocada({
         call.micMuted ? 'bg-red-100 text-red-700 hover:bg-red-200' : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200',
         call.micMuted ? <MicOff size={16} /> : <Mic size={16} />
       )}
-      {call.callIsVideo || !call.isGroupCall
-        ? botao(
-            call.camOff ? 'Ligar câmera' : 'Desligar câmera',
-            call.toggleCam,
-            call.camOff ? 'bg-red-100 text-red-700 hover:bg-red-200' : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200',
-            call.camOff ? <VideoOff size={16} /> : <Video size={16} />
-          )
-        : null}
+      {botao(
+        call.camOff || call.isScreenSharing ? 'Ligar câmera' : 'Desligar câmera',
+        () => void call.toggleCam(),
+        call.camOff || call.isScreenSharing
+          ? 'bg-red-100 text-red-700 hover:bg-red-200'
+          : 'bg-emerald-100 text-emerald-700 hover:bg-emerald-200',
+        call.camOff || call.isScreenSharing ? <VideoOff size={16} /> : <Video size={16} />
+      )}
       {botao('Encerrar chamada', call.endCall, 'bg-red-600 hover:bg-red-500', <PhoneOff size={16} />)}
       {botao('Voltar ao cartão', onCartao, neutro, <PictureInPicture2 size={16} />)}
       {botao('Abrir chamada', onAbrir, neutro, <Maximize2 size={15} />)}

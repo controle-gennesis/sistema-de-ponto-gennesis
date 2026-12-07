@@ -101,8 +101,11 @@ function ChatButton() {
         <MessageCircle size={22} color="#ffffff" strokeWidth={2.3} />
       </CreateListButton>
       {total > 0 ? (
+        /* A borda branca é a camada de fora: com borderWidth, o vermelho vaza numa linha em volta dela. */
         <View style={styles.chatBadge} pointerEvents="none">
-          <Text style={styles.chatBadgeText}>{total > 9 ? '9+' : total}</Text>
+          <View style={styles.chatBadgeMiolo}>
+            <Text style={styles.chatBadgeText}>{total > 9 ? '9+' : total}</Text>
+          </View>
         </View>
       ) : null}
     </View>
@@ -355,19 +358,22 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, zIndex: 2 },
   chatBadge: {
     position: 'absolute',
-    top: -2,
-    right: -2,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 9,
-    paddingHorizontal: 3,
-    borderWidth: 1.5,
-    borderColor: '#ce3736',
+    top: -4,
+    right: -4,
+    padding: 2,
+    borderRadius: 10,
     backgroundColor: '#fff',
+  },
+  chatBadgeMiolo: {
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    backgroundColor: '#ce3736',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chatBadgeText: { color: '#ce3736', fontSize: 9, fontWeight: '800', lineHeight: 11 },
+  chatBadgeText: { color: '#fff', fontSize: 10, fontWeight: '700', lineHeight: 12, textAlign: 'center', includeFontPadding: false },
   bellWrap: {
     width: 22,
     height: 22,
@@ -376,12 +382,12 @@ const styles = StyleSheet.create({
   },
   badge: {
     position: 'absolute',
-    top: -4,
-    right: -6,
-    minWidth: 14,
-    height: 14,
-    borderRadius: 4,
-    paddingHorizontal: 3,
+    top: -6,
+    right: -7,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 8.5,
+    paddingHorizontal: 4,
     backgroundColor: '#ce3736',
     alignItems: 'center',
     justifyContent: 'center',
@@ -403,5 +409,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     lineHeight: 11,
     letterSpacing: -0.2,
+    textAlign: 'center',
+    includeFontPadding: false,
   },
 });

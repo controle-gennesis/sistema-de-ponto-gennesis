@@ -7,7 +7,6 @@ import { ArrowLeft, Check, CheckCheck } from 'lucide-react-native';
 import { HeaderIconButton } from '../../components/AppHeader';
 import { useAuth } from '../../context/AuthContext';
 import { chatApi, chaves } from '../../chat/api';
-import { useReacoes } from '../../chat/armazenamento';
 import { coresDoTema, useTemaChat } from '../../chat/tema';
 import FundoDaConversa from '../../chat/FundoDaConversa';
 import Mensagem from '../../chat/Mensagem';
@@ -30,7 +29,6 @@ export default function DadosMensagemScreen() {
   const insets = useSafeAreaInsets();
   const { colors, isDark, linha } = useCoresChat();
   const { tema } = useTemaChat(userId, chatId);
-  const { reacoes } = useReacoes(chatId);
 
   const { data: conversa } = useQuery({ queryKey: chaves.conversa(chatId), queryFn: () => chatApi.conversa(chatId) });
   const mensagem = conversa?.messages.find((m) => m.id === messageId);
@@ -84,7 +82,6 @@ export default function DadosMensagemScreen() {
               novoDia
               mostrarNome={false}
               fixada={conversa?.pinnedMessage?.id === mensagem.id}
-              reacao={reacoes[mensagem.id]}
               cores={coresDoTema(tema, isDark).minha}
               onMenu={nada}
               onAnexo={nada}

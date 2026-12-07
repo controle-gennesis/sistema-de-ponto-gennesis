@@ -4,6 +4,7 @@ import { lerTokenDeResposta } from '../lib/chatReply';
 import { ChatService } from '../services/ChatService';
 import { ChatController } from '../controllers/ChatController';
 import { authenticate } from '../middleware/auth';
+import chatRecursos from './chatRecursos';
 import { requireRole } from '../middleware/roleAuth';
 
 const router = Router();
@@ -42,6 +43,8 @@ router.post(
 
 router.use(authenticate);
 router.use(requireRole(['EMPLOYEE']));
+// Antes das rotas com /:id, para "search", "preferences" etc. não virarem id de conversa.
+router.use(chatRecursos);
 
 // ===========================================================
 //  CHAT DIRETO ENTRE USUÁRIOS (estilo WhatsApp)

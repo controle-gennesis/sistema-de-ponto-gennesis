@@ -1,5 +1,5 @@
 import React, { memo, useRef } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ban, Check, CheckCheck, Clock, Pin, Star } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { resolveMediaUrl } from '../utils/resolveMediaUrl';
@@ -20,6 +20,7 @@ import type { CoresDoBalao } from './tema';
 import { AlbumCartao, ArquivoCartao, AudioCartao, FotoCartao, LigacaoCartao } from './cartoes';
 import type { ChatAttachment, ChatMessage } from './types';
 import ExtraCartao from './ExtraCartao';
+import { PreviaDeLink, primeiroLink } from './extrasDaMensagem';
 import ArrastarMensagem from './ArrastarMensagem';
 import type { LugarNaTela } from './MenuDaMensagem';
 import Resumo from './Resumo';
@@ -30,10 +31,11 @@ type Props = {
   meuId: string;
   /** Nome em cima do balão (grupos, primeira da sequência). */
   mostrarNome: boolean;
+  /** Canto de cima mais reto: primeira da sequência (padrão: sim). */
+  comPonta?: boolean;
   /** Primeira mensagem do dia. */
   novoDia: boolean;
   fixada: boolean;
-  reacao?: string;
   /** Resultado atual da pesquisa na conversa. */
   destacada?: boolean;
   cores: CoresDoBalao;
@@ -64,7 +66,7 @@ function ComMencoes({ texto, cor, destaque }: { texto: string; cor: string; dest
   );
 }
 
-function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, reacao, destacada, cores, onMenu, onArrastar, onDados, onAnexo, onResponder, onConversar }: Props) {
+function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, destacada, cores, onMenu, onArrastar, onDados, onAnexo, onResponder, onConversar }: Props) {
   const { colors, isDark } = useTheme();
   const linha = useRef<React.ComponentRef<typeof View>>(null);
   // Ainda enviando: sem menu nem gestos, porque o servidor não a conhece.
@@ -73,6 +75,10 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
     if (!pendente) linha.current?.measureInWindow((_x, y, _l, altura) => onMenu(m, { y, altura }));
   };
   const pilula = { backgroundColor: isDark ? '#1f2937' : '#ffffff' };
+  const reacoes = m.deletedAt ? [] : (m.reactions ?? []);
+  const reacao = reacoes.length > 0;
+  const verQuemReagiu = () =>
+    Alert.alert('Reações', reacoes.map((r) => `${r.emoji}  ${r.userId === meuId ? 'Você' : (r.user?.name ?? 'Alguém')}`).join('\n'));
 
   const dia = novoDia ? (
     <View style={[styles.pilula, pilula]}>
@@ -97,6 +103,7 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
 
   const apagada = Boolean(m.deletedAt);
   const texto = textoVisivel(m.content);
+  const link = !apagada && !m.extra && texto ? primeiroLink(texto) : undefined;
   const caixa = { backgroundColor: isDark ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.05)' };
   const citada = m.replyTo ? coresDaCitacao(m.replyTo.sender, meuId, isDark) : null;
 
@@ -157,7 +164,7 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
           style={[
             styles.balao,
             { backgroundColor: cores.fundo },
-            minha ? styles.balaoMeu : styles.balaoDeles,
+            comPonta ? (minha ? styles.balaoMeu : styles.balaoDeles) : null,
             bordaFina ? styles.balaoFino : null,
           ]}
         >
@@ -251,6 +258,8 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
                 );
               })}
 
+              {link ? <PreviaDeLink url={link} cores={cores} onLongPress={abrirMenu} /> : null}
+
               {texto && !m.extra ? (
                 <View style={recuo}>
                   <ComMencoes texto={texto} cor={cores.texto} destaque={cores.destaque} />
@@ -262,9 +271,12 @@ function Mensagem({ mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, rea
           {metaNoCartao ? null : <View style={[styles.metaFim, recuo]}>{meta}</View>}
 
           {reacao ? (
-            <View style={[styles.reacao, pilula, minha ? { right: 8 } : { left: 8 }]}>
-              <Text style={{ fontSize: 14 }}>{reacao}</Text>
-            </View>
+            <TouchableOpacity style={[styles.reacao, pilula, minha ? { right: 8 } : { left: 8 }]} onPress={verQuemReagiu} hitSlop={6}>
+              <Text style={{ fontSize: 14, color: colors.textSecondary }}>
+                {[...new Set(reacoes.map((r) => r.emoji))].slice(0, 4).join('')}
+                {reacoes.length > 1 ? ` ${reacoes.length}` : ''}
+              </Text>
+            </TouchableOpacity>
           ) : null}
         </TouchableOpacity>
       </View>

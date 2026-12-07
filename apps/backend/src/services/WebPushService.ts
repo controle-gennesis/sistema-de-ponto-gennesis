@@ -86,6 +86,7 @@ function telaDoAviso(title: string, data?: Record<string, unknown>): string {
     case 'call':
     case 'call-missed':
     case 'chat':
+    case 'chat-reminder':
       return `/ponto/conversas?conversa=${encodeURIComponent(String(data?.chatId ?? ''))}`;
     case 'approval-pending':
       return '/ponto/aprovacoes';
@@ -102,6 +103,8 @@ function telaDoAviso(title: string, data?: Record<string, unknown>): string {
       return title.startsWith('Novo pedido') ? '/ponto/dp-contabilidade' : '/ponto/solicitacoes-contabilidade';
     case 'workorder':
       return '/ponto/meus-chamados';
+    case 'planner-task':
+      return '/ponto/agenda?view=tasks';
     case 'kanban-assigned':
     case 'kanban-mention':
     case 'kanban-checklist':
