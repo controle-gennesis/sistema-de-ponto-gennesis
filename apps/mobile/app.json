@@ -3,7 +3,7 @@
     "name": "Gennesis Conecta",
     "slug": "sistema-ponto-engenharia",
     "scheme": "gennesis",
-    "version": "1.0.17",
+    "version": "1.0.18",
     "orientation": "portrait",
     "icon": "./assets/logo-ios.png",
     "userInterfaceStyle": "automatic",
@@ -20,7 +20,9 @@
       "infoPlist": {
         "NSCameraUsageDescription": "Este app usa a câmera para fotos (ponto e chat) e chamadas de vídeo.",
         "NSMicrophoneUsageDescription": "Este app usa o microfone para mensagens de voz e ligações.",
-        "UIBackgroundModes": ["audio"],
+        "UIBackgroundModes": [
+          "audio"
+        ],
         "NSLocationWhenInUseUsageDescription": "Este app precisa acessar sua localização para validar o ponto.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Este app precisa acessar sua localização para validar o ponto.",
         "NSFaceIDUsageDescription": "Use o Face ID para entrar no aplicativo com segurança após o primeiro acesso.",
@@ -29,7 +31,7 @@
       "buildNumber": "3"
     },
     "android": {
-      "versionCode": 26,
+      "versionCode": 27,
       "icon": "./assets/logo-android.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/logo-android.png",
