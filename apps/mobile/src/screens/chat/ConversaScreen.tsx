@@ -481,6 +481,18 @@ export default function ConversaScreen() {
     [conversa, userId, chatId, queryClient],
   );
 
+  /** Aviso do grupo com os detalhes abertos. Qualquer toque na tela fecha. */
+  const [avisoAberto, setAvisoAberto] = useState('');
+  const fechadoNesteToque = useRef('');
+  const fecharAviso = () => {
+    fechadoNesteToque.current = avisoAberto;
+    if (avisoAberto) setAvisoAberto('');
+  };
+  // Tocar no próprio aviso aberto só fecha (o toque já fechou).
+  const verAviso = useCallback((id: string) => {
+    setAvisoAberto(fechadoNesteToque.current === id ? '' : id);
+  }, []);
+
   /** Quem foi tocado pelo nome, no grupo. */
   const [pessoaAberta, setPessoaAberta] = useState<ChatUser | null>(null);
   const doGrupo = conversa?.participants;
@@ -982,14 +994,16 @@ export default function ConversaScreen() {
           onConversar={conversarCom}
           onPessoa={verPessoa}
           onCitada={verOriginal}
+          detalhes={avisoAberto === item.id}
+          onDetalhes={verAviso}
         />
       );
     },
-    [mensagens, userId, grupo, fixada?.id, destacada, cores, abrirMenu, responderA, verDados, abrirAnexo, responder, conversarCom, verPessoa, apontada, verOriginal],
+    [mensagens, userId, grupo, fixada?.id, destacada, cores, abrirMenu, responderA, verDados, abrirAnexo, responder, conversarCom, verPessoa, apontada, verOriginal, avisoAberto, verAviso],
   );
 
   return (
-    <View style={styles.cheio}>
+    <View style={styles.cheio} onTouchStart={fecharAviso}>
       <View style={styles.cheio}>
       {/* Cabeçalho: mesmo vidro e botões do topo da tela inicial */}
       <View style={styles.barra} onLayout={(e) => setAlturaTopo(e.nativeEvent.layout.height)}>

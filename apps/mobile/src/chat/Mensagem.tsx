@@ -1,5 +1,5 @@
-import React, { memo, useRef } from 'react';
-import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { memo, useEffect, useRef } from 'react';
+import { Alert, Animated, Easing, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ban, Check, CheckCheck, Clock, Pin, Star } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { resolveMediaUrl } from '../utils/resolveMediaUrl';
@@ -53,6 +53,9 @@ type Props = {
   onPessoa?: (m: ChatMessage) => void;
   /** Tocar no trecho respondido leva até a mensagem original. */
   onCitada?: (messageId: string) => void;
+  /** Aviso do grupo com a data e a hora abertas (tocar). */
+  detalhes?: boolean;
+  onDetalhes?: (messageId: string) => void;
 };
 
 /** Destaca as menções (@Nome) dentro do texto. */
@@ -72,7 +75,53 @@ function ComMencoes({ texto, cor, destaque }: { texto: string; cor: string; dest
   );
 }
 
-function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, destacada, corDestaque, cores, onMenu, onArrastar, onDados, onAnexo, onResponder, onConversar, onPessoa, onCitada }: Props) {
+/** Aviso do grupo com quem fez e o alvo (pessoas, mensagem, nome novo) em negrito. */
+function avisoComDestaques(texto: string) {
+  const partes =
+    /^(.+?)( (?:fixou a mensagem: |fixou uma mensagem|desfixou a mensagem|saiu|alterou o nome do grupo para |(?:removeu|definiu|alterou) a descrição do grupo|adicionou |removeu ))([\s\S]*?)(\.?)$/.exec(
+      texto,
+    );
+  if (!partes) return texto;
+  const [, autor, acao, alvo, ponto] = partes;
+  const forte = { fontWeight: '700' as const };
+  return (
+    <>
+      <Text style={forte}>{autor}</Text>
+      {acao}
+      <Text style={forte}>{alvo}</Text>
+      {ponto}
+    </>
+  );
+}
+
+/** A data e a hora do aviso abrem e fecham deslizando. */
+function DetalheDoAviso({ aberto, children }: { aberto: boolean; children: React.ReactNode }) {
+  const valor = useRef(new Animated.Value(aberto ? 1 : 0)).current;
+  useEffect(() => {
+    Animated.timing(valor, {
+      toValue: aberto ? 1 : 0,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      // A altura muda junto, e ela não anima no driver nativo.
+      useNativeDriver: false,
+    }).start();
+  }, [aberto, valor]);
+  return (
+    <Animated.View
+      style={{
+        overflow: 'hidden',
+        opacity: valor,
+        maxHeight: valor.interpolate({ inputRange: [0, 1], outputRange: [0, 24] }),
+      }}
+      accessibilityElementsHidden={!aberto}
+      importantForAccessibility={aberto ? 'auto' : 'no-hide-descendants'}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, destacada, corDestaque, cores, onMenu, onArrastar, onDados, onAnexo, onResponder, onConversar, onPessoa, onCitada, detalhes, onDetalhes }: Props) {
   const { colors, isDark } = useTheme();
   const linha = useRef<React.ComponentRef<typeof View>>(null);
   // Ainda enviando: sem menu nem gestos, porque o servidor não a conhece.
@@ -98,11 +147,20 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
     return (
       <View>
         {dia}
-        <View style={[styles.pilula, pilula]}>
-          <Text style={[styles.pilulaTexto, { color: colors.textSecondary }]}>
-            {textoDeSistema(m.content)} · {hora(m.createdAt)}
+        <TouchableOpacity
+          style={[styles.pilula, pilula]}
+          activeOpacity={0.8}
+          onPress={onDetalhes ? () => onDetalhes(m.id) : undefined}
+        >
+          <Text style={[styles.pilulaTexto, styles.avisoTexto, { color: colors.textSecondary }]}>
+            {avisoComDestaques(textoDeSistema(m.content))}
           </Text>
-        </View>
+          <DetalheDoAviso aberto={Boolean(detalhes)}>
+            <Text style={[styles.pilulaDetalhe, { color: colors.textSecondary }]}>
+              {new Date(m.createdAt).toLocaleDateString('pt-BR')} às {hora(m.createdAt)}
+            </Text>
+          </DetalheDoAviso>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -318,7 +376,9 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     marginVertical: 6,
   },
+  pilulaDetalhe: { fontSize: 11.5, textAlign: 'center', marginTop: 3, opacity: 0.8 },
   pilulaTexto: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  avisoTexto: { fontWeight: '400' },
   linha: { flexDirection: 'row', paddingHorizontal: 10, marginVertical: 2 },
   direita: { justifyContent: 'flex-end' },
   esquerda: { justifyContent: 'flex-start' },
