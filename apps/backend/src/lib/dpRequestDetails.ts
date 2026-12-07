@@ -484,7 +484,7 @@ const contabRescisaoDetails = z
     return { ...data, proventos: sim ? manter(data.proventos) : [], descontos: sim ? manter(data.descontos) : [] };
   });
 
-/** Anexo de "Outros" (ADM): chega em Base64 e o servidor grava no S3; o tipo do arquivo é opcional. */
+/** Anexo da Administração (todos os tipos ADM): chega em Base64 e o servidor grava no S3; o tipo do arquivo é opcional. */
 const admOutrosAnexosField = z
   .array(dpAttachmentSchema.extend({ tipoArquivo: strOpt }))
   .max(10)
@@ -597,5 +597,17 @@ export function parseDpRequestDetails(requestType: string, details: unknown): Re
     const msg = parsed.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; ');
     throw new Error(msg);
   }
-  return parsed.data as Record<string, unknown>;
+  const data = parsed.data as Record<string, unknown>;
+
+  // Nos demais tipos da Administração o schema não conhece `anexos`; valida à parte e mantém.
+  const anexos = (details as Record<string, unknown> | null | undefined)?.anexos;
+  if (requestType.startsWith('ADM_') && requestType !== 'ADM_OUTROS' && anexos !== undefined) {
+    const parsedAnexos = admOutrosAnexosField.safeParse(anexos);
+    if (!parsedAnexos.success) {
+      const msg = parsedAnexos.error.issues.map((e) => `anexos.${e.path.join('.')}: ${e.message}`).join('; ');
+      throw new Error(msg);
+    }
+    return { ...data, anexos: parsedAnexos.data };
+  }
+  return data;
 }

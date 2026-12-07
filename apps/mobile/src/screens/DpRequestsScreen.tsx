@@ -411,10 +411,10 @@ async function pickAttachment(): Promise<Attachment | null> {
   };
 }
 
-const MAX_OUTROS_ANEXOS = 10;
+const MAX_ADM_ANEXOS = 10;
 const MAX_ANEXO_BYTES = 15 * 1024 * 1024;
 
-/** "Outros" (Administração): escolhe vários arquivos (PDF, imagem, Word, Excel...) e lê em Base64. */
+/** Administração: escolhe vários arquivos (PDF, imagem, Word, Excel...) e lê em Base64. */
 async function pickDocumentAttachments(): Promise<Attachment[]> {
   const result = await DocumentPicker.getDocumentAsync({
     type: [
@@ -499,11 +499,11 @@ export default function DpRequestsScreen() {
   const [prazoFim, setPrazoFim] = useState('');
   const [saving, setSaving] = useState(false);
   const [rows, setRows] = useState<FormRow[]>(() => [emptyFormRow(myEmployeeId)]);
-  // "Outros" (Administração): assunto, colaborador opcional, descrição e anexos.
+  // "Outros" (Administração): assunto, colaborador opcional e descrição. Os anexos valem para todos os tipos ADM.
   const [outrosAssunto, setOutrosAssunto] = useState('');
   const [outrosColaboradorId, setOutrosColaboradorId] = useState('');
   const [outrosDescricao, setOutrosDescricao] = useState('');
-  const [outrosAnexos, setOutrosAnexos] = useState<Attachment[]>([]);
+  const [admAnexos, setAdmAnexos] = useState<Attachment[]>([]);
 
   const [picker, setPicker] = useState<{
     title: string;
@@ -659,7 +659,7 @@ export default function DpRequestsScreen() {
     setOutrosAssunto('');
     setOutrosColaboradorId('');
     setOutrosDescricao('');
-    setOutrosAnexos([]);
+    setAdmAnexos([]);
   };
 
   const notifyCreateError = (message: string) => {
@@ -764,7 +764,6 @@ export default function DpRequestsScreen() {
         assunto: outrosAssunto.trim(),
         ...(outrosColaboradorId ? { colaboradorEmployeeId: outrosColaboradorId } : {}),
         descricao: outrosDescricao.trim(),
-        anexos: outrosAnexos,
       };
     }
 
@@ -1032,7 +1031,10 @@ export default function DpRequestsScreen() {
       if (!requestType) throw new Error('Selecione o tipo de solicitação');
       if (!costCenterId) throw new Error('Selecione o contrato');
       if (!prazoInicio || !prazoFim) throw new Error('Informe o prazo de retorno (início e fim)');
-      const details = buildDetails();
+      const details = {
+        ...buildDetails(),
+        ...(isAdmTstRequestType(requestType) ? { anexos: admAnexos } : {}),
+      };
       setSaving(true);
       await createDpRequest({
         urgency,
@@ -1710,6 +1712,7 @@ export default function DpRequestsScreen() {
                         })),
                         (v) => {
                           setRequestType(v as DpRequestType);
+                          setAdmAnexos([]);
                           setRows([
                             emptyFormRow(v === 'ADMISSAO' ? '' : myEmployeeId),
                           ]);
@@ -1853,48 +1856,6 @@ export default function DpRequestsScreen() {
                         isDark={isDark}
                         multiline
                       />
-                      <AttachButton
-                        label={
-                          outrosAnexos.length > 0
-                            ? `Anexar mais arquivos (${outrosAnexos.length}/${MAX_OUTROS_ANEXOS})`
-                            : 'Anexar documento'
-                        }
-                        attached={outrosAnexos.length > 0}
-                        onPress={async () => {
-                          if (outrosAnexos.length >= MAX_OUTROS_ANEXOS) {
-                            showAppToast({ type: 'error', text1: `Máximo de ${MAX_OUTROS_ANEXOS} anexos` });
-                            return;
-                          }
-                          const novos = await pickDocumentAttachments();
-                          if (!novos.length) return;
-                          const vagas = MAX_OUTROS_ANEXOS - outrosAnexos.length;
-                          if (novos.length > vagas) {
-                            showAppToast({ type: 'error', text1: `Máximo de ${MAX_OUTROS_ANEXOS} anexos` });
-                          }
-                          setOutrosAnexos((prev) => [...prev, ...novos.slice(0, vagas)]);
-                        }}
-                        styles={styles}
-                        colors={colors}
-                        isDark={isDark}
-                      />
-                      {outrosAnexos.map((anexo, i) => (
-                        <View
-                          key={`${anexo.fileName}-${i}`}
-                          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
-                        >
-                          <Paperclip size={14} color={colors.textSecondary} strokeWidth={2.2} />
-                          <Text style={{ flex: 1, fontSize: 13, color: colors.text }} numberOfLines={1}>
-                            {anexo.fileName}
-                          </Text>
-                          <TouchableOpacity
-                            onPress={() => setOutrosAnexos((prev) => prev.filter((_, j) => j !== i))}
-                            hitSlop={8}
-                            accessibilityLabel={`Remover ${anexo.fileName}`}
-                          >
-                            <X size={16} color={colors.error || '#ef4444'} strokeWidth={2.2} />
-                          </TouchableOpacity>
-                        </View>
-                      ))}
                     </View>
                   ) : null}
 
@@ -2680,6 +2641,53 @@ export default function DpRequestsScreen() {
                       <Plus size={16} color={colors.primary} strokeWidth={2.4} />
                       <Text style={styles.addMoreText}>Adicionar mais</Text>
                     </TouchableOpacity>
+                  ) : null}
+
+                  {requestType && isAdmTstRequestType(requestType) ? (
+                    <View style={styles.itemCard}>
+                      <AttachButton
+                        label={
+                          admAnexos.length > 0
+                            ? `Anexar mais arquivos (${admAnexos.length}/${MAX_ADM_ANEXOS})`
+                            : 'Anexar documento'
+                        }
+                        attached={admAnexos.length > 0}
+                        onPress={async () => {
+                          if (admAnexos.length >= MAX_ADM_ANEXOS) {
+                            showAppToast({ type: 'error', text1: `Máximo de ${MAX_ADM_ANEXOS} anexos` });
+                            return;
+                          }
+                          const novos = await pickDocumentAttachments();
+                          if (!novos.length) return;
+                          const vagas = MAX_ADM_ANEXOS - admAnexos.length;
+                          if (novos.length > vagas) {
+                            showAppToast({ type: 'error', text1: `Máximo de ${MAX_ADM_ANEXOS} anexos` });
+                          }
+                          setAdmAnexos((prev) => [...prev, ...novos.slice(0, vagas)]);
+                        }}
+                        styles={styles}
+                        colors={colors}
+                        isDark={isDark}
+                      />
+                      {admAnexos.map((anexo, i) => (
+                        <View
+                          key={`${anexo.fileName}-${i}`}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
+                        >
+                          <Paperclip size={14} color={colors.textSecondary} strokeWidth={2.2} />
+                          <Text style={{ flex: 1, fontSize: 13, color: colors.text }} numberOfLines={1}>
+                            {anexo.fileName}
+                          </Text>
+                          <TouchableOpacity
+                            onPress={() => setAdmAnexos((prev) => prev.filter((_, j) => j !== i))}
+                            hitSlop={8}
+                            accessibilityLabel={`Remover ${anexo.fileName}`}
+                          >
+                            <X size={16} color={colors.error || '#ef4444'} strokeWidth={2.2} />
+                          </TouchableOpacity>
+                        </View>
+                      ))}
+                    </View>
                   ) : null}
 
                 </ScrollView>
