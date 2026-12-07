@@ -24,7 +24,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useRoute, type RouteProp, useFocusEffect } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -70,6 +70,7 @@ import DadosConversa from '../../chat/DadosConversa';
 import Gravando, { gravacaoDisponivel } from '../../chat/Gravando';
 import CreateListButton from '../../components/CreateListButton';
 import { GlassBlur } from '../../components/GlassBg';
+import { controleDoTeclado } from '../../lib/teclado';
 import { RodapeDaBusca, TopoDaBusca } from '../../chat/BuscaNaConversa';
 import DataFlutuante, { PASSO_DA_DATA, type DataFlutuanteRef } from '../../chat/DataFlutuante';
 import { HeaderIconButton } from '../../components/AppHeader';
@@ -102,7 +103,7 @@ import {
 import { FotoComZoom } from '../../chat/FotoComZoom';
 import { useOnline } from '../../chat/presenca';
 import { coresDoTema, useTemaChat } from '../../chat/tema';
-import type { ArquivoLocal, ChatAttachment, ChatMessage, Conversa, NovoExtra } from '../../chat/types';
+import type { ArquivoLocal, ChatAttachment, ChatMessage, ChatUser, Conversa, NovoExtra } from '../../chat/types';
 import { ChatAvatar, Chip, depoisDeFechar, LinhaPessoa, useCoresChat } from '../../chat/ui';
 import Mensagem from '../../chat/Mensagem';
 import MenuDaMensagem, { type ItemDaMensagem, type LugarNaTela } from '../../chat/MenuDaMensagem';
@@ -111,11 +112,12 @@ import TemaSheet from '../../chat/TemaSheet';
 import { erro } from '../../chat/folhasLista';
 import PainelAnexos from '../../chat/PainelAnexos';
 import CriarExtra, { type TipoExtra } from '../../chat/CriarExtra';
+import TopicosSheet, { type AberturaDosTopicos } from '../../chat/TopicosSheet';
+import PessoaSheet from '../../chat/PessoaSheet';
 import {
   EmojiSheet,
   EncaminharSheet,
   MensagensSheet,
-  NovoTopicoSheet,
 } from '../../chat/folhasConversa';
 import Resumo from '../../chat/Resumo';
 
@@ -131,7 +133,6 @@ type Folha =
   | 'emoji'
   | 'tema'
   | 'grupo'
-  | 'topico'
   | 'favoritas'
   | 'encaminhar'
   | 'silenciar'
@@ -198,32 +199,15 @@ export default function ConversaScreen() {
   const { data: topicos = [] } = useQuery({
     queryKey: chaves.topicos(chatId),
     queryFn: () => chatApi.topicos(chatId),
-    enabled: grupo,
     refetchInterval: focada ? 30_000 : false,
   });
   const { data: podeExcluirTopicos = false } = useQuery({
     queryKey: [...chaves.topicos(chatId), 'excluir'],
     queryFn: () => chatApi.podeExcluirTopicos(chatId),
-    enabled: grupo,
     staleTime: 300_000,
   });
-  const excluirTopico = (id: string, titulo: string) =>
-    Alert.alert('Excluir tópico?', `"${titulo}" será excluído. As mensagens continuam na conversa.`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Excluir',
-        style: 'destructive',
-        onPress: () =>
-          void chatApi
-            .excluirTopico(chatId, id)
-            .then(() => {
-              setTopico((atualId) => (atualId === id ? null : atualId));
-              void queryClient.invalidateQueries({ queryKey: chaves.topicos(chatId) });
-              void queryClient.invalidateQueries({ queryKey: chaves.conversa(chatId) });
-            })
-            .catch(() => showAppToast({ type: 'error', text1: 'Não foi possível excluir o tópico' })),
-      },
-    ]);
+  /** Folha de tópicos aberta (segurar um tópico, "+" ou os dados da conversa). */
+  const [topicosAbertos, setTopicosAbertos] = useState<AberturaDosTopicos | null>(null);
   const { data: conversas = [] } = useQuery({ queryKey: chaves.lista, queryFn: chatApi.conversas });
 
   const [texto, setTexto] = useState('');
@@ -497,6 +481,24 @@ export default function ConversaScreen() {
     [conversa, userId, chatId, queryClient],
   );
 
+  /** Quem foi tocado pelo nome, no grupo. */
+  const [pessoaAberta, setPessoaAberta] = useState<ChatUser | null>(null);
+  const doGrupo = conversa?.participants;
+  const verPessoa = useCallback(
+    (m: ChatMessage) => {
+      // O participante traz cargo e setor; quem já saiu do grupo fica com o que veio na mensagem.
+      const pessoa = doGrupo?.find((p) => p.userId === m.senderId)?.user ?? m.sender;
+      if (pessoa) setPessoaAberta(pessoa);
+    },
+    [doGrupo],
+  );
+  const ligarPara = (pessoa: ChatUser, video: boolean) => {
+    chatApi
+      .abrirDireta(pessoa.id)
+      .then((c) => ligar({ chatId: c.id, peerId: pessoa.id, nome: pessoa.name, foto: pessoa.profilePhotoUrl, video }))
+      .catch((e) => erro(e, 'Não foi possível ligar'));
+  };
+
   /** "Conversar" no cartão de contato. */
   const conversarCom = useCallback(
     (outro: string) => {
@@ -617,6 +619,13 @@ export default function ConversaScreen() {
   };
   useEffect(() => setAchado(0), [pesquisa]);
   useEffect(() => rolarAte(destacada), [destacada]);
+  /** Mensagem aberta pelo trecho respondido: fica destacada por um instante. */
+  const [apontada, setApontada] = useState('');
+  useEffect(() => {
+    if (!apontada) return;
+    const espera = setTimeout(() => setApontada(''), 1800);
+    return () => clearTimeout(espera);
+  }, [apontada]);
   const abrirPesquisa = () => {
     setPainel(false);
     setPesquisa('');
@@ -638,6 +647,20 @@ export default function ConversaScreen() {
     const index = todas.findIndex((m) => m.id === messageId);
     if (index >= 0) depoisDeFechar(() => lista.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }));
   };
+
+  const verOriginal = useCallback(
+    (messageId: string) => {
+      if (mensagens.some((m) => m.id === messageId)) rolarAte(messageId);
+      // De outro tópico: volta para "Todas" antes de ir até ela.
+      else if (conversa?.messages?.some((m) => m.id === messageId)) irPara(messageId);
+      else {
+        showAppToast({ type: 'info', text1: 'Mensagem original não encontrada' });
+        return;
+      }
+      setApontada(messageId);
+    },
+    [mensagens, conversa?.messages],
+  );
 
   // Veio da busca geral: vai até a mensagem assim que a conversa carregar.
   const foiAteADaRota = useRef('');
@@ -719,15 +742,28 @@ export default function ConversaScreen() {
   const [alturaTopo, setAlturaTopo] = useState(insets.top + 60);
   const [alturaRodape, setAlturaRodape] = useState(70);
   const [gravando, setGravando] = useState(false);
-  // iPhone: a conversa sobe junto com o teclado, na mesma duração e curva, pela animação nativa
-  // (sem refazer o layout, que chegava atrasado). No Android o próprio sistema desloca a tela.
+  // A conversa sobe junto com o teclado, na mesma duração, pela animação nativa (sem refazer o layout,
+  // que chegava atrasado). No Android o app inteiro usa o modo "pan", que empurrava a tela toda e deixava
+  // o teclado sobre o campo; aqui na conversa ele é desligado e a subida é feita por nós.
+  const comJanelaAberta = Boolean(folha || criando || aLembrar || aTarefa || reagindo || topicosAbertos || pessoaAberta);
+  useFocusEffect(
+    useCallback(() => {
+      const teclado = controleDoTeclado;
+      if (!teclado || comJanelaAberta) return;
+      teclado.KeyboardController.setInputMode(teclado.AndroidSoftInputModes.SOFT_INPUT_ADJUST_RESIZE);
+      return () => teclado.KeyboardController.setDefaultMode();
+    }, [comJanelaAberta]),
+  );
   const subida = useRef(new Animated.Value(0)).current;
   const [alturaTeclado, setAlturaTeclado] = useState(0);
   useEffect(() => {
-    if (Platform.OS !== 'ios') return;
+    const eventos = Platform.OS === 'ios' ? Keyboard : controleDoTeclado?.KeyboardEvents;
+    if (!eventos) return;
     const mover = (altura: number, duracao: number) => {
-      // A faixa do gesto fica atrás do teclado: sobra o mesmo respiro de cima dos botões.
-      const sobe = altura ? Math.max(0, altura - (Math.max(insets.bottom, 8) - 8)) : 0;
+      // iPhone: a faixa do gesto fica atrás do teclado e sobra o mesmo respiro de cima dos botões.
+      // Android: a tela já termina acima da barra de navegação, que o teclado também cobre.
+      const folga = Platform.OS === 'ios' ? Math.max(insets.bottom, 8) - 8 : insets.bottom;
+      const sobe = altura ? Math.max(0, altura - folga) : 0;
       Animated.timing(subida, {
         toValue: -sobe,
         duration: duracao || 250,
@@ -736,8 +772,9 @@ export default function ConversaScreen() {
         // O respiro da lista só muda depois: redesenhar a tela agora atrasaria a subida.
       }).start(({ finished }) => finished && setAlturaTeclado(sobe));
     };
-    const abriu = Keyboard.addListener('keyboardWillShow', (e) => mover(e.endCoordinates.height, e.duration));
-    const fechou = Keyboard.addListener('keyboardWillHide', (e) => mover(0, e.duration));
+    // A biblioteca do Android entrega a altura direto; o React Native, dentro de `endCoordinates`.
+    const abriu = eventos.addListener('keyboardWillShow', (e: any) => mover(e.endCoordinates?.height ?? e.height, e.duration));
+    const fechou = eventos.addListener('keyboardWillHide', (e: any) => mover(0, e.duration));
     return () => {
       abriu.remove();
       fechou.remove();
@@ -934,7 +971,8 @@ export default function ConversaScreen() {
           novoDia={novoDia}
           mostrarNome={grupo && !minha && comecaSequencia}
           fixada={fixada?.id === item.id}
-          destacada={destacada === item.id}
+          destacada={destacada === item.id || apontada === item.id}
+          corDestaque={`${cores.minha.fundo}cc`}
           cores={minha ? cores.minha : cores.deles}
           onMenu={abrirMenu}
           onArrastar={responderA}
@@ -942,10 +980,12 @@ export default function ConversaScreen() {
           onAnexo={abrirAnexo}
           onResponder={responder}
           onConversar={conversarCom}
+          onPessoa={verPessoa}
+          onCitada={verOriginal}
         />
       );
     },
-    [mensagens, userId, grupo, fixada?.id, destacada, cores, abrirMenu, responderA, verDados, abrirAnexo, responder, conversarCom],
+    [mensagens, userId, grupo, fixada?.id, destacada, cores, abrirMenu, responderA, verDados, abrirAnexo, responder, conversarCom, verPessoa, apontada, verOriginal],
   );
 
   return (
@@ -1023,7 +1063,7 @@ export default function ConversaScreen() {
           )}
         </View>
 
-        {grupo ? (
+        {grupo || topicos.length ? (
           <View style={[styles.topicos, { borderTopColor: linha }]}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.topicosLinha}>
               <Chip label="Todas" ativo={!topico} onPress={() => setTopico(null)} />
@@ -1033,10 +1073,10 @@ export default function ConversaScreen() {
                   label={t.title}
                   ativo={topico === t.id}
                   onPress={() => setTopico(t.id)}
-                  onLongPress={podeExcluirTopicos ? () => excluirTopico(t.id, t.title) : undefined}
+                  onLongPress={() => setTopicosAbertos({ tela: 'opcoes', topico: t })}
                 />
               ))}
-              <TouchableOpacity style={styles.novoTopico} onPress={() => setFolha('topico')} accessibilityLabel="Novo tópico">
+              <TouchableOpacity style={styles.novoTopico} onPress={() => setTopicosAbertos({ tela: 'novo' })} accessibilityLabel="Novo tópico">
                 <Plus size={18} color={colors.textSecondary} />
               </TouchableOpacity>
             </ScrollView>
@@ -1109,7 +1149,8 @@ export default function ConversaScreen() {
         style={[
           styles.rodape,
           {
-            borderTopColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.14)',
+            borderTopColor:
+              Platform.OS !== 'ios' ? 'transparent' : isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.14)',
             paddingBottom:
               anexando && !editando && !gravando && pesquisa === null
                 ? 2
@@ -1125,11 +1166,7 @@ export default function ConversaScreen() {
             tint={isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
             style={StyleSheet.absoluteFill}
           />
-        ) : (
-          <View
-            style={[StyleSheet.absoluteFill, { backgroundColor: isDark ? 'rgba(17,24,39,0.92)' : 'rgba(255,255,255,0.92)' }]}
-          />
-        )}
+        ) : null /* Android: sem fundo; o campo e os botões ficam soltos sobre a conversa. */}
         {sugestoes.map((u) => (
           <LinhaPessoa
             key={u.id}
@@ -1198,7 +1235,7 @@ export default function ConversaScreen() {
         ) : (
         <View style={styles.composer}>
           {!editando ? (
-            <HeaderIconButton onPress={alternarPainel} accessibilityLabel={anexando ? 'Teclado' : 'Anexar'}>
+            <HeaderIconButton fundoNoAndroid onPress={alternarPainel} accessibilityLabel={anexando ? 'Teclado' : 'Anexar'}>
               {anexando ? (
                 <IconeTeclado size={23} color={colors.text} strokeWidth={2} />
               ) : (
@@ -1235,7 +1272,7 @@ export default function ConversaScreen() {
               alignItems: 'center',
             }}
           >
-            <HeaderIconButton onPress={() => void anexar('camera')} accessibilityLabel="Câmera">
+            <HeaderIconButton fundoNoAndroid onPress={() => void anexar('camera')} accessibilityLabel="Câmera">
               <Camera size={22} color={colors.text} strokeWidth={2} />
             </HeaderIconButton>
           </Animated.View>
@@ -1388,19 +1425,27 @@ export default function ConversaScreen() {
           onLimpar={() => depoisDaqui(limparConversa)}
           silenciada={silenciada}
           onSilenciar={() => depoisDaqui(() => setFolha('silenciar'))}
+          totalTopicos={topicos.length}
+          onTopicos={() => depoisDaqui(() => setTopicosAbertos({ tela: 'lista' }))}
           onImagem={(anexo) => depoisDaqui(() => setImagem(anexo))}
           onArquivo={(anexo) => void baixar(anexo)}
         />
       ) : null}
-      <NovoTopicoSheet
-        visible={folha === 'topico'}
-        onClose={() => setFolha(null)}
+      <PessoaSheet
+        pessoa={pessoaAberta}
+        online={estaOnline(pessoaAberta)}
+        onClose={() => setPessoaAberta(null)}
+        onConversar={conversarCom}
+        onLigar={ligarPara}
+      />
+      <TopicosSheet
+        abertura={topicosAbertos}
+        onClose={() => setTopicosAbertos(null)}
         chatId={chatId}
-        onCriado={(id) => {
-          setFolha(null);
-          void queryClient.invalidateQueries({ queryKey: chaves.topicos(chatId) });
-          setTopico(id);
-        }}
+        topicos={topicos}
+        podeExcluir={podeExcluirTopicos}
+        onCriado={setTopico}
+        onExcluido={(id) => setTopico((atual) => (atual === id ? null : atual))}
       />
 
       {/* Foto em tela cheia: a imagem ocupa tudo e os botões ficam por cima. */}

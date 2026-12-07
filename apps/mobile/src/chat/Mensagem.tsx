@@ -1,5 +1,5 @@
 import React, { memo, useRef } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ban, Check, CheckCheck, Clock, Pin, Star } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import { resolveMediaUrl } from '../utils/resolveMediaUrl';
@@ -38,6 +38,8 @@ type Props = {
   fixada: boolean;
   /** Resultado atual da pesquisa na conversa. */
   destacada?: boolean;
+  /** Faixa atrás da destacada, na cor do tema da conversa. */
+  corDestaque?: string;
   cores: CoresDoBalao;
   onMenu: (m: ChatMessage, lugar: LugarNaTela) => void;
   /** Arrastar a mensagem para o lado. */
@@ -47,6 +49,10 @@ type Props = {
   onAnexo: (a: ChatAttachment) => void;
   onResponder: (m: ChatMessage, valores: string[]) => void;
   onConversar: (userId: string) => void;
+  /** Tocar no nome de quem enviou (grupos). */
+  onPessoa?: (m: ChatMessage) => void;
+  /** Tocar no trecho respondido leva até a mensagem original. */
+  onCitada?: (messageId: string) => void;
 };
 
 /** Destaca as menções (@Nome) dentro do texto. */
@@ -66,7 +72,7 @@ function ComMencoes({ texto, cor, destaque }: { texto: string; cor: string; dest
   );
 }
 
-function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, destacada, cores, onMenu, onArrastar, onDados, onAnexo, onResponder, onConversar }: Props) {
+function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, novoDia, fixada, destacada, corDestaque, cores, onMenu, onArrastar, onDados, onAnexo, onResponder, onConversar, onPessoa, onCitada }: Props) {
   const { colors, isDark } = useTheme();
   const linha = useRef<React.ComponentRef<typeof View>>(null);
   // Ainda enviando: sem menu nem gestos, porque o servidor não a conhece.
@@ -155,7 +161,7 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
       <View
         ref={linha}
         collapsable={false}
-        style={[styles.linha, destacada ? styles.destacada : null, minha ? styles.direita : styles.esquerda, reacao ? styles.comReacao : null]}
+        style={[styles.linha, destacada ? { backgroundColor: corDestaque } : null, minha ? styles.direita : styles.esquerda, reacao ? styles.comReacao : null]}
       >
         <TouchableOpacity
           activeOpacity={0.85}
@@ -169,9 +175,18 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
           ]}
         >
           {mostrarNome ? (
-            <Text style={[styles.nome, recuo, { color: corDoNome(m.senderId, isDark) }]} numberOfLines={1}>
-              {m.sender?.name}
-            </Text>
+            <TouchableOpacity
+              style={styles.nomeToque}
+              hitSlop={8}
+              activeOpacity={0.6}
+              onPress={onPessoa ? () => onPessoa(m) : undefined}
+              onLongPress={abrirMenu}
+              delayLongPress={250}
+            >
+              <Text style={[styles.nome, recuo, { color: corDoNome(m.senderId, isDark) }]} numberOfLines={1}>
+                {m.sender?.name}
+              </Text>
+            </TouchableOpacity>
           ) : null}
 
           {apagada ? (
@@ -184,7 +199,13 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
           ) : (
             <>
               {m.replyTo && citada ? (
-                <View style={[styles.citacao, minha ? caixa : { backgroundColor: citada.fundo }]}>
+                <TouchableOpacity
+                  style={[styles.citacao, minha ? caixa : { backgroundColor: citada.fundo }]}
+                  activeOpacity={0.6}
+                  onPress={onCitada ? () => onCitada(m.replyTo!.id) : undefined}
+                  onLongPress={abrirMenu}
+                  delayLongPress={250}
+                >
                   {/* Faixa à parte: como borda, ela acompanhava a curva do canto. */}
                   <View style={[styles.citacaoBarra, { backgroundColor: citada.cor }]} />
                   <View style={styles.citacaoCorpo}>
@@ -193,7 +214,7 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
                     </Text>
                     <Resumo texto={resumoDaMensagem(m.replyTo)} style={{ color: cores.suave, fontSize: 13 }} numberOfLines={2} />
                   </View>
-                </View>
+                </TouchableOpacity>
               ) : null}
 
               {m.extra ? (
@@ -260,8 +281,9 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
 
               {link ? <PreviaDeLink url={link} cores={cores} onLongPress={abrirMenu} /> : null}
 
+              {/* Legenda de foto ou arquivo: respiro para não colar no que está em cima. */}
               {texto && !m.extra ? (
-                <View style={recuo}>
+                <View style={[recuo, m.attachments.length ? styles.legenda : null]}>
                   <ComMencoes texto={texto} cor={cores.texto} destaque={cores.destaque} />
                 </View>
               ) : null}
@@ -298,15 +320,17 @@ const styles = StyleSheet.create({
   },
   pilulaTexto: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
   linha: { flexDirection: 'row', paddingHorizontal: 10, marginVertical: 2 },
-  destacada: { backgroundColor: 'rgba(250,204,21,0.28)', paddingVertical: 4 },
   direita: { justifyContent: 'flex-end' },
   esquerda: { justifyContent: 'flex-start' },
   comReacao: { marginBottom: 14 },
   balao: { maxWidth: '82%', minWidth: 90, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 7 },
   balaoMeu: { borderTopRightRadius: 4 },
   balaoDeles: { borderTopLeftRadius: 4 },
-  nome: { fontSize: 13, fontWeight: '700', marginBottom: 5 },
+  nomeToque: { alignSelf: 'flex-start', maxWidth: '100%' },
+  // No Android a fonte parece menor e já deixa um respiro em cima do nome.
+  nome: { fontSize: Platform.OS === 'ios' ? 14 : 15,fontWeight: '700', marginTop: Platform.OS === 'ios' ? 4 : 0, marginBottom: 5 },
   texto: { fontSize: 15.5, lineHeight: 21 },
+  legenda: { marginTop: 7 },
   apagada: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   apagadaTexto: { fontSize: 14, fontStyle: 'italic' },
   // Mesmo canto dos cartões. A faixa vai de ponta a ponta e é recortada pelo canto, com o lado de dentro reto.

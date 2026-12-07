@@ -45,10 +45,12 @@ export function HeaderIconButton({
   onPress,
   accessibilityLabel,
   children,
+  fundoNoAndroid = false,
 }: {
   onPress?: () => void;
   accessibilityLabel: string;
   children: React.ReactNode;
+  fundoNoAndroid?: boolean;
 }) {
   const { colors, isDark } = useTheme();
   return (
@@ -60,8 +62,8 @@ export function HeaderIconButton({
       activeOpacity={0.7}
     >
       {/* Fundo em círculo, separado do conteúdo para a bolinha de notificações poder sair dele. */}
-      {/* Android: só o ícone, sem fundo. */}
-      {Platform.OS === 'ios' ? <GlassBlur radius={22} /> : null}
+      {/* Android: só o ícone, sem fundo (a não ser que a tela peça). */}
+      {Platform.OS === 'ios' || fundoNoAndroid ? <GlassBlur radius={22} /> : null}
       {children}
     </TouchableOpacity>
   );

@@ -6728,6 +6728,7 @@ function ConversasContent() {
             <div className="flex items-center gap-3">
               {newGroupModalStep === 2 && (
                 <button
+                  aria-label="Voltar"
                   onClick={() => setNewGroupModalStep(1)}
                   className="p-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 transition-colors"
                 >
@@ -6735,7 +6736,7 @@ function ConversasContent() {
                 </button>
               )}
               <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
-                {newGroupModalStep === 1 ? 'Novo grupo' : 'Adicionar participantes'}
+                {newGroupModalStep === 1 ? 'Adicionar participantes' : 'Novo grupo'}
               </h2>
             </div>
             <div className="flex items-center gap-2">
@@ -6750,8 +6751,8 @@ function ConversasContent() {
             </div>
           </div>
 
-          {/* ── Etapa 1: foto, nome, descrição ── */}
-          {newGroupModalStep === 1 && (
+          {/* ── Etapa 2: foto, nome, descrição ── */}
+          {newGroupModalStep === 2 && (
             <div className="flex-1 overflow-y-auto px-6 py-6 space-y-5">
 
               {/* Foto do grupo */}
@@ -6838,8 +6839,8 @@ function ConversasContent() {
             </div>
           )}
 
-          {/* ── Etapa 2: participantes ── */}
-          {newGroupModalStep === 2 && (
+          {/* ── Etapa 1: participantes ── */}
+          {newGroupModalStep === 1 && (
             <div className="flex-1 flex flex-col min-h-0">
               {/* Chips dos selecionados */}
               {groupMembers.length > 0 && (
@@ -6931,11 +6932,12 @@ function ConversasContent() {
                 >
                   Cancelar
                 </button>
+                <span className="ml-auto text-xs text-gray-500 dark:text-gray-400">{groupMembers.length} selecionado(s)</span>
                 <button
                   type="button"
                   onClick={() => {
-                    if (!newGroupName.trim()) {
-                      toast.error('Informe o nome do grupo');
+                    if (groupMembers.length === 0) {
+                      toast.error('Selecione ao menos 1 participante');
                       return;
                     }
                     setNewGroupModalStep(2);

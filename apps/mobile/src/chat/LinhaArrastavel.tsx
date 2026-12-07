@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, PanResponder, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 
@@ -6,32 +6,41 @@ export type AcaoDaLinha = { icon: LucideIcon; label: string; cor: string; onPres
 
 const LARGURA = 84;
 
-/** Linha que desliza para a esquerda e mostra as ações, como na lista de conversas do iPhone. */
+/**
+ * Linha que desliza para os dois lados e mostra as ações, como na lista de conversas do WhatsApp:
+ * para a direita aparecem as de `antes`, para a esquerda as de `depois`.
+ */
 export default function LinhaArrastavel({
   aberta,
   onAbrir,
   onFechar,
-  acoes,
+  antes,
+  depois,
   children,
 }: {
   aberta: boolean;
   onAbrir: () => void;
   onFechar: () => void;
-  acoes: AcaoDaLinha[];
+  antes: AcaoDaLinha[];
+  depois: AcaoDaLinha[];
   children: React.ReactNode;
 }) {
-  const total = LARGURA * acoes.length;
+  const esquerda = LARGURA * antes.length;
+  const direita = LARGURA * depois.length;
   const x = useRef(new Animated.Value(0)).current;
+  // Para que lado está aberta: 1 mostra `antes`, -1 mostra `depois`.
+  const [lado, setLado] = useState<1 | -1>(-1);
+  const posicao = aberta ? (lado === 1 ? esquerda : -direita) : 0;
   // O PanResponder é criado uma vez só: lê daqui o estado atual.
-  const atual = useRef({ aberta, total, onAbrir, onFechar });
-  atual.current = { aberta, total, onAbrir, onFechar };
+  const atual = useRef({ posicao, esquerda, direita, onAbrir, onFechar });
+  atual.current = { posicao, esquerda, direita, onAbrir, onFechar };
 
   const levar = (para: number) =>
     Animated.spring(x, { toValue: para, useNativeDriver: false, damping: 24, stiffness: 260, mass: 0.8 }).start();
 
   useEffect(() => {
-    levar(aberta ? -total : 0);
-  }, [aberta, total]);
+    levar(posicao);
+  }, [posicao]);
 
   const gesto = useRef(
     PanResponder.create({
@@ -39,42 +48,61 @@ export default function LinhaArrastavel({
       onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 10 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
       onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_, g) => {
-        const base = atual.current.aberta ? -atual.current.total : 0;
-        x.setValue(Math.max(-atual.current.total, Math.min(0, base + g.dx)));
+        const { posicao, esquerda, direita } = atual.current;
+        x.setValue(Math.max(-direita, Math.min(esquerda, posicao + g.dx)));
       },
       onPanResponderRelease: (_, g) => {
-        const base = atual.current.aberta ? -atual.current.total : 0;
-        const abrir = base + g.dx < -atual.current.total / 3 && g.vx < 0.3;
-        levar(abrir ? -atual.current.total : 0);
-        if (abrir) atual.current.onAbrir();
-        else atual.current.onFechar();
+        const { posicao, esquerda, direita, onAbrir, onFechar } = atual.current;
+        const fim = posicao + g.dx;
+        // Um empurrão de volta fecha, mesmo que a linha ainda esteja longe do começo.
+        const novo = fim > esquerda / 3 && g.vx > -0.3 ? 1 : fim < -direita / 3 && g.vx < 0.3 ? -1 : 0;
+        levar(novo === 1 ? esquerda : novo === -1 ? -direita : 0);
+        if (novo === 0) return onFechar();
+        setLado(novo);
+        onAbrir();
       },
-      onPanResponderTerminate: () => levar(atual.current.aberta ? -atual.current.total : 0),
+      onPanResponderTerminate: () => levar(atual.current.posicao),
     }),
   ).current;
 
-  const largura = x.interpolate({ inputRange: [-total, 0], outputRange: [total, 0], extrapolate: 'clamp' });
+  const botoes = (acoes: AcaoDaLinha[]) =>
+    acoes.map(({ icon: Icone, label, cor, onPress }) => (
+      <TouchableOpacity
+        key={label}
+        style={[styles.acao, { backgroundColor: cor }]}
+        activeOpacity={0.8}
+        onPress={() => {
+          onFechar();
+          onPress();
+        }}
+      >
+        <Icone size={22} color="#fff" strokeWidth={2.2} />
+        <Text style={styles.texto} numberOfLines={1}>
+          {label}
+        </Text>
+      </TouchableOpacity>
+    ));
 
   return (
     <View style={styles.caixa} {...gesto.panHandlers}>
       <Animated.View style={{ transform: [{ translateX: x }] }}>{children}</Animated.View>
-      <Animated.View style={[styles.acoes, { width: largura }]}>
-        {acoes.map(({ icon: Icone, label, cor, onPress }) => (
-          <TouchableOpacity
-            key={label}
-            style={[styles.acao, { backgroundColor: cor }]}
-            activeOpacity={0.8}
-            onPress={() => {
-              onFechar();
-              onPress();
-            }}
-          >
-            <Icone size={22} color="#fff" strokeWidth={2.2} />
-            <Text style={styles.texto} numberOfLines={1}>
-              {label}
-            </Text>
-          </TouchableOpacity>
-        ))}
+      <Animated.View
+        style={[
+          styles.acoes,
+          styles.naEsquerda,
+          { width: x.interpolate({ inputRange: [0, esquerda], outputRange: [0, esquerda], extrapolate: 'clamp' }) },
+        ]}
+      >
+        {botoes(antes)}
+      </Animated.View>
+      <Animated.View
+        style={[
+          styles.acoes,
+          styles.naDireita,
+          { width: x.interpolate({ inputRange: [-direita, 0], outputRange: [direita, 0], extrapolate: 'clamp' }) },
+        ]}
+      >
+        {botoes(depois)}
       </Animated.View>
     </View>
   );
@@ -82,7 +110,9 @@ export default function LinhaArrastavel({
 
 const styles = StyleSheet.create({
   caixa: { overflow: 'hidden' },
-  acoes: { position: 'absolute', top: 0, right: 0, bottom: 0, flexDirection: 'row', overflow: 'hidden' },
+  acoes: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', overflow: 'hidden' },
+  naEsquerda: { left: 0 },
+  naDireita: { right: 0 },
   acao: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 5 },
   texto: { color: '#fff', fontSize: 13, fontWeight: '600' },
 });

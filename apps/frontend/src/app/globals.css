@@ -626,15 +626,30 @@ body::-webkit-scrollbar:vertical {
   filter: invert(1);
 }
 
-/* Highlight de mensagem ao navegar pela busca */
+/* Destaque da mensagem ao ir até ela (busca, resposta): faixa de ponta a ponta na cor do tema, que some */
 @keyframes msg-flash {
-  0%   { box-shadow: 0 0 0 3px rgba(239,68,68,0.5); }
-  70%  { box-shadow: 0 0 0 6px rgba(239,68,68,0.15); }
-  100% { box-shadow: 0 0 0 0 transparent; }
+  0%, 60% { opacity: 1; }
+  100%    { opacity: 0; }
 }
-.msg-highlight > div {
+.msg-highlight {
+  position: relative;
+  isolation: isolate;
+}
+.msg-highlight::before {
+  --msg-flash: color-mix(in srgb, var(--chat-bolha, #fde4e4) 65%, transparent);
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--msg-flash);
+  /* A sombra estica a faixa até as bordas da conversa sem criar rolagem para o lado. */
+  box-shadow: 0 0 0 100vmax var(--msg-flash);
+  clip-path: inset(-3px -100vmax);
+  pointer-events: none;
   animation: msg-flash 1.8s ease forwards;
-  border-radius: 1rem;
+}
+.dark .msg-highlight::before {
+  --msg-flash: color-mix(in srgb, var(--chat-bolha-escura, #4a2529) 70%, transparent);
 }
 
 /* Gráficos de barras (Análises de Abastecimento): a barra cresce da esquerda para a direita, uma após a outra */

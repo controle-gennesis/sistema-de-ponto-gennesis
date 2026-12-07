@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, Pencil, Plus } from 'lucide-react-native';
 import ListaDeContatos from './ListaDeContatos';
@@ -36,10 +36,13 @@ export function EscolherPessoas({
   usuarios,
   marcados,
   onAlternar,
+  altura,
 }: {
   usuarios: ChatUser[];
   marcados: string[];
   onAlternar: (id: string) => void;
+  /** Altura máxima da lista, quando ela é a tela principal. */
+  altura?: number;
 }) {
   const [busca, setBusca] = useState('');
   const visiveis = usuarios.filter(
@@ -48,7 +51,7 @@ export function EscolherPessoas({
   return (
     <>
       <CampoBusca value={busca} onChangeText={setBusca} placeholder="Buscar pessoa..." />
-      <ScrollView style={styles.lista} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+      <ScrollView style={[styles.lista, altura ? { maxHeight: altura } : null]} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
         {visiveis.map((u) => (
           <LinhaPessoa
             key={u.id}
@@ -79,8 +82,10 @@ export function NovaConversaSheet({
 }) {
   const { colors } = useCoresChat();
   const queryClient = useQueryClient();
+  const { height: alturaDaTela } = useWindowDimensions();
   const { data: usuarios = [] } = useUsuarios(visible);
-  const [modo, setModo] = useState<'direta' | 'grupo'>('direta');
+  // Grupo em duas etapas: primeiro as pessoas, depois foto, nome e descrição.
+  const [modo, setModo] = useState<'direta' | 'pessoas' | 'dados'>('direta');
   const [busca, setBusca] = useState('');
   const [marcados, setMarcados] = useState<string[]>([]);
   const [nome, setNome] = useState('');
@@ -118,10 +123,10 @@ export function NovaConversaSheet({
       visible={visible}
       tituloCentro={modo === 'direta'}
       onClose={onClose}
-      title={modo === 'grupo' ? 'Novo grupo' : 'Nova conversa'}
-      onBack={modo === 'grupo' ? () => setModo('direta') : undefined}
+      title={modo === 'direta' ? 'Nova conversa' : modo === 'pessoas' ? 'Adicionar participantes' : 'Novo grupo'}
+      onBack={modo === 'direta' ? undefined : () => setModo(modo === 'dados' ? 'pessoas' : 'direta')}
       size="tall"
-      scroll={modo === 'grupo'}
+      scroll={modo !== 'direta'}
     >
       {modo === 'direta' ? (
         <View style={styles.cheio}>
@@ -129,9 +134,23 @@ export function NovaConversaSheet({
           <ListaDeContatos
             busca={busca}
             onEscolher={(id) => void abrir(() => chatApi.abrirDireta(id), 'Erro ao abrir conversa')}
-            onNovoGrupo={() => setModo('grupo')}
+            onNovoGrupo={() => setModo('pessoas')}
           />
         </View>
+      ) : modo === 'pessoas' ? (
+        <>
+          <EscolherPessoas
+            usuarios={usuarios}
+            marcados={marcados}
+            onAlternar={(id) => setMarcados((m) => alternar(m, id))}
+            altura={alturaDaTela * 0.55}
+          />
+          <SheetPrimaryButton
+            label={marcados.length ? `Próximo (${marcados.length})` : 'Próximo'}
+            disabled={marcados.length === 0}
+            onPress={() => setModo('dados')}
+          />
+        </>
       ) : (
         <>
           <TouchableOpacity
@@ -146,9 +165,8 @@ export function NovaConversaSheet({
           </TouchableOpacity>
           <Campo value={nome} onChangeText={setNome} placeholder="Nome do grupo" maxLength={80} />
           <Campo value={descricao} onChangeText={setDescricao} placeholder="Descrição (opcional)" maxLength={300} />
-          <EscolherPessoas usuarios={usuarios} marcados={marcados} onAlternar={(id) => setMarcados((m) => alternar(m, id))} />
           <SheetPrimaryButton
-            label={marcados.length ? `Criar grupo (${marcados.length})` : 'Criar grupo'}
+            label={`Criar grupo (${marcados.length})`}
             loading={salvando}
             disabled={!nome.trim() || marcados.length === 0}
             onPress={() =>

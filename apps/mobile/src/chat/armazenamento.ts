@@ -107,6 +107,18 @@ export function useApagadas(userId: string) {
 }
 
 /** Conversas tiradas da lista principal; continuam arquivadas quando chega mensagem. */
+/** Conversas que a pessoa marcou como "não lida" para voltar nelas depois (só neste aparelho). */
+export function useMarcadasNaoLidas(userId: string) {
+  const [marcadasNaoLidas, gravar] = useGuardado<string[]>(userId ? `chat-nao-lidas:${userId}` : null, SEM_LISTA);
+  return {
+    marcadasNaoLidas,
+    marcarNaoLida: (chatId: string) => gravar([...new Set([...marcadasNaoLidas, chatId])]),
+    desmarcarNaoLida: (chatId: string) => {
+      if (marcadasNaoLidas.includes(chatId)) gravar(marcadasNaoLidas.filter((i) => i !== chatId));
+    },
+  };
+}
+
 export function useArquivadas(userId: string) {
   const [arquivadas, gravar] = useGuardado<string[]>(userId ? `chat-arquivadas:${userId}` : null, SEM_LISTA);
   return {

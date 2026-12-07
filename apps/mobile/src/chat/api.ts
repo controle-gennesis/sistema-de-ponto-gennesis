@@ -112,6 +112,8 @@ export const chatApi = {
   chamadaAtiva: (chatId: string) =>
     get<{ active: boolean; callId?: string; video?: boolean }>(`${BASE}/${chatId}/active-native-call`),
   criarTopico: (chatId: string, title: string) => post<Topico>(`${BASE}/${chatId}/topics`, { title }),
+  renomearTopico: (chatId: string, topicId: string, title: string) =>
+    patch<Topico>(`${BASE}/${chatId}/topics/${topicId}`, { title }),
   excluirTopico: (chatId: string, topicId: string) => del<unknown>(`${BASE}/${chatId}/topics/${topicId}`),
   /** Só algumas contas podem excluir tópicos; o servidor diz junto com a lista. */
   podeExcluirTopicos: async (chatId: string) =>

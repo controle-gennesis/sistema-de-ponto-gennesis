@@ -146,53 +146,6 @@ export function EncaminharSheet({
   );
 }
 
-/** Novo tópico dentro do grupo. */
-export function NovoTopicoSheet({
-  visible,
-  onClose,
-  chatId,
-  onCriado,
-}: {
-  visible: boolean;
-  onClose: () => void;
-  chatId: string;
-  onCriado: (topicId: string) => void;
-}) {
-  const { colors, campo } = useCoresChat();
-  const [titulo, setTitulo] = useState('');
-  const [salvando, setSalvando] = useState(false);
-
-  useEffect(() => {
-    if (!visible) setTitulo('');
-  }, [visible]);
-
-  return (
-    <SheetModal visible={visible} onClose={onClose} title="Novo tópico">
-      <TextInput
-        style={[styles.entrada, { backgroundColor: campo, color: colors.text }]}
-        value={titulo}
-        onChangeText={setTitulo}
-        placeholder="Assunto do tópico"
-        placeholderTextColor={colors.textSecondary}
-        maxLength={80}
-      />
-      <SheetPrimaryButton
-        label="Criar tópico"
-        loading={salvando}
-        disabled={titulo.trim().length < 2}
-        onPress={() => {
-          setSalvando(true);
-          chatApi
-            .criarTopico(chatId, titulo.trim())
-            .then((t) => onCriado(t.id))
-            .catch((e) => erro(e, 'Erro ao criar tópico'))
-            .finally(() => setSalvando(false));
-        }}
-      />
-    </SheetModal>
-  );
-}
-
 const styles = StyleSheet.create({
   cheio: { flex: 1 },
   chips: { gap: 8, paddingVertical: 10 },

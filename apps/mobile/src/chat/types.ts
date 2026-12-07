@@ -106,7 +106,7 @@ export type Agendada = { id: string; content: string; sendAt: string; error: str
 
 export type PreviaDeLink = { url: string; title: string; description: string | null; image: string | null; site: string };
 
-export type Topico = { id: string; title: string; isPinned: boolean; messageCount: number };
+export type Topico = { id: string; title: string; isPinned: boolean; messageCount: number; lastMessageAt?: string | null };
 
 export type Leituras = { read: { user: ChatUser; readAt: string }[]; unread: ChatUser[] };
 

@@ -19,6 +19,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Archive,
   ArchiveRestore,
+  MailOpen,
+  MessageSquareDot,
   Ban,
   Bell,
   BellOff,
@@ -56,9 +58,11 @@ import CreateListButton from '../../components/CreateListButton';
 import { GlassBlur } from '../../components/GlassBg';
 import { useAuth } from '../../context/AuthContext';
 import { chatApi, chaves } from '../../chat/api';
-import { MAXIMO_FIXADAS, useApagadas, useArquivadas, useFavoritas, useFixadas, useListas } from '../../chat/armazenamento';
+import { MAXIMO_FIXADAS, useApagadas, useArquivadas, useFavoritas, useFixadas, useListas, useMarcadasNaoLidas } from '../../chat/armazenamento';
 import { showAppToast } from '../../components/AppToast';
 import LinhaArrastavel from '../../chat/LinhaArrastavel';
+import PreviaDaConversa from '../../chat/PreviaDaConversa';
+import type { ItemDoMenu } from '../../chat/MenuSuspenso';
 import { erro } from '../../chat/folhasLista';
 import {
   combina,
@@ -128,10 +132,13 @@ export default function ConversasScreen() {
   // Uma linha arrastada de cada vez.
   const [arrastada, setArrastada] = useState<string | null>(null);
   const { listas, salvarLista, excluirLista } = useListas(userId);
+  const { marcadasNaoLidas, marcarNaoLida, desmarcarNaoLida } = useMarcadasNaoLidas(userId);
   const { arquivadas, arquivar, desarquivar } = useArquivadas(userId);
   const verArquivadas = useRoute().name === 'ChatArquivadas';
   /** Conversas marcadas; `null` fora do modo de seleção. */
   const [marcadas, setMarcadas] = useState<string[] | null>(null);
+  /** Conversa segurada na lista: mostra a prévia com o menu. */
+  const [previa, setPrevia] = useState<Conversa | null>(null);
   const [maisDaSelecao, setMaisDaSelecao] = useState(false);
 
   const [verLigacoes, setVerLigacoes] = useState(false);
@@ -172,10 +179,11 @@ export default function ConversasScreen() {
 
   const guardadas = conversas.filter((c) => arquivadas.includes(c.id));
   const naLista = conversas.filter((c) => !arquivadas.includes(c.id));
-  const comNovas = naLista.filter((c) => naoLidas(c, userId) > 0);
+  const temNaoLida = (c: Conversa) => naoLidas(c, userId) > 0 || marcadasNaoLidas.includes(c.id);
+  const comNovas = naLista.filter(temNaoLida);
   const visiveis = (verArquivadas ? guardadas : naLista).filter((c) => {
     if (verArquivadas) return true;
-    if (filtro === 'naoLidas' && !naoLidas(c, userId)) return false;
+    if (filtro === 'naoLidas' && !temNaoLida(c)) return false;
     if (filtro === 'favoritas' && !favoritas.includes(c.id)) return false;
     if (filtro === 'grupos' && !ehGrupo(c)) return false;
     if (filtro.startsWith('lista:') && !listas.find((l) => `lista:${l.id}` === filtro)?.chatIds.includes(c.id)) {
@@ -218,7 +226,102 @@ export default function ConversasScreen() {
     else linhasDeLigacao.push({ ligacao, conversa, vezes: 1, chave });
   }
 
-  const abrir = (chatId: string) => navigation.navigate('ChatConversa', { chatId });
+  const abrir = (chatId: string) => {
+    desmarcarNaoLida(chatId);
+    navigation.navigate('ChatConversa', { chatId });
+  };
+
+  const alternarNaoLida = (c: Conversa) => {
+    if (!temNaoLida(c)) return marcarNaoLida(c.id);
+    desmarcarNaoLida(c.id);
+    marcarComoLidas([c]);
+  };
+
+  /** Ações de uma conversa. As que abrem outra janela esperam a atual sair da tela. */
+  const opcoesDaConversa = (c: Conversa): ItemDoMenu[] => [
+    {
+      icon: temNaoLida(c) ? MailOpen : MessageSquareDot,
+      label: temNaoLida(c) ? 'Marcar como lida' : 'Marcar como não lida',
+      onPress: () => alternarNaoLida(c),
+    },
+    {
+      icon: arquivadas.includes(c.id) ? ArchiveRestore : Archive,
+      label: arquivadas.includes(c.id) ? 'Desarquivar conversa' : 'Arquivar conversa',
+      onPress: () => trocarArquivo([c.id]),
+    },
+    {
+      icon: estaSilenciada(c) ? Bell : BellOff,
+      label: estaSilenciada(c) ? 'Reativar notificações' : 'Silenciar conversa',
+      onPress: () => depoisDeFechar(() => setASilenciar(c)),
+    },
+    {
+      icon: favoritas.includes(c.id) ? StarOff : Star,
+      label: favoritas.includes(c.id) ? 'Remover das favoritas' : 'Favoritar conversa',
+      onPress: () => alternarFavorita(c.id),
+    },
+    {
+      icon: fixadas.includes(c.id) ? PinOff : Pin,
+      label: fixadas.includes(c.id) ? 'Desafixar conversa' : 'Fixar conversa',
+      onPress: () => depoisDeFechar(() => fixar(c.id)),
+    },
+    {
+      icon: Info,
+      label: ehGrupo(c) ? 'Dados do grupo' : 'Dados do usuário',
+      onPress: () => depoisDeFechar(() => navigation.navigate('ChatConversa', { chatId: c.id, dados: true })),
+    },
+    ...listas.map((l) => {
+      const dentro = l.chatIds.includes(c.id);
+      return {
+        icon: ListPlus,
+        label: `${dentro ? 'Tirar de' : 'Adicionar a'} ${l.nome}`,
+        onPress: () =>
+          salvarLista({ ...l, chatIds: dentro ? l.chatIds.filter((i) => i !== c.id) : [...l.chatIds, c.id] }),
+      };
+    }),
+    {
+      icon: Eraser,
+      label: 'Limpar conversa',
+      onPress: () =>
+        depoisDeFechar(() =>
+          confirmar('Limpar conversa?', 'As mensagens somem só para você.', 'Limpar', () => chatApi.limpar(c.id), 'Erro ao limpar'),
+        ),
+    },
+    ehGrupo(c)
+      ? {
+          icon: LogOut,
+          label: 'Sair do grupo',
+          perigo: true,
+          onPress: () =>
+            depoisDeFechar(() =>
+              confirmar(
+                'Sair do grupo?',
+                'Você deixa de receber as mensagens deste grupo.',
+                'Sair',
+                () => chatApi.sairDoGrupo(c.id),
+                'Erro ao sair do grupo',
+              ),
+            ),
+        }
+      : {
+          icon: Trash2,
+          label: 'Apagar conversa',
+          perigo: true,
+          onPress: () =>
+            depoisDeFechar(() =>
+              confirmar(
+                'Apagar conversa?',
+                'As mensagens somem só para você e a conversa sai da sua lista até chegar mensagem nova.',
+                'Apagar',
+                async () => {
+                  await chatApi.limpar(c.id);
+                  if (fixadas.includes(c.id)) fixar(c.id);
+                  apagar(c.id, c.lastMessageAt);
+                },
+                'Erro ao apagar a conversa',
+              ),
+            ),
+        },
+  ];
 
   const selecionando = marcadas !== null;
   const escolhidas = conversas.filter((c) => marcadas?.includes(c.id));
@@ -473,7 +576,7 @@ export default function ConversasScreen() {
           scrollIndicatorInsets={{ top: alturaTopo }}
           keyboardDismissMode="on-drag"
           data={ordenadas}
-          extraData={[arrastada, fixadas, marcadas, escrevendo, favoritas]}
+          extraData={[arrastada, fixadas, marcadas, escrevendo, favoritas, marcadasNaoLidas]}
           ListFooterComponent={
             verArquivadas ? undefined : (
               <ResultadosDaBusca
@@ -505,6 +608,7 @@ export default function ConversasScreen() {
           renderItem={({ item: c }) => {
             const ultima = c.messages[c.messages.length - 1];
             const novas = naoLidas(c, userId);
+            const pendente = temNaoLida(c);
             const minha = ultima?.senderId === userId && !ultima.isSystem && !ultima.deletedAt;
             const digitando = textoDeEscrevendo(
               escrevendo[c.id],
@@ -516,20 +620,34 @@ export default function ConversasScreen() {
                 aberta={!selecionando && arrastada === c.id}
                 onAbrir={() => (selecionando ? undefined : setArrastada(c.id))}
                 onFechar={() => setArrastada((id) => (id === c.id ? null : id))}
-                acoes={[
-                  { icon: MoreHorizontal, label: 'Mais', cor: '#6b7280', onPress: () => setSelecionada(c) },
+                antes={[
+                  {
+                    icon: pendente ? MailOpen : MessageSquareDot,
+                    label: pendente ? 'Lida' : 'Não lida',
+                    cor: colors.primary,
+                    onPress: () => alternarNaoLida(c),
+                  },
                   {
                     icon: fixadas.includes(c.id) ? PinOff : Pin,
                     label: fixadas.includes(c.id) ? 'Desafixar' : 'Fixar',
-                    cor: colors.primary,
+                    cor: '#6b7280',
                     onPress: () => fixar(c.id),
+                  },
+                ]}
+                depois={[
+                  { icon: MoreHorizontal, label: 'Mais', cor: '#6b7280', onPress: () => setSelecionada(c) },
+                  {
+                    icon: verArquivadas ? ArchiveRestore : Archive,
+                    label: verArquivadas ? 'Desarquivar' : 'Arquivar',
+                    cor: colors.primary,
+                    onPress: () => trocarArquivo([c.id]),
                   },
                 ]}
               >
               <TouchableOpacity
                 style={styles.item}
                 onPress={() => (selecionando ? marcar(c.id) : arrastada ? setArrastada(null) : abrir(c.id))}
-                onLongPress={() => (selecionando ? marcar(c.id) : setSelecionada(c))}
+                onLongPress={() => (selecionando ? marcar(c.id) : setPrevia(c))}
                 activeOpacity={0.7}
                 accessibilityState={selecionando ? { selected: marcadas.includes(c.id) } : undefined}
               >
@@ -600,6 +718,7 @@ export default function ConversasScreen() {
                     {estaSilenciada(c) ? <BellOff size={14} color={colors.textSecondary} /> : null}
                     {fixadas.includes(c.id) ? <Pin size={14} color={colors.textSecondary} fill={colors.textSecondary} /> : null}
                     <Contador total={novas} />
+                    {pendente && !novas ? <View style={[styles.bolinha, { backgroundColor: colors.primary }]} /> : null}
                   </View>
                 </View>
               </TouchableOpacity>
@@ -701,6 +820,14 @@ export default function ConversasScreen() {
         ]}
       />
 
+      <PreviaDaConversa
+        conversa={previa}
+        userId={userId}
+        itens={previa ? opcoesDaConversa(previa) : []}
+        onAbrir={abrir}
+        onClose={() => setPrevia(null)}
+      />
+
       <SheetModal
         visible={Boolean(selecionada)}
         onClose={() => setSelecionada(null)}
@@ -714,122 +841,18 @@ export default function ConversasScreen() {
         {selecionada ? (
           <>
             <Opcoes>
-            <Opcao
-              icon={fixadas.includes(selecionada.id) ? PinOff : Pin}
-              label={fixadas.includes(selecionada.id) ? 'Desafixar conversa' : 'Fixar conversa'}
-              onPress={() => {
-                const { id } = selecionada;
-                setSelecionada(null);
-                // O aviso só aparece depois que a folha sai da tela.
-                depoisDeFechar(() => fixar(id));
-              }}
-            />
-            <Opcao
-              icon={arquivadas.includes(selecionada.id) ? ArchiveRestore : Archive}
-              label={arquivadas.includes(selecionada.id) ? 'Desarquivar conversa' : 'Arquivar conversa'}
-              onPress={() => {
-                trocarArquivo([selecionada.id]);
-                setSelecionada(null);
-              }}
-            />
-            <Opcao
-              icon={estaSilenciada(selecionada) ? Bell : BellOff}
-              label={estaSilenciada(selecionada) ? 'Reativar notificações' : 'Silenciar conversa'}
-              onPress={() => {
-                const alvo = selecionada;
-                setSelecionada(null);
-                depoisDeFechar(() => setASilenciar(alvo));
-              }}
-            />
-            <Opcao
-              icon={Info}
-              label={ehGrupo(selecionada) ? 'Dados do grupo' : 'Dados do usuário'}
-              onPress={() => {
-                const chatId = selecionada.id;
-                setSelecionada(null);
-                depoisDeFechar(() => navigation.navigate('ChatConversa', { chatId, dados: true }));
-              }}
-            />
-            <Opcao
-              icon={favoritas.includes(selecionada.id) ? StarOff : Star}
-              label={favoritas.includes(selecionada.id) ? 'Remover das favoritas' : 'Favoritar conversa'}
-              onPress={() => {
-                alternarFavorita(selecionada.id);
-                setSelecionada(null);
-              }}
-            />
-            {listas.map((l) => {
-              const dentro = l.chatIds.includes(selecionada.id);
-              return (
+              {opcoesDaConversa(selecionada).map((o) => (
                 <Opcao
-                  key={l.id}
-                  icon={ListPlus}
-                  label={`${dentro ? 'Tirar de' : 'Adicionar a'} ${l.nome}`}
+                  key={o.label}
+                  icon={o.icon}
+                  label={o.label}
+                  perigo={o.perigo}
                   onPress={() => {
-                    salvarLista({
-                      ...l,
-                      chatIds: dentro ? l.chatIds.filter((i) => i !== selecionada.id) : [...l.chatIds, selecionada.id],
-                    });
                     setSelecionada(null);
+                    o.onPress();
                   }}
                 />
-              );
-            })}
-            <Opcao
-              icon={Eraser}
-              label="Limpar conversa"
-              onPress={() => {
-                const { id } = selecionada;
-                setSelecionada(null);
-                depoisDeFechar(() =>
-                  confirmar('Limpar conversa?', 'As mensagens somem só para você.', 'Limpar', () => chatApi.limpar(id), 'Erro ao limpar'),
-                );
-              }}
-            />
-            {ehGrupo(selecionada) ? null : (
-              <Opcao
-                icon={Trash2}
-                label="Apagar conversa"
-                perigo
-                onPress={() => {
-                  const { id, lastMessageAt } = selecionada;
-                  setSelecionada(null);
-                  depoisDeFechar(() =>
-                    confirmar(
-                      'Apagar conversa?',
-                      'As mensagens somem só para você e a conversa sai da sua lista até chegar mensagem nova.',
-                      'Apagar',
-                      async () => {
-                        await chatApi.limpar(id);
-                        if (fixadas.includes(id)) fixar(id);
-                        apagar(id, lastMessageAt);
-                      },
-                      'Erro ao apagar a conversa',
-                    ),
-                  );
-                }}
-              />
-            )}
-            {ehGrupo(selecionada) ? (
-              <Opcao
-                icon={LogOut}
-                label="Sair do grupo"
-                perigo
-                onPress={() => {
-                  const { id } = selecionada;
-                  setSelecionada(null);
-                  depoisDeFechar(() =>
-                    confirmar(
-                      'Sair do grupo?',
-                      'Você deixa de receber as mensagens deste grupo.',
-                      'Sair',
-                      () => chatApi.sairDoGrupo(id),
-                      'Erro ao sair do grupo',
-                    ),
-                  );
-                }}
-              />
-            ) : null}
+              ))}
             </Opcoes>
           </>
         ) : null}
@@ -855,6 +878,7 @@ export default function ConversasScreen() {
 }
 
 const styles = StyleSheet.create({
+  bolinha: { width: 12, height: 12, borderRadius: 6 },
   tela: { flex: 1 },
   cabecalho: { paddingHorizontal: 16, paddingTop: 4 },
   busca: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderRadius: 22, paddingHorizontal: 14 },

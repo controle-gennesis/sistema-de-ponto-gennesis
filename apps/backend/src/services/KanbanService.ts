@@ -3337,6 +3337,11 @@ export class KanbanService {
       include: { assignee: { select: memberUserSelect } },
     });
     await syncCardTaskCounts(item.cardId);
+    // Mexer numa tarefa reativa a lista (se alguém desligou "Tarefas" no card, ela fechava de novo).
+    await prisma.kanbanCard.update({
+      where: { id: item.cardId },
+      data: { checklistEnabled: true },
+    });
     if (data.assigneeUserId && data.assigneeUserId !== existing.assigneeUserId) {
       notifyChecklistAssigned(userId, item.cardId, data.assigneeUserId, item.title);
     }

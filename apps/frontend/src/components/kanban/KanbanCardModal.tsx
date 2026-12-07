@@ -2271,9 +2271,9 @@ export function KanbanCardModal({
                     const next = !checklistEnabled;
                     setChecklistEnabled(next);
                     if (!isDetail || !cardId) return;
-                    // Abrir painel é só UI — o backend liga checklist ao criar a 1ª tarefa.
-                    // Fechar (desligar) precisa persistir para o quadro refletir.
-                    if (next) {
+                    // Sem tarefas, abrir o painel é só UI: o backend liga ao criar a 1ª.
+                    // Com tarefas, e ao fechar, precisa gravar; senão o painel fecha sozinho ao marcar uma.
+                    if (next && !(card?.totalTasks ?? 0)) {
                       const local = buildLocalBoardCard();
                       if (local) {
                         onBoardCardSync?.(
@@ -2283,7 +2283,7 @@ export function KanbanCardModal({
                       }
                       return;
                     }
-                    saveMeta({ checklistEnabled: false });
+                    saveMeta({ checklistEnabled: next });
                   }}
                 >
                   Tarefas

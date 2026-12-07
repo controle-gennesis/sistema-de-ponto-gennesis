@@ -50,6 +50,7 @@ import { ChromeVisibilityProvider } from './src/navigation/ChromeVisibilityConte
 import NotificationsSheet from './src/components/NotificationsSheet';
 import { AuthPromptsHost } from './src/components/AuthPrompts';
 import { useOfflineSync } from './src/hooks/useOfflineSync';
+import { controleDoTeclado } from './src/lib/teclado';
 
 export type RootStackParamList = {
   Login: undefined;
@@ -371,9 +372,24 @@ function PresencaHost() {
   return null;
 }
 
+/**
+ * O app já desenha por trás das barras do Android (edge-to-edge). Sem avisar a biblioteca do teclado,
+ * ela põe uma margem própria no topo e embaixo e empurra todas as telas.
+ */
+function ProvedorDoTeclado({ children }: { children: React.ReactNode }) {
+  const Provedor = controleDoTeclado?.KeyboardProvider;
+  if (!Provedor) return <>{children}</>;
+  return (
+    <Provedor statusBarTranslucent navigationBarTranslucent preserveEdgeToEdge>
+      {children}
+    </Provedor>
+  );
+}
+
 export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <ProvedorDoTeclado>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <ThemeProvider>
@@ -396,6 +412,7 @@ export default function App() {
           </ThemeProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
+      </ProvedorDoTeclado>
     </GestureHandlerRootView>
   );
 }

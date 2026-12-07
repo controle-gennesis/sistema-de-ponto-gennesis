@@ -47,6 +47,8 @@ type Props = {
   embedded?: boolean;
   /** Título no meio, como nas folhas do iPhone. */
   tituloCentro?: boolean;
+  /** Sem linha de cabeçalho: o botão de fechar fica no canto, por cima do conteúdo. */
+  fecharNoCanto?: boolean;
   /** Desenhado por cima de tudo, na tela inteira (ex.: seletor de opções, avisos). */
   overlay?: React.ReactNode;
   children: React.ReactNode;
@@ -70,6 +72,7 @@ export default function SheetModal({
   bottomPad,
   embedded = false,
   tituloCentro,
+  fecharNoCanto,
   overlay,
   children,
 }: Props) {
@@ -187,7 +190,7 @@ export default function SheetModal({
           <Animated.View
             style={[styles.sheet, sheetSize, { paddingBottom: Animated.add(keyboardInset, bottom) }]}
           >
-            <View style={styles.header}>
+            <View style={[styles.header, fecharNoCanto && { position: 'absolute', top: 16, right: 18, zIndex: 2, marginBottom: 0 }]}>
               {onBack ? (
                 <TouchableOpacity
                   onPress={onBack}

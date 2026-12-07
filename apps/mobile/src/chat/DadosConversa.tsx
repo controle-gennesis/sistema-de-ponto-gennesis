@@ -4,6 +4,7 @@ import { Alert, Image, Linking, Modal, Platform, ScrollView, StyleSheet, Switch,
 import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  Hash,
   Camera,
   Phone as Telefone,
   Bell,
@@ -76,6 +77,8 @@ type Props = {
   onLimpar: () => void;
   silenciada: boolean;
   onSilenciar: () => void;
+  totalTopicos: number;
+  onTopicos: () => void;
   onImagem: (a: ChatAttachment) => void;
   onArquivo: (a: ChatAttachment) => void;
 };
@@ -468,6 +471,7 @@ export default function DadosConversa(props: Props) {
                   <Cartao>
                     <Linha primeira icon={ImageIcon} label="Mídia, links e docs" valor={totalMidia} onPress={() => setTela('midia')} />
                     <Linha icon={Star} label="Favoritas" valor={favoritas} onPress={props.onFavoritas} />
+                    <Linha icon={Hash} label="Tópicos" valor={props.totalTopicos} onPress={props.onTopicos} />
                   </Cartao>
                   <Cartao>
                     <Linha primeira icon={Search} label="Pesquisar na conversa" onPress={props.onBuscar} />
@@ -562,6 +566,7 @@ export default function DadosConversa(props: Props) {
                         <Linha primeira={!admin} icon={Search} label="Pesquisar na conversa" onPress={props.onBuscar} />
                         <Linha icon={props.silenciada ? BellOff : Bell} label="Notificações" valor={props.silenciada ? 'Silenciadas' : 'Ativas'} onPress={props.onSilenciar} />
                         <Linha icon={Palette} label="Tema da conversa" onPress={props.onTema} />
+                        <Linha icon={Hash} label="Tópicos" valor={props.totalTopicos} onPress={props.onTopicos} />
                         {admin ? (
                           <View style={styles.chave}>
                             <Text style={[styles.linhaTexto, styles.cresce, { color: colors.text }]}>Só administradores enviam</Text>
