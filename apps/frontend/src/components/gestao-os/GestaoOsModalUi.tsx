@@ -1373,7 +1373,8 @@ export function GestaoOsChamadoResumo({
         </span>
       )
     },
-    { label: 'Categoria', value: detail.category || '—' }
+    { label: 'Categoria', value: detail.category || '—' },
+    { label: 'Unidade responsável', value: detail.responsibleUnit || '—' }
   ];
 
   if (detail.origin && detail.origin !== 'REQUEST') {

@@ -144,6 +144,8 @@ export type GestaoOsWorkOrder = {
   attestedAt?: string | null;
   closeQrVerifiedAt?: string | null;
   buildingCloseQrRequired?: boolean;
+  /** Centro de custo do prédio (só no detalhe do chamado). */
+  responsibleUnit?: string | null;
   providerName: string | null;
   attachments: GestaoOsAttachment[] | null;
   cancelReason: string | null;

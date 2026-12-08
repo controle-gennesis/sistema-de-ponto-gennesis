@@ -284,6 +284,21 @@ export async function assignOsNumber(workOrderId: string): Promise<number | null
   });
 }
 
+/** Unidade responsável pelo chamado: o centro de custo marcado no prédio. */
+async function buildingUnitLabel(buildingId: string | null): Promise<string | null> {
+  if (!buildingId) return null;
+  const building = await prisma.gestaoOsBuilding.findUnique({
+    where: { id: buildingId },
+    select: { costCenterId: true }
+  });
+  if (!building?.costCenterId) return null;
+  const costCenter = await prisma.costCenter.findUnique({
+    where: { id: building.costCenterId },
+    select: { code: true, name: true }
+  });
+  return costCenter ? `${costCenter.code} - ${costCenter.name}` : null;
+}
+
 async function attachOsNumbers<T extends { id: string }>(
   rows: T[]
 ): Promise<Array<T & { osNumber: number | null }>> {
@@ -852,7 +867,8 @@ export class GestaoOsService {
       const building = (await loadBuildingEditalMap([row.buildingId])).get(row.buildingId);
       buildingCloseQrRequired = Boolean(building?.qrToken);
     }
-    return { ...enriched, recurrence90dCount, buildingCloseQrRequired };
+    const responsibleUnit = await buildingUnitLabel(row.buildingId);
+    return { ...enriched, recurrence90dCount, buildingCloseQrRequired, responsibleUnit };
   }
 
   async listTechnicians(companyId?: string | null) {
