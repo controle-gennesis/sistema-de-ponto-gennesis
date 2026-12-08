@@ -81,6 +81,20 @@ export class GestaoOsController {
     }
   }
 
+  async filterOptions(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccess({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.filterOptions(access.canViewAll);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async list(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
@@ -101,6 +115,10 @@ export class GestaoOsController {
       const unitPortal = req.query.unitPortal === '1' || req.query.unitPortal === 'true';
       const overdue = req.query.overdue === '1' || req.query.overdue === 'true';
       const limit = req.query.limit ? Number(req.query.limit) : undefined;
+      const userId = typeof req.query.userId === 'string' ? req.query.userId : undefined;
+      const sectorId = typeof req.query.sectorId === 'string' ? req.query.sectorId : undefined;
+      const costCenterId =
+        typeof req.query.costCenterId === 'string' ? req.query.costCenterId : undefined;
       const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy : undefined;
       const sortDir = typeof req.query.sortDir === 'string' ? req.query.sortDir : undefined;
       const page = Number(req.query.page) > 0 ? Math.floor(Number(req.query.page)) : undefined;
@@ -140,6 +158,9 @@ export class GestaoOsController {
           dateTo,
           limit,
           overdue,
+          userId,
+          sectorId,
+          costCenterId,
           unitPortal,
           requesterId: mine && !involved && !unitPortal ? req.user.id : undefined,
           assigneeId:

@@ -318,6 +318,7 @@ export class GestaoOsCadastrosService {
     responsibleName?: string | null;
     phone?: string | null;
     email?: string | null;
+    costCenterId?: string | null;
   }) {
     const name = String(input.name ?? '').trim();
     if (!name) throw createError('Informe o nome do prédio', 400);
@@ -326,7 +327,8 @@ export class GestaoOsCadastrosService {
         name,
         code: input.code?.trim() || null,
         companyId: input.companyId?.trim() || null,
-        branchId: input.branchId?.trim() || null
+        branchId: input.branchId?.trim() || null,
+        costCenterId: input.costCenterId?.trim() || null
       }
     });
     await persistBuildingEdital(created.id, {
@@ -364,6 +366,7 @@ export class GestaoOsCadastrosService {
       phone?: string | null;
       email?: string | null;
       regenerateQr?: boolean;
+      costCenterId?: string | null;
     }
   ) {
     const existing = await prisma.gestaoOsBuilding.findUnique({ where: { id } });
@@ -375,7 +378,10 @@ export class GestaoOsCadastrosService {
         ...(input.code !== undefined ? { code: input.code?.trim() || null } : {}),
         ...(input.companyId !== undefined ? { companyId: input.companyId?.trim() || null } : {}),
         ...(input.branchId !== undefined ? { branchId: input.branchId?.trim() || null } : {}),
-        ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {})
+        ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {}),
+        ...(input.costCenterId !== undefined
+          ? { costCenterId: input.costCenterId?.trim() || null }
+          : {})
       }
     });
     await persistBuildingEdital(id, {

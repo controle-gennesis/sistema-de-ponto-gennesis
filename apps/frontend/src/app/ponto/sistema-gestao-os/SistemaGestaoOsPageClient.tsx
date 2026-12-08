@@ -282,6 +282,11 @@ export default function SistemaGestaoOsPageClient() {
   const [dateFromFilter, setDateFromFilter] = useState('');
   const [dateToFilter, setDateToFilter] = useState('');
   const [overdueOnly, setOverdueOnly] = useState(false);
+  // Fase escolhida junto com "Atrasadas" (vazio = atrasadas de todas as fases).
+  const [overduePhase, setOverduePhase] = useState<GestaoOsStatus | ''>('');
+  const [userFilter, setUserFilter] = useState('');
+  const [sectorFilter, setSectorFilter] = useState('');
+  const [costCenterFilter, setCostCenterFilter] = useState('');
   const [isFiltersModalOpen, setIsFiltersModalOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -344,6 +349,10 @@ export default function SistemaGestaoOsPageClient() {
     dateFromFilter,
     dateToFilter,
     overdueOnly,
+    overduePhase,
+    userFilter,
+    sectorFilter,
+    costCenterFilter,
     sort
   ]);
   const [pageState, setPageState] = useState({ key: '', page: 1 });
@@ -389,6 +398,10 @@ export default function SistemaGestaoOsPageClient() {
       dateFromFilter,
       dateToFilter,
       overdueOnly,
+      overduePhase,
+      userFilter,
+      sectorFilter,
+      costCenterFilter,
       sort.by,
       sort.dir,
       page
@@ -405,8 +418,11 @@ export default function SistemaGestaoOsPageClient() {
           sortDir: sort.dir,
           page,
           search: search || undefined,
-          status: overdueOnly ? undefined : activePhase,
+          status: overdueOnly ? overduePhase || undefined : activePhase,
           overdue: overdueOnly ? '1' : undefined,
+          userId: userFilter || undefined,
+          sectorId: sectorFilter || undefined,
+          costCenterId: costCenterFilter || undefined,
           priority: priorityFilter || undefined,
           buildingId: buildingFilter || undefined,
           origin: originFilter || undefined,
@@ -426,6 +442,19 @@ export default function SistemaGestaoOsPageClient() {
   useEffect(() => {
     if (listData && page > totalPages) setPageState({ key: listKey, page: totalPages });
   }, [listData, page, totalPages, listKey]);
+
+  const { data: filterOptionsData } = useQuery({
+    queryKey: ['gestao-os-filter-options'],
+    queryFn: async () => {
+      const res = await api.get<{
+        data: {
+          users: Array<{ id: string; name: string }>;
+          costCenters: Array<{ id: string; code: string; name: string }>;
+        };
+      }>('/gestao-os/filter-options');
+      return res.data.data;
+    }
+  });
 
   const { data: summary } = useQuery({
     queryKey: ['gestao-os-summary'],
@@ -641,7 +670,10 @@ export default function SistemaGestaoOsPageClient() {
       teamFilter ||
       dateFromFilter ||
       dateToFilter ||
-      overdueOnly
+      overdueOnly ||
+      userFilter ||
+      sectorFilter ||
+      costCenterFilter
   );
 
   const clearFilters = () => {
@@ -652,6 +684,10 @@ export default function SistemaGestaoOsPageClient() {
     setDateFromFilter('');
     setDateToFilter('');
     setOverdueOnly(false);
+    setOverduePhase('');
+    setUserFilter('');
+    setSectorFilter('');
+    setCostCenterFilter('');
   };
 
   const priorityFilterOptions = useMemo(
@@ -688,6 +724,37 @@ export default function SistemaGestaoOsPageClient() {
         }))
       ),
     []
+  );
+
+  const userFilterOptions = useMemo(
+    () =>
+      labeledToSelectOptions(
+        (filterOptionsData?.users ?? []).map((u) => ({ value: u.id, label: u.name }))
+      ),
+    [filterOptionsData]
+  );
+
+  const costCenterFilterOptions = useMemo(
+    () =>
+      labeledToSelectOptions(
+        (filterOptionsData?.costCenters ?? []).map((c) => ({
+          value: c.id,
+          label: `${c.code} - ${c.name}`
+        }))
+      ),
+    [filterOptionsData]
+  );
+
+  const sectorFilterOptions = useMemo(
+    () =>
+      labeledToSelectOptions(
+        locationTree
+          .filter((b) => !buildingFilter || b.id === buildingFilter)
+          .flatMap((b) =>
+            (b.sectors ?? []).map((s) => ({ value: s.id, label: `${b.name} — ${s.name}` }))
+          )
+      ),
+    [locationTree, buildingFilter]
   );
 
   const teamFilterOptions = useMemo(
@@ -1112,9 +1179,10 @@ export default function SistemaGestaoOsPageClient() {
                   return (
                     <AppTabButton
                       key={tab.id}
-                      active={!overdueOnly && active}
+                      active={overdueOnly ? overduePhase === tab.id : active}
                       onClick={() => {
-                        setOverdueOnly(false);
+                        // Com "Atrasadas" ligado, a fase soma; clicar de novo tira a fase.
+                        if (overdueOnly) setOverduePhase((p) => (p === tab.id ? '' : tab.id));
                         setActivePhase(tab.id);
                       }}
                       className="flex items-center gap-2 whitespace-nowrap px-2 py-2 text-xs font-medium sm:px-3 sm:text-sm"
@@ -1139,7 +1207,9 @@ export default function SistemaGestaoOsPageClient() {
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-                      {overdueOnly ? 'Atrasadas' : STATUS_LABELS[activePhase]}
+                      {overdueOnly
+                        ? `Atrasadas${overduePhase ? ` · ${STATUS_LABELS[overduePhase]}` : ''}`
+                        : STATUS_LABELS[activePhase]}
                     </h3>
                     <p className="text-sm text-gray-600 dark:text-gray-400">
                       {overdueOnly
@@ -1412,8 +1482,50 @@ export default function SistemaGestaoOsPageClient() {
               </label>
               <StringSingleSelectDropdown
                 value={buildingFilter}
-                onChange={setBuildingFilter}
+                onChange={(v) => {
+                  setBuildingFilter(v);
+                  setSectorFilter('');
+                }}
                 options={buildingFilterOptions}
+                placeholder="Todos"
+                emptyOptionLabel="Todos"
+                allowEmpty
+              />
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                Setor / andar
+              </label>
+              <StringSingleSelectDropdown
+                value={sectorFilter}
+                onChange={setSectorFilter}
+                options={sectorFilterOptions}
+                placeholder="Todos"
+                emptyOptionLabel="Todos"
+                allowEmpty
+              />
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                Centro de custo
+              </label>
+              <StringSingleSelectDropdown
+                value={costCenterFilter}
+                onChange={setCostCenterFilter}
+                options={costCenterFilterOptions}
+                placeholder="Todos"
+                emptyOptionLabel="Todos"
+                allowEmpty
+              />
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                Usuário (solicitante ou técnico)
+              </label>
+              <StringSingleSelectDropdown
+                value={userFilter}
+                onChange={setUserFilter}
+                options={userFilterOptions}
                 placeholder="Todos"
                 emptyOptionLabel="Todos"
                 allowEmpty
@@ -1475,7 +1587,10 @@ export default function SistemaGestaoOsPageClient() {
               </label>
               <button
                 type="button"
-                onClick={() => setOverdueOnly((v) => !v)}
+                onClick={() => {
+                  setOverdueOnly((v) => !v);
+                  setOverduePhase('');
+                }}
                 className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition-colors ${
                   overdueOnly
                     ? 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200'

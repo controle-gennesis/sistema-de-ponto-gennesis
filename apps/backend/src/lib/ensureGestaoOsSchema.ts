@@ -608,6 +608,7 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
       ['prepostoUserId', 'TEXT'],
       ['managerUserId', 'TEXT'],
       ['fiscalUserId', 'TEXT'],
+      ['costCenterId', 'TEXT'],
       ['qrToken', 'TEXT']
     ] as const) {
       if (!(await columnExists(prisma, 'gestao_os_buildings', col[0]))) {

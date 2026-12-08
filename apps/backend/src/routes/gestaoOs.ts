@@ -81,6 +81,9 @@ router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));
 router.get('/locations', (req, res, next) => gestaoOsController.locationTree(req, res, next));
 router.get('/technicians', (req, res, next) => gestaoOsController.technicians(req, res, next));
+router.get('/filter-options', (req, res, next) =>
+  gestaoOsController.filterOptions(req, res, next)
+);
 
 router.get('/stock-materials', async (req: AuthRequest, res, next) => {
   try {

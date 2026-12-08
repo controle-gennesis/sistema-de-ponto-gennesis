@@ -66,6 +66,7 @@ type LocationAdminTree = Array<{
   prepostoUserId?: string | null;
   managerUserId?: string | null;
   fiscalUserId?: string | null;
+  costCenterId?: string | null;
   responsibleName?: string | null;
   phone?: string | null;
   email?: string | null;
@@ -113,6 +114,7 @@ const EMPTY_BUILDING_FORM = {
   prepostoUserId: '',
   managerUserId: '',
   fiscalUserId: '',
+  costCenterId: '',
   responsibleName: '',
   phone: '',
   email: ''
@@ -128,6 +130,7 @@ const EMPTY_ASSET_FORM = {
 };
 
 type BuildingRow = {
+  costCenterId?: string | null;
   id: string;
   name: string;
   code: string | null;
@@ -192,6 +195,7 @@ function flattenTree(tree: LocationAdminTree) {
       prepostoUserId: b.prepostoUserId ?? null,
       managerUserId: b.managerUserId ?? null,
       fiscalUserId: b.fiscalUserId ?? null,
+      costCenterId: b.costCenterId ?? null,
       responsibleName: b.responsibleName ?? null,
       phone: b.phone ?? null,
       email: b.email ?? null
@@ -427,6 +431,18 @@ export default function GestaoOsLocaisPageClient() {
     isRowMenuOpen
   } = useRowActionMenu(menuRows);
 
+  const { data: costCenterOptions = [] } = useQuery({
+    queryKey: ['gestao-os-filter-options', 'cost-centers'],
+    queryFn: async () => {
+      const res = await api.get<{
+        data: { costCenters: Array<{ id: string; code: string; name: string }> };
+      }>('/gestao-os/filter-options');
+      return labeledToSelectOptions(
+        res.data.data.costCenters.map((c) => ({ value: c.id, label: `${c.code} - ${c.name}` }))
+      );
+    }
+  });
+
   const buildingPayload = () => ({
     name: buildingForm.name.trim(),
     code: buildingForm.code.trim() || null,
@@ -437,6 +453,7 @@ export default function GestaoOsLocaisPageClient() {
     prepostoUserId: buildingForm.prepostoUserId || null,
     managerUserId: buildingForm.managerUserId || null,
     fiscalUserId: buildingForm.fiscalUserId || null,
+    costCenterId: buildingForm.costCenterId || null,
     responsibleName: buildingForm.responsibleName.trim() || null,
     phone: buildingForm.phone.trim() || null,
     email: buildingForm.email.trim() || null
@@ -745,6 +762,7 @@ export default function GestaoOsLocaisPageClient() {
       prepostoUserId: r.prepostoUserId ?? '',
       managerUserId: r.managerUserId ?? '',
       fiscalUserId: r.fiscalUserId ?? '',
+      costCenterId: r.costCenterId ?? '',
       responsibleName: r.responsibleName ?? '',
       phone: formatPhoneBR(r.phone ?? ''),
       email: r.email ?? ''
@@ -1480,6 +1498,24 @@ export default function GestaoOsLocaisPageClient() {
                         />
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                           Só este fiscal (ou um administrador) atesta o faturamento no encerramento.
+                        </p>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                          Centro de custo
+                        </label>
+                        <StringSingleSelectDropdown
+                          value={buildingForm.costCenterId}
+                          onChange={(v) =>
+                            setBuildingForm((s) => ({ ...s, costCenterId: v }))
+                          }
+                          options={costCenterOptions}
+                          placeholder="Selecione o centro de custo"
+                          emptyOptionLabel="Nenhum"
+                          allowEmpty
+                        />
+                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          Os chamados deste prédio aparecem no filtro por este centro de custo.
                         </p>
                       </div>
                     </div>

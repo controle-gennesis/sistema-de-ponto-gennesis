@@ -5392,6 +5392,8 @@ model GestaoOsBuilding {
   prepostoUserId    String?
   managerUserId     String?
   fiscalUserId      String?
+  /// Centro de custo do predio; os chamados sao filtrados por ele.
+  costCenterId      String?
   /// Nome do responsavel pela localidade quando ele nao e usuario do sistema.
   responsibleName   String?
   /// Telefone de contato da localidade.

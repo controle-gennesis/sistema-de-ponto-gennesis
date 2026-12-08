@@ -263,6 +263,27 @@ async function allocateNextOsNumber(
   return next;
 }
 
+/** Fila única de numeração: quem chega depois espera a transação anterior terminar. */
+async function lockNumbering(tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('gestao_os_numeracao'))`;
+}
+
+/** Dá o próximo número de OS ao chamado. Devolve null se ele já tinha número. */
+export async function assignOsNumber(workOrderId: string): Promise<number | null> {
+  return prisma.$transaction(async (tx) => {
+    await lockNumbering(tx);
+    const rows = await tx.$queryRaw<{ osNumber: number | null }[]>`
+      SELECT "osNumber" FROM "gestao_os_work_orders" WHERE "id" = ${workOrderId} LIMIT 1
+    `;
+    if (!rows.length || rows[0].osNumber != null) return null;
+    const next = await allocateNextOsNumber(tx);
+    await tx.$executeRaw`
+      UPDATE "gestao_os_work_orders" SET "osNumber" = ${next} WHERE "id" = ${workOrderId}
+    `;
+    return next;
+  });
+}
+
 async function attachOsNumbers<T extends { id: string }>(
   rows: T[]
 ): Promise<Array<T & { osNumber: number | null }>> {
@@ -659,6 +680,10 @@ export class GestaoOsService {
       dateTo?: string;
       unitPortal?: boolean;
       overdue?: boolean;
+      /** Solicitante ou técnico responsável. */
+      userId?: string;
+      sectorId?: string;
+      costCenterId?: string;
       limit?: number;
       sortBy?: string;
       sortDir?: string;
@@ -670,22 +695,31 @@ export class GestaoOsService {
     const visibility = workOrderVisibilityWhere(access) as Prisma.GestaoOsWorkOrderWhereInput;
     const where: Prisma.GestaoOsWorkOrderWhereInput = { ...visibility };
 
+    // Cada condição extra entra no AND, para os filtros sempre somarem.
+    const extra: Prisma.GestaoOsWorkOrderWhereInput[] = [];
+    if (params.status) where.status = parseStatus(params.status);
     if (params.overdue) {
-      where.dueAt = { lt: new Date() };
-      where.status = {
-        in: [
-          'OPEN',
-          'UNDER_REVIEW',
-          'APPROVED',
-          'SAFETY_CHECK',
-          'IN_PROGRESS',
-          'WAITING_PARTS',
-          'REWORK'
-        ]
-      };
-    } else if (params.status) {
-      where.status = parseStatus(params.status);
+      extra.push({
+        dueAt: { lt: new Date() },
+        status: {
+          in: [
+            'OPEN',
+            'UNDER_REVIEW',
+            'APPROVED',
+            'SAFETY_CHECK',
+            'IN_PROGRESS',
+            'WAITING_PARTS',
+            'REWORK'
+          ]
+        }
+      });
     }
+    if (params.userId) {
+      extra.push({ OR: [{ requesterId: params.userId }, { assigneeId: params.userId }] });
+    }
+    if (params.sectorId) extra.push({ sectorId: params.sectorId });
+    if (params.costCenterId) extra.push({ building: { is: { costCenterId: params.costCenterId } } });
+    if (extra.length) where.AND = extra;
     if (params.priority) where.priority = parsePriority(params.priority);
     if (params.involvedUserId) {
       where.AND = [
@@ -758,6 +792,33 @@ export class GestaoOsService {
       page ? prisma.gestaoOsWorkOrder.count({ where }) : Promise.resolve(0)
     ]);
     return { rows: await enrichWorkOrders(rows), total };
+  }
+
+  /** Opções dos filtros da Central: pessoas que aparecem em chamados e centros de custo. */
+  async filterOptions(includeUsers: boolean) {
+    const costCenters = await prisma.costCenter.findMany({
+      where: { isActive: true },
+      select: { id: true, code: true, name: true },
+      orderBy: { name: 'asc' }
+    });
+    if (!includeUsers) return { costCenters, users: [] };
+    const [requesters, assignees] = await Promise.all([
+      prisma.gestaoOsWorkOrder.findMany({ distinct: ['requesterId'], select: { requesterId: true } }),
+      prisma.gestaoOsWorkOrder.findMany({ distinct: ['assigneeId'], select: { assigneeId: true } })
+    ]);
+    const ids = [
+      ...new Set(
+        [...requesters.map((r) => r.requesterId), ...assignees.map((r) => r.assigneeId)].filter(
+          (id): id is string => Boolean(id)
+        )
+      )
+    ];
+    const users = await prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' }
+    });
+    return { costCenters, users };
   }
 
   async getById(id: string, _access?: GestaoOsAccessContext) {
@@ -1006,6 +1067,7 @@ export class GestaoOsService {
 
     const attachments = await stampAttachments(parsedAttachments, input.requesterId, 'OPEN');
     const created = await prisma.$transaction(async (tx) => {
+      await lockNumbering(tx);
       const agg = await tx.gestaoOsWorkOrder.aggregate({ _max: { displayNumber: true } });
       const displayNumber = (agg._max.displayNumber ?? 0) + 1;
 
@@ -1539,17 +1601,6 @@ export class GestaoOsService {
       status: nextStatus
     };
 
-    // Na primeira análise (Em Análise), o chamado vira OS e recebe o número da OS.
-    let createdOsNumber: number | null = null;
-    if (current.status === 'OPEN' && nextStatus === 'UNDER_REVIEW') {
-      const existingOs = await prisma.$queryRaw<{ osNumber: number | null }[]>`
-        SELECT "osNumber" FROM "gestao_os_work_orders" WHERE "id" = ${id} LIMIT 1
-      `;
-      if (existingOs[0]?.osNumber == null) {
-        createdOsNumber = await allocateNextOsNumber(prisma);
-      }
-    }
-
     if (input.priority != null) data.priority = parsePriority(input.priority);
     if (input.maintenanceType !== undefined) {
       data.maintenanceType = parseMaintenanceType(input.maintenanceType);
@@ -1679,6 +1730,11 @@ export class GestaoOsService {
       data.cancelReason = String(input.cancelReason).trim();
     }
 
+    // Na primeira análise o chamado vira OS e recebe o número. Vale também para OS
+    // antigas que ficaram sem número, na próxima mudança de fase.
+    const createdOsNumber =
+      nextStatus === 'CANCELLED' ? null : await assignOsNumber(id);
+
     const noteParts: string[] = [];
     const noteText = String(input.note ?? '').trim();
     if (noteText) noteParts.push(noteText);
@@ -1692,15 +1748,6 @@ export class GestaoOsService {
       noteParts.push(`SLA ${slaHoursToPersist}h definido na aprovação`);
     }
     const note = noteParts.filter(Boolean).join(' · ') || null;
-
-    // Atribui o número da OS antes do update de status (coluna via SQL).
-    if (createdOsNumber != null) {
-      await prisma.$executeRaw`
-        UPDATE "gestao_os_work_orders"
-        SET "osNumber" = ${createdOsNumber}
-        WHERE "id" = ${id}
-      `;
-    }
 
     await prisma.gestaoOsWorkOrder.update({
       where: { id },
