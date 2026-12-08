@@ -34,6 +34,7 @@ import { isSociosBlockedCollaborationPath } from '@/lib/sociosCollaborationAcces
 import { PageEnter } from './PageEnter';
 import { bootAuthenticatedPageReveal } from '@/lib/pageReveal';
 import { ImpersonationBanner } from './ImpersonationBanner';
+import { CompanyIdentification } from '@/components/ui/CompanyIdentification';
 import { ProfileSetupGate } from './ProfileSetupGate';
 import { ScheduledNewsGate } from './ScheduledNewsGate';
 import { GennecyFeedback } from './GennecyFeedback';
@@ -281,6 +282,7 @@ function MainLayoutShell({ children, userRole, userName, onLogout }: MainLayoutP
               >
                 {children}
               </PageEnter>
+              {isFullBleedRoute ? null : <CompanyIdentification className="mt-8" />}
             </main>
           </div>
 
