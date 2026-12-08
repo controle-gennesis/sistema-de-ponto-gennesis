@@ -353,6 +353,8 @@ export default function OrcamentosPage() {
   /** Período de criação (AAAA-MM-DD, inclusive). */
   const [criadoDe, setCriadoDe] = useState('');
   const [criadoAte, setCriadoAte] = useState('');
+  const [unidadeFiltro, setUnidadeFiltro] = useState('');
+  const [localFiltro, setLocalFiltro] = useState('');
   const [isFiltersModalOpen, setIsFiltersModalOpen] = useState(false);
   const [contratoActionModal, setContratoActionModal] = useState<'novo' | null>(null);
   const [actionContratoId, setActionContratoId] = useState('');
@@ -438,7 +440,7 @@ export default function OrcamentosPage() {
     if (!contractsComOrcamento.some((c) => c.id === contratoFiltro)) setContratoFiltro('');
   }, [contratoFiltro, contractsComOrcamento, loadingContracts, loadingPermissions]);
 
-  const hasActiveFilters = Boolean(criadoDe || criadoAte);
+  const hasActiveFilters = Boolean(criadoDe || criadoAte || unidadeFiltro || localFiltro);
 
   const contractsKey = contractsComOrcamento.map((c) => c.id).sort().join(',');
 
@@ -530,6 +532,8 @@ export default function OrcamentosPage() {
     };
     return list.filter((o) => {
       if (ccDoContrato && o.costCenterId !== ccDoContrato) return false;
+      if (unidadeFiltro && o.unidade !== unidadeFiltro) return false;
+      if (localFiltro && o.localObra !== localFiltro) return false;
       if (criadoDe || criadoAte) {
         const dia = diaLocal(o.createdAt);
         if (!dia) return false;
@@ -554,7 +558,7 @@ export default function OrcamentosPage() {
         status.includes(q)
       );
     });
-  }, [orcamentosData, searchTerm, ccDoContrato, criadoDe, criadoAte]);
+  }, [orcamentosData, searchTerm, ccDoContrato, criadoDe, criadoAte, unidadeFiltro, localFiltro]);
 
   /** Todas as revisões por família (seletor do badge; ignora busca textual). */
   const revisoesPorFamilia = useMemo(() => {
@@ -587,6 +591,20 @@ export default function OrcamentosPage() {
     });
     return rows;
   }, [revisoesPorFamilia]);
+
+  /** Opções de unidade e local: só o que existe no contrato escolhido (local segue a unidade). */
+  const { unidadeOptions, localOptions } = useMemo(() => {
+    const distintos = (valores: string[]) =>
+      [...new Set(valores.filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    return {
+      unidadeOptions: distintos(familiasAtuais.map((o) => o.unidade)),
+      localOptions: distintos(
+        familiasAtuais
+          .filter((o) => !unidadeFiltro || o.unidade === unidadeFiltro)
+          .map((o) => o.localObra)
+      ),
+    };
+  }, [familiasAtuais, unidadeFiltro]);
 
   // Padrão: pelo ID, do maior para o menor. O título da coluna muda a ordem.
   const [ordem, setOrdem] = useState<Ordem>(ORDEM_PADRAO);
@@ -821,6 +839,8 @@ export default function OrcamentosPage() {
                       value={contratoFiltro}
                       onChange={(value) => {
                         setContratoFiltro(value);
+                        setUnidadeFiltro('');
+                        setLocalFiltro('');
                         setCurrentPage(1);
                       }}
                       options={contratoFilterOptions}
@@ -841,7 +861,7 @@ export default function OrcamentosPage() {
                         : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
                     }`}
                     aria-label="Abrir filtro"
-                    title={hasActiveFilters ? 'Filtro (período ativo)' : 'Filtro'}
+                    title={hasActiveFilters ? 'Filtro (ativo)' : 'Filtro'}
                   >
                     <Filter className="h-4 w-4" />
                     {hasActiveFilters ? (
@@ -1095,6 +1115,45 @@ export default function OrcamentosPage() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Unidade
+                  </label>
+                  <StringSingleSelectDropdown
+                    value={unidadeFiltro}
+                    onChange={(value) => {
+                      setUnidadeFiltro(value);
+                      setLocalFiltro('');
+                      setCurrentPage(1);
+                    }}
+                    options={unidadeOptions}
+                    allowEmpty
+                    emptyOptionLabel="Todas as unidades"
+                    placeholder="Todas as unidades"
+                    searchPlaceholder="Pesquisar unidade..."
+                    emptyOptionsMessage="Nenhuma unidade informada."
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Local
+                  </label>
+                  <StringSingleSelectDropdown
+                    value={localFiltro}
+                    onChange={(value) => {
+                      setLocalFiltro(value);
+                      setCurrentPage(1);
+                    }}
+                    options={localOptions}
+                    allowEmpty
+                    emptyOptionLabel="Todos os locais"
+                    placeholder="Todos os locais"
+                    searchPlaceholder="Pesquisar local..."
+                    emptyOptionsMessage="Nenhum local informado."
+                    className="w-full"
+                  />
+                </div>
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                     Criação (de)
                   </label>
                   <DatePickerField
@@ -1133,6 +1192,8 @@ export default function OrcamentosPage() {
                     setContratoFiltro('');
                     setCriadoDe('');
                     setCriadoAte('');
+                    setUnidadeFiltro('');
+                    setLocalFiltro('');
                     setCurrentPage(1);
                   }}
                   className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
