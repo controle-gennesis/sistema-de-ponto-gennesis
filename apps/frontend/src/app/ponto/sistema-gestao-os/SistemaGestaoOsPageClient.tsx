@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  Download,
   AlertTriangle,
   ClipboardList,
   Eye,
@@ -43,6 +44,7 @@ import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 import { MultiSelectSearchDropdown } from '@/components/ui/MultiSelectSearchDropdown';
 import { SignaturePad } from '@/components/gestao-os/SignaturePad';
 import { GestaoOsAttachmentsField } from '@/components/gestao-os/GestaoOsAttachmentsField';
+import { exportGestaoOsList } from '@/lib/exportGestaoOsList';
 import { GestaoOsCommentsSection } from '@/components/gestao-os/GestaoOsCommentsSection';
 import { GestaoOsPartsEditor } from '@/components/gestao-os/GestaoOsPartsEditor';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
@@ -383,6 +385,23 @@ export default function SistemaGestaoOsPageClient() {
   const companyParams = useMemo(() => ({}), []);
   const canCreate = false;
 
+  const listParams = {
+    sortBy: sort.by,
+    sortDir: sort.dir,
+    search: search || undefined,
+    status: overdueOnly ? overduePhase || undefined : activePhase,
+    overdue: overdueOnly ? '1' : undefined,
+    userId: userFilter || undefined,
+    sectorId: sectorFilter || undefined,
+    costCenterId: costCenterFilter || undefined,
+    priority: priorityFilter || undefined,
+    buildingId: buildingFilter || undefined,
+    origin: originFilter || undefined,
+    teamId: teamFilter || undefined,
+    dateFrom: dateFromFilter || undefined,
+    dateTo: dateToFilter || undefined
+  };
+
   const {
     data: listData,
     isLoading: loadingRows
@@ -413,23 +432,7 @@ export default function SistemaGestaoOsPageClient() {
         data: GestaoOsWorkOrder[];
         pagination?: { total: number };
       }>('/gestao-os', {
-        params: {
-          sortBy: sort.by,
-          sortDir: sort.dir,
-          page,
-          search: search || undefined,
-          status: overdueOnly ? overduePhase || undefined : activePhase,
-          overdue: overdueOnly ? '1' : undefined,
-          userId: userFilter || undefined,
-          sectorId: sectorFilter || undefined,
-          costCenterId: costCenterFilter || undefined,
-          priority: priorityFilter || undefined,
-          buildingId: buildingFilter || undefined,
-          origin: originFilter || undefined,
-          teamId: teamFilter || undefined,
-          dateFrom: dateFromFilter || undefined,
-          dateTo: dateToFilter || undefined
-        }
+        params: { ...listParams, page }
       });
       const data = res.data?.data ?? [];
       return { rows: data, total: res.data?.pagination?.total ?? data.length };
@@ -688,6 +691,80 @@ export default function SistemaGestaoOsPageClient() {
     setUserFilter('');
     setSectorFilter('');
     setCostCenterFilter('');
+  };
+
+  const [exporting, setExporting] = useState(false);
+
+  /** Exporta todos os chamados da busca e dos filtros atuais, não só a página na tela. */
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const all: GestaoOsWorkOrder[] = [];
+      for (let current = 1; ; current += 1) {
+        const res = await api.get<{ data: GestaoOsWorkOrder[]; pagination?: { total: number } }>(
+          '/gestao-os',
+          { params: { ...listParams, page: current, limit: 500 }, timeout: 120000 }
+        );
+        const batch = res.data?.data ?? [];
+        all.push(...batch);
+        if (!batch.length || all.length >= (res.data?.pagination?.total ?? all.length)) break;
+      }
+      if (!all.length) {
+        toast.error('Nenhum chamado para exportar com estes filtros');
+        return;
+      }
+
+      const users = filterOptionsData?.users ?? [];
+      const costCenters = new Map(
+        (filterOptionsData?.costCenters ?? []).map((c) => [c.id, `${c.code} - ${c.name}`])
+      );
+      const buildings = new Map(locationTree.map((item) => [item.id, item]));
+      const sectorName = locationTree
+        .flatMap((item) => item.sectors ?? [])
+        .find((item) => item.id === sectorFilter)?.name;
+      const shown = (value: string | undefined | null) => value || 'Todos';
+      const day = (value: string) => (value ? value.split('-').reverse().join('/') : '');
+
+      await exportGestaoOsList(all, {
+        generatedBy: user.name,
+        buildingNames: new Map(locationTree.map((item) => [item.id, item.name])),
+        costCenterByBuilding: new Map(
+          locationTree.map((item) => [
+            item.id,
+            costCenters.get((item as { costCenterId?: string | null }).costCenterId ?? '') ?? ''
+          ])
+        ),
+        criteria: [
+          ['Busca', search || 'Nenhuma'],
+          [
+            'Fase',
+            overdueOnly
+              ? overduePhase
+                ? STATUS_LABELS[overduePhase]
+                : 'Todas'
+              : STATUS_LABELS[activePhase]
+          ],
+          ['Somente atrasadas', overdueOnly ? 'Sim' : 'Não'],
+          ['Prioridade', priorityFilter ? PRIORITY_LABELS[priorityFilter] : 'Todas'],
+          ['Prédio', shown(buildings.get(buildingFilter)?.name)],
+          ['Setor / andar', shown(sectorName)],
+          ['Centro de custo', shown(costCenters.get(costCenterFilter))],
+          ['Usuário', shown(users.find((item) => item.id === userFilter)?.name)],
+          [
+            'Origem / canal',
+            shown(originFilterOptions.find((item) => item.value === originFilter)?.label)
+          ],
+          ['Equipe', shown(teams.find((item) => item.id === teamFilter)?.name)],
+          ['Abertura de', day(dateFromFilter) || 'Sem limite'],
+          ['Abertura até', day(dateToFilter) || 'Sem limite']
+        ]
+      });
+      toast.success(`${all.length} chamado(s) exportado(s)`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível exportar');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const priorityFilterOptions = useMemo(
@@ -1256,6 +1333,16 @@ export default function SistemaGestaoOsPageClient() {
                     {hasActiveFilters ? (
                       <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
                     ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExport()}
+                    disabled={exporting}
+                    className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                    title="Exportar a lista com os filtros atuais"
+                  >
+                    <Download className="h-4 w-4" />
+                    {exporting ? 'Exportando...' : 'Exportar Excel'}
                   </button>
                   {canCreate ? (
                     <button
