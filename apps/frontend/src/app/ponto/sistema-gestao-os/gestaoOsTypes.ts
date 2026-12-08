@@ -34,6 +34,10 @@ export type GestaoOsAttachment = {
   uploadedByName?: string;
   uploadedAt?: string;
   phase?: GestaoOsStatus;
+  canRemove?: boolean;
+  deletedByName?: string;
+  deletedAt?: string;
+  deleteReason?: string;
 };
 
 export type GestaoOsUserRef = {
@@ -148,6 +152,7 @@ export type GestaoOsWorkOrder = {
   responsibleUnit?: string | null;
   providerName: string | null;
   attachments: GestaoOsAttachment[] | null;
+  deletedAttachments?: GestaoOsAttachment[] | null;
   cancelReason: string | null;
   completionNote: string | null;
   rating: number | null;

@@ -3,11 +3,32 @@ import { AuthRequest } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { gestaoOsService } from '../services/GestaoOsService';
 import {
+  isGestaoOsManager,
+  GestaoOsAccessContext,
   assertCanViewAllWorkOrders,
   assertCanViewWorkOrder,
   resolveGestaoOsAccess,
   resolveGestaoOsAccessAllowPersonal
 } from '../lib/gestaoOsAccess';
+
+function withAttachmentRights<T extends { attachments: unknown; deletedAttachments: unknown }>(
+  data: T,
+  access: GestaoOsAccessContext
+) {
+  const manager = isGestaoOsManager(access);
+  const list = (value: unknown) => (Array.isArray(value) ? (value as Array<Record<string, unknown>>) : []);
+  return {
+    ...data,
+    attachments: list(data.attachments).map((file) => ({
+      ...file,
+      canRemove: manager || file.uploadedById === access.userId
+    })),
+    // Arquivo excluído continua guardado; só o gestor consegue abrir.
+    deletedAttachments: list(data.deletedAttachments).map((file) =>
+      manager ? file : { ...file, url: '' }
+    )
+  };
+}
 
 export class GestaoOsController {
   async myAccess(req: AuthRequest, res: Response, next: NextFunction) {
@@ -198,7 +219,7 @@ export class GestaoOsController {
         const unitIds = await loadUnitBuildingIds(access.userId);
         if (!data.buildingId || !unitIds.includes(data.buildingId)) throw err;
       }
-      res.json({ success: true, data });
+      res.json({ success: true, data: withAttachmentRights(data, access) });
     } catch (error) {
       next(error);
     }
@@ -359,6 +380,25 @@ export class GestaoOsController {
         req.params.id,
         req.user.id,
         req.body?.attachments,
+        access
+      );
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async removeAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.removeAttachment(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
         access
       );
       res.json({ success: true, data });

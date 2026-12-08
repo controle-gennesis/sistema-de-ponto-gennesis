@@ -575,6 +575,9 @@ router.post('/', (req, res, next) => gestaoOsController.create(req, res, next));
 router.post('/:id/attachments', (req, res, next) =>
   gestaoOsController.addAttachments(req, res, next)
 );
+router.post('/:id/attachments/remove', (req, res, next) =>
+  gestaoOsController.removeAttachment(req, res, next)
+);
 router.get('/:id/comments', (req, res, next) => gestaoOsController.listComments(req, res, next));
 router.post('/:id/comments', (req, res, next) => gestaoOsController.createComment(req, res, next));
 router.delete('/comments/:commentId', (req, res, next) =>

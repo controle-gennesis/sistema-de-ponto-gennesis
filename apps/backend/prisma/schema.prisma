@@ -5584,6 +5584,8 @@ model GestaoOsWorkOrder {
 
   /// Anexos: [{ url, name, mimeType? }]
   attachments Json?
+  /// Anexos excluidos: ficam guardados com quem excluiu, quando e o motivo.
+  deletedAttachments Json?
 
   cancelReason        String?   @db.Text
   completionNote      String?   @db.Text

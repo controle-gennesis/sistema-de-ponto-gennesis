@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Activity, AlertTriangle, CalendarCheck, ClipboardList, Download, Eye, Loader2, Paperclip, Timer, Wrench, X } from 'lucide-react';
+import { Activity, AlertTriangle, CalendarCheck, ClipboardList, Download, Eye, Loader2, Paperclip, Timer, Trash2, Wrench, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import api, { LARGE_FILE_UPLOAD_TIMEOUT_MS } from '@/lib/api';
@@ -488,7 +488,9 @@ function GestaoOsDocumentItem({
   pending = false,
   onView,
   onDownload,
+  onRemove,
 }: {
+  onRemove?: () => void;
   label: string;
   subtitle?: string;
   url?: string | null;
@@ -578,6 +580,17 @@ function GestaoOsDocumentItem({
             variant="buttons"
           />
         ) : null}
+        {onRemove ? (
+          <button
+            type="button"
+            className={actionBtnCls}
+            title="Excluir"
+            aria-label={`Excluir ${label}`}
+            onClick={onRemove}
+          >
+            <Trash2 className="h-5 w-5" />
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -640,7 +653,77 @@ function GestaoOsAddAttachments({ workOrderId }: { workOrderId: string }) {
   );
 }
 
+/** Pede o motivo antes de excluir um anexo. */
+function GestaoOsRemoveAttachment({
+  workOrderId,
+  file,
+  onClose,
+}: {
+  workOrderId: string;
+  file: GestaoOsAttachment;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const remove = async () => {
+    setSaving(true);
+    try {
+      await api.post(`/gestao-os/${workOrderId}/attachments/remove`, {
+        url: file.url,
+        reason: reason.trim(),
+      });
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', workOrderId] });
+      toast.success('Arquivo excluído');
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível excluir');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-xl border border-red-300 bg-red-50 p-4 dark:border-red-800/60 dark:bg-red-950/30">
+      <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+        Excluir "{file.name}". Por quê?
+      </p>
+      <textarea
+        autoFocus
+        rows={3}
+        maxLength={500}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="Informe o motivo (obrigatório)"
+        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+      />
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={saving}
+          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-white disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onClick={() => void remove()}
+          disabled={saving || reason.trim().length < 5}
+          className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+        >
+          {saving ? 'Excluindo...' : 'Excluir arquivo'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) {
+  const [removing, setRemoving] = useState<GestaoOsAttachment | null>(null);
+  const removed = Array.isArray(detail.deletedAttachments) ? detail.deletedAttachments : [];
+  const open = detail.status !== 'CLOSED' && detail.status !== 'CANCELLED';
   const files = Array.isArray(detail.attachments) ? detail.attachments : [];
   const hasSignatures = Boolean(detail.signatureRequesterUrl || detail.signatureTechnicianUrl);
   const hasSafetyPhoto = Boolean(detail.safetyPhotoUrl);
@@ -650,8 +733,14 @@ export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) 
 
   return (
     <div className="space-y-4">
-      {detail.status !== 'CLOSED' && detail.status !== 'CANCELLED' ? (
-        <GestaoOsAddAttachments workOrderId={detail.id} />
+      {open ? <GestaoOsAddAttachments workOrderId={detail.id} /> : null}
+
+      {removing ? (
+        <GestaoOsRemoveAttachment
+          workOrderId={detail.id}
+          file={removing}
+          onClose={() => setRemoving(null)}
+        />
       ) : null}
 
       <GestaoOsDocSection title="Anexos">
@@ -669,9 +758,42 @@ export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) 
             subtitle={[file.name || 'Anexo', attachmentDetails(file)].filter(Boolean).join(' · ')}
             url={file.url}
             fileName={file.name}
+            onRemove={open && file.canRemove ? () => setRemoving(file) : undefined}
           />
         ))}
       </GestaoOsDocSection>
+
+      {removed.length > 0 ? (
+        <GestaoOsDocSection title="Excluídos">
+          {removed.map((file, index) => (
+            <div key={`${file.deletedAt}-${index}`} className="py-3 first:pt-3 last:pb-0">
+              <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                {file.url ? (
+                  <a
+                    href={resolveApiMediaUrl(file.url) ?? '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    {file.name}
+                  </a>
+                ) : (
+                  file.name
+                )}
+              </p>
+              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                Excluído por {file.deletedByName || '—'}
+                {file.deletedAt
+                  ? ` em ${new Date(file.deletedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`
+                  : ''}
+              </p>
+              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                Motivo: {file.deleteReason}
+              </p>
+            </div>
+          ))}
+        </GestaoOsDocSection>
+      ) : null}
 
       {hasSafetyPhoto || hasStartPhoto || hasEndPhoto ? (
         <GestaoOsDocSection title="Registros fotográficos">

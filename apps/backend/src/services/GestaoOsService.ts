@@ -67,6 +67,10 @@ export type GestaoOsAttachment = {
   uploadedByName?: string;
   uploadedAt?: string;
   phase?: GestaoOsStatus;
+  deletedById?: string;
+  deletedByName?: string;
+  deletedAt?: string;
+  deleteReason?: string;
 };
 
 const STATUS_FEED_LABELS: Record<GestaoOsStatus, string> = {
@@ -1294,9 +1298,10 @@ export class GestaoOsService {
       const saved = Array.isArray(current.attachments)
         ? (current.attachments as GestaoOsAttachment[])
         : [];
-      data.attachments = (parseAttachments(input.attachments) ?? []).map(
-        (file) => saved.find((item) => item.url === file.url) ?? file
-      ) as Prisma.InputJsonValue;
+      const added = (parseAttachments(input.attachments) ?? []).filter(
+        (file) => !saved.some((item) => item.url === file.url)
+      );
+      data.attachments = [...saved, ...added] as Prisma.InputJsonValue;
     }
     if (input.completionNote !== undefined) {
       data.completionNote = input.completionNote ? String(input.completionNote).trim() : null;
@@ -1415,6 +1420,62 @@ export class GestaoOsService {
       await tx.gestaoOsWorkOrder.update({
         where: { id },
         data: { attachments: [...existing, ...stamped] as Prisma.InputJsonValue }
+      });
+    });
+
+    return this.getById(id, access);
+  }
+
+  /** Exclusão lógica: sai da lista, mas fica registrada com autor, data e motivo. */
+  async removeAttachment(
+    id: string,
+    actorId: string,
+    input: { url?: unknown; reason?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    const url = String(input.url ?? '').trim();
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length < 5) throw createError('Informe o motivo da exclusão', 400);
+    if (reason.length > 500) throw createError('Motivo muito longo (máx. 500 caracteres)', 400);
+
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { status: true, attachments: true, deletedAttachments: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      if (row.status === 'CLOSED' || row.status === 'CANCELLED') {
+        throw createError('OS encerrada ou cancelada não permite excluir anexos', 400);
+      }
+      const existing = Array.isArray(row.attachments)
+        ? (row.attachments as GestaoOsAttachment[])
+        : [];
+      const target = existing.find((file) => file.url === url);
+      if (!target) throw createError('Anexo não encontrado', 404);
+      if (!isGestaoOsManager(access) && target.uploadedById !== actorId) {
+        throw createError('Só quem anexou ou o gestor pode excluir este arquivo', 403);
+      }
+      const removed = Array.isArray(row.deletedAttachments)
+        ? (row.deletedAttachments as GestaoOsAttachment[])
+        : [];
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          attachments: existing.filter((file) => file.url !== url) as Prisma.InputJsonValue,
+          deletedAttachments: [
+            ...removed,
+            {
+              ...target,
+              deletedById: actorId,
+              deletedByName: actor?.name,
+              deletedAt: new Date().toISOString(),
+              deleteReason: reason
+            }
+          ] as Prisma.InputJsonValue
+        }
       });
     });
 
