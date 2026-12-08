@@ -115,6 +115,23 @@ export async function isCostCenterAllowedForContractGestor(
 }
 
 /**
+ * Quem pode aprovar como gestor neste centro de custo — a mesma regra da aprovação,
+ * inclusive o gestor UNB, que vale para qualquer CC da UNB. Usado nos avisos.
+ */
+export async function getGestorUserIdsForCostCenter(costCenterId: string): Promise<string[]> {
+  const gestores = await prisma.userDpApprovalContract.findMany({
+    distinct: ['userId'],
+    select: { userId: true },
+  });
+  const allowed = await Promise.all(
+    gestores.map(async ({ userId }) =>
+      (await isCostCenterAllowedForContractGestor(userId, costCenterId)) ? userId : null,
+    ),
+  );
+  return allowed.filter((id): id is string => id !== null);
+}
+
+/**
  * null = sem filtro por contrato (admin ou permissão legada Controle).
  * string[] = centros de custo dos contratos em que é gestor (pode ser vazio).
  */
