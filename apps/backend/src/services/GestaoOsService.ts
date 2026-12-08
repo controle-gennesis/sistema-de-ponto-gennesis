@@ -62,6 +62,11 @@ export type GestaoOsAttachment = {
   url: string;
   name: string;
   mimeType?: string;
+  /** Preenchidos pelo servidor: quem anexou, quando e em qual fase. */
+  uploadedById?: string;
+  uploadedByName?: string;
+  uploadedAt?: string;
+  phase?: GestaoOsStatus;
 };
 
 const STATUS_FEED_LABELS: Record<GestaoOsStatus, string> = {
@@ -212,6 +217,24 @@ function parseAttachments(value: unknown): GestaoOsAttachment[] | undefined {
     });
   }
   return parsed;
+}
+
+/** Marca nos anexos quem enviou, quando e em qual fase (nunca vem do navegador). */
+async function stampAttachments(
+  files: GestaoOsAttachment[],
+  actorId: string,
+  phase: GestaoOsStatus
+): Promise<GestaoOsAttachment[]> {
+  if (!files.length) return files;
+  const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+  const uploadedAt = new Date().toISOString();
+  return files.map((file) => ({
+    ...file,
+    uploadedById: actorId,
+    uploadedByName: actor?.name,
+    uploadedAt,
+    phase
+  }));
 }
 
 async function allocateNextOsNumber(
@@ -918,7 +941,7 @@ export class GestaoOsService {
       assetId: input.assetId
     });
 
-    const attachments = parseAttachments(input.attachments) ?? [];
+    const parsedAttachments = parseAttachments(input.attachments) ?? [];
     const sla = await resolveSlaDueAt({
       priority,
       assetId: input.assetId,
@@ -981,6 +1004,7 @@ export class GestaoOsService {
       teamId = defaultTeam?.teamId ?? null;
     }
 
+    const attachments = await stampAttachments(parsedAttachments, input.requesterId, 'OPEN');
     const created = await prisma.$transaction(async (tx) => {
       const agg = await tx.gestaoOsWorkOrder.aggregate({ _max: { displayNumber: true } });
       const displayNumber = (agg._max.displayNumber ?? 0) + 1;
@@ -1188,7 +1212,13 @@ export class GestaoOsService {
       data.description = description;
     }
     if (input.attachments !== undefined) {
-      data.attachments = (parseAttachments(input.attachments) ?? []) as Prisma.InputJsonValue;
+      // Mantém autor, data e fase dos arquivos que já estavam na OS.
+      const saved = Array.isArray(current.attachments)
+        ? (current.attachments as GestaoOsAttachment[])
+        : [];
+      data.attachments = (parseAttachments(input.attachments) ?? []).map(
+        (file) => saved.find((item) => item.url === file.url) ?? file
+      ) as Prisma.InputJsonValue;
     }
     if (input.completionNote !== undefined) {
       data.completionNote = input.completionNote ? String(input.completionNote).trim() : null;
@@ -1266,6 +1296,51 @@ export class GestaoOsService {
 
     void actorId;
     return enriched;
+  }
+
+  /** Inclui arquivos em uma OS já aberta, em qualquer fase até o encerramento. */
+  async addAttachments(
+    id: string,
+    actorId: string,
+    value: unknown,
+    access: GestaoOsAccessContext
+  ) {
+    const current = await this.getById(id, access);
+    const team = (current as { teamUserIds?: unknown }).teamUserIds;
+    const allowed =
+      isGestaoOsManager(access) ||
+      current.requesterId === actorId ||
+      current.assigneeId === actorId ||
+      (Array.isArray(team) && team.map(String).includes(actorId));
+    if (!allowed) throw createError('Sem permissão para anexar arquivos nesta OS', 403);
+
+    const incoming = (parseAttachments(value) ?? []).filter((file) =>
+      file.url.startsWith('/uploads/gestao-os/')
+    );
+    if (!incoming.length) throw createError('Selecione ao menos um arquivo', 400);
+
+    await prisma.$transaction(async (tx) => {
+      // Trava a linha para dois envios ao mesmo tempo não se sobrescreverem.
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { status: true, attachments: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      if (row.status === 'CLOSED' || row.status === 'CANCELLED') {
+        throw createError('OS encerrada ou cancelada não aceita novos anexos', 400);
+      }
+      const existing = Array.isArray(row.attachments)
+        ? (row.attachments as GestaoOsAttachment[])
+        : [];
+      const stamped = await stampAttachments(incoming, actorId, row.status);
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: { attachments: [...existing, ...stamped] as Prisma.InputJsonValue }
+      });
+    });
+
+    return this.getById(id, access);
   }
 
   async transitionStatus(

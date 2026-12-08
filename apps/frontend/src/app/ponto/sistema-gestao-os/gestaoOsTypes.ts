@@ -31,6 +31,9 @@ export type GestaoOsAttachment = {
   name: string;
   mimeType?: string;
   kind?: GestaoOsDocumentKind;
+  uploadedByName?: string;
+  uploadedAt?: string;
+  phase?: GestaoOsStatus;
 };
 
 export type GestaoOsUserRef = {

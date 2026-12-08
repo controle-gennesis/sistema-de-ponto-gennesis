@@ -3,6 +3,9 @@
 import React, { useState } from 'react';
 import { Activity, AlertTriangle, CalendarCheck, ClipboardList, Download, Eye, Loader2, Paperclip, Timer, Wrench, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useQueryClient } from '@tanstack/react-query';
+import api, { LARGE_FILE_UPLOAD_TIMEOUT_MS } from '@/lib/api';
+import { GestaoOsAttachmentsField } from '@/components/gestao-os/GestaoOsAttachmentsField';
 import { exportGestaoOsPdf, gestaoOsPdfFileName, openGestaoOsPdf } from '@/lib/exportGestaoOsPdf';
 import { CheckboxIndicator } from '@/components/ui/Checkbox';
 import { DatePickerField } from '@/components/ui/DatePickerField';
@@ -580,6 +583,63 @@ function GestaoOsDocumentItem({
   );
 }
 
+function attachmentDetails(file: GestaoOsAttachment) {
+  const when = file.uploadedAt
+    ? new Date(file.uploadedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+    : '';
+  return [file.phase ? STATUS_LABELS[file.phase] : '', file.uploadedByName, when]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Envio de novos arquivos em uma OS já aberta. */
+function GestaoOsAddAttachments({ workOrderId }: { workOrderId: string }) {
+  const queryClient = useQueryClient();
+  const [uploading, setUploading] = useState(false);
+
+  const send = async (selected: File[]) => {
+    setUploading(true);
+    const attachments: GestaoOsAttachment[] = [];
+    try {
+      for (const file of selected) {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await api.post('/gestao-os/upload-attachment', form, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: LARGE_FILE_UPLOAD_TIMEOUT_MS,
+        });
+        const data = res.data?.data;
+        if (data?.url) {
+          attachments.push({ url: data.url, name: data.name || file.name, mimeType: data.mimeType });
+        }
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Falha no envio do arquivo');
+    }
+    try {
+      // Grava o que já subiu, mesmo que um dos arquivos tenha falhado.
+      if (attachments.length) {
+        await api.post(`/gestao-os/${workOrderId}/attachments`, { attachments });
+        await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', workOrderId] });
+        toast.success(`${attachments.length} arquivo(s) anexado(s)`);
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível anexar à OS');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <GestaoOsAttachmentsField
+      files={[]}
+      uploading={uploading}
+      onFilesSelect={(selected) => void send(selected)}
+      onRemove={() => undefined}
+    />
+  );
+}
+
 export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) {
   const files = Array.isArray(detail.attachments) ? detail.attachments : [];
   const hasSignatures = Boolean(detail.signatureRequesterUrl || detail.signatureTechnicianUrl);
@@ -590,6 +650,10 @@ export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) 
 
   return (
     <div className="space-y-4">
+      {detail.status !== 'CLOSED' && detail.status !== 'CANCELLED' ? (
+        <GestaoOsAddAttachments workOrderId={detail.id} />
+      ) : null}
+
       <GestaoOsDocSection title="Anexos">
         <GestaoOsDocumentItem
           label="PDF"
@@ -602,7 +666,7 @@ export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) 
           <GestaoOsDocumentItem
             key={file.url}
             label={files.length > 1 ? `Arquivo ${index + 1}` : 'Arquivo'}
-            subtitle={file.name || 'Anexo'}
+            subtitle={[file.name || 'Anexo', attachmentDetails(file)].filter(Boolean).join(' · ')}
             url={file.url}
             fileName={file.name}
           />
