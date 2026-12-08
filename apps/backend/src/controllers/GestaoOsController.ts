@@ -101,6 +101,9 @@ export class GestaoOsController {
       const unitPortal = req.query.unitPortal === '1' || req.query.unitPortal === 'true';
       const overdue = req.query.overdue === '1' || req.query.overdue === 'true';
       const limit = req.query.limit ? Number(req.query.limit) : undefined;
+      const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy : undefined;
+      const sortDir = typeof req.query.sortDir === 'string' ? req.query.sortDir : undefined;
+      const page = Number(req.query.page) > 0 ? Math.floor(Number(req.query.page)) : undefined;
 
       const access =
         mine || assignedToMe || involved || unitPortal
@@ -121,8 +124,11 @@ export class GestaoOsController {
         );
       }
 
-      const data = await gestaoOsService.list(
+      const result = await gestaoOsService.list(
         {
+          sortBy,
+          sortDir,
+          page,
           search,
           status,
           priority,
@@ -142,7 +148,11 @@ export class GestaoOsController {
         },
         access
       );
-      res.json({ success: true, data });
+      res.json({
+        success: true,
+        data: result.rows,
+        ...(page ? { pagination: { page, total: result.total } } : {})
+      });
     } catch (error) {
       next(error);
     }

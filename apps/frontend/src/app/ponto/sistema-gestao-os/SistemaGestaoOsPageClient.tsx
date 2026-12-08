@@ -18,6 +18,7 @@ import toast from 'react-hot-toast';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
+import { ListPagination } from '@/components/ui/ListPagination';
 import { Modal } from '@/components/ui/Modal';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -208,6 +209,58 @@ function formatDateTime(value: string | null | undefined) {
   });
 }
 
+const PAGE_SIZE = 200;
+
+type SortKey = 'id' | 'location' | 'priority' | 'category' | 'requester' | 'openedAt';
+
+/** Direção do primeiro clique: números, datas e prioridade começam do maior. */
+const SORT_FIRST_DIR: Record<SortKey, 'asc' | 'desc'> = {
+  id: 'desc',
+  location: 'asc',
+  priority: 'desc',
+  category: 'asc',
+  requester: 'asc',
+  openedAt: 'desc'
+};
+
+function SortableTh({
+  className,
+  label,
+  sortKey,
+  sort,
+  onSort,
+  center = false
+}: {
+  className: string;
+  label: string;
+  sortKey: SortKey;
+  sort: { by: SortKey; dir: 'asc' | 'desc' };
+  onSort: (key: SortKey) => void;
+  center?: boolean;
+}) {
+  const active = sort.by === sortKey;
+  return (
+    <th
+      className={className}
+      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        title={`Ordenar por ${label}`}
+        className={`inline-flex items-center gap-1 whitespace-nowrap uppercase tracking-wider hover:text-gray-900 dark:hover:text-gray-100 ${
+          center ? 'justify-center' : ''
+        } ${active ? 'text-gray-900 dark:text-gray-100' : ''}`}
+      >
+        {label}
+        <span aria-hidden className={active ? '' : 'opacity-30'}>
+          {active && sort.dir === 'asc' ? '▲' : '▼'}
+        </span>
+      </button>
+    </th>
+  );
+}
+
 export default function SistemaGestaoOsPageClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -276,6 +329,33 @@ export default function SistemaGestaoOsPageClient() {
   const [uploadingChecklistPhoto, setUploadingChecklistPhoto] = useState(false);
   const slaCheckedRef = useRef(false);
 
+  const [sort, setSort] = useState<{ by: SortKey; dir: 'asc' | 'desc' }>({
+    by: 'openedAt',
+    dir: 'desc'
+  });
+  // A página volta para 1 sempre que a busca, a fase, um filtro ou a ordenação muda.
+  const listKey = JSON.stringify([
+    search,
+    activePhase,
+    priorityFilter,
+    buildingFilter,
+    originFilter,
+    teamFilter,
+    dateFromFilter,
+    dateToFilter,
+    overdueOnly,
+    sort
+  ]);
+  const [pageState, setPageState] = useState({ key: '', page: 1 });
+  const page = pageState.key === listKey ? pageState.page : 1;
+
+  const toggleSort = (by: SortKey) =>
+    setSort((prev) =>
+      prev.by === by
+        ? { by, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { by, dir: SORT_FIRST_DIR[by] }
+    );
+
   const handleLogout = () => {
     localStorage.removeItem('token');
     sessionStorage.removeItem('token');
@@ -295,7 +375,7 @@ export default function SistemaGestaoOsPageClient() {
   const canCreate = false;
 
   const {
-    data: rows = [],
+    data: listData,
     isLoading: loadingRows
   } = useQuery({
     queryKey: [
@@ -308,12 +388,22 @@ export default function SistemaGestaoOsPageClient() {
       teamFilter,
       dateFromFilter,
       dateToFilter,
-      overdueOnly
+      overdueOnly,
+      sort.by,
+      sort.dir,
+      page
     ],
     enabled: !loadingCompany,
     queryFn: async () => {
-      const res = await api.get<{ success: boolean; data: GestaoOsWorkOrder[] }>('/gestao-os', {
+      const res = await api.get<{
+        success: boolean;
+        data: GestaoOsWorkOrder[];
+        pagination?: { total: number };
+      }>('/gestao-os', {
         params: {
+          sortBy: sort.by,
+          sortDir: sort.dir,
+          page,
           search: search || undefined,
           status: overdueOnly ? undefined : activePhase,
           overdue: overdueOnly ? '1' : undefined,
@@ -325,9 +415,17 @@ export default function SistemaGestaoOsPageClient() {
           dateTo: dateToFilter || undefined
         }
       });
-      return res.data?.data ?? [];
+      const data = res.data?.data ?? [];
+      return { rows: data, total: res.data?.pagination?.total ?? data.length };
     }
   });
+  const rows = useMemo(() => listData?.rows ?? [], [listData]);
+  const totalRows = listData?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
+  // A última página pode esvaziar (um chamado mudou de fase): volta para a que existe.
+  useEffect(() => {
+    if (listData && page > totalPages) setPageState({ key: listKey, page: totalPages });
+  }, [listData, page, totalPages, listKey]);
 
   const { data: summary } = useQuery({
     queryKey: ['gestao-os-summary'],
@@ -1044,10 +1142,10 @@ export default function SistemaGestaoOsPageClient() {
                     </h3>
                     <p className="text-sm text-gray-600 dark:text-gray-400">
                       {overdueOnly
-                        ? `${rows.length} chamado${rows.length === 1 ? '' : 's'} fora do SLA`
+                        ? `${totalRows} chamado${totalRows === 1 ? '' : 's'} fora do SLA`
                         : summary?.total != null
-                          ? `${summary.total} registros · ${rows.length} nesta fase`
-                          : `${rows.length} nesta fase`}
+                          ? `${summary.total} registros · ${totalRows} nesta fase`
+                          : `${totalRows} nesta fase`}
                     </p>
                   </div>
                 </div>
@@ -1117,9 +1215,9 @@ export default function SistemaGestaoOsPageClient() {
               ) : (
                 <>
                   <CadastroListSummary
-                    startItem={1}
-                    endItem={rows.length}
-                    total={rows.length}
+                    startItem={(page - 1) * PAGE_SIZE + 1}
+                    endItem={(page - 1) * PAGE_SIZE + rows.length}
+                    total={totalRows}
                     itemLabel="chamado"
                     itemLabelPlural="chamados"
                   />
@@ -1136,12 +1234,52 @@ export default function SistemaGestaoOsPageClient() {
                       </colgroup>
                       <thead className="border-b border-gray-200 dark:border-gray-700">
                         <tr>
-                          <th className={cadastroListClasses.th}>ID</th>
-                          <th className={cadastroListClasses.th}>Local / Ativo</th>
-                          <th className={cadastroListClasses.thCenter}>Prioridade</th>
-                          <th className={cadastroListClasses.thCenter}>Categoria</th>
-                          <th className={cadastroListClasses.thCenter}>Solicitante</th>
-                          <th className={`${cadastroListClasses.thCenter} whitespace-nowrap`}>Abertura</th>
+                          <SortableTh
+                            className={cadastroListClasses.th}
+                            label="ID"
+                            sortKey="id"
+                            sort={sort}
+                            onSort={toggleSort}
+                          />
+                          <SortableTh
+                            className={cadastroListClasses.th}
+                            label="Local / Ativo"
+                            sortKey="location"
+                            sort={sort}
+                            onSort={toggleSort}
+                          />
+                          <SortableTh
+                            className={cadastroListClasses.thCenter}
+                            label="Prioridade"
+                            sortKey="priority"
+                            sort={sort}
+                            onSort={toggleSort}
+                            center
+                          />
+                          <SortableTh
+                            className={cadastroListClasses.thCenter}
+                            label="Categoria"
+                            sortKey="category"
+                            sort={sort}
+                            onSort={toggleSort}
+                            center
+                          />
+                          <SortableTh
+                            className={cadastroListClasses.thCenter}
+                            label="Solicitante"
+                            sortKey="requester"
+                            sort={sort}
+                            onSort={toggleSort}
+                            center
+                          />
+                          <SortableTh
+                            className={`${cadastroListClasses.thCenter} whitespace-nowrap`}
+                            label="Abertura"
+                            sortKey="openedAt"
+                            sort={sort}
+                            onSort={toggleSort}
+                            center
+                          />
                           <th className={cadastroListClasses.thRight}>Ação</th>
                         </tr>
                       </thead>
@@ -1219,6 +1357,11 @@ export default function SistemaGestaoOsPageClient() {
                       </tbody>
                     </table>
                   </div>
+                  <ListPagination
+                    currentPage={page}
+                    totalPages={totalPages}
+                    onPageChange={(next) => setPageState({ key: listKey, page: next })}
+                  />
                 </>
               )}
 

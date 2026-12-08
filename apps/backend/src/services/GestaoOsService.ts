@@ -130,6 +130,36 @@ function isSafetyChecklistComplete(items: GestaoOsSafetyChecklistItem[]): boolea
   return items.length > 0 && items.every((item) => item.required === false || item.checked);
 }
 
+/** Ordenação da lista de chamados; o desempate é sempre do mais novo para o mais antigo. */
+function workOrderOrderBy(
+  sortBy?: string,
+  sortDir?: string
+): Prisma.GestaoOsWorkOrderOrderByWithRelationInput[] {
+  const dir: Prisma.SortOrder = sortDir === 'asc' ? 'asc' : 'desc';
+  const newestFirst: Prisma.GestaoOsWorkOrderOrderByWithRelationInput[] = [
+    { openedAt: 'desc' },
+    { displayNumber: 'desc' }
+  ];
+  switch (sortBy) {
+    case 'id':
+      // A coluna mostra o nº da OS e, antes de ela existir, o nº do chamado.
+      return [{ osNumber: { sort: dir, nulls: 'last' } }, { displayNumber: dir }];
+    case 'location':
+      return [{ locationLabel: { sort: dir, nulls: 'last' } }, ...newestFirst];
+    case 'priority':
+      // O banco ordena o enum na ordem declarada: Baixa → Urgente.
+      return [{ priority: dir }, ...newestFirst];
+    case 'category':
+      return [{ category: dir }, ...newestFirst];
+    case 'requester':
+      return [{ requester: { name: dir } }, ...newestFirst];
+    case 'openedAt':
+      return [{ openedAt: dir }, { displayNumber: dir }];
+    default:
+      return newestFirst;
+  }
+}
+
 const workOrderInclude = {
   requester: { select: { id: true, name: true, email: true, cpf: true, profilePhotoUrl: true } },
   assignee: { select: { id: true, name: true, email: true, cpf: true, profilePhotoUrl: true } },
@@ -607,6 +637,10 @@ export class GestaoOsService {
       unitPortal?: boolean;
       overdue?: boolean;
       limit?: number;
+      sortBy?: string;
+      sortDir?: string;
+      /** Quando informado, devolve só aquela página (tamanho = limit, padrão 200). */
+      page?: number;
     },
     access: GestaoOsAccessContext
   ) {
@@ -659,12 +693,12 @@ export class GestaoOsService {
 
     if (params.unitPortal) {
       const unitIds = await loadUnitBuildingIds(access.userId);
-      if (!unitIds.length) return [];
+      if (!unitIds.length) return { rows: [], total: 0 };
       where.buildingId = params.buildingId
         ? params.buildingId
         : { in: unitIds };
       if (params.buildingId && !unitIds.includes(params.buildingId) && !access.canViewAll) {
-        return [];
+        return { rows: [], total: 0 };
       }
     }
 
@@ -688,13 +722,19 @@ export class GestaoOsService {
       ];
     }
 
-    const rows = await prisma.gestaoOsWorkOrder.findMany({
-      where,
-      include: workOrderInclude,
-      orderBy: [{ openedAt: 'desc' }, { displayNumber: 'desc' }],
-      take: params.limit && params.limit > 0 ? Math.min(params.limit, 500) : 200
-    });
-    return enrichWorkOrders(rows);
+    const pageSize = params.limit && params.limit > 0 ? Math.min(params.limit, 500) : 200;
+    const page = params.page && params.page > 0 ? Math.floor(params.page) : 0;
+    const [rows, total] = await Promise.all([
+      prisma.gestaoOsWorkOrder.findMany({
+        where,
+        include: workOrderInclude,
+        orderBy: workOrderOrderBy(params.sortBy, params.sortDir),
+        ...(page ? { skip: (page - 1) * pageSize } : {}),
+        take: pageSize
+      }),
+      page ? prisma.gestaoOsWorkOrder.count({ where }) : Promise.resolve(0)
+    ]);
+    return { rows: await enrichWorkOrders(rows), total };
   }
 
   async getById(id: string, _access?: GestaoOsAccessContext) {
