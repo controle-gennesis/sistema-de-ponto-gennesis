@@ -83,7 +83,7 @@ export const chatApi = {
       ? post<unknown>(`${BASE}/messages/${messageId}/favorite`)
       : del<unknown>(`${BASE}/messages/${messageId}/favorite`),
   fixar: (chatId: string, messageId: string) => post<unknown>(`${BASE}/${chatId}/pin/${messageId}`),
-  desafixar: (chatId: string) => del<unknown>(`${BASE}/${chatId}/pin`),
+  desafixar: (chatId: string, messageId: string) => del<unknown>(`${BASE}/${chatId}/pin/${messageId}`),
   limpar: (chatId: string) => post<unknown>(`${BASE}/${chatId}/clear-for-me`),
   leituras: (messageId: string) => get<Leituras>(`${BASE}/messages/${messageId}/reads`),
 

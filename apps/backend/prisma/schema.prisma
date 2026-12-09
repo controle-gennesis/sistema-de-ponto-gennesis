@@ -1086,6 +1086,8 @@ model Chat {
   closer              User?             @relation("ChatCloser", fields: [closedBy], references: [id], onDelete: SetNull)
   recipient           User?             @relation("ChatRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
   pinnedMessage       Message?          @relation("ChatPinnedMessage", fields: [pinnedMessageId], references: [id], onDelete: SetNull)
+  /// Até 3 mensagens fixadas no topo (a mais recente também fica em `pinnedMessageId`, para apps antigos)
+  pinnedMessages      ChatPinnedMessage[]
   userPrivacySettings ChatUserPrivacy[]
   parentGroupChat     Chat?             @relation("GroupCallSideChat", fields: [parentGroupChatId], references: [id], onDelete: SetNull)
   groupCallSideChats  Chat[]            @relation("GroupCallSideChat")
@@ -1104,6 +1106,23 @@ model Chat {
   @@index([parentGroupChatId])
   @@index([groupCallSessionId])
   @@map("chats")
+}
+
+/// Mensagens fixadas no topo da conversa: até 3 por conversa
+model ChatPinnedMessage {
+  id         String   @id @default(cuid())
+  chatId     String
+  messageId  String
+  /// Quem fixou (só o id)
+  pinnedById String?
+  createdAt  DateTime @default(now())
+
+  chat    Chat    @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, messageId])
+  @@index([chatId])
+  @@map("chat_pinned_messages")
 }
 
 model ChatParticipant {
@@ -1182,6 +1201,7 @@ model Message {
   sender         User                   @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
   favorites      MessageFavorite[]
   pinnedInChats  Chat[]                 @relation("ChatPinnedMessage")
+  pins           ChatPinnedMessage[]
   hiddenForUsers MessageHiddenForUser[]
   reads          MessageRead[]
 

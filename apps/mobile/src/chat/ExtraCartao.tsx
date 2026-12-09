@@ -112,7 +112,7 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
         onPress={() => (ficha ? navigation.navigate('FichasDemanda') : undefined)}
         onLongPress={onLongPress}
       >
-        <View style={[styles.cabeca, styles.bloco, { backgroundColor: isDark ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.05)' }]}>
+        <View style={[styles.cabeca, styles.bloco, styles.noAlto, { backgroundColor: isDark ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.05)' }]}>
           <View style={[styles.seloReferencia, { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.75)' }]}>
             <Icone size={22} color={cores.destaque} />
           </View>
@@ -123,12 +123,17 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
             <Text style={[styles.titulo, { color: cores.texto }]} numberOfLines={2}>
               {titulo}
             </Text>
-            {linhas.filter(Boolean).map((l, i) => (
-              <Text key={i} style={[styles.dica, { color: cores.suave }]} numberOfLines={1}>
+            {linhas.filter(Boolean).map((l, i, todas) => (
+              <Text
+                key={i}
+                style={[styles.dica, meta && i === todas.length - 1 ? styles.aoLadoDaHora : null, { color: cores.suave }]}
+                numberOfLines={1}
+              >
                 {l}
               </Text>
             ))}
           </View>
+          {meta ? <View style={styles.metaCanto}>{meta}</View> : null}
         </View>
       </TouchableOpacity>
     );
@@ -411,6 +416,8 @@ const styles = StyleSheet.create({
   rodapeEvento: { marginHorizontal: 6 },
   cresce: { flex: 1, minWidth: 0 },
   cabeca: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  // Orçamento e ficha: o ícone fica no alto, alinhado com o começo do texto, como no site.
+  noAlto: { alignItems: 'flex-start' },
   titulo: { fontSize: 16, fontWeight: '700' },
   dica: { fontSize: 12.5, marginTop: 1 },
   detalhe: { fontSize: 14 },

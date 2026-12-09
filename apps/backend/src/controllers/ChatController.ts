@@ -1025,9 +1025,10 @@ export class ChatController {
     try {
       const userId = req.user?.id;
       if (!userId) throw createError('Usuário não autenticado', 401);
-      const { chatId } = req.params;
+      const { chatId, messageId } = req.params;
       if (!chatId) throw createError('ID do chat obrigatório', 400);
-      const chat = await chatService.unpinMessage(chatId, userId);
+      // Sem messageId (apps antigos): desafixa a mais recente.
+      const chat = await chatService.unpinMessage(chatId, userId, messageId);
       res.json({ success: true, data: chat });
     } catch (error: any) {
       next(error);

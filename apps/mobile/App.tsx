@@ -301,9 +301,15 @@ function AppNavigator() {
               <Stack.Screen name="GestaoOsQr" component={OpaqueGestaoOsQrScreen} />
               <Stack.Screen name="GestaoOsUnplanned" component={OpaqueGestaoOsUnplannedScreen} />
               <Stack.Screen name="FieldAssistant" component={OpaqueFieldAssistantScreen} />
-              <Stack.Screen name="Chat" component={OpaqueConversasScreen} />
-              {/* A mesma tela, só com as arquivadas: voltar (botão ou arrastando) cai nas conversas. */}
-              <Stack.Screen name="ChatArquivadas" component={OpaqueConversasScreen} />
+              {/* Na lista, arrastar a conversa para a direita mostra Lida e Fixar: voltar pelo gesto,
+                  só puxando da borda (o iOS 26 volta arrastando de qualquer ponto e roubava o arrasto). */}
+              <Stack.Screen name="Chat" component={OpaqueConversasScreen} options={{ fullScreenGestureEnabled: false }} />
+              {/* A mesma tela, só com as arquivadas: voltar (botão ou arrastando da borda) cai nas conversas. */}
+              <Stack.Screen
+                name="ChatArquivadas"
+                component={OpaqueConversasScreen}
+                options={{ fullScreenGestureEnabled: false }}
+              />
               {/* Aqui arrastar para a direita responde a mensagem: voltar pelo gesto, só puxando da borda.
                   Sem isto o iOS 26 volta de tela arrastando de qualquer ponto. */}
               <Stack.Screen

@@ -81,7 +81,11 @@ export default function DadosMensagemScreen() {
               meuId={userId}
               novoDia
               mostrarNome={false}
-              fixada={conversa?.pinnedMessage?.id === mensagem.id}
+              fixada={
+                conversa?.pinnedMessages
+                  ? conversa.pinnedMessages.some((p) => p.messageId === mensagem.id)
+                  : conversa?.pinnedMessage?.id === mensagem.id
+              }
               cores={coresDoTema(tema, isDark).minha}
               onMenu={nada}
               onAnexo={nada}

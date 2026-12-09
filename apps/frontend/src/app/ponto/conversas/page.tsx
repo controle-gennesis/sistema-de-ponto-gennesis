@@ -233,8 +233,11 @@ interface DirectChat {
   lastMessageAt: string | null;
   /** Vem só na lista de conversas, que traz apenas a última mensagem. */
   unreadCount?: number;
+  /** A fixada mais recente (servidor antigo só manda esta). */
   pinnedMessageId?: string | null;
   pinnedMessage?: Message | null;
+  /** Até 3 fixadas, da mais antiga para a mais nova. */
+  pinnedMessages?: { id: string; messageId: string; createdAt: string; message: Message }[];
   /** Conversa silenciada por mim (vem na lista). */
   mute?: { until: string | null } | null;
   onlyAdminsSend?: boolean;
@@ -443,10 +446,13 @@ const pinMessageApi = async (chatId: string, messageId: string): Promise<DirectC
   return res.data.data;
 };
 
-const unpinMessageApi = async (chatId: string): Promise<DirectChat> => {
-  const res = await api.delete(`/chats/direct/${chatId}/pin`);
+const unpinMessageApi = async (chatId: string, messageId: string): Promise<DirectChat> => {
+  const res = await api.delete(`/chats/direct/${chatId}/pin/${messageId}`);
   return res.data.data;
 };
+
+/** Quantas mensagens a conversa pode ter fixadas no topo (o servidor tira a mais antiga). */
+const MAXIMO_DE_FIXADAS = 3;
 
 const editMessageApi = async (messageId: string, content: string): Promise<Message> => {
   const res = await api.patch(`/chats/direct/messages/${messageId}`, { content });
@@ -1224,6 +1230,23 @@ function ConversasContent() {
     refetchInterval: () => visibleTabRefetchInterval(6_000),
   });
 
+  // Até 3 fixadas, da mais antiga para a mais nova (servidor antigo manda só uma).
+  const mensagensFixadas = useMemo(() => {
+    if (activeChat?.pinnedMessages) {
+      return activeChat.pinnedMessages.map((p) => p.message).filter((m) => m && !m.deletedAt);
+    }
+    return activeChat?.pinnedMessage && !activeChat.pinnedMessage.deletedAt ? [activeChat.pinnedMessage] : [];
+  }, [activeChat?.pinnedMessages, activeChat?.pinnedMessage]);
+  const idsFixadas = useMemo(() => new Set(mensagensFixadas.map((m) => m.id)), [mensagensFixadas]);
+  const chaveMensagensFixadas = mensagensFixadas.map((m) => m.id).join(',');
+  // A faixa começa pela mais nova; cada clique leva até ela e passa para a anterior.
+  const [fixadaVista, setFixadaVista] = useState(0);
+  useEffect(() => {
+    setFixadaVista(Math.max(0, mensagensFixadas.length - 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveMensagensFixadas]);
+  const fixadaAtual = mensagensFixadas.length ? mensagensFixadas[Math.min(fixadaVista, mensagensFixadas.length - 1)] : undefined;
+
   const rejoinContextGroupId =
     activeChat?.chatType === 'GROUP'
       ? activeChat.id
@@ -1746,9 +1769,9 @@ function ConversasContent() {
 
   const pinMessageMutation = useMutation({
     mutationFn: async ({ chatId, messageId, unpin }: { chatId: string; messageId?: string; unpin?: boolean }) => {
-      return unpin ? unpinMessageApi(chatId) : pinMessageApi(chatId, messageId!);
+      return unpin ? unpinMessageApi(chatId, messageId!) : pinMessageApi(chatId, messageId!);
     },
-    onSuccess: (updatedChat) => {
+    onSuccess: (updatedChat, { unpin }) => {
       if (!updatedChat?.id) {
         toast.error('Resposta inválida do servidor');
         return;
@@ -1756,7 +1779,7 @@ function ConversasContent() {
       setMessageContextMenu(null);
       queryClient.setQueryData(['directChat', updatedChat.id], updatedChat);
       queryClient.invalidateQueries({ queryKey: ['directChats'] });
-      toast.success(updatedChat.pinnedMessageId ? 'Fixada' : 'Desafixada');
+      toast.success(unpin ? 'Desafixada' : 'Fixada');
     },
     onError: (err: any) => {
       const msg =
@@ -1779,6 +1802,9 @@ function ConversasContent() {
           ...old,
           messages,
           pinnedMessage: pinThis ? mergeUpdatedMessage(old.pinnedMessage!, updated) : old.pinnedMessage,
+          pinnedMessages: old.pinnedMessages?.map((p) =>
+            p.messageId === updated.id ? { ...p, message: mergeUpdatedMessage(p.message, updated) } : p
+          ),
         };
       });
       queryClient.invalidateQueries({ queryKey: ['directChats'] });
@@ -1822,6 +1848,7 @@ function ConversasContent() {
           messages,
           pinnedMessageId: clearPin ? null : old.pinnedMessageId,
           pinnedMessage: clearPin ? null : old.pinnedMessage,
+          pinnedMessages: old.pinnedMessages?.filter((p) => p.messageId !== updated.id),
         };
       });
       queryClient.invalidateQueries({ queryKey: ['directChats'] });
@@ -4174,10 +4201,19 @@ function ConversasContent() {
                 </div>
               ) : null}
               {/* ── Banner mensagem fixada ── */}
-              {activeChat?.pinnedMessage && (
+              {fixadaAtual && (
                 <div className="flex-shrink-0 flex items-center gap-2 px-3 py-2 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 group relative overflow-hidden">
-                  {/* barra colorida esquerda */}
-                  <div className="absolute left-0 top-0 h-full w-1 bg-blue-500 rounded-r" aria-hidden />
+                  {/* Com 2 ou 3 fixadas: trilho na esquerda, um pedaço por fixada; o forte é a que está aparecendo. */}
+                  {mensagensFixadas.length > 1 && (
+                    <div className="absolute inset-y-1.5 left-1 flex w-[3px] flex-col gap-0.5" aria-hidden>
+                      {mensagensFixadas.map((m) => (
+                        <span
+                          key={m.id}
+                          className={clsx('flex-1 rounded-full', m.id === fixadaAtual.id ? 'bg-blue-500' : 'bg-blue-500/30')}
+                        />
+                      ))}
+                    </div>
+                  )}
                   <Pin
                     size={14}
                     strokeWidth={2}
@@ -4186,15 +4222,20 @@ function ConversasContent() {
                   />
                   <button
                     type="button"
-                    title="Ir para a fixa"
-                    onClick={() => scrollToMessage(activeChat.pinnedMessage!.id)}
+                    title="Ir para a fixada"
+                    onClick={() => {
+                      scrollToMessage(fixadaAtual.id);
+                      if (mensagensFixadas.length > 1) {
+                        setFixadaVista((i) => (Math.min(i, mensagensFixadas.length - 1) - 1 + mensagensFixadas.length) % mensagensFixadas.length);
+                      }
+                    }}
                     className="flex-1 min-w-0 text-left"
                   >
                     <p className="text-[10px] font-semibold text-blue-500 uppercase tracking-wide leading-none mb-0.5">
-                      Fixada
+                      {mensagensFixadas.length > 1 ? `Fixada ${mensagensFixadas.indexOf(fixadaAtual) + 1} de ${mensagensFixadas.length}` : 'Fixada'}
                     </p>
                     <p className="text-xs text-gray-700 dark:text-gray-300 truncate leading-snug">
-                      {previewComIcone(getMessageSearchPreview(activeChat.pinnedMessage))}
+                      {previewComIcone(getMessageSearchPreview(fixadaAtual))}
                     </p>
                   </button>
                   <button
@@ -4202,7 +4243,7 @@ function ConversasContent() {
                     title="Desafixar"
                     onClick={() => {
                       if (!selectedChatId) return;
-                      pinMessageMutation.mutate({ chatId: selectedChatId, unpin: true });
+                      pinMessageMutation.mutate({ chatId: selectedChatId, messageId: fixadaAtual.id, unpin: true });
                     }}
                     className="flex-shrink-0 h-7 w-7 inline-flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-200 opacity-0 group-hover:opacity-100 transition-opacity"
                     aria-label="Desafixar"
@@ -4299,7 +4340,7 @@ function ConversasContent() {
                     const metaClass = isOwn ? ownChatMetaTextClass : 'text-gray-500 dark:text-gray-400';
                     const metaItems = (
                       <>
-                        {activeChat?.pinnedMessageId === msg.id && !msg.deletedAt && (
+                        {idsFixadas.has(msg.id) && !msg.deletedAt && (
                           <Pin
                             size={11}
                             className={clsx('flex-shrink-0 rotate-45', isOwn ? ownChatPinClass : 'text-blue-400 dark:text-blue-300')}
@@ -4428,7 +4469,7 @@ function ConversasContent() {
                               y: e.clientY,
                               messageId: msg.id,
                               isFavorited: isMessageFavorited(msg),
-                              isPinned: activeChat?.pinnedMessageId === msg.id,
+                              isPinned: idsFixadas.has(msg.id),
                             });
                           }}
                           onDoubleClick={() => {
@@ -4514,7 +4555,7 @@ function ConversasContent() {
                                       y: rect.bottom + 6,
                                       messageId: msg.id,
                                       isFavorited: isMessageFavorited(msg),
-                                      isPinned: activeChat?.pinnedMessageId === msg.id,
+                                      isPinned: idsFixadas.has(msg.id),
                                     });
                                   }}
                                   className={clsx(
@@ -4900,11 +4941,19 @@ function ConversasContent() {
                         onClick={() => {
                           if (!selectedChatId) return;
                           const { messageId, isPinned } = messageContextMenu;
-                          pinMessageMutation.mutate(
-                            isPinned
-                              ? { chatId: selectedChatId, unpin: true }
-                              : { chatId: selectedChatId, messageId }
-                          );
+                          if (isPinned) {
+                            pinMessageMutation.mutate({ chatId: selectedChatId, messageId, unpin: true });
+                            return;
+                          }
+                          if (
+                            mensagensFixadas.length >= MAXIMO_DE_FIXADAS &&
+                            !window.confirm(
+                              `Dá para fixar até ${MAXIMO_DE_FIXADAS} mensagens. A nova entra no lugar da que foi fixada há mais tempo. Fixar?`
+                            )
+                          ) {
+                            return;
+                          }
+                          pinMessageMutation.mutate({ chatId: selectedChatId, messageId });
                         }}
                       >
                         {messageContextMenu.isPinned ? (

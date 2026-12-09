@@ -1,10 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, PanResponder, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Animated, PanResponder, StyleSheet, TouchableOpacity, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 
 export type AcaoDaLinha = { icon: LucideIcon; label: string; cor: string; onPress: () => void };
 
-const LARGURA = 84;
+/** Botão quadrado de cantos arredondados, só com o ícone. */
+const BOTAO = 48;
+/** Espaço entre os botões e da borda da tela. */
+const VAO = 10;
+/** Quanto a linha anda por ação. */
+const LARGURA = BOTAO + VAO;
 
 /**
  * Linha que desliza para os dois lados e mostra as ações, como na lista de conversas do WhatsApp:
@@ -25,8 +30,8 @@ export default function LinhaArrastavel({
   depois: AcaoDaLinha[];
   children: React.ReactNode;
 }) {
-  const esquerda = LARGURA * antes.length;
-  const direita = LARGURA * depois.length;
+  const esquerda = antes.length ? LARGURA * antes.length + VAO : 0;
+  const direita = depois.length ? LARGURA * depois.length + VAO : 0;
   const x = useRef(new Animated.Value(0)).current;
   // Para que lado está aberta: 1 mostra `antes`, -1 mostra `depois`.
   const [lado, setLado] = useState<1 | -1>(-1);
@@ -65,54 +70,86 @@ export default function LinhaArrastavel({
     }),
   ).current;
 
-  const botoes = (acoes: AcaoDaLinha[]) =>
-    acoes.map(({ icon: Icone, label, cor, onPress }) => (
-      <TouchableOpacity
-        key={label}
-        style={[styles.acao, { backgroundColor: cor }]}
-        activeOpacity={0.8}
-        onPress={() => {
-          onFechar();
-          onPress();
-        }}
-      >
-        <Icone size={22} color="#fff" strokeWidth={2.2} />
-        <Text style={styles.texto} numberOfLines={1}>
-          {label}
-        </Text>
-      </TouchableOpacity>
-    ));
+  /**
+   * Entrada de cada botão, presa ao quanto a linha já andou. Cada um cresce no próprio lugar, a partir do
+   * centro: só começa quando a linha passa do meio dele e nunca fica maior que o espaço já aberto, então não
+   * cobre o texto da conversa. No fim passa um pouco do tamanho e volta (o quique), e o ícone gira de leve
+   * até endireitar. Ao fechar, o mesmo caminho ao contrário.
+   */
+  const entrada = (ladoDoBotao: 1 | -1, daBorda: number) => {
+    const respiro = VAO / 2;
+    const borda = VAO + daBorda * LARGURA; // lado do botão virado para a borda da tela
+    const centro = borda + BOTAO / 2;
+    const dentro = borda + BOTAO; // lado do botão virado para a conversa
+    // Na direita a linha anda para o negativo: as faixas e as saídas vêm espelhadas.
+    const espelha = (faixa: number[]) => (ladoDoBotao === 1 ? faixa : faixa.map((v) => -v).reverse());
+    const ordem = <T,>(saida: T[]) => (ladoDoBotao === 1 ? saida : [...saida].reverse());
+    const pela = (faixa: number[], saida: number[]) =>
+      x.interpolate({ inputRange: espelha(faixa), outputRange: ordem(saida), extrapolate: 'clamp' });
+    const inicio = centro + respiro;
+    const cheio = dentro + respiro;
+    return {
+      botao: {
+        opacity: pela([inicio, inicio + 12], [0, 1]),
+        transform: [{ scale: pela([inicio, cheio, cheio + 3, cheio + respiro], [0, 1, 1.08, 1]) }],
+      },
+      icone: {
+        transform: [
+          {
+            rotate: x.interpolate({
+              inputRange: espelha([inicio, cheio]),
+              outputRange: ordem([`${-35 * ladoDoBotao}deg`, '0deg']),
+              extrapolate: 'clamp',
+            }),
+          },
+        ],
+      },
+    };
+  };
+
+  const botoes = (acoes: AcaoDaLinha[], ladoDoBotao: 1 | -1) =>
+    acoes.map(({ icon: Icone, label, cor, onPress }, i) => {
+      // Na esquerda o primeiro está na borda; na direita, o último.
+      const { botao, icone } = entrada(ladoDoBotao, ladoDoBotao === 1 ? i : acoes.length - 1 - i);
+      return (
+        <Animated.View key={label} style={botao}>
+          <TouchableOpacity
+            style={[styles.acao, { backgroundColor: cor }]}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            onPress={() => {
+              onFechar();
+              onPress();
+            }}
+          >
+            <Animated.View style={icone}>
+              <Icone size={21} color="#fff" strokeWidth={2.2} />
+            </Animated.View>
+          </TouchableOpacity>
+        </Animated.View>
+      );
+    });
 
   return (
     <View style={styles.caixa} {...gesto.panHandlers}>
       <Animated.View style={{ transform: [{ translateX: x }] }}>{children}</Animated.View>
-      <Animated.View
-        style={[
-          styles.acoes,
-          styles.naEsquerda,
-          { width: x.interpolate({ inputRange: [0, esquerda], outputRange: [0, esquerda], extrapolate: 'clamp' }) },
-        ]}
-      >
-        {botoes(antes)}
-      </Animated.View>
-      <Animated.View
-        style={[
-          styles.acoes,
-          styles.naDireita,
-          { width: x.interpolate({ inputRange: [-direita, 0], outputRange: [direita, 0], extrapolate: 'clamp' }) },
-        ]}
-      >
-        {botoes(depois)}
-      </Animated.View>
+      {/* Fechada, os botões (invisíveis) não podem pegar o toque que é da conversa. */}
+      <View pointerEvents={aberta ? 'box-none' : 'none'} style={[styles.acoes, styles.naEsquerda, { width: esquerda }]}>
+        {botoes(antes, 1)}
+      </View>
+      <View pointerEvents={aberta ? 'box-none' : 'none'} style={[styles.acoes, styles.naDireita, { width: direita }]}>
+        {botoes(depois, -1)}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   caixa: { overflow: 'hidden' },
-  acoes: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', overflow: 'hidden' },
-  naEsquerda: { left: 0 },
-  naDireita: { right: 0 },
-  acao: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 5 },
-  texto: { color: '#fff', fontSize: 13, fontWeight: '600' },
+  // Os botões ficam soltos sobre o fundo da lista, no meio da altura da linha, e vão aparecendo da borda.
+  acoes: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: VAO },
+  naEsquerda: { left: 0, justifyContent: 'flex-start', paddingLeft: VAO },
+  naDireita: { right: 0, justifyContent: 'flex-end', paddingRight: VAO },
+  acao: { width: BOTAO, height: BOTAO, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
 });

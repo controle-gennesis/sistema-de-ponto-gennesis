@@ -10,6 +10,9 @@ import { buildS3Location } from '../lib/awsS3Compat';
 import { validarRespostas, type ChatExtra } from '../lib/chatExtra';
 
 /** Quem votou na enquete ou respondeu ao evento. */
+/** Quantas mensagens cada conversa pode ter fixadas no topo. */
+const MAX_FIXADAS = 3;
+
 const RESPOSTAS = {
   select: { userId: true, value: true, user: { select: { id: true, name: true, profilePhotoUrl: true } } },
   orderBy: { createdAt: 'asc' as const },
@@ -1140,6 +1143,20 @@ export class ChatService {
           replyTo: this.buildReplyToInclude(),
           responses: RESPOSTAS, reactions: REACOES
         }
+      },
+      // Até 3, da mais antiga para a mais nova.
+      pinnedMessages: {
+        orderBy: { createdAt: 'asc' as const },
+        include: {
+          message: {
+            include: {
+              sender: { select: this.directChatUserInclude },
+              attachments: true,
+              replyTo: this.buildReplyToInclude(),
+              responses: RESPOSTAS, reactions: REACOES
+            }
+          }
+        }
       }
     };
   }
@@ -1231,24 +1248,36 @@ export class ChatService {
     if (!pinTarget || pinTarget.chatId !== chatId) throw new Error('Mensagem não encontrada neste chat');
     if (pinTarget.isSystem) throw new Error('Não é possível fixar mensagens de evento');
 
-    await prisma.chat.update({
-      where: { id: chatId },
-      data: { pinnedMessageId: messageId }
+    // Até MAX_FIXADAS por conversa: passando disso, sai a fixada há mais tempo.
+    const jaFixada = await prisma.$transaction(async (tx) => {
+      const atuais = await tx.chatPinnedMessage.findMany({ where: { chatId }, orderBy: { createdAt: 'asc' } });
+      if (atuais.some((p) => p.messageId === messageId)) return true;
+      const sobra = atuais.length - (MAX_FIXADAS - 1);
+      if (sobra > 0) {
+        await tx.chatPinnedMessage.deleteMany({ where: { id: { in: atuais.slice(0, sobra).map((p) => p.id) } } });
+      }
+      await tx.chatPinnedMessage.create({ data: { chatId, messageId, pinnedById: userId } });
+      // A mais recente também fica no campo antigo, que é o que os apps antigos leem.
+      await tx.chat.update({ where: { id: chatId }, data: { pinnedMessageId: messageId } });
+      return false;
     });
 
-    const actor = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
-    const actorName = actor?.name?.trim() || 'Alguém';
-    let sysText = `${actorName} fixou uma mensagem.`;
-    if (!pinTarget.deletedAt && pinTarget.content && pinTarget.content !== '📎') {
-      const c = pinTarget.content;
-      sysText =
-        `${actorName} fixou a mensagem: «${c.slice(0, 100)}${c.length > 100 ? '…' : ''}».`;
-    }
-    try {
-      await this.createSystemMessage(chatId, userId, sysText);
-    } catch (e) {
-      console.error('[ChatService.pinMessage] createSystemMessage falhou:', e);
-      // Mantém mensagem fixada; evento pode falhar se migração isSystem não foi aplicada, etc.
+    // Já estava fixada: nada muda, então não avisa no chat de novo.
+    if (!jaFixada) {
+      const actor = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
+      const actorName = actor?.name?.trim() || 'Alguém';
+      let sysText = `${actorName} fixou uma mensagem.`;
+      if (!pinTarget.deletedAt && pinTarget.content && pinTarget.content !== '📎') {
+        const c = pinTarget.content;
+        sysText =
+          `${actorName} fixou a mensagem: «${c.slice(0, 100)}${c.length > 100 ? '…' : ''}».`;
+      }
+      try {
+        await this.createSystemMessage(chatId, userId, sysText);
+      } catch (e) {
+        console.error('[ChatService.pinMessage] createSystemMessage falhou:', e);
+        // Mantém mensagem fixada; evento pode falhar se migração isSystem não foi aplicada, etc.
+      }
     }
 
     const mw = await this.getPersonalMessagesWhere(userId, chatId);
@@ -1260,10 +1289,16 @@ export class ChatService {
     return out;
   }
 
+  /** Deixa em `pinnedMessageId` a fixada mais recente que sobrou (ou nenhuma). */
+  private async atualizarFixadaMaisRecente(chatId: string) {
+    const ultima = await prisma.chatPinnedMessage.findFirst({ where: { chatId }, orderBy: { createdAt: 'desc' } });
+    await prisma.chat.update({ where: { id: chatId }, data: { pinnedMessageId: ultima?.messageId ?? null } });
+  }
+
   /**
-   * Remove a mensagem fixada do chat
+   * Desafixa uma mensagem do chat (sem `messageId`, a fixada mais recente)
    */
-  async unpinMessage(chatId: string, userId: string) {
+  async unpinMessage(chatId: string, userId: string, messageId?: string) {
     const chat = await prisma.chat.findUnique({
       where: { id: chatId },
       include: { participants: { select: { userId: true } } }
@@ -1281,10 +1316,10 @@ export class ChatService {
       : chat.initiatorId === userId || chat.recipientId === userId;
     if (!hasAccess) throw new Error('Você não tem acesso a este chat');
 
-    await prisma.chat.update({
-      where: { id: chatId },
-      data: { pinnedMessageId: null }
-    });
+    // Sem id (apps antigos): tira a mais recente, que é a única que eles mostram.
+    const alvo = messageId || chat.pinnedMessageId;
+    if (alvo) await prisma.chatPinnedMessage.deleteMany({ where: { chatId, messageId: alvo } });
+    await this.atualizarFixadaMaisRecente(chatId);
 
     const actor = await prisma.user.findUnique({ where: { id: userId }, select: { name: true } });
     const actorName = actor?.name?.trim() || 'Alguém';
@@ -2095,6 +2130,7 @@ export class ChatService {
         where: { pinnedMessageId: messageId },
         data: { pinnedMessageId: null }
       }),
+      prisma.chatPinnedMessage.deleteMany({ where: { messageId } }),
       prisma.messageFavorite.deleteMany({ where: { messageId } }),
       prisma.message.update({
         where: { id: messageId },
@@ -2102,6 +2138,8 @@ export class ChatService {
       }),
       prisma.messageResponse.deleteMany({ where: { messageId } })
     ]);
+    // Se era fixada, a mais recente das que sobraram volta para o campo antigo.
+    await this.atualizarFixadaMaisRecente(message.chatId);
 
     const out = await prisma.message.findUnique({
       where: { id: messageId },

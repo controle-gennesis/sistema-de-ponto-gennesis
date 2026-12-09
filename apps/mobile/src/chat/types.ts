@@ -101,7 +101,10 @@ export type Conversa = {
   initiatorId: string;
   recipientId: string | null;
   lastMessageAt: string | null;
+  /** A fixada mais recente (servidor antigo só manda esta). */
   pinnedMessage?: ChatMessage | null;
+  /** Até 3 fixadas, da mais antiga para a mais nova. */
+  pinnedMessages?: { id: string; messageId: string; createdAt: string; message: ChatMessage }[];
   initiator: ChatUser;
   recipient: ChatUser | null;
   participants?: ChatParticipant[];

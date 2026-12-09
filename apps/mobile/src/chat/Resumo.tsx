@@ -3,6 +3,8 @@ import { StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-na
 import {
   BarChart3,
   CalendarDays,
+  ClipboardList,
+  FileSpreadsheet,
   Image as IconeDeFoto,
   MapPin,
   Mic,
@@ -32,6 +34,9 @@ const TIPOS: [string, LucideIcon][] = [
   ['👤 Contato: ', UserRound],
   ['📅 Evento: ', CalendarDays],
   ['📍 Localização', MapPin],
+  // Os mesmos ícones dos cartões e do site.
+  ['📄 Orçamento: ', FileSpreadsheet],
+  ['📋 Ficha de demanda', ClipboardList],
 ];
 
 /** Resumo de uma mensagem em uma linha, com o ícone do tipo dela. */

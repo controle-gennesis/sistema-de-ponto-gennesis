@@ -3486,6 +3486,38 @@ async function ensurePunchPocColumns(prisma: PrismaClient): Promise<void> {
   }
 }
 
+/** Até 3 mensagens fixadas por conversa (migração 20261212160000_chat_pinned_messages). */
+async function ensureChatPinnedMessagesTable(prisma: PrismaClient): Promise<void> {
+  if (await tableExists(prisma, 'chat_pinned_messages')) return;
+  if (!(await tableExists(prisma, 'chats')) || !(await tableExists(prisma, 'messages'))) return;
+  console.warn('[Schema] Tabela chat_pinned_messages ausente — criando.');
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "chat_pinned_messages" (
+      "id" TEXT NOT NULL,
+      "chatId" TEXT NOT NULL,
+      "messageId" TEXT NOT NULL,
+      "pinnedById" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "chat_pinned_messages_pkey" PRIMARY KEY ("id"),
+      CONSTRAINT "chat_pinned_messages_chatId_fkey" FOREIGN KEY ("chatId") REFERENCES "chats"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "chat_pinned_messages_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "messages"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );
+  `);
+  await prisma.$executeRawUnsafe(
+    `CREATE UNIQUE INDEX IF NOT EXISTS "chat_pinned_messages_chatId_messageId_key" ON "chat_pinned_messages"("chatId", "messageId");`
+  );
+  await prisma.$executeRawUnsafe(
+    `CREATE INDEX IF NOT EXISTS "chat_pinned_messages_chatId_idx" ON "chat_pinned_messages"("chatId");`
+  );
+  await prisma.$executeRawUnsafe(`
+    INSERT INTO "chat_pinned_messages" ("id", "chatId", "messageId", "createdAt")
+    SELECT 'pin_' || c."id", c."id", c."pinnedMessageId", CURRENT_TIMESTAMP
+    FROM "chats" c
+    WHERE c."pinnedMessageId" IS NOT NULL
+    ON CONFLICT ("chatId", "messageId") DO NOTHING;
+  `);
+}
+
 async function ensureFuelWeeklyQuotaColumns(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRawUnsafe(`
     ALTER TABLE "contracts" ADD COLUMN IF NOT EXISTS "weeklyFuelTankQuota" DECIMAL(6,2);
@@ -3736,6 +3768,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensureQuoteMapDiscountColumns(prisma);
     await repairInflatedFuelLiters(prisma);
     await ensureFuelWeeklyQuotaColumns(prisma);
+    await ensureChatPinnedMessagesTable(prisma);
     console.log('[Schema] Verificação de tabelas/colunas críticas concluída.');
   } catch (e) {
     console.error('[Schema] Falha ao garantir esquema de produção:', e);

@@ -199,7 +199,8 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
   const album = fotos.length > 1 ? fotos : [];
   // Só fotos, sem texto: a hora fica por cima delas.
   const soAlbum = !apagada && !texto && album.length > 0 && album.length === m.attachments.length;
-  const horaNoBloco = !apagada && (m.extra?.type === 'contact' || m.extra?.type === 'location');
+  // Como no site: a hora vai no canto do bloco, e não numa linha a mais embaixo dele.
+  const horaNoBloco = !apagada && ['contact', 'location', 'ficha', 'orcamento'].includes(m.extra?.type ?? '');
   const metaNoCartao = Boolean(ligacao) || horaNoBloco || soAlbum || Boolean(unico && (fotoUnica || !ehImagem(unico.mimeType)));
   // Foto, arquivo, ligação e resposta: o balão vira só uma bordinha em volta do cartão (ou da citação).
   // Evento, contato e mapa vão até a borda fina; a enquete ganha o respiro do texto.

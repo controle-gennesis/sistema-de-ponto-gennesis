@@ -179,7 +179,11 @@ router.post('/direct/:chatId/clear-for-me', (req, res, next) =>
 router.post('/direct/:chatId/pin/:messageId', (req, res, next) =>
   chatController.pinMessage(req, res, next)
 );
+// Sem messageId (apps antigos): desafixa a mais recente.
 router.delete('/direct/:chatId/pin', (req, res, next) =>
+  chatController.unpinMessage(req, res, next)
+);
+router.delete('/direct/:chatId/pin/:messageId', (req, res, next) =>
   chatController.unpinMessage(req, res, next)
 );
 

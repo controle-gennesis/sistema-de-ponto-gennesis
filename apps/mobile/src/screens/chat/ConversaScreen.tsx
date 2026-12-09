@@ -125,6 +125,8 @@ const QUINZE_MINUTOS = 15 * 60 * 1000;
 const REACOES_RAPIDAS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 /** Arquivos por mensagem (o servidor aceita o mesmo tanto). */
 const MAXIMO_DE_ANEXOS = 30;
+/** Quantas mensagens a conversa pode ter fixadas no topo (o servidor tira a mais antiga). */
+const MAXIMO_DE_FIXADAS = 3;
 /** Começo do id da mensagem que ainda está sendo enviada. */
 const PENDENTE = 'pendente-';
 
@@ -848,7 +850,18 @@ export default function ConversaScreen() {
     }
     datinha.current?.definir(noAlto?.createdAt ?? '', empurrao);
   };
-  const fixada = conversa?.pinnedMessage;
+  // Até 3 fixadas, da mais antiga para a mais nova. Servidor antigo manda só uma.
+  const fixadas = useMemo(() => {
+    const lista = (conversa?.pinnedMessages ?? []).map((p) => p.message).filter((x) => x && !x.deletedAt);
+    if (lista.length || conversa?.pinnedMessages) return lista;
+    return conversa?.pinnedMessage && !conversa.pinnedMessage.deletedAt ? [conversa.pinnedMessage] : [];
+  }, [conversa?.pinnedMessages, conversa?.pinnedMessage]);
+  const chaveFixadas = fixadas.map((x) => x.id).join(',');
+  // A barra começa pela mais nova; cada toque leva até ela e passa para a anterior.
+  const [fixadaVista, setFixadaVista] = useState(0);
+  useEffect(() => setFixadaVista(Math.max(0, fixadas.length - 1)), [chaveFixadas]);
+  const fixada = fixadas[Math.min(fixadaVista, fixadas.length - 1)];
+  const estaFixada = (id: string) => fixadas.some((x) => x.id === id);
   // Fecha a tela de dados antes de abrir a próxima janela.
   const depoisDaqui = (acao: () => void) => {
     setFolha(null);
@@ -900,13 +913,23 @@ export default function ConversaScreen() {
       label: favorita ? 'Desfavoritar' : 'Favoritar',
       onPress: depoisDoMenu((x) => void acao(() => chatApi.favoritar(x.id, !favorita), 'Erro ao favoritar')),
     });
-    const presa = fixada?.id === m.id;
+    const presa = estaFixada(m.id);
     mais.push({
       icon: presa ? PinOff : Pin,
       label: presa ? 'Desafixar' : 'Fixar',
-      onPress: depoisDoMenu(
-        (x) => void acao(() => (presa ? chatApi.desafixar(chatId) : chatApi.fixar(chatId, x.id)), 'Erro ao fixar'),
-      ),
+      onPress: depoisDoMenu((x) => {
+        if (presa) return void acao(() => chatApi.desafixar(chatId, x.id), 'Erro ao desafixar');
+        const fixarEsta = () => void acao(() => chatApi.fixar(chatId, x.id), 'Erro ao fixar');
+        if (fixadas.length < MAXIMO_DE_FIXADAS) return fixarEsta();
+        Alert.alert(
+          'Substituir a fixada mais antiga?',
+          `Dá para fixar até ${MAXIMO_DE_FIXADAS} mensagens. A nova entra no lugar da que foi fixada há mais tempo.`,
+          [
+            { text: 'Cancelar', style: 'cancel' },
+            { text: 'Fixar', onPress: fixarEsta },
+          ],
+        );
+      }),
     });
     if (minha && temTexto && Date.now() - +new Date(m.createdAt) <= QUINZE_MINUTOS) {
       mais.push({
@@ -966,14 +989,23 @@ export default function ConversaScreen() {
     setRespondendo(null);
   };
 
-  const renderItem = useCallback(
-    ({ item, index }: { item: ChatMessage; index: number }) => {
+  // A lista é invertida: a mensagem de antes fica no índice seguinte.
+  const posicaoNaLista = useCallback(
+    (item: ChatMessage, index: number) => {
       const anterior = mensagens[index + 1];
       const novoDia = !anterior || new Date(anterior.createdAt).toDateString() !== new Date(item.createdAt).toDateString();
-      const minha = item.senderId === userId;
       // Canto "com ponta" só na primeira da sequência. Ligação é balão como os outros; só avisos centralizados quebram o grupo.
       const comecaSequencia =
         novoDia || anterior.senderId !== item.senderId || (ehSistema(anterior) && !lerLigacao(anterior.content));
+      return { novoDia, comecaSequencia };
+    },
+    [mensagens],
+  );
+
+  const renderItem = useCallback(
+    ({ item, index }: { item: ChatMessage; index: number }) => {
+      const { novoDia, comecaSequencia } = posicaoNaLista(item, index);
+      const minha = item.senderId === userId;
       return (
         <Mensagem
           comPonta={comecaSequencia}
@@ -982,7 +1014,7 @@ export default function ConversaScreen() {
           meuId={userId}
           novoDia={novoDia}
           mostrarNome={grupo && !minha && comecaSequencia}
-          fixada={fixada?.id === item.id}
+          fixada={chaveFixadas.split(',').includes(item.id)}
           destacada={destacada === item.id || apontada === item.id}
           corDestaque={`${cores.minha.fundo}cc`}
           cores={minha ? cores.minha : cores.deles}
@@ -999,8 +1031,11 @@ export default function ConversaScreen() {
         />
       );
     },
-    [mensagens, userId, grupo, fixada?.id, destacada, cores, abrirMenu, responderA, verDados, abrirAnexo, responder, conversarCom, verPessoa, apontada, verOriginal, avisoAberto, verAviso],
+    [posicaoNaLista, userId, grupo, chaveFixadas, destacada, cores, abrirMenu, responderA, verDados, abrirAnexo, responder, conversarCom, verPessoa, apontada, verOriginal, avisoAberto, verAviso],
   );
+
+  const indiceDoAlvo = alvo ? mensagens.findIndex((x) => x.id === alvo.m.id) : -1;
+  const alvoNaSequencia = indiceDoAlvo < 0 || posicaoNaLista(alvo!.m, indiceDoAlvo).comecaSequencia;
 
   return (
     <View style={styles.cheio} onTouchStart={fecharAviso}>
@@ -1097,20 +1132,44 @@ export default function ConversaScreen() {
           </View>
         ) : null}
 
-        {fixada && !fixada.deletedAt ? (
+        {fixada ? (
+          // Tocar leva até a mensagem e mostra a próxima fixada; segurar oferece desafixar esta.
           <TouchableOpacity
             style={[styles.fixada, { borderTopColor: linha }]}
-            onPress={() => irPara(fixada.id)}
+            activeOpacity={0.7}
+            accessibilityLabel={fixadas.length > 1 ? `Mensagem fixada ${fixadas.indexOf(fixada) + 1} de ${fixadas.length}` : 'Mensagem fixada'}
+            onPress={() => {
+              irPara(fixada.id);
+              if (fixadas.length > 1) setFixadaVista((i) => (Math.min(i, fixadas.length - 1) - 1 + fixadas.length) % fixadas.length);
+            }}
+            onLongPress={() =>
+              Alert.alert('Desafixar mensagem?', undefined, [
+                { text: 'Cancelar', style: 'cancel' },
+                { text: 'Desafixar', onPress: () => void acao(() => chatApi.desafixar(chatId, fixada.id), 'Erro ao desafixar') },
+              ])
+            }
           >
-            <Pin size={16} color={colors.primary} />
-            <Resumo texto={resumoDaMensagem(fixada)} style={[styles.cresce, { color: colors.textSecondary }]} numberOfLines={1} />
-            <TouchableOpacity
-              hitSlop={10}
-              accessibilityLabel="Desafixar"
-              onPress={() => void acao(() => chatApi.desafixar(chatId), 'Erro ao desafixar')}
-            >
-              <X size={16} color={colors.textSecondary} />
-            </TouchableOpacity>
+            {/* Com 2 ou 3 fixadas: trilho fino na borda esquerda, um pedaço por fixada; o escuro é a que está aparecendo. */}
+            {fixadas.length > 1 ? (
+              <View style={styles.fixadaMarcas}>
+                {fixadas.map((x) => (
+                  <View
+                    key={x.id}
+                    style={[
+                      styles.fixadaMarca,
+                      {
+                        backgroundColor:
+                          x.id === fixada.id ? colors.text : isDark ? 'rgba(255,255,255,0.32)' : 'rgba(15,23,42,0.22)',
+                      },
+                    ]}
+                  />
+                ))}
+              </View>
+            ) : null}
+            <View style={[styles.fixadaIcone, { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.06)' }]}>
+              <Pin size={16} color={colors.textSecondary} strokeWidth={2.2} />
+            </View>
+            <Resumo texto={resumoDaMensagem(fixada)} style={[styles.cresce, styles.fixadaTexto, { color: colors.text }]} numberOfLines={1} />
           </TouchableOpacity>
         ) : null}
         <View style={[styles.fio, { backgroundColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.14)' }]} />
@@ -1336,13 +1395,16 @@ export default function ConversaScreen() {
           onClose={() => setAlvo(null)}
           {...acoesDa(alvo.m)}
         >
+          {/* Igual ao balão da conversa (nome e ponta só no começo da sequência), senão a cópia
+              fica mais alta que o lugar medido e o fim dela é cortado. */}
           <Mensagem
+            comPonta={alvoNaSequencia}
             mensagem={alvo.m}
             minha={alvo.m.senderId === userId}
             meuId={userId}
             novoDia={false}
-            mostrarNome={grupo && alvo.m.senderId !== userId}
-            fixada={fixada?.id === alvo.m.id}
+            mostrarNome={grupo && alvo.m.senderId !== userId && alvoNaSequencia}
+            fixada={estaFixada(alvo.m.id)}
             cores={alvo.m.senderId === userId ? cores.minha : cores.deles}
             onMenu={() => {}}
             onAnexo={() => {}}
@@ -1544,9 +1606,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingVertical: 7,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  // Faz parte da linha (não fica solta por cima), com a altura exata do quadradinho do pino e centralizada
+  // com ele: os pedaços dividem essa altura toda (2 = metade cada), com um respiro entre eles.
+  // As margens negativas a puxam para a borda e para perto do quadradinho, que fica no mesmo lugar de sempre.
+  fixadaMarcas: { width: 3, height: 30, gap: 2, marginLeft: -7, marginRight: -6 },
+  fixadaMarca: { flex: 1, borderRadius: 1.5 },
+  fixadaIcone: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  fixadaTexto: { fontSize: 14.5 },
   mensagens: { paddingVertical: 8 },
   carregando: { marginTop: 40 },
   falha: { textAlign: 'center', marginTop: 40 },
