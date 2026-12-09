@@ -575,6 +575,9 @@ router.post('/', (req, res, next) => gestaoOsController.create(req, res, next));
 router.post('/:id/attachments', (req, res, next) =>
   gestaoOsController.addAttachments(req, res, next)
 );
+router.post('/:id/progress', (req, res, next) =>
+  gestaoOsController.addProgress(req, res, next)
+);
 router.post('/:id/attachments/review', (req, res, next) =>
   gestaoOsController.reviewAttachment(req, res, next)
 );

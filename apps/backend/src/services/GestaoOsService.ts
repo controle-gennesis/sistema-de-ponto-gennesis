@@ -58,6 +58,19 @@ function newAssetQrToken(): string {
   return randomBytes(16).toString('hex');
 }
 
+export type GestaoOsProgressEntry = {
+  id: string;
+  at: string;
+  byId: string;
+  byName?: string;
+  description: string;
+  /** Percentual executado até este registro (0 a 100). */
+  percent: number;
+  /** Fase da OS no momento do registro. */
+  phase: GestaoOsStatus;
+  photos: GestaoOsAttachment[];
+};
+
 export type GestaoOsDocType = 'ART' | 'CAT' | 'LICENCA' | 'TECNICO';
 const DOC_TYPES: GestaoOsDocType[] = ['ART', 'CAT', 'LICENCA', 'TECNICO'];
 
@@ -1438,6 +1451,76 @@ export class GestaoOsService {
       await tx.gestaoOsWorkOrder.update({
         where: { id },
         data: { attachments: [...existing, ...stamped] as Prisma.InputJsonValue }
+      });
+    });
+
+    return this.getById(id, access);
+  }
+
+  /** Registro de andamento da execução; só acrescenta, nunca edita nem apaga. */
+  async addProgress(
+    id: string,
+    actorId: string,
+    input: { description?: unknown; percent?: unknown; photos?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    const current = await this.getById(id, access);
+    const team = (current as { teamUserIds?: unknown }).teamUserIds;
+    const allowed =
+      isGestaoOsManager(access) ||
+      current.assigneeId === actorId ||
+      (Array.isArray(team) && team.map(String).includes(actorId));
+    if (!allowed) {
+      throw createError('Só o técnico, a equipe ou o gestor registram andamento', 403);
+    }
+
+    const description = String(input.description ?? '').trim();
+    if (description.length < 3) throw createError('Descreva o andamento', 400);
+    if (description.length > 1000) throw createError('Descrição muito longa (máx. 1000 caracteres)', 400);
+    const percent = Number(input.percent);
+    if (!Number.isInteger(percent) || percent < 0 || percent > 100) {
+      throw createError('Informe o percentual executado entre 0 e 100', 400);
+    }
+    const photos = (parseAttachments(input.photos) ?? [])
+      .filter((file) => file.url.startsWith('/uploads/gestao-os/'))
+      .slice(0, 10)
+      .map(({ url, name, mimeType }) => ({ url, name, mimeType }));
+
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { status: true, progressLogs: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      if (row.status !== 'IN_PROGRESS' && row.status !== 'WAITING_PARTS') {
+        throw createError(
+          'Só dá para registrar andamento com a OS em execução ou aguardando peça',
+          400
+        );
+      }
+      const logs = Array.isArray(row.progressLogs)
+        ? (row.progressLogs as GestaoOsProgressEntry[])
+        : [];
+      const lastPercent = logs.length ? logs[logs.length - 1].percent : 0;
+      if (percent < lastPercent) {
+        throw createError(`O percentual não pode ser menor que o último registro (${lastPercent}%)`, 400);
+      }
+      const entry: GestaoOsProgressEntry = {
+        id: randomBytes(8).toString('hex'),
+        at: new Date().toISOString(),
+        byId: actorId,
+        byName: actor?.name,
+        description,
+        percent,
+        phase: row.status,
+        photos
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: { progressLogs: [...logs, entry] as Prisma.InputJsonValue }
       });
     });
 

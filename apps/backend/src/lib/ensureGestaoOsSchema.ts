@@ -370,7 +370,8 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
     ['safetyPhotoUrl', 'TEXT'],
     ['signatureRequesterUrl', 'TEXT'],
     ['signatureTechnicianUrl', 'TEXT'],
-    ['deletedAttachments', 'JSONB']
+    ['deletedAttachments', 'JSONB'],
+    ['progressLogs', 'JSONB']
   ] as const) {
     if (!(await columnExists(prisma, 'gestao_os_work_orders', col[0]))) {
       await prisma.$executeRawUnsafe(

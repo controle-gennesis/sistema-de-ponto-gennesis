@@ -868,6 +868,169 @@ function GestaoOsRemoveAttachment({
   );
 }
 
+/** Andamento da execução: registrar evolução e consultar em ordem cronológica. */
+export function GestaoOsProgressTab({ detail }: { detail: GestaoOsWorkOrder }) {
+  const queryClient = useQueryClient();
+  const logs = Array.isArray(detail.progressLogs) ? detail.progressLogs : [];
+  const current = logs.length ? logs[logs.length - 1].percent : 0;
+  const canRegister =
+    Boolean(detail.canAddProgress) &&
+    (detail.status === 'IN_PROGRESS' || detail.status === 'WAITING_PARTS');
+  const [description, setDescription] = useState('');
+  const [percent, setPercent] = useState('');
+  const [photos, setPhotos] = useState<GestaoOsAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+  const upload = async (selected: File[]) => {
+    setUploading(true);
+    try {
+      const sent: GestaoOsAttachment[] = [];
+      for (const file of selected) {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await api.post('/gestao-os/upload-attachment', form, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: LARGE_FILE_UPLOAD_TIMEOUT_MS,
+        });
+        const data = res.data?.data;
+        if (data?.url) sent.push({ url: data.url, name: data.name || file.name, mimeType: data.mimeType });
+      }
+      setPhotos((prev) => [...prev, ...sent]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Falha no envio da foto');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await api.post(`/gestao-os/${detail.id}/progress`, {
+        description: description.trim(),
+        percent: Number(percent),
+        photos,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', detail.id] });
+      toast.success('Andamento registrado');
+      setDescription('');
+      setPercent('');
+      setPhotos([]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível registrar o andamento');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const percentNumber = Number(percent);
+  const percentOk =
+    percent !== '' && Number.isInteger(percentNumber) && percentNumber >= current && percentNumber <= 100;
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">Execução: {current}%</p>
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            Fase da OS: {STATUS_LABELS[detail.status]}
+          </span>
+        </div>
+        <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+          <div className="h-full rounded-full bg-red-600" style={{ width: `${current}%` }} />
+        </div>
+      </div>
+
+      {canRegister ? (
+        <div className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+          <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">Registrar andamento</p>
+          <textarea
+            rows={3}
+            maxLength={1000}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="O que foi feito (ex.: fundação concluída)"
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+          />
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            % executado (atual: {current}%)
+            <input
+              type="number"
+              min={current}
+              max={100}
+              step={1}
+              value={percent}
+              onChange={(event) => setPercent(event.target.value)}
+              className="mt-1 block w-32 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+            />
+          </label>
+          <GestaoOsAttachmentsField
+            files={photos}
+            uploading={uploading}
+            onFilesSelect={(selected) => void upload(selected)}
+            onRemove={(url) => setPhotos((prev) => prev.filter((item) => item.url !== url))}
+            label="Clique ou arraste as fotos"
+            hint="Opcional. PNG ou JPG"
+            accept="image/*"
+          />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={saving || uploading || description.trim().length < 3 || !percentOk}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {saving ? 'Salvando...' : 'Registrar andamento'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {logs.length === 0 ? (
+        <GestaoOsEmptyTab>Nenhum andamento registrado nesta OS.</GestaoOsEmptyTab>
+      ) : (
+        <GestaoOsDocSection title="Registros">
+          {logs.map((entry) => (
+            <div key={entry.id} className="py-3 first:pt-3 last:pb-0">
+              <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                {entry.percent}% · {entry.description}
+              </p>
+              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                {[when(entry.at), entry.byName, entry.phase ? STATUS_LABELS[entry.phase] : '']
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              {entry.photos?.length ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {entry.photos.map((photo) => (
+                    <a
+                      key={photo.url}
+                      href={resolveApiMediaUrl(photo.url) ?? '#'}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={resolveApiMediaUrl(photo.url) ?? ''}
+                        alt={photo.name}
+                        className="h-16 w-16 rounded-lg border border-gray-200 object-cover dark:border-gray-700"
+                      />
+                    </a>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </GestaoOsDocSection>
+      )}
+    </div>
+  );
+}
+
 export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) {
   const [removing, setRemoving] = useState<GestaoOsAttachment | null>(null);
   const [docFilter, setDocFilter] = useState<'all' | 'tech' | 'pending'>('all');
