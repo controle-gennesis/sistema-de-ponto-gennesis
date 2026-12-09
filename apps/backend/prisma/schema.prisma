@@ -2081,6 +2081,8 @@ model MaterialRequestItem {
   attachmentUrl     String? // URL relativa do anexo (ex.: /uploads/material-request-items/...)
   attachmentName    String? // Nome original do arquivo
   status            MaterialRequestItemStatus @default(PENDING) // Status do item
+  /// Última retirada da OC ou cancelamento: quem, quando, qual OC e o motivo.
+  procurementNote Json?
   fulfilledQuantity Decimal?                  @db.Decimal(10, 2) // Quantidade jÃ¡ atendida
   createdAt         DateTime                  @default(now())
   updatedAt         DateTime                  @updatedAt
@@ -5586,6 +5588,8 @@ model GestaoOsWorkOrder {
   attachments Json?
   /// Anexos excluidos: ficam guardados com quem excluiu, quando e o motivo.
   deletedAttachments Json?
+  /// Registros de andamento da execução (só acrescenta).
+  progressLogs Json?
 
   cancelReason        String?   @db.Text
   completionNote      String?   @db.Text

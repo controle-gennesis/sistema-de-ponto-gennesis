@@ -26,6 +26,16 @@ export type GestaoOsDocumentKind =
 export type GestaoOsOrigin = 'REQUEST' | 'SAC' | 'UNPLANNED' | 'PLANTAO';
 export type GestaoOsSacKind = 'CHAMADO' | 'DUVIDA' | 'INFORMACAO' | 'RECLAMACAO' | 'ELOGIO';
 
+export type GestaoOsProgressEntry = {
+  id: string;
+  at: string;
+  byName?: string;
+  description: string;
+  percent: number;
+  phase?: GestaoOsStatus;
+  photos?: Array<{ url: string; name: string; mimeType?: string }>;
+};
+
 export type GestaoOsDocType = 'ART' | 'CAT' | 'LICENCA' | 'TECNICO';
 
 export const DOC_TYPE_LABELS: Record<GestaoOsDocType, string> = {
@@ -172,6 +182,8 @@ export type GestaoOsWorkOrder = {
   providerName: string | null;
   attachments: GestaoOsAttachment[] | null;
   deletedAttachments?: GestaoOsAttachment[] | null;
+  progressLogs?: GestaoOsProgressEntry[] | null;
+  canAddProgress?: boolean;
   cancelReason: string | null;
   completionNote: string | null;
   rating: number | null;

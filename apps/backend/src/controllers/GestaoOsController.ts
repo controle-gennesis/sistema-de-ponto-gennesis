@@ -16,9 +16,15 @@ function withAttachmentRights<T extends { attachments: unknown; deletedAttachmen
   access: GestaoOsAccessContext
 ) {
   const manager = isGestaoOsManager(access);
+  const extra = data as unknown as { assigneeId?: string | null; teamUserIds?: unknown };
+  const canAddProgress =
+    manager ||
+    extra.assigneeId === access.userId ||
+    (Array.isArray(extra.teamUserIds) && extra.teamUserIds.map(String).includes(access.userId));
   const list = (value: unknown) => (Array.isArray(value) ? (value as Array<Record<string, unknown>>) : []);
   return {
     ...data,
+    canAddProgress,
     attachments: list(data.attachments).map((file) => ({
       ...file,
       canRemove: manager || file.uploadedById === access.userId,
@@ -387,6 +393,25 @@ export class GestaoOsController {
         access
       );
       res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addProgress(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.addProgress(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
+      res.json({ success: true, data: withAttachmentRights(data, access) });
     } catch (error) {
       next(error);
     }

@@ -67,6 +67,7 @@ import {
   getRmItemCoverageCounts,
   rmHasOpenItemsForProcurement,
 } from '@/lib/rmProcurementCoverage';
+import { describeRmItemProcurementNote, type RmItemProcurementNote } from '@/lib/rmProcurementCoverage';
 import { buildSupplierPaymentPrefill } from '@/lib/supplierPaymentPrefill';
 import {
   FdPedidosResumoModal,
@@ -100,6 +101,7 @@ function detalhamentoSolicitante(item: { notes?: string | null; observation?: st
 type MaterialRequestItem = {
   id: string;
   status?: string | null;
+  procurementNote?: RmItemProcurementNote | null;
   quantity: number;
   unit: string;
   observation?: string;
@@ -2546,6 +2548,25 @@ export default function MapaCotacaoPage() {
                     <CadastroListLoading message="Carregando itens da RM..." />
                   ) : (
                     <>
+                      {(selectedRequestRaw?.items ?? []).some((i) => i.status === 'CANCELLED') ? (
+                        <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 dark:border-gray-700 dark:bg-gray-900/40">
+                          <p className="text-xs font-semibold text-gray-700 dark:text-gray-200">
+                            Itens cancelados nesta RM (fora da cotação)
+                          </p>
+                          <ul className="mt-1 space-y-1">
+                            {(selectedRequestRaw?.items ?? [])
+                              .filter((i) => i.status === 'CANCELLED')
+                              .map((i) => (
+                                <li key={i.id} className="text-xs text-gray-600 dark:text-gray-300">
+                                  <span className="font-medium">{materialItemLabel(i)}</span> ({Number(i.quantity)} {i.unit || ''})
+                                  {describeRmItemProcurementNote(i.procurementNote)
+                                    ? `. ${describeRmItemProcurementNote(i.procurementNote)}`
+                                    : ''}
+                                </li>
+                              ))}
+                          </ul>
+                        </div>
+                      ) : null}
                   <div className="table-scroll">
                           <table className={`${cadastroListClasses.table} min-w-[40rem] !table-auto text-sm`}>
                             <thead className="border-b border-gray-200 dark:border-gray-700">
@@ -2625,6 +2646,11 @@ export default function MapaCotacaoPage() {
                                       {detalhamentoSolicitante(item) ? (
                                         <p className="mt-0.5 text-xs font-bold text-gray-700 dark:text-gray-200">
                                           Detalhamento do solicitante: {detalhamentoSolicitante(item)}
+                                        </p>
+                                      ) : null}
+                                      {item.procurementNote?.kind === 'RETURNED' ? (
+                                        <p className="mt-1 inline-block rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                                          {describeRmItemProcurementNote(item.procurementNote)}
                                         </p>
                                       ) : null}
                                     </td>

@@ -425,6 +425,14 @@ async function ensureMaterialRequestItemColumns(prisma: PrismaClient): Promise<v
     `);
   }
 
+  if (!(await columnExists(prisma, 'material_request_items', 'procurementNote'))) {
+    console.warn('[Schema] Coluna procurementNote em material_request_items ausente — adicionando.');
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "material_request_items"
+        ADD COLUMN IF NOT EXISTS "procurementNote" JSONB;
+    `);
+  }
+
   if (!(await columnExists(prisma, 'material_request_items', 'bankDetails'))) {
     console.warn('[Schema] Coluna bankDetails em material_request_items ausente — adicionando.');
     await prisma.$executeRawUnsafe(`

@@ -27,6 +27,7 @@ import {
 } from '../lib/ocApprovalAccess';
 import {
   getOcApprovalNotifyUserIds,
+  notifyMapaCotacaoItemReturned,
   notifyNewPendingApprovalWhatsApp,
   notifyRequesterApprovedWhatsApp,
 } from '../lib/approvalWhatsAppNotify';
@@ -4993,6 +4994,14 @@ export class PurchaseOrderService {
           data: {
             status: cancelItem ? 'CANCELLED' : 'APPROVED',
             fulfilledQuantity: null,
+            procurementNote: {
+              kind: cancelItem ? 'CANCELLED' : 'RETURNED',
+              ocNumber: order.orderNumber,
+              byId: userId,
+              byName: actorName || null,
+              at: new Date().toISOString(),
+              reason: reasonText,
+            },
             updatedAt: new Date(),
           },
         });
@@ -5034,6 +5043,12 @@ export class PurchaseOrderService {
       });
     });
 
+    void notifyMapaCotacaoItemReturned({
+      costCenterId: order.materialRequest?.costCenter?.id,
+      actorUserId: userId,
+      cancelled: cancelItem,
+      subjectLine: `RM ${order.materialRequest?.requestNumber ?? ''}: ${materialLabel} ${cancelItem ? 'cancelado' : 'devolvido'} da OC ${order.orderNumber}${actorName ? ` por ${actorName}` : ''}. Motivo: ${reasonText}`,
+    });
     const fresh = await this.getById(purchaseOrderId);
     if (!fresh) throw new Error('Ordem de compra não encontrada após a retirada');
     return fresh;
@@ -5056,7 +5071,7 @@ export class PurchaseOrderService {
           select: { materialRequestItemId: true },
         },
         materialRequest: {
-          select: { id: true, status: true },
+          select: { id: true, status: true, requestNumber: true, costCenter: { select: { id: true } } },
         },
       },
     });
@@ -5104,7 +5119,19 @@ export class PurchaseOrderService {
       if (rmItemIds.length > 0) {
         await tx.materialRequestItem.updateMany({
           where: { id: { in: rmItemIds } },
-          data: { status: 'APPROVED', fulfilledQuantity: null, updatedAt: new Date() },
+          data: {
+            status: 'APPROVED',
+            fulfilledQuantity: null,
+            procurementNote: {
+              kind: 'RETURNED',
+              ocNumber: order.orderNumber,
+              byId: userId,
+              byName: actorName || null,
+              at: new Date().toISOString(),
+              reason: reasonText,
+            },
+            updatedAt: new Date(),
+          },
         });
         await tx.quoteMapWinnerItem.deleteMany({ where: { materialRequestItemId: { in: rmItemIds } } });
         await tx.quoteMapSupplierItem.deleteMany({ where: { materialRequestItemId: { in: rmItemIds } } });
@@ -5149,6 +5176,12 @@ export class PurchaseOrderService {
       });
     });
 
+    void notifyMapaCotacaoItemReturned({
+      costCenterId: order.materialRequest?.costCenter?.id,
+      actorUserId: userId,
+      cancelled: false,
+      subjectLine: `RM ${order.materialRequest?.requestNumber ?? ''}: OC ${order.orderNumber} devolvida ao mapa de cotação${actorName ? ` por ${actorName}` : ''}. Motivo: ${reasonText}`,
+    });
     const fresh = await this.getById(purchaseOrderId);
     if (!fresh) throw new Error('Ordem de compra não encontrada após a devolução');
     return fresh;
