@@ -58,10 +58,35 @@ function newAssetQrToken(): string {
   return randomBytes(16).toString('hex');
 }
 
+export type GestaoOsDocType = 'ART' | 'CAT' | 'LICENCA' | 'TECNICO';
+const DOC_TYPES: GestaoOsDocType[] = ['ART', 'CAT', 'LICENCA', 'TECNICO'];
+
+/** Cada análise do documento técnico; nada é apagado, a última vale. */
+export type GestaoOsAttachmentReview = {
+  status: 'VALIDATED' | 'REJECTED';
+  byId: string;
+  byName?: string;
+  at: string;
+  reason?: string;
+};
+
 export type GestaoOsAttachment = {
   url: string;
   name: string;
   mimeType?: string;
+  /** ART, CAT, licença ou documento técnico; sem valor = anexo comum. */
+  docType?: GestaoOsDocType;
+  /** Só o servidor grava. Sem nenhuma análise = pendente. */
+  reviews?: GestaoOsAttachmentReview[];
+  /** Preenchidos pelo servidor: quem anexou, quando e em qual fase. */
+  uploadedById?: string;
+  uploadedByName?: string;
+  uploadedAt?: string;
+  phase?: GestaoOsStatus;
+  deletedById?: string;
+  deletedByName?: string;
+  deletedAt?: string;
+  deleteReason?: string;
 };
 
 const STATUS_FEED_LABELS: Record<GestaoOsStatus, string> = {
@@ -130,6 +155,36 @@ function isSafetyChecklistComplete(items: GestaoOsSafetyChecklistItem[]): boolea
   return items.length > 0 && items.every((item) => item.required === false || item.checked);
 }
 
+/** Ordenação da lista de chamados; o desempate é sempre do mais novo para o mais antigo. */
+function workOrderOrderBy(
+  sortBy?: string,
+  sortDir?: string
+): Prisma.GestaoOsWorkOrderOrderByWithRelationInput[] {
+  const dir: Prisma.SortOrder = sortDir === 'asc' ? 'asc' : 'desc';
+  const newestFirst: Prisma.GestaoOsWorkOrderOrderByWithRelationInput[] = [
+    { openedAt: 'desc' },
+    { displayNumber: 'desc' }
+  ];
+  switch (sortBy) {
+    case 'id':
+      // A coluna mostra o nº da OS e, antes de ela existir, o nº do chamado.
+      return [{ osNumber: { sort: dir, nulls: 'last' } }, { displayNumber: dir }];
+    case 'location':
+      return [{ locationLabel: { sort: dir, nulls: 'last' } }, ...newestFirst];
+    case 'priority':
+      // O banco ordena o enum na ordem declarada: Baixa → Urgente.
+      return [{ priority: dir }, ...newestFirst];
+    case 'category':
+      return [{ category: dir }, ...newestFirst];
+    case 'requester':
+      return [{ requester: { name: dir } }, ...newestFirst];
+    case 'openedAt':
+      return [{ openedAt: dir }, { displayNumber: dir }];
+    default:
+      return newestFirst;
+  }
+}
+
 const workOrderInclude = {
   requester: { select: { id: true, name: true, email: true, cpf: true, profilePhotoUrl: true } },
   assignee: { select: { id: true, name: true, email: true, cpf: true, profilePhotoUrl: true } },
@@ -175,13 +230,33 @@ function parseAttachments(value: unknown): GestaoOsAttachment[] | undefined {
     const url = String(row.url ?? '').trim();
     const name = String(row.name ?? row.originalName ?? 'anexo').trim() || 'anexo';
     if (!url) continue;
+    const docType = String(row.docType ?? '').toUpperCase() as GestaoOsDocType;
     parsed.push({
       url,
       name,
-      mimeType: row.mimeType ? String(row.mimeType) : undefined
+      mimeType: row.mimeType ? String(row.mimeType) : undefined,
+      ...(DOC_TYPES.includes(docType) ? { docType } : {})
     });
   }
   return parsed;
+}
+
+/** Marca nos anexos quem enviou, quando e em qual fase (nunca vem do navegador). */
+async function stampAttachments(
+  files: GestaoOsAttachment[],
+  actorId: string,
+  phase: GestaoOsStatus
+): Promise<GestaoOsAttachment[]> {
+  if (!files.length) return files;
+  const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+  const uploadedAt = new Date().toISOString();
+  return files.map((file) => ({
+    ...file,
+    uploadedById: actorId,
+    uploadedByName: actor?.name,
+    uploadedAt,
+    phase
+  }));
 }
 
 async function allocateNextOsNumber(
@@ -208,6 +283,42 @@ async function allocateNextOsNumber(
     WHERE "id" = 'default'
   `;
   return next;
+}
+
+/** Fila única de numeração: quem chega depois espera a transação anterior terminar. */
+async function lockNumbering(tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('gestao_os_numeracao'))`;
+}
+
+/** Dá o próximo número de OS ao chamado. Devolve null se ele já tinha número. */
+export async function assignOsNumber(workOrderId: string): Promise<number | null> {
+  return prisma.$transaction(async (tx) => {
+    await lockNumbering(tx);
+    const rows = await tx.$queryRaw<{ osNumber: number | null }[]>`
+      SELECT "osNumber" FROM "gestao_os_work_orders" WHERE "id" = ${workOrderId} LIMIT 1
+    `;
+    if (!rows.length || rows[0].osNumber != null) return null;
+    const next = await allocateNextOsNumber(tx);
+    await tx.$executeRaw`
+      UPDATE "gestao_os_work_orders" SET "osNumber" = ${next} WHERE "id" = ${workOrderId}
+    `;
+    return next;
+  });
+}
+
+/** Unidade responsável pelo chamado: o centro de custo marcado no prédio. */
+async function buildingUnitLabel(buildingId: string | null): Promise<string | null> {
+  if (!buildingId) return null;
+  const building = await prisma.gestaoOsBuilding.findUnique({
+    where: { id: buildingId },
+    select: { costCenterId: true }
+  });
+  if (!building?.costCenterId) return null;
+  const costCenter = await prisma.costCenter.findUnique({
+    where: { id: building.costCenterId },
+    select: { code: true, name: true }
+  });
+  return costCenter ? `${costCenter.code} - ${costCenter.name}` : null;
 }
 
 async function attachOsNumbers<T extends { id: string }>(
@@ -606,29 +717,46 @@ export class GestaoOsService {
       dateTo?: string;
       unitPortal?: boolean;
       overdue?: boolean;
+      /** Solicitante ou técnico responsável. */
+      userId?: string;
+      sectorId?: string;
+      costCenterId?: string;
       limit?: number;
+      sortBy?: string;
+      sortDir?: string;
+      /** Quando informado, devolve só aquela página (tamanho = limit, padrão 200). */
+      page?: number;
     },
     access: GestaoOsAccessContext
   ) {
     const visibility = workOrderVisibilityWhere(access) as Prisma.GestaoOsWorkOrderWhereInput;
     const where: Prisma.GestaoOsWorkOrderWhereInput = { ...visibility };
 
+    // Cada condição extra entra no AND, para os filtros sempre somarem.
+    const extra: Prisma.GestaoOsWorkOrderWhereInput[] = [];
+    if (params.status) where.status = parseStatus(params.status);
     if (params.overdue) {
-      where.dueAt = { lt: new Date() };
-      where.status = {
-        in: [
-          'OPEN',
-          'UNDER_REVIEW',
-          'APPROVED',
-          'SAFETY_CHECK',
-          'IN_PROGRESS',
-          'WAITING_PARTS',
-          'REWORK'
-        ]
-      };
-    } else if (params.status) {
-      where.status = parseStatus(params.status);
+      extra.push({
+        dueAt: { lt: new Date() },
+        status: {
+          in: [
+            'OPEN',
+            'UNDER_REVIEW',
+            'APPROVED',
+            'SAFETY_CHECK',
+            'IN_PROGRESS',
+            'WAITING_PARTS',
+            'REWORK'
+          ]
+        }
+      });
     }
+    if (params.userId) {
+      extra.push({ OR: [{ requesterId: params.userId }, { assigneeId: params.userId }] });
+    }
+    if (params.sectorId) extra.push({ sectorId: params.sectorId });
+    if (params.costCenterId) extra.push({ building: { is: { costCenterId: params.costCenterId } } });
+    if (extra.length) where.AND = extra;
     if (params.priority) where.priority = parsePriority(params.priority);
     if (params.involvedUserId) {
       where.AND = [
@@ -659,12 +787,12 @@ export class GestaoOsService {
 
     if (params.unitPortal) {
       const unitIds = await loadUnitBuildingIds(access.userId);
-      if (!unitIds.length) return [];
+      if (!unitIds.length) return { rows: [], total: 0 };
       where.buildingId = params.buildingId
         ? params.buildingId
         : { in: unitIds };
       if (params.buildingId && !unitIds.includes(params.buildingId) && !access.canViewAll) {
-        return [];
+        return { rows: [], total: 0 };
       }
     }
 
@@ -688,13 +816,46 @@ export class GestaoOsService {
       ];
     }
 
-    const rows = await prisma.gestaoOsWorkOrder.findMany({
-      where,
-      include: workOrderInclude,
-      orderBy: [{ openedAt: 'desc' }, { displayNumber: 'desc' }],
-      take: params.limit && params.limit > 0 ? Math.min(params.limit, 500) : 200
+    const pageSize = params.limit && params.limit > 0 ? Math.min(params.limit, 500) : 200;
+    const page = params.page && params.page > 0 ? Math.floor(params.page) : 0;
+    const [rows, total] = await Promise.all([
+      prisma.gestaoOsWorkOrder.findMany({
+        where,
+        include: workOrderInclude,
+        orderBy: workOrderOrderBy(params.sortBy, params.sortDir),
+        ...(page ? { skip: (page - 1) * pageSize } : {}),
+        take: pageSize
+      }),
+      page ? prisma.gestaoOsWorkOrder.count({ where }) : Promise.resolve(0)
+    ]);
+    return { rows: await enrichWorkOrders(rows), total };
+  }
+
+  /** Opções dos filtros da Central: pessoas que aparecem em chamados e centros de custo. */
+  async filterOptions(includeUsers: boolean) {
+    const costCenters = await prisma.costCenter.findMany({
+      where: { isActive: true },
+      select: { id: true, code: true, name: true },
+      orderBy: { name: 'asc' }
     });
-    return enrichWorkOrders(rows);
+    if (!includeUsers) return { costCenters, users: [] };
+    const [requesters, assignees] = await Promise.all([
+      prisma.gestaoOsWorkOrder.findMany({ distinct: ['requesterId'], select: { requesterId: true } }),
+      prisma.gestaoOsWorkOrder.findMany({ distinct: ['assigneeId'], select: { assigneeId: true } })
+    ]);
+    const ids = [
+      ...new Set(
+        [...requesters.map((r) => r.requesterId), ...assignees.map((r) => r.assigneeId)].filter(
+          (id): id is string => Boolean(id)
+        )
+      )
+    ];
+    const users = await prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' }
+    });
+    return { costCenters, users };
   }
 
   async getById(id: string, _access?: GestaoOsAccessContext) {
@@ -728,7 +889,8 @@ export class GestaoOsService {
       const building = (await loadBuildingEditalMap([row.buildingId])).get(row.buildingId);
       buildingCloseQrRequired = Boolean(building?.qrToken);
     }
-    return { ...enriched, recurrence90dCount, buildingCloseQrRequired };
+    const responsibleUnit = await buildingUnitLabel(row.buildingId);
+    return { ...enriched, recurrence90dCount, buildingCloseQrRequired, responsibleUnit };
   }
 
   async listTechnicians(companyId?: string | null) {
@@ -878,7 +1040,7 @@ export class GestaoOsService {
       assetId: input.assetId
     });
 
-    const attachments = parseAttachments(input.attachments) ?? [];
+    const parsedAttachments = parseAttachments(input.attachments) ?? [];
     const sla = await resolveSlaDueAt({
       priority,
       assetId: input.assetId,
@@ -941,7 +1103,9 @@ export class GestaoOsService {
       teamId = defaultTeam?.teamId ?? null;
     }
 
+    const attachments = await stampAttachments(parsedAttachments, input.requesterId, 'OPEN');
     const created = await prisma.$transaction(async (tx) => {
+      await lockNumbering(tx);
       const agg = await tx.gestaoOsWorkOrder.aggregate({ _max: { displayNumber: true } });
       const displayNumber = (agg._max.displayNumber ?? 0) + 1;
 
@@ -1148,7 +1312,14 @@ export class GestaoOsService {
       data.description = description;
     }
     if (input.attachments !== undefined) {
-      data.attachments = (parseAttachments(input.attachments) ?? []) as Prisma.InputJsonValue;
+      // Mantém autor, data e fase dos arquivos que já estavam na OS.
+      const saved = Array.isArray(current.attachments)
+        ? (current.attachments as GestaoOsAttachment[])
+        : [];
+      const added = (parseAttachments(input.attachments) ?? []).filter(
+        (file) => !saved.some((item) => item.url === file.url)
+      );
+      data.attachments = [...saved, ...added] as Prisma.InputJsonValue;
     }
     if (input.completionNote !== undefined) {
       data.completionNote = input.completionNote ? String(input.completionNote).trim() : null;
@@ -1226,6 +1397,168 @@ export class GestaoOsService {
 
     void actorId;
     return enriched;
+  }
+
+  /** Inclui arquivos em uma OS já aberta, em qualquer fase até o encerramento. */
+  async addAttachments(
+    id: string,
+    actorId: string,
+    value: unknown,
+    access: GestaoOsAccessContext
+  ) {
+    const current = await this.getById(id, access);
+    const team = (current as { teamUserIds?: unknown }).teamUserIds;
+    const allowed =
+      isGestaoOsManager(access) ||
+      current.requesterId === actorId ||
+      current.assigneeId === actorId ||
+      (Array.isArray(team) && team.map(String).includes(actorId));
+    if (!allowed) throw createError('Sem permissão para anexar arquivos nesta OS', 403);
+
+    const incoming = (parseAttachments(value) ?? []).filter((file) =>
+      file.url.startsWith('/uploads/gestao-os/')
+    );
+    if (!incoming.length) throw createError('Selecione ao menos um arquivo', 400);
+
+    await prisma.$transaction(async (tx) => {
+      // Trava a linha para dois envios ao mesmo tempo não se sobrescreverem.
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { status: true, attachments: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      if (row.status === 'CLOSED' || row.status === 'CANCELLED') {
+        throw createError('OS encerrada ou cancelada não aceita novos anexos', 400);
+      }
+      const existing = Array.isArray(row.attachments)
+        ? (row.attachments as GestaoOsAttachment[])
+        : [];
+      const stamped = await stampAttachments(incoming, actorId, row.status);
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: { attachments: [...existing, ...stamped] as Prisma.InputJsonValue }
+      });
+    });
+
+    return this.getById(id, access);
+  }
+
+  /** Validação ou rejeição de ART, CAT, licença ou documento técnico (só o gestor). */
+  async reviewAttachment(
+    id: string,
+    actorId: string,
+    input: { url?: unknown; status?: unknown; reason?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    if (!isGestaoOsManager(access)) {
+      throw createError('Só o gestor pode validar ou rejeitar documentos', 403);
+    }
+    const url = String(input.url ?? '').trim();
+    const status = String(input.status ?? '').toUpperCase();
+    if (status !== 'VALIDATED' && status !== 'REJECTED') {
+      throw createError('Escolha validar ou rejeitar', 400);
+    }
+    const reason = String(input.reason ?? '').trim();
+    if (status === 'REJECTED' && reason.length < 5) {
+      throw createError('Informe o motivo da rejeição', 400);
+    }
+    if (reason.length > 500) throw createError('Motivo muito longo (máx. 500 caracteres)', 400);
+
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { attachments: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      const existing = Array.isArray(row.attachments)
+        ? (row.attachments as GestaoOsAttachment[])
+        : [];
+      const target = existing.find((file) => file.url === url);
+      if (!target) throw createError('Anexo não encontrado', 404);
+      if (!target.docType) {
+        throw createError('Só ART, CAT, licença ou documento técnico passam por validação', 400);
+      }
+      if (target.uploadedById === actorId && !access.isAdmin) {
+        throw createError('Quem anexou o documento não pode analisá-lo', 403);
+      }
+      const review: GestaoOsAttachmentReview = {
+        status,
+        byId: actorId,
+        byName: actor?.name,
+        at: new Date().toISOString(),
+        ...(reason ? { reason } : {})
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          attachments: existing.map((file) =>
+            file.url === url ? { ...file, reviews: [...(file.reviews ?? []), review] } : file
+          ) as Prisma.InputJsonValue
+        }
+      });
+    });
+
+    return this.getById(id, access);
+  }
+
+  /** Exclusão lógica: sai da lista, mas fica registrada com autor, data e motivo. */
+  async removeAttachment(
+    id: string,
+    actorId: string,
+    input: { url?: unknown; reason?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    const url = String(input.url ?? '').trim();
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length < 5) throw createError('Informe o motivo da exclusão', 400);
+    if (reason.length > 500) throw createError('Motivo muito longo (máx. 500 caracteres)', 400);
+
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { status: true, attachments: true, deletedAttachments: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      if (row.status === 'CLOSED' || row.status === 'CANCELLED') {
+        throw createError('OS encerrada ou cancelada não permite excluir anexos', 400);
+      }
+      const existing = Array.isArray(row.attachments)
+        ? (row.attachments as GestaoOsAttachment[])
+        : [];
+      const target = existing.find((file) => file.url === url);
+      if (!target) throw createError('Anexo não encontrado', 404);
+      if (!isGestaoOsManager(access) && target.uploadedById !== actorId) {
+        throw createError('Só quem anexou ou o gestor pode excluir este arquivo', 403);
+      }
+      const removed = Array.isArray(row.deletedAttachments)
+        ? (row.deletedAttachments as GestaoOsAttachment[])
+        : [];
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          attachments: existing.filter((file) => file.url !== url) as Prisma.InputJsonValue,
+          deletedAttachments: [
+            ...removed,
+            {
+              ...target,
+              deletedById: actorId,
+              deletedByName: actor?.name,
+              deletedAt: new Date().toISOString(),
+              deleteReason: reason
+            }
+          ] as Prisma.InputJsonValue
+        }
+      });
+    });
+
+    return this.getById(id, access);
   }
 
   async transitionStatus(
@@ -1424,17 +1757,6 @@ export class GestaoOsService {
       status: nextStatus
     };
 
-    // Na primeira análise (Em Análise), o chamado vira OS e recebe o número da OS.
-    let createdOsNumber: number | null = null;
-    if (current.status === 'OPEN' && nextStatus === 'UNDER_REVIEW') {
-      const existingOs = await prisma.$queryRaw<{ osNumber: number | null }[]>`
-        SELECT "osNumber" FROM "gestao_os_work_orders" WHERE "id" = ${id} LIMIT 1
-      `;
-      if (existingOs[0]?.osNumber == null) {
-        createdOsNumber = await allocateNextOsNumber(prisma);
-      }
-    }
-
     if (input.priority != null) data.priority = parsePriority(input.priority);
     if (input.maintenanceType !== undefined) {
       data.maintenanceType = parseMaintenanceType(input.maintenanceType);
@@ -1564,6 +1886,11 @@ export class GestaoOsService {
       data.cancelReason = String(input.cancelReason).trim();
     }
 
+    // Na primeira análise o chamado vira OS e recebe o número. Vale também para OS
+    // antigas que ficaram sem número, na próxima mudança de fase.
+    const createdOsNumber =
+      nextStatus === 'CANCELLED' ? null : await assignOsNumber(id);
+
     const noteParts: string[] = [];
     const noteText = String(input.note ?? '').trim();
     if (noteText) noteParts.push(noteText);
@@ -1577,15 +1904,6 @@ export class GestaoOsService {
       noteParts.push(`SLA ${slaHoursToPersist}h definido na aprovação`);
     }
     const note = noteParts.filter(Boolean).join(' · ') || null;
-
-    // Atribui o número da OS antes do update de status (coluna via SQL).
-    if (createdOsNumber != null) {
-      await prisma.$executeRaw`
-        UPDATE "gestao_os_work_orders"
-        SET "osNumber" = ${createdOsNumber}
-        WHERE "id" = ${id}
-      `;
-    }
 
     await prisma.gestaoOsWorkOrder.update({
       where: { id },

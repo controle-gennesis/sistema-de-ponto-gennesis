@@ -17,9 +17,20 @@ import {
 } from '../lib/gestaoOsAccess';
 
 const router = Router();
+const UPLOAD_MAX_MB = 100;
+/** Fotos, vídeos, documentos e projetos. Fora da lista: páginas e executáveis. */
+const UPLOAD_EXTENSIONS =
+  /\.(jpe?g|png|webp|gif|bmp|heic|heif|pdf|mp4|mov|webm|avi|mkv|3gp|m4a|mp3|docx?|xlsx?|pptx?|odt|ods|csv|txt|dwg|dxf|rvt|rfa|ifc|zip|rar|7z)$/i;
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 12 * 1024 * 1024 }
+  limits: { fileSize: UPLOAD_MAX_MB * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const name = file.originalname || '';
+    const hasExtension = /\.[a-z0-9]+$/i.test(name);
+    const photoWithoutName = !hasExtension && /^image\/(jpe?g|png|webp|heic|heif)$/i.test(file.mimetype);
+    if (UPLOAD_EXTENSIONS.test(name) || photoWithoutName) return cb(null, true);
+    cb(new Error('Tipo de arquivo não permitido'));
+  }
 });
 
 router.use(authenticate);
@@ -70,6 +81,9 @@ router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));
 router.get('/locations', (req, res, next) => gestaoOsController.locationTree(req, res, next));
 router.get('/technicians', (req, res, next) => gestaoOsController.technicians(req, res, next));
+router.get('/filter-options', (req, res, next) =>
+  gestaoOsController.filterOptions(req, res, next)
+);
 
 router.get('/stock-materials', async (req: AuthRequest, res, next) => {
   try {
@@ -524,7 +538,12 @@ router.get('/', (req, res, next) => gestaoOsController.list(req, res, next));
 router.post('/upload-attachment', (req: AuthRequest, res: Response, next: NextFunction) => {
   upload.single('file')(req, res, (err: unknown) => {
     if (err) {
-      const msg = err instanceof Error ? err.message : 'Erro no upload';
+      const msg =
+        err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
+          ? `Arquivo muito grande (máximo ${UPLOAD_MAX_MB} MB)`
+          : err instanceof Error
+            ? err.message
+            : 'Erro no upload';
       res.status(400).json({ success: false, message: msg });
       return;
     }
@@ -553,6 +572,15 @@ router.post('/upload-attachment', (req: AuthRequest, res: Response, next: NextFu
 });
 
 router.post('/', (req, res, next) => gestaoOsController.create(req, res, next));
+router.post('/:id/attachments', (req, res, next) =>
+  gestaoOsController.addAttachments(req, res, next)
+);
+router.post('/:id/attachments/review', (req, res, next) =>
+  gestaoOsController.reviewAttachment(req, res, next)
+);
+router.post('/:id/attachments/remove', (req, res, next) =>
+  gestaoOsController.removeAttachment(req, res, next)
+);
 router.get('/:id/comments', (req, res, next) => gestaoOsController.listComments(req, res, next));
 router.post('/:id/comments', (req, res, next) => gestaoOsController.createComment(req, res, next));
 router.delete('/comments/:commentId', (req, res, next) =>

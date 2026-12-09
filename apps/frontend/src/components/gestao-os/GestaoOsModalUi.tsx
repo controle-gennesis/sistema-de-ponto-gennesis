@@ -1,8 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Activity, AlertTriangle, CalendarCheck, ClipboardList, Download, Eye, Loader2, Paperclip, Timer, Wrench, X } from 'lucide-react';
+import { Activity, AlertTriangle, CalendarCheck, ClipboardList, Download, Eye, Loader2, Paperclip, Timer, Trash2, Wrench, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useQueryClient } from '@tanstack/react-query';
+import api, { LARGE_FILE_UPLOAD_TIMEOUT_MS } from '@/lib/api';
+import { GestaoOsAttachmentsField } from '@/components/gestao-os/GestaoOsAttachmentsField';
 import { exportGestaoOsPdf, gestaoOsPdfFileName, openGestaoOsPdf } from '@/lib/exportGestaoOsPdf';
 import { CheckboxIndicator } from '@/components/ui/Checkbox';
 import { DatePickerField } from '@/components/ui/DatePickerField';
@@ -30,6 +33,8 @@ import {
   ORIGIN_LABELS,
   SAC_KIND_LABELS,
   STATUS_LABELS,
+  DOC_TYPE_LABELS,
+  type GestaoOsDocType,
   formatGestaoOsLabel,
   formatGestaoOsDuration,
   liveGestaoOsExecutionMs,
@@ -485,7 +490,11 @@ function GestaoOsDocumentItem({
   pending = false,
   onView,
   onDownload,
+  onRemove,
+  children,
 }: {
+  onRemove?: () => void;
+  children?: React.ReactNode;
   label: string;
   subtitle?: string;
   url?: string | null;
@@ -527,6 +536,7 @@ function GestaoOsDocumentItem({
             Confirmado no aplicativo (sem imagem anexada)
           </p>
         ) : null}
+        {children}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {isPending && !isPlaceholderOnly ? (
@@ -575,13 +585,303 @@ function GestaoOsDocumentItem({
             variant="buttons"
           />
         ) : null}
+        {onRemove ? (
+          <button
+            type="button"
+            className={actionBtnCls}
+            title="Excluir"
+            aria-label={`Excluir ${label}`}
+            onClick={onRemove}
+          >
+            <Trash2 className="h-5 w-5" />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function attachmentDetails(file: GestaoOsAttachment) {
+  const when = file.uploadedAt
+    ? new Date(file.uploadedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
+    : '';
+  return [file.phase ? STATUS_LABELS[file.phase] : '', file.uploadedByName, when]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Envio de novos arquivos em uma OS já aberta. */
+function GestaoOsAddAttachments({ workOrderId }: { workOrderId: string }) {
+  const queryClient = useQueryClient();
+  const [uploading, setUploading] = useState(false);
+  const [docType, setDocType] = useState<GestaoOsDocType | ''>('');
+
+  const send = async (selected: File[]) => {
+    setUploading(true);
+    const attachments: GestaoOsAttachment[] = [];
+    try {
+      for (const file of selected) {
+        const form = new FormData();
+        form.append('file', file);
+        const res = await api.post('/gestao-os/upload-attachment', form, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: LARGE_FILE_UPLOAD_TIMEOUT_MS,
+        });
+        const data = res.data?.data;
+        if (data?.url) {
+          attachments.push({
+            url: data.url,
+            name: data.name || file.name,
+            mimeType: data.mimeType,
+            ...(docType ? { docType } : {}),
+          });
+        }
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Falha no envio do arquivo');
+    }
+    try {
+      // Grava o que já subiu, mesmo que um dos arquivos tenha falhado.
+      if (attachments.length) {
+        await api.post(`/gestao-os/${workOrderId}/attachments`, { attachments });
+        await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', workOrderId] });
+        toast.success(`${attachments.length} arquivo(s) anexado(s)`);
+      }
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível anexar à OS');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+        Tipo do documento
+        <select
+          value={docType}
+          onChange={(event) => setDocType(event.target.value as GestaoOsDocType | '')}
+          className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+        >
+          <option value="">Anexo comum</option>
+          {(Object.keys(DOC_TYPE_LABELS) as GestaoOsDocType[]).map((type) => (
+            <option key={type} value={type}>
+              {DOC_TYPE_LABELS[type]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <GestaoOsAttachmentsField
+        files={[]}
+        uploading={uploading}
+        onFilesSelect={(selected) => void send(selected)}
+        onRemove={() => undefined}
+      />
+    </div>
+  );
+}
+
+/** Situação da análise de um documento técnico e botões do gestor. */
+function GestaoOsDocReview({
+  workOrderId,
+  file,
+}: {
+  workOrderId: string;
+  file: GestaoOsAttachment;
+}) {
+  const queryClient = useQueryClient();
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  if (!file.docType) return null;
+
+  const reviews = file.reviews ?? [];
+  const last = reviews[reviews.length - 1];
+  const situation = last ? (last.status === 'VALIDATED' ? 'Validado' : 'Rejeitado') : 'Pendente';
+  const tone =
+    situation === 'Validado'
+      ? 'bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300'
+      : situation === 'Rejeitado'
+        ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300'
+        : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300';
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+  const send = async (status: 'VALIDATED' | 'REJECTED') => {
+    setSaving(true);
+    try {
+      await api.post(`/gestao-os/${workOrderId}/attachments/review`, {
+        url: file.url,
+        status,
+        reason: reason.trim(),
+      });
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', workOrderId] });
+      toast.success(status === 'VALIDATED' ? 'Documento validado' : 'Documento rejeitado');
+      setRejecting(false);
+      setReason('');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível registrar a análise');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const btn = 'rounded-lg border px-2.5 py-1 text-xs font-semibold disabled:opacity-50';
+
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+          {DOC_TYPE_LABELS[file.docType]}
+        </span>
+        <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${tone}`}>{situation}</span>
+        {file.canReview && !rejecting ? (
+          <>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void send('VALIDATED')}
+              className={`${btn} border-green-300 text-green-700 hover:bg-green-50 dark:border-green-800/60 dark:text-green-300 dark:hover:bg-green-950/30`}
+            >
+              Validar
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setRejecting(true)}
+              className={`${btn} border-red-300 text-red-700 hover:bg-red-50 dark:border-red-800/60 dark:text-red-300 dark:hover:bg-red-950/30`}
+            >
+              Rejeitar
+            </button>
+          </>
+        ) : null}
+      </div>
+      {rejecting ? (
+        <div className="space-y-2">
+          <textarea
+            autoFocus
+            rows={2}
+            maxLength={500}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="Motivo da rejeição (obrigatório)"
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                setRejecting(false);
+                setReason('');
+              }}
+              className={`${btn} border-gray-300 text-gray-700 dark:border-gray-600 dark:text-gray-200`}
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={saving || reason.trim().length < 5}
+              onClick={() => void send('REJECTED')}
+              className={`${btn} border-red-600 bg-red-600 text-white hover:bg-red-700`}
+            >
+              {saving ? 'Salvando...' : 'Confirmar rejeição'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {reviews.map((review, index) => (
+        <p key={`${review.at}-${index}`} className="text-xs text-gray-500 dark:text-gray-400">
+          {review.status === 'VALIDATED' ? 'Validado' : 'Rejeitado'} por {review.byName || '—'} em{' '}
+          {when(review.at)}
+          {review.reason ? `. Motivo: ${review.reason}` : ''}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** Pede o motivo antes de excluir um anexo. */
+function GestaoOsRemoveAttachment({
+  workOrderId,
+  file,
+  onClose,
+}: {
+  workOrderId: string;
+  file: GestaoOsAttachment;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const remove = async () => {
+    setSaving(true);
+    try {
+      await api.post(`/gestao-os/${workOrderId}/attachments/remove`, {
+        url: file.url,
+        reason: reason.trim(),
+      });
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', workOrderId] });
+      toast.success('Arquivo excluído');
+      onClose();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível excluir');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-xl border border-red-300 bg-red-50 p-4 dark:border-red-800/60 dark:bg-red-950/30">
+      <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+        Excluir "{file.name}". Por quê?
+      </p>
+      <textarea
+        autoFocus
+        rows={3}
+        maxLength={500}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        placeholder="Informe o motivo (obrigatório)"
+        className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+      />
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={saving}
+          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-white disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onClick={() => void remove()}
+          disabled={saving || reason.trim().length < 5}
+          className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+        >
+          {saving ? 'Excluindo...' : 'Excluir arquivo'}
+        </button>
       </div>
     </div>
   );
 }
 
 export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) {
-  const files = Array.isArray(detail.attachments) ? detail.attachments : [];
+  const [removing, setRemoving] = useState<GestaoOsAttachment | null>(null);
+  const [docFilter, setDocFilter] = useState<'all' | 'tech' | 'pending'>('all');
+  const removed = Array.isArray(detail.deletedAttachments) ? detail.deletedAttachments : [];
+  const open = detail.status !== 'CLOSED' && detail.status !== 'CANCELLED';
+  const allFiles = Array.isArray(detail.attachments) ? detail.attachments : [];
+  const hasTechDocs = allFiles.some((file) => file.docType);
+  const files = allFiles.filter((file) =>
+    docFilter === 'all'
+      ? true
+      : docFilter === 'tech'
+        ? Boolean(file.docType)
+        : Boolean(file.docType) && !(file.reviews && file.reviews.length)
+  );
   const hasSignatures = Boolean(detail.signatureRequesterUrl || detail.signatureTechnicianUrl);
   const hasSafetyPhoto = Boolean(detail.safetyPhotoUrl);
   const hasStartPhoto = Boolean(detail.startPhotoUrl);
@@ -590,6 +890,41 @@ export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) 
 
   return (
     <div className="space-y-4">
+      {open ? <GestaoOsAddAttachments workOrderId={detail.id} /> : null}
+
+      {removing ? (
+        <GestaoOsRemoveAttachment
+          workOrderId={detail.id}
+          file={removing}
+          onClose={() => setRemoving(null)}
+        />
+      ) : null}
+
+      {hasTechDocs ? (
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['all', 'Todos'],
+              ['tech', 'ART, CAT e licenças'],
+              ['pending', 'Só pendentes'],
+            ] as const
+          ).map(([value, text]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setDocFilter(value)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                docFilter === value
+                  ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300'
+                  : 'border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800'
+              }`}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       <GestaoOsDocSection title="Anexos">
         <GestaoOsDocumentItem
           label="PDF"
@@ -602,12 +937,47 @@ export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) 
           <GestaoOsDocumentItem
             key={file.url}
             label={files.length > 1 ? `Arquivo ${index + 1}` : 'Arquivo'}
-            subtitle={file.name || 'Anexo'}
+            subtitle={[file.name || 'Anexo', attachmentDetails(file)].filter(Boolean).join(' · ')}
             url={file.url}
             fileName={file.name}
-          />
+            onRemove={open && file.canRemove ? () => setRemoving(file) : undefined}
+          >
+            <GestaoOsDocReview workOrderId={detail.id} file={file} />
+          </GestaoOsDocumentItem>
         ))}
       </GestaoOsDocSection>
+
+      {removed.length > 0 ? (
+        <GestaoOsDocSection title="Excluídos">
+          {removed.map((file, index) => (
+            <div key={`${file.deletedAt}-${index}`} className="py-3 first:pt-3 last:pb-0">
+              <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                {file.url ? (
+                  <a
+                    href={resolveApiMediaUrl(file.url) ?? '#'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline"
+                  >
+                    {file.name}
+                  </a>
+                ) : (
+                  file.name
+                )}
+              </p>
+              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                Excluído por {file.deletedByName || '—'}
+                {file.deletedAt
+                  ? ` em ${new Date(file.deletedAt).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}`
+                  : ''}
+              </p>
+              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                Motivo: {file.deleteReason}
+              </p>
+            </div>
+          ))}
+        </GestaoOsDocSection>
+      ) : null}
 
       {hasSafetyPhoto || hasStartPhoto || hasEndPhoto ? (
         <GestaoOsDocSection title="Registros fotográficos">
@@ -1309,7 +1679,8 @@ export function GestaoOsChamadoResumo({
         </span>
       )
     },
-    { label: 'Categoria', value: detail.category || '—' }
+    { label: 'Categoria', value: detail.category || '—' },
+    { label: 'Unidade responsável', value: detail.responsibleUnit || '—' }
   ];
 
   if (detail.origin && detail.origin !== 'REQUEST') {

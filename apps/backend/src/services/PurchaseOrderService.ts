@@ -1425,19 +1425,31 @@ export class PurchaseOrderService {
     }
   }
 
+  /** Avisa quem precisa aprovar a OC na fase em que ela está. Nunca lança. */
   private async notifyOcApprovers(
-    row: Awaited<ReturnType<PurchaseOrderService['createRowInTx']>>,
+    row: {
+      status: string;
+      orderNumber: string;
+      supplier?: { name: string | null } | null;
+      materialRequest?: { costCenter?: { id: string } | null } | null;
+    },
+    actorUserId?: string,
   ): Promise<void> {
-    const phase = ocApprovalPhaseForStatus(row.status);
-    if (!phase) return;
-    const approverIds = await getOcApprovalNotifyUserIds({
-      phase,
-      costCenterId: row.materialRequest?.costCenter?.id ?? null,
-    });
-    void notifyNewPendingApprovalWhatsApp(
-      approverIds,
-      `Ordem de compra ${row.orderNumber} · Fornecedor: ${row.supplier?.name ?? '—'}`
-    );
+    try {
+      const phase = ocApprovalPhaseForStatus(row.status);
+      if (!phase) return;
+      const approverIds = await getOcApprovalNotifyUserIds({
+        phase,
+        costCenterId: row.materialRequest?.costCenter?.id ?? null,
+      });
+      void notifyNewPendingApprovalWhatsApp(
+        // Quem acabou de movimentar a OC não precisa ser avisado.
+        approverIds.filter((id) => id !== actorUserId),
+        `Ordem de compra ${row.orderNumber} · Fornecedor: ${row.supplier?.name ?? '—'}`
+      );
+    } catch (error) {
+      console.error('[PurchaseOrder] aviso aos aprovadores', row.orderNumber, error);
+    }
   }
 
   private async notifyOcRequesterApproved(
@@ -2216,6 +2228,11 @@ export class PurchaseOrderService {
           userId
         );
       }
+    }
+
+    // A OC mudou de etapa (avançou ou foi reenviada): avisa o próximo aprovador.
+    if (updated.status !== st && !(await this.isFluxoDiretoNaoEnviado(id))) {
+      void this.notifyOcApprovers(updated, userId);
     }
 
     const [e] = await enrichOrdersParcelPlans([updated]);

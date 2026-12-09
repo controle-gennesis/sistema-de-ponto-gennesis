@@ -5,7 +5,8 @@ import { ImagePlus, Loader2, Paperclip, X } from 'lucide-react';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { DOCUMENT_KIND_LABELS, type GestaoOsAttachment } from '@/app/ponto/sistema-gestao-os/gestaoOsTypes';
 
-const ACCEPT = 'image/*,.pdf';
+const ACCEPT =
+  'image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.csv,.txt,.dwg,.dxf,.rvt,.rfa,.ifc,.zip,.rar,.7z';
 
 function isImageFile(file: GestaoOsAttachment) {
   const mime = String(file.mimeType || '').toLowerCase();
@@ -19,8 +20,8 @@ export function GestaoOsAttachmentsField({
   disabled = false,
   onFilesSelect,
   onRemove,
-  label = 'Clique ou arraste as fotos',
-  hint = 'PNG, JPG ou PDF',
+  label = 'Clique ou arraste os arquivos',
+  hint = 'Fotos, vídeos, PDF, Office ou projetos (até 100 MB cada)',
   accept = ACCEPT,
   multiple = true,
 }: {

@@ -26,11 +26,37 @@ export type GestaoOsDocumentKind =
 export type GestaoOsOrigin = 'REQUEST' | 'SAC' | 'UNPLANNED' | 'PLANTAO';
 export type GestaoOsSacKind = 'CHAMADO' | 'DUVIDA' | 'INFORMACAO' | 'RECLAMACAO' | 'ELOGIO';
 
+export type GestaoOsDocType = 'ART' | 'CAT' | 'LICENCA' | 'TECNICO';
+
+export const DOC_TYPE_LABELS: Record<GestaoOsDocType, string> = {
+  ART: 'ART',
+  CAT: 'CAT',
+  LICENCA: 'Licença',
+  TECNICO: 'Outro documento técnico',
+};
+
+export type GestaoOsAttachmentReview = {
+  status: 'VALIDATED' | 'REJECTED';
+  byName?: string;
+  at: string;
+  reason?: string;
+};
+
 export type GestaoOsAttachment = {
   url: string;
   name: string;
   mimeType?: string;
   kind?: GestaoOsDocumentKind;
+  uploadedByName?: string;
+  uploadedAt?: string;
+  phase?: GestaoOsStatus;
+  canRemove?: boolean;
+  canReview?: boolean;
+  docType?: GestaoOsDocType;
+  reviews?: GestaoOsAttachmentReview[];
+  deletedByName?: string;
+  deletedAt?: string;
+  deleteReason?: string;
 };
 
 export type GestaoOsUserRef = {
@@ -141,8 +167,11 @@ export type GestaoOsWorkOrder = {
   attestedAt?: string | null;
   closeQrVerifiedAt?: string | null;
   buildingCloseQrRequired?: boolean;
+  /** Centro de custo do prédio (só no detalhe do chamado). */
+  responsibleUnit?: string | null;
   providerName: string | null;
   attachments: GestaoOsAttachment[] | null;
+  deletedAttachments?: GestaoOsAttachment[] | null;
   cancelReason: string | null;
   completionNote: string | null;
   rating: number | null;

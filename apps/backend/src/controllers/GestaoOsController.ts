@@ -3,11 +3,36 @@ import { AuthRequest } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { gestaoOsService } from '../services/GestaoOsService';
 import {
+  isGestaoOsManager,
+  GestaoOsAccessContext,
   assertCanViewAllWorkOrders,
   assertCanViewWorkOrder,
   resolveGestaoOsAccess,
   resolveGestaoOsAccessAllowPersonal
 } from '../lib/gestaoOsAccess';
+
+function withAttachmentRights<T extends { attachments: unknown; deletedAttachments: unknown }>(
+  data: T,
+  access: GestaoOsAccessContext
+) {
+  const manager = isGestaoOsManager(access);
+  const list = (value: unknown) => (Array.isArray(value) ? (value as Array<Record<string, unknown>>) : []);
+  return {
+    ...data,
+    attachments: list(data.attachments).map((file) => ({
+      ...file,
+      canRemove: manager || file.uploadedById === access.userId,
+      canReview:
+        manager &&
+        Boolean(file.docType) &&
+        (file.uploadedById !== access.userId || access.isAdmin)
+    })),
+    // Arquivo excluído continua guardado; só o gestor consegue abrir.
+    deletedAttachments: list(data.deletedAttachments).map((file) =>
+      manager ? file : { ...file, url: '' }
+    )
+  };
+}
 
 export class GestaoOsController {
   async myAccess(req: AuthRequest, res: Response, next: NextFunction) {
@@ -81,6 +106,20 @@ export class GestaoOsController {
     }
   }
 
+  async filterOptions(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccess({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.filterOptions(access.canViewAll);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async list(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
@@ -101,6 +140,13 @@ export class GestaoOsController {
       const unitPortal = req.query.unitPortal === '1' || req.query.unitPortal === 'true';
       const overdue = req.query.overdue === '1' || req.query.overdue === 'true';
       const limit = req.query.limit ? Number(req.query.limit) : undefined;
+      const userId = typeof req.query.userId === 'string' ? req.query.userId : undefined;
+      const sectorId = typeof req.query.sectorId === 'string' ? req.query.sectorId : undefined;
+      const costCenterId =
+        typeof req.query.costCenterId === 'string' ? req.query.costCenterId : undefined;
+      const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy : undefined;
+      const sortDir = typeof req.query.sortDir === 'string' ? req.query.sortDir : undefined;
+      const page = Number(req.query.page) > 0 ? Math.floor(Number(req.query.page)) : undefined;
 
       const access =
         mine || assignedToMe || involved || unitPortal
@@ -121,8 +167,11 @@ export class GestaoOsController {
         );
       }
 
-      const data = await gestaoOsService.list(
+      const result = await gestaoOsService.list(
         {
+          sortBy,
+          sortDir,
+          page,
           search,
           status,
           priority,
@@ -134,6 +183,9 @@ export class GestaoOsController {
           dateTo,
           limit,
           overdue,
+          userId,
+          sectorId,
+          costCenterId,
           unitPortal,
           requesterId: mine && !involved && !unitPortal ? req.user.id : undefined,
           assigneeId:
@@ -142,7 +194,11 @@ export class GestaoOsController {
         },
         access
       );
-      res.json({ success: true, data });
+      res.json({
+        success: true,
+        data: result.rows,
+        ...(page ? { pagination: { page, total: result.total } } : {})
+      });
     } catch (error) {
       next(error);
     }
@@ -167,7 +223,7 @@ export class GestaoOsController {
         const unitIds = await loadUnitBuildingIds(access.userId);
         if (!data.buildingId || !unitIds.includes(data.buildingId)) throw err;
       }
-      res.json({ success: true, data });
+      res.json({ success: true, data: withAttachmentRights(data, access) });
     } catch (error) {
       next(error);
     }
@@ -311,6 +367,63 @@ export class GestaoOsController {
         isAdmin: !!req.user.isAdmin
       });
       const data = await gestaoOsService.listComments(req.params.id, access);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addAttachments(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.addAttachments(
+        req.params.id,
+        req.user.id,
+        req.body?.attachments,
+        access
+      );
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async reviewAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.reviewAttachment(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async removeAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.removeAttachment(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
       res.json({ success: true, data });
     } catch (error) {
       next(error);

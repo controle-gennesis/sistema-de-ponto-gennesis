@@ -13,6 +13,7 @@ import { toast } from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTheme } from '@/context/ThemeContext';
 import { Loading } from '@/components/ui/Loading';
+import { CompanyIdentification } from '@/components/ui/CompanyIdentification';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { persistUnbBranding } from '@/lib/unbBranding';
 import { postLoginPath } from '@/lib/postLoginPath';
@@ -359,6 +360,7 @@ export default function LoginPage() {
             </a>
             {' '}da Gennesis Engenharia.
           </p>
+          <CompanyIdentification className="mt-4" />
         </div>
       </footer>
     </div>

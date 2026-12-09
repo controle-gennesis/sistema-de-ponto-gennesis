@@ -44,7 +44,7 @@ import {
   GestaoOsRequiredMark,
   type GestaoOsAssetHistory
 } from '@/components/gestao-os/GestaoOsModalUi';
-import api from '@/lib/api';
+import api, { LARGE_FILE_UPLOAD_TIMEOUT_MS } from '@/lib/api';
 import { FORM_FIELD_INPUT_CLS, FORM_FIELD_TEXTAREA_CLS } from '@/lib/formFieldUi';
 import {
   GestaoOsAttachment,
@@ -450,7 +450,8 @@ export default function MeusChamadosPageClient() {
         const form = new FormData();
         form.append('file', file);
         const res = await api.post('/gestao-os/upload-attachment', form, {
-          headers: { 'Content-Type': 'multipart/form-data' }
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: LARGE_FILE_UPLOAD_TIMEOUT_MS
         });
         const data = res.data?.data;
         if (data?.url) {

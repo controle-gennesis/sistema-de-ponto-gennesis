@@ -7,6 +7,7 @@ import { isDfAdmLocalLabel, sanitizeDpApprovalSectors, sectorSolicitanteMatches 
 import { OC_APPROVE_COMPRAS_MODULE_KEY, OC_APPROVE_DIRETORIA_MODULE_KEY } from './ocApprovalAccess';
 import { RM_APPROVE_MODULE_KEY } from './rmApprovalAccess';
 import { CONTRACTS_MODULE_KEY } from './contractAccess';
+import { getGestorUserIdsForCostCenter } from './contractGestorApprovalAccess';
 
 /** Igual ao gate de acesso da página Fila de Abastecimento (usePermissions.ts). */
 const FUEL_SUPPLIES_QUEUE_MODULE_KEY = pathToModuleKey('/ponto/solicitacoes-combustivel');
@@ -272,17 +273,10 @@ export async function getFdApprovalNotifyUserIds(contractId: string): Promise<st
 
 /** Aprovadores da fila «Requisições de Materiais» para o centro de custo. */
 export async function getRmApprovalNotifyUserIds(costCenterId: string): Promise<string[]> {
-  const [fullAccessIds, gestorContracts] = await Promise.all([
+  const [fullAccessIds, gestorIds] = await Promise.all([
     userIdsWithModule(RM_APPROVE_MODULE_KEY),
-    prisma.contract.findMany({ where: { costCenterId }, select: { id: true } }),
+    getGestorUserIdsForCostCenter(costCenterId),
   ]);
-  const contractIds = gestorContracts.map((c) => c.id);
-  const gestorIds =
-    contractIds.length === 0
-      ? []
-      : await prisma.userDpApprovalContract
-          .findMany({ where: { contractId: { in: contractIds } }, select: { userId: true } })
-          .then((rows) => rows.map((r) => r.userId));
   return [...new Set([...fullAccessIds, ...gestorIds])];
 }
 
@@ -295,17 +289,7 @@ export async function getOcApprovalNotifyUserIds(params: {
   if (params.phase === 'diretoria') return userIdsWithModule(OC_APPROVE_DIRETORIA_MODULE_KEY);
 
   if (!params.costCenterId) return [];
-  const contracts = await prisma.contract.findMany({
-    where: { costCenterId: params.costCenterId },
-    select: { id: true },
-  });
-  const contractIds = contracts.map((c) => c.id);
-  if (contractIds.length === 0) return [];
-  const rows = await prisma.userDpApprovalContract.findMany({
-    where: { contractId: { in: contractIds } },
-    select: { userId: true },
-  });
-  return [...new Set(rows.map((r) => r.userId))];
+  return getGestorUserIdsForCostCenter(params.costCenterId);
 }
 
 /** Aprovadores da fila «Abastecimento» (fase gestor) para o contrato. */

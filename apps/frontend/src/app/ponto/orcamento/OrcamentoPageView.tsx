@@ -14760,6 +14760,13 @@ export function OrcamentoPageView({
     if (cronogramaOnly || listaGlobalEntry) {
       // Não usar fallback genérico — colide com o crumb da rota e some do breadcrumb.
       if (orcamentoIdNaRota && nomeOrcamentoSemCodigo) {
+        // Contrato clicável: volta para a lista já filtrada por ele.
+        if (!cronogramaOnly && nomeContratoBreadcrumb) {
+          crumbs.push({
+            label: nomeContratoBreadcrumb,
+            href: `/ponto/orcamentos?contrato=${encodeURIComponent(embeddedContractId)}`,
+          });
+        }
         crumbs.push({
           label: nomeBreadcrumbOrcamento,
           ...(revisaoBadge ? { badge: revisaoBadge } : {}),

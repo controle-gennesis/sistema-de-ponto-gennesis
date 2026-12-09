@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
+  Download,
   AlertTriangle,
   ClipboardList,
   Eye,
@@ -18,6 +19,7 @@ import toast from 'react-hot-toast';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
+import { ListPagination } from '@/components/ui/ListPagination';
 import { Modal } from '@/components/ui/Modal';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -42,6 +44,7 @@ import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 import { MultiSelectSearchDropdown } from '@/components/ui/MultiSelectSearchDropdown';
 import { SignaturePad } from '@/components/gestao-os/SignaturePad';
 import { GestaoOsAttachmentsField } from '@/components/gestao-os/GestaoOsAttachmentsField';
+import { exportGestaoOsList } from '@/lib/exportGestaoOsList';
 import { GestaoOsCommentsSection } from '@/components/gestao-os/GestaoOsCommentsSection';
 import { GestaoOsPartsEditor } from '@/components/gestao-os/GestaoOsPartsEditor';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
@@ -61,7 +64,7 @@ import {
   gestaoOsTechnicianSelectOptions,
   type GestaoOsAssetHistory
 } from '@/components/gestao-os/GestaoOsModalUi';
-import api from '@/lib/api';
+import api, { LARGE_FILE_UPLOAD_TIMEOUT_MS } from '@/lib/api';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { FORM_FIELD_INPUT_CLS, FORM_FIELD_TEXTAREA_CLS } from '@/lib/formFieldUi';
 import {
@@ -208,6 +211,58 @@ function formatDateTime(value: string | null | undefined) {
   });
 }
 
+const PAGE_SIZE = 200;
+
+type SortKey = 'id' | 'location' | 'priority' | 'category' | 'requester' | 'openedAt';
+
+/** Direção do primeiro clique: números, datas e prioridade começam do maior. */
+const SORT_FIRST_DIR: Record<SortKey, 'asc' | 'desc'> = {
+  id: 'desc',
+  location: 'asc',
+  priority: 'desc',
+  category: 'asc',
+  requester: 'asc',
+  openedAt: 'desc'
+};
+
+function SortableTh({
+  className,
+  label,
+  sortKey,
+  sort,
+  onSort,
+  center = false
+}: {
+  className: string;
+  label: string;
+  sortKey: SortKey;
+  sort: { by: SortKey; dir: 'asc' | 'desc' };
+  onSort: (key: SortKey) => void;
+  center?: boolean;
+}) {
+  const active = sort.by === sortKey;
+  return (
+    <th
+      className={className}
+      aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+    >
+      <button
+        type="button"
+        onClick={() => onSort(sortKey)}
+        title={`Ordenar por ${label}`}
+        className={`inline-flex items-center gap-1 whitespace-nowrap uppercase tracking-wider hover:text-gray-900 dark:hover:text-gray-100 ${
+          center ? 'justify-center' : ''
+        } ${active ? 'text-gray-900 dark:text-gray-100' : ''}`}
+      >
+        {label}
+        <span aria-hidden className={active ? '' : 'opacity-30'}>
+          {active && sort.dir === 'asc' ? '▲' : '▼'}
+        </span>
+      </button>
+    </th>
+  );
+}
+
 export default function SistemaGestaoOsPageClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -229,6 +284,11 @@ export default function SistemaGestaoOsPageClient() {
   const [dateFromFilter, setDateFromFilter] = useState('');
   const [dateToFilter, setDateToFilter] = useState('');
   const [overdueOnly, setOverdueOnly] = useState(false);
+  // Fase escolhida junto com "Atrasadas" (vazio = atrasadas de todas as fases).
+  const [overduePhase, setOverduePhase] = useState<GestaoOsStatus | ''>('');
+  const [userFilter, setUserFilter] = useState('');
+  const [sectorFilter, setSectorFilter] = useState('');
+  const [costCenterFilter, setCostCenterFilter] = useState('');
   const [isFiltersModalOpen, setIsFiltersModalOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -276,6 +336,37 @@ export default function SistemaGestaoOsPageClient() {
   const [uploadingChecklistPhoto, setUploadingChecklistPhoto] = useState(false);
   const slaCheckedRef = useRef(false);
 
+  const [sort, setSort] = useState<{ by: SortKey; dir: 'asc' | 'desc' }>({
+    by: 'openedAt',
+    dir: 'desc'
+  });
+  // A página volta para 1 sempre que a busca, a fase, um filtro ou a ordenação muda.
+  const listKey = JSON.stringify([
+    search,
+    activePhase,
+    priorityFilter,
+    buildingFilter,
+    originFilter,
+    teamFilter,
+    dateFromFilter,
+    dateToFilter,
+    overdueOnly,
+    overduePhase,
+    userFilter,
+    sectorFilter,
+    costCenterFilter,
+    sort
+  ]);
+  const [pageState, setPageState] = useState({ key: '', page: 1 });
+  const page = pageState.key === listKey ? pageState.page : 1;
+
+  const toggleSort = (by: SortKey) =>
+    setSort((prev) =>
+      prev.by === by
+        ? { by, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { by, dir: SORT_FIRST_DIR[by] }
+    );
+
   const handleLogout = () => {
     localStorage.removeItem('token');
     sessionStorage.removeItem('token');
@@ -294,8 +385,25 @@ export default function SistemaGestaoOsPageClient() {
   const companyParams = useMemo(() => ({}), []);
   const canCreate = false;
 
+  const listParams = {
+    sortBy: sort.by,
+    sortDir: sort.dir,
+    search: search || undefined,
+    status: overdueOnly ? overduePhase || undefined : activePhase,
+    overdue: overdueOnly ? '1' : undefined,
+    userId: userFilter || undefined,
+    sectorId: sectorFilter || undefined,
+    costCenterId: costCenterFilter || undefined,
+    priority: priorityFilter || undefined,
+    buildingId: buildingFilter || undefined,
+    origin: originFilter || undefined,
+    teamId: teamFilter || undefined,
+    dateFrom: dateFromFilter || undefined,
+    dateTo: dateToFilter || undefined
+  };
+
   const {
-    data: rows = [],
+    data: listData,
     isLoading: loadingRows
   } = useQuery({
     queryKey: [
@@ -308,24 +416,46 @@ export default function SistemaGestaoOsPageClient() {
       teamFilter,
       dateFromFilter,
       dateToFilter,
-      overdueOnly
+      overdueOnly,
+      overduePhase,
+      userFilter,
+      sectorFilter,
+      costCenterFilter,
+      sort.by,
+      sort.dir,
+      page
     ],
     enabled: !loadingCompany,
     queryFn: async () => {
-      const res = await api.get<{ success: boolean; data: GestaoOsWorkOrder[] }>('/gestao-os', {
-        params: {
-          search: search || undefined,
-          status: overdueOnly ? undefined : activePhase,
-          overdue: overdueOnly ? '1' : undefined,
-          priority: priorityFilter || undefined,
-          buildingId: buildingFilter || undefined,
-          origin: originFilter || undefined,
-          teamId: teamFilter || undefined,
-          dateFrom: dateFromFilter || undefined,
-          dateTo: dateToFilter || undefined
-        }
+      const res = await api.get<{
+        success: boolean;
+        data: GestaoOsWorkOrder[];
+        pagination?: { total: number };
+      }>('/gestao-os', {
+        params: { ...listParams, page }
       });
-      return res.data?.data ?? [];
+      const data = res.data?.data ?? [];
+      return { rows: data, total: res.data?.pagination?.total ?? data.length };
+    }
+  });
+  const rows = useMemo(() => listData?.rows ?? [], [listData]);
+  const totalRows = listData?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
+  // A última página pode esvaziar (um chamado mudou de fase): volta para a que existe.
+  useEffect(() => {
+    if (listData && page > totalPages) setPageState({ key: listKey, page: totalPages });
+  }, [listData, page, totalPages, listKey]);
+
+  const { data: filterOptionsData } = useQuery({
+    queryKey: ['gestao-os-filter-options'],
+    queryFn: async () => {
+      const res = await api.get<{
+        data: {
+          users: Array<{ id: string; name: string }>;
+          costCenters: Array<{ id: string; code: string; name: string }>;
+        };
+      }>('/gestao-os/filter-options');
+      return res.data.data;
     }
   });
 
@@ -543,7 +673,10 @@ export default function SistemaGestaoOsPageClient() {
       teamFilter ||
       dateFromFilter ||
       dateToFilter ||
-      overdueOnly
+      overdueOnly ||
+      userFilter ||
+      sectorFilter ||
+      costCenterFilter
   );
 
   const clearFilters = () => {
@@ -554,6 +687,84 @@ export default function SistemaGestaoOsPageClient() {
     setDateFromFilter('');
     setDateToFilter('');
     setOverdueOnly(false);
+    setOverduePhase('');
+    setUserFilter('');
+    setSectorFilter('');
+    setCostCenterFilter('');
+  };
+
+  const [exporting, setExporting] = useState(false);
+
+  /** Exporta todos os chamados da busca e dos filtros atuais, não só a página na tela. */
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const all: GestaoOsWorkOrder[] = [];
+      for (let current = 1; ; current += 1) {
+        const res = await api.get<{ data: GestaoOsWorkOrder[]; pagination?: { total: number } }>(
+          '/gestao-os',
+          { params: { ...listParams, page: current, limit: 500 }, timeout: 120000 }
+        );
+        const batch = res.data?.data ?? [];
+        all.push(...batch);
+        if (!batch.length || all.length >= (res.data?.pagination?.total ?? all.length)) break;
+      }
+      if (!all.length) {
+        toast.error('Nenhum chamado para exportar com estes filtros');
+        return;
+      }
+
+      const users = filterOptionsData?.users ?? [];
+      const costCenters = new Map(
+        (filterOptionsData?.costCenters ?? []).map((c) => [c.id, `${c.code} - ${c.name}`])
+      );
+      const buildings = new Map(locationTree.map((item) => [item.id, item]));
+      const sectorName = locationTree
+        .flatMap((item) => item.sectors ?? [])
+        .find((item) => item.id === sectorFilter)?.name;
+      const shown = (value: string | undefined | null) => value || 'Todos';
+      const day = (value: string) => (value ? value.split('-').reverse().join('/') : '');
+
+      await exportGestaoOsList(all, {
+        generatedBy: user.name,
+        buildingNames: new Map(locationTree.map((item) => [item.id, item.name])),
+        costCenterByBuilding: new Map(
+          locationTree.map((item) => [
+            item.id,
+            costCenters.get((item as { costCenterId?: string | null }).costCenterId ?? '') ?? ''
+          ])
+        ),
+        criteria: [
+          ['Busca', search || 'Nenhuma'],
+          [
+            'Fase',
+            overdueOnly
+              ? overduePhase
+                ? STATUS_LABELS[overduePhase]
+                : 'Todas'
+              : STATUS_LABELS[activePhase]
+          ],
+          ['Somente atrasadas', overdueOnly ? 'Sim' : 'Não'],
+          ['Prioridade', priorityFilter ? PRIORITY_LABELS[priorityFilter] : 'Todas'],
+          ['Prédio', shown(buildings.get(buildingFilter)?.name)],
+          ['Setor / andar', shown(sectorName)],
+          ['Centro de custo', shown(costCenters.get(costCenterFilter))],
+          ['Usuário', shown(users.find((item) => item.id === userFilter)?.name)],
+          [
+            'Origem / canal',
+            shown(originFilterOptions.find((item) => item.value === originFilter)?.label)
+          ],
+          ['Equipe', shown(teams.find((item) => item.id === teamFilter)?.name)],
+          ['Abertura de', day(dateFromFilter) || 'Sem limite'],
+          ['Abertura até', day(dateToFilter) || 'Sem limite']
+        ]
+      });
+      toast.success(`${all.length} chamado(s) exportado(s)`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível exportar');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const priorityFilterOptions = useMemo(
@@ -590,6 +801,37 @@ export default function SistemaGestaoOsPageClient() {
         }))
       ),
     []
+  );
+
+  const userFilterOptions = useMemo(
+    () =>
+      labeledToSelectOptions(
+        (filterOptionsData?.users ?? []).map((u) => ({ value: u.id, label: u.name }))
+      ),
+    [filterOptionsData]
+  );
+
+  const costCenterFilterOptions = useMemo(
+    () =>
+      labeledToSelectOptions(
+        (filterOptionsData?.costCenters ?? []).map((c) => ({
+          value: c.id,
+          label: `${c.code} - ${c.name}`
+        }))
+      ),
+    [filterOptionsData]
+  );
+
+  const sectorFilterOptions = useMemo(
+    () =>
+      labeledToSelectOptions(
+        locationTree
+          .filter((b) => !buildingFilter || b.id === buildingFilter)
+          .flatMap((b) =>
+            (b.sectors ?? []).map((s) => ({ value: s.id, label: `${b.name} — ${s.name}` }))
+          )
+      ),
+    [locationTree, buildingFilter]
   );
 
   const teamFilterOptions = useMemo(
@@ -799,7 +1041,8 @@ export default function SistemaGestaoOsPageClient() {
         const form = new FormData();
         form.append('file', file);
         const res = await api.post('/gestao-os/upload-attachment', form, {
-          headers: { 'Content-Type': 'multipart/form-data' }
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: LARGE_FILE_UPLOAD_TIMEOUT_MS
         });
         const data = res.data?.data;
         if (data?.url) {
@@ -1013,9 +1256,10 @@ export default function SistemaGestaoOsPageClient() {
                   return (
                     <AppTabButton
                       key={tab.id}
-                      active={!overdueOnly && active}
+                      active={overdueOnly ? overduePhase === tab.id : active}
                       onClick={() => {
-                        setOverdueOnly(false);
+                        // Com "Atrasadas" ligado, a fase soma; clicar de novo tira a fase.
+                        if (overdueOnly) setOverduePhase((p) => (p === tab.id ? '' : tab.id));
                         setActivePhase(tab.id);
                       }}
                       className="flex items-center gap-2 whitespace-nowrap px-2 py-2 text-xs font-medium sm:px-3 sm:text-sm"
@@ -1040,14 +1284,16 @@ export default function SistemaGestaoOsPageClient() {
                   </div>
                   <div className="min-w-0">
                     <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-                      {overdueOnly ? 'Atrasadas' : STATUS_LABELS[activePhase]}
+                      {overdueOnly
+                        ? `Atrasadas${overduePhase ? ` · ${STATUS_LABELS[overduePhase]}` : ''}`
+                        : STATUS_LABELS[activePhase]}
                     </h3>
                     <p className="text-sm text-gray-600 dark:text-gray-400">
                       {overdueOnly
-                        ? `${rows.length} chamado${rows.length === 1 ? '' : 's'} fora do SLA`
+                        ? `${totalRows} chamado${totalRows === 1 ? '' : 's'} fora do SLA`
                         : summary?.total != null
-                          ? `${summary.total} registros · ${rows.length} nesta fase`
-                          : `${rows.length} nesta fase`}
+                          ? `${summary.total} registros · ${totalRows} nesta fase`
+                          : `${totalRows} nesta fase`}
                     </p>
                   </div>
                 </div>
@@ -1088,6 +1334,16 @@ export default function SistemaGestaoOsPageClient() {
                       <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
                     ) : null}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExport()}
+                    disabled={exporting}
+                    className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                    title="Exportar a lista com os filtros atuais"
+                  >
+                    <Download className="h-4 w-4" />
+                    {exporting ? 'Exportando...' : 'Exportar Excel'}
+                  </button>
                   {canCreate ? (
                     <button
                       type="button"
@@ -1117,9 +1373,9 @@ export default function SistemaGestaoOsPageClient() {
               ) : (
                 <>
                   <CadastroListSummary
-                    startItem={1}
-                    endItem={rows.length}
-                    total={rows.length}
+                    startItem={(page - 1) * PAGE_SIZE + 1}
+                    endItem={(page - 1) * PAGE_SIZE + rows.length}
+                    total={totalRows}
                     itemLabel="chamado"
                     itemLabelPlural="chamados"
                   />
@@ -1136,12 +1392,52 @@ export default function SistemaGestaoOsPageClient() {
                       </colgroup>
                       <thead className="border-b border-gray-200 dark:border-gray-700">
                         <tr>
-                          <th className={cadastroListClasses.th}>ID</th>
-                          <th className={cadastroListClasses.th}>Local / Ativo</th>
-                          <th className={cadastroListClasses.thCenter}>Prioridade</th>
-                          <th className={cadastroListClasses.thCenter}>Categoria</th>
-                          <th className={cadastroListClasses.thCenter}>Solicitante</th>
-                          <th className={`${cadastroListClasses.thCenter} whitespace-nowrap`}>Abertura</th>
+                          <SortableTh
+                            className={cadastroListClasses.th}
+                            label="ID"
+                            sortKey="id"
+                            sort={sort}
+                            onSort={toggleSort}
+                          />
+                          <SortableTh
+                            className={cadastroListClasses.th}
+                            label="Local / Ativo"
+                            sortKey="location"
+                            sort={sort}
+                            onSort={toggleSort}
+                          />
+                          <SortableTh
+                            className={cadastroListClasses.thCenter}
+                            label="Prioridade"
+                            sortKey="priority"
+                            sort={sort}
+                            onSort={toggleSort}
+                            center
+                          />
+                          <SortableTh
+                            className={cadastroListClasses.thCenter}
+                            label="Categoria"
+                            sortKey="category"
+                            sort={sort}
+                            onSort={toggleSort}
+                            center
+                          />
+                          <SortableTh
+                            className={cadastroListClasses.thCenter}
+                            label="Solicitante"
+                            sortKey="requester"
+                            sort={sort}
+                            onSort={toggleSort}
+                            center
+                          />
+                          <SortableTh
+                            className={`${cadastroListClasses.thCenter} whitespace-nowrap`}
+                            label="Abertura"
+                            sortKey="openedAt"
+                            sort={sort}
+                            onSort={toggleSort}
+                            center
+                          />
                           <th className={cadastroListClasses.thRight}>Ação</th>
                         </tr>
                       </thead>
@@ -1219,6 +1515,11 @@ export default function SistemaGestaoOsPageClient() {
                       </tbody>
                     </table>
                   </div>
+                  <ListPagination
+                    currentPage={page}
+                    totalPages={totalPages}
+                    onPageChange={(next) => setPageState({ key: listKey, page: next })}
+                  />
                 </>
               )}
 
@@ -1268,8 +1569,50 @@ export default function SistemaGestaoOsPageClient() {
               </label>
               <StringSingleSelectDropdown
                 value={buildingFilter}
-                onChange={setBuildingFilter}
+                onChange={(v) => {
+                  setBuildingFilter(v);
+                  setSectorFilter('');
+                }}
                 options={buildingFilterOptions}
+                placeholder="Todos"
+                emptyOptionLabel="Todos"
+                allowEmpty
+              />
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                Setor / andar
+              </label>
+              <StringSingleSelectDropdown
+                value={sectorFilter}
+                onChange={setSectorFilter}
+                options={sectorFilterOptions}
+                placeholder="Todos"
+                emptyOptionLabel="Todos"
+                allowEmpty
+              />
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                Centro de custo
+              </label>
+              <StringSingleSelectDropdown
+                value={costCenterFilter}
+                onChange={setCostCenterFilter}
+                options={costCenterFilterOptions}
+                placeholder="Todos"
+                emptyOptionLabel="Todos"
+                allowEmpty
+              />
+            </div>
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                Usuário (solicitante ou técnico)
+              </label>
+              <StringSingleSelectDropdown
+                value={userFilter}
+                onChange={setUserFilter}
+                options={userFilterOptions}
                 placeholder="Todos"
                 emptyOptionLabel="Todos"
                 allowEmpty
@@ -1331,7 +1674,10 @@ export default function SistemaGestaoOsPageClient() {
               </label>
               <button
                 type="button"
-                onClick={() => setOverdueOnly((v) => !v)}
+                onClick={() => {
+                  setOverdueOnly((v) => !v);
+                  setOverduePhase('');
+                }}
                 className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-semibold transition-colors ${
                   overdueOnly
                     ? 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-200'
