@@ -21,6 +21,7 @@ import { notifyGestaoOsEvent } from '../lib/gestaoOsNotify';
 import { parseParts, parsePartsLoose } from '../lib/gestaoOsParts';
 import { deductGestaoOsPartsFromStock } from '../lib/gestaoOsStockLink';
 import { applyExecutionClock, clampExecutionMs } from '../lib/gestaoOsExecution';
+import { recordGestaoOsAudit, type AuditAction } from '../lib/auditLog';
 import { findOpenSuspension, parseSuspensions, type GestaoOsSuspension } from '../lib/gestaoOsSuspension';
 import {
   isChecklistEmpty,
@@ -154,6 +155,10 @@ const STATUS_TRANSITIONS: Record<GestaoOsStatus, GestaoOsStatus[]> = {
   CLOSED: [],
   CANCELLED: []
 };
+
+function gestaoOsAuditLabel(wo: { osNumber?: number | null; displayNumber?: number | null }): string {
+  return wo.osNumber != null ? `OS #${wo.osNumber}` : `Chamado #${wo.displayNumber ?? '?'}`;
+}
 
 const SUSPENDABLE_STATUSES: GestaoOsStatus[] = [
   'UNDER_REVIEW',
@@ -1457,7 +1462,18 @@ export class GestaoOsService {
       data,
       include: workOrderInclude
     });
-    if (changes.length) await this.appendChangeLog(id, actorId, changes);
+    if (changes.length) {
+      await this.appendChangeLog(id, actorId, changes);
+      recordGestaoOsAudit({
+        userId: actorId,
+        action: 'UPDATE',
+        workOrderId: id,
+        osLabel: gestaoOsAuditLabel(current),
+        summary: `Alterou ${changes.map((c) => c.label.toLowerCase()).join(', ')} da OS`,
+        oldData: Object.fromEntries(changes.map((c) => [c.label, c.from])),
+        newData: Object.fromEntries(changes.map((c) => [c.label, c.to]))
+      });
+    }
 
     const extras: Parameters<typeof persistWorkOrderExtras>[1] = {};
     if (input.parts !== undefined) extras.parts = parseParts(input.parts);
@@ -1774,6 +1790,15 @@ export class GestaoOsService {
     });
 
     const enriched = await this.getById(id, access);
+    recordGestaoOsAudit({
+      userId: actorId,
+      action: 'UPDATE',
+      workOrderId: id,
+      osLabel: gestaoOsAuditLabel(enriched),
+      summary: `Voltou a etapa da OS: ${STATUS_FEED_LABELS[current.status]} → ${STATUS_FEED_LABELS[target]}`,
+      oldData: { fase: STATUS_FEED_LABELS[current.status] },
+      newData: { fase: STATUS_FEED_LABELS[target], justificativa: reason }
+    });
     const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true, email: true } });
     notifyGestaoOsEvent(
       'status',
@@ -2436,6 +2461,15 @@ export class GestaoOsService {
     if (Object.keys(extras).length) await persistWorkOrderExtras(id, extras);
 
     const enriched = await this.getById(id, access);
+    recordGestaoOsAudit({
+      userId: actorId,
+      action: 'UPDATE',
+      workOrderId: id,
+      osLabel: gestaoOsAuditLabel(enriched),
+      summary: `Mudou a fase da OS: ${STATUS_FEED_LABELS[current.status]} → ${STATUS_FEED_LABELS[nextStatus]}`,
+      oldData: { fase: STATUS_FEED_LABELS[current.status] },
+      newData: { fase: STATUS_FEED_LABELS[nextStatus], ...(note ? { observacao: note } : {}) }
+    });
     const actor = await prisma.user.findUnique({
       where: { id: actorId },
       select: { name: true, email: true }
@@ -2848,10 +2882,25 @@ export class GestaoOsService {
       throw createError('Sem permissão para excluir este comentário', 403);
     }
     // Não apaga de verdade: o comentário fica guardado com quem excluiu e quando.
-    await prisma.gestaoOsWorkOrderComment.update({
+    const removed = await prisma.gestaoOsWorkOrderComment.update({
       where: { id: commentId },
-      data: { deletedAt: new Date(), deletedById: userId }
+      data: { deletedAt: new Date(), deletedById: userId },
+      select: { workOrderId: true, userId: true }
     });
+    const wo = await prisma.gestaoOsWorkOrder.findUnique({
+      where: { id: removed.workOrderId },
+      select: { osNumber: true, displayNumber: true }
+    });
+    if (wo) {
+      recordGestaoOsAudit({
+        userId,
+        action: 'DELETE',
+        workOrderId: removed.workOrderId,
+        osLabel: gestaoOsAuditLabel(wo),
+        summary: 'Excluiu comentário da OS',
+        newData: { autorDoComentario: removed.userId }
+      });
+    }
   }
 
   async atteste(
@@ -2891,6 +2940,140 @@ export class GestaoOsService {
     });
     return this.getById(id, access);
   }
+}
+
+/**
+ * Registro de auditoria das demais operações da OS (quem, quando, qual OS).
+ * Alterações de dados e mudanças de fase são registradas dentro do próprio método,
+ * porque lá o valor anterior e o posterior estão disponíveis.
+ */
+type AuditedSpec = {
+  action: AuditAction;
+  summary: string;
+  actor: (args: unknown[]) => string | undefined;
+  osId: (args: unknown[], result: unknown) => string | undefined;
+  detail?: (args: unknown[]) => Record<string, unknown>;
+};
+const asText = (value: unknown) => (typeof value === 'string' ? value : undefined);
+const pick = (value: unknown, key: string): unknown =>
+  value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
+const AUDITED_METHODS: Record<string, AuditedSpec> = {
+  create: {
+    action: 'CREATE',
+    summary: 'Abriu o chamado',
+    actor: (a) => asText(pick(a[0], 'requesterId')),
+    osId: (_a, r) => asText(pick(r, 'id'))
+  },
+  addAttachments: {
+    action: 'UPDATE',
+    summary: 'Anexou documento(s) à OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({
+      arquivos: Array.isArray(a[2])
+        ? (a[2] as Array<{ name?: string }>).map((f) => f?.name).filter(Boolean)
+        : undefined
+    })
+  },
+  removeAttachment: {
+    action: 'DELETE',
+    summary: 'Excluiu documento da OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ motivo: pick(a[2], 'reason'), arquivo: pick(a[2], 'url') })
+  },
+  reviewAttachment: {
+    action: 'UPDATE',
+    summary: 'Validou ou rejeitou documento da OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ decisao: pick(a[2], 'status'), motivo: pick(a[2], 'reason'), arquivo: pick(a[2], 'url') })
+  },
+  addProgress: {
+    action: 'CREATE',
+    summary: 'Registrou andamento da execução',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ percentual: pick(a[2], 'percent') })
+  },
+  addInspection: {
+    action: 'CREATE',
+    summary: 'Registrou fiscalização técnica',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ tipo: pick(a[2], 'kind') })
+  },
+  addInspectionAction: {
+    action: 'UPDATE',
+    summary: 'Registrou providência da fiscalização',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ situacao: pick(a[2], 'status') })
+  },
+  suspend: {
+    action: 'UPDATE',
+    summary: 'Suspendeu a OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ motivo: pick(a[2], 'reason') })
+  },
+  resume: {
+    action: 'UPDATE',
+    summary: 'Retomou a OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0])
+  },
+  createComment: {
+    action: 'CREATE',
+    summary: 'Comentou na OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0])
+  },
+  atteste: {
+    action: 'APPROVE',
+    summary: 'Atestou o faturamento da OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ notaFiscal: pick(a[2], 'fiscalRating') })
+  }
+};
+
+for (const [name, spec] of Object.entries(AUDITED_METHODS)) {
+  const proto = GestaoOsService.prototype as unknown as Record<
+    string,
+    (this: unknown, ...args: unknown[]) => Promise<unknown>
+  >;
+  const original = proto[name];
+  if (typeof original !== 'function') continue;
+  proto[name] = async function (this: unknown, ...args: unknown[]) {
+    const result = await original.apply(this, args);
+    try {
+      const userId = spec.actor(args);
+      const osId = spec.osId(args, result);
+      if (userId && osId) {
+        const wo = await prisma.gestaoOsWorkOrder.findUnique({
+          where: { id: osId },
+          select: { osNumber: true, displayNumber: true }
+        });
+        if (wo) {
+          const extra = spec.detail?.(args);
+          recordGestaoOsAudit({
+            userId,
+            action: spec.action,
+            workOrderId: osId,
+            osLabel: gestaoOsAuditLabel(wo),
+            summary: spec.summary,
+            newData: extra
+              ? Object.fromEntries(Object.entries(extra).filter(([, v]) => v !== undefined))
+              : null
+          });
+        }
+      }
+    } catch {
+      // auditoria nunca derruba a operação
+    }
+    return result;
+  };
 }
 
 export const gestaoOsService = new GestaoOsService();

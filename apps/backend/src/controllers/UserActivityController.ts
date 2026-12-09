@@ -303,7 +303,7 @@ export class UserActivityController {
         prisma.auditLog.findMany({
           where: {
             userId: id,
-            action: { in: ['CREATE', 'DELETE', 'APPROVE', 'REJECT'] },
+            action: { in: ['CREATE', 'DELETE', 'APPROVE', 'REJECT', 'UPDATE'] },
             ...(dateFilter ? { createdAt: dateFilter } : {}),
           },
           select: {
@@ -373,8 +373,9 @@ export class UserActivityController {
         byHour[hourInSaoPaulo(visit.createdAt)].total += 1;
       }
 
-      const auditType = (action: string): 'create' | 'delete' | 'approve' | 'reject' => {
+      const auditType = (action: string): 'create' | 'delete' | 'approve' | 'reject' | 'update' => {
         const a = String(action || '').toUpperCase();
+        if (a === 'UPDATE') return 'update';
         if (a === 'DELETE') return 'delete';
         if (a === 'APPROVE') return 'approve';
         if (a === 'REJECT') return 'reject';
@@ -417,7 +418,7 @@ export class UserActivityController {
           const title =
             audit.summary ||
             buildAuditSummary(
-              ['CREATE', 'DELETE', 'APPROVE', 'REJECT'].includes(action) ? action : 'CREATE',
+              ['CREATE', 'DELETE', 'APPROVE', 'REJECT', 'UPDATE'].includes(action) ? action : 'CREATE',
               audit.entity
             );
           const ref =
@@ -430,6 +431,7 @@ export class UserActivityController {
             at: audit.createdAt,
             title,
             subtitle: ref || entityLabel(audit.entity),
+            details: auditDetails(audit.oldData, audit.newData),
           };
         }),
       ].sort((a, b) => b.at.getTime() - a.at.getTime());
@@ -460,6 +462,31 @@ export class UserActivityController {
       next(error);
     }
   }
+}
+
+/** Detalhes de uma operação: "de → para" nas alterações, ou os dados informados. */
+function auditDetails(oldData: unknown, newData: unknown): Array<{ label: string; from?: string; to?: string }> {
+  const asObj = (v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  const text = (v: unknown) => {
+    if (v === null || v === undefined || v === '') return '—';
+    if (typeof v === 'object') return JSON.stringify(v).slice(0, 200);
+    return String(v).slice(0, 200);
+  };
+  const oldObj = asObj(oldData);
+  const newObj = asObj(newData);
+  const out: Array<{ label: string; from?: string; to?: string }> = [];
+  if (oldObj && newObj) {
+    for (const key of Object.keys(oldObj)) {
+      out.push({ label: key, from: text(oldObj[key]), to: text(newObj[key]) });
+    }
+  } else if (newObj) {
+    for (const [key, value] of Object.entries(newObj)) {
+      if (key === 'timelineRef' || key === 'modulo' || key === 'count') continue;
+      out.push({ label: key, to: text(value) });
+    }
+  }
+  return out.slice(0, 12);
 }
 
 function todayYmdSaoPaulo(): string {
