@@ -1358,17 +1358,27 @@ export class DemandSheetApprovalController {
         managerRejectionReason: null,
         managerRejectionComment: null,
       };
+      // FD do orçamento não fica na Fila: vai direto para Em Cotação. Se a ficha já avançou em compras
+      // (ex.: relançada), o status atual é preservado.
+      const direto = existing?.purchaseStatus
+        ? {}
+        : {
+            purchaseStatus: 'QUOTATION' as const,
+            purchaseStatusUpdatedBy: req.user.id,
+            purchaseStatusUpdatedAt: new Date(),
+          };
 
       const row = existing
         ? await prisma.demandSheetApproval.update({
             where: { id: existing.id },
-            data: { ...dados, ...liberacao },
+            data: { ...dados, ...liberacao, ...direto },
             include: includeDefault,
           })
         : await prisma.demandSheetApproval.create({
             data: {
               ...dados,
               ...liberacao,
+              ...direto,
               displayNumber: await nextFdDisplayNumber(),
               solicitanteId: req.user.id,
               createdBy: req.user.id,
