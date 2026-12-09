@@ -4,12 +4,14 @@ import { Ban, Loader2 } from 'lucide-react';
 import { formatOcListDisplayId } from '@/components/oc/ocListDisplay';
 import {
   canCancelRmItem,
+  describeRmItemProcurementNote,
   getActiveOcForRmItem,
+  type RmItemProcurementNote,
   isRmItemCancelled,
 } from '@/lib/rmProcurementCoverage';
 
 type RmItemSituationCellProps = {
-  item: { id: string; status?: string | null };
+  item: { id: string; status?: string | null; procurementNote?: RmItemProcurementNote | null };
   requestStatus: string;
   requestEffectivelyCancelled: boolean;
   orders: Array<{
@@ -45,11 +47,20 @@ export function RmItemSituationCell({
     !!onCancel &&
     canCancelRmItem(item, { status: requestStatus }, orders);
 
+  const noteText = describeRmItemProcurementNote(item.procurementNote);
+
   if (isRmItemCancelled(item)) {
     return (
-      <span className="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-        Cancelado
-      </span>
+      <div className="inline-flex max-w-[16rem] flex-col items-center gap-1">
+        <span className="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+          Cancelado
+        </span>
+        {noteText ? (
+          <span className="text-center text-[11px] leading-snug text-gray-500 dark:text-gray-400">
+            {noteText}
+          </span>
+        ) : null}
+      </div>
     );
   }
 
@@ -77,6 +88,11 @@ export function RmItemSituationCell({
         >
           Pendente
         </span>
+        {noteText && item.procurementNote?.kind === 'RETURNED' ? (
+          <span className="max-w-[16rem] text-center text-[11px] leading-snug text-amber-700 dark:text-amber-300">
+            {noteText}
+          </span>
+        ) : null}
         {showCancel ? (
           <button
             type="button"

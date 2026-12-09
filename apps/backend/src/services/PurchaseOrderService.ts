@@ -4993,6 +4993,14 @@ export class PurchaseOrderService {
           data: {
             status: cancelItem ? 'CANCELLED' : 'APPROVED',
             fulfilledQuantity: null,
+            procurementNote: {
+              kind: cancelItem ? 'CANCELLED' : 'RETURNED',
+              ocNumber: order.orderNumber,
+              byId: userId,
+              byName: actorName || null,
+              at: new Date().toISOString(),
+              reason: reasonText,
+            },
             updatedAt: new Date(),
           },
         });
@@ -5104,7 +5112,19 @@ export class PurchaseOrderService {
       if (rmItemIds.length > 0) {
         await tx.materialRequestItem.updateMany({
           where: { id: { in: rmItemIds } },
-          data: { status: 'APPROVED', fulfilledQuantity: null, updatedAt: new Date() },
+          data: {
+            status: 'APPROVED',
+            fulfilledQuantity: null,
+            procurementNote: {
+              kind: 'RETURNED',
+              ocNumber: order.orderNumber,
+              byId: userId,
+              byName: actorName || null,
+              at: new Date().toISOString(),
+              reason: reasonText,
+            },
+            updatedAt: new Date(),
+          },
         });
         await tx.quoteMapWinnerItem.deleteMany({ where: { materialRequestItemId: { in: rmItemIds } } });
         await tx.quoteMapSupplierItem.deleteMany({ where: { materialRequestItemId: { in: rmItemIds } } });

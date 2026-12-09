@@ -99,6 +99,14 @@ export interface MaterialRequest {
     };
     /** Espelho da média no item (API de detalhe da RM). */
     avgPaidUnitPrice?: number | null;
+    /** Última devolução de OC ou cancelamento do item. */
+    procurementNote?: {
+      kind?: 'RETURNED' | 'CANCELLED' | null;
+      ocNumber?: string | null;
+      byName?: string | null;
+      at?: string | null;
+      reason?: string | null;
+    } | null;
   }>;
   approvedBy?: {
     id: string;
