@@ -947,6 +947,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || can(pk('/ponto/entrega-logistica'))
           },
           {
+            name: 'Auditoria',
+            section: 'Geral',
+            href: '/ponto/auditoria',
+            icon: ScrollText,
+            description: 'Consulta das operações realizadas no sistema',
+            permission: isAdministrator || can(pk('/ponto/auditoria'))
+          },
+          {
             name: 'Central de Treinamentos',
             section: 'Geral',
             href: '/ponto/treinamentos',
@@ -1052,14 +1060,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             icon: FolderClock,
             description: 'Controle de banco de horas',
             permission: isAdministrator || permissions.canManageBankHours
-          },
-          {
-            name: 'Auditoria',
-            section: 'Controle',
-            href: '/ponto/auditoria',
-            icon: ScrollText,
-            description: 'Consulta das operações realizadas no sistema',
-            permission: isAdministrator || can(pk('/ponto/auditoria'))
           },
           {
             name: 'Configurações do Ponto',
