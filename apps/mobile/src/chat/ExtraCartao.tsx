@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import { useQuery } from '@tanstack/react-query';
-import { AlignLeft, Check, Map as IconeMapa, MapPin, Megaphone, Navigation } from 'lucide-react-native';
+import { useNavigation } from '@react-navigation/native';
+import { AlignLeft, Check, ClipboardList, FileSpreadsheet, Map as IconeMapa, MapPin, Megaphone, Navigation } from 'lucide-react-native';
 import SheetModal from '../components/SheetModal';
 import { useTheme } from '../context/ThemeContext';
 import type { CoresDoBalao } from './tema';
 import { chatApi, chaves } from './api';
 import type { ChatExtra, ChatMessage, RespostaDaMensagem } from './types';
 import { ChatAvatar, LinhaPessoa, Opcao, Opcoes, useCoresChat } from './ui';
+import { dinheiro, rotuloStatusFicha, rotuloStatusOrcamento } from './referencias';
 
 type Props = {
   mensagem: ChatMessage;
@@ -75,6 +77,7 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
   const [verQuem, setVerQuem] = useState(false);
   const [escolhendoMapa, setEscolhendoMapa] = useState(false);
   const { isDark } = useTheme();
+  const navigation = useNavigation<any>();
   const respostas = m.responses ?? [];
   const minhas = respostas.filter((r) => r.userId === meuId).map((r) => r.value);
   const fio = { borderTopColor: cores.suave };
@@ -93,6 +96,43 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
     enabled: extra.type === 'announcement',
     staleTime: 30_000,
   });
+
+  if (extra.type === 'ficha' || extra.type === 'orcamento') {
+    const ficha = extra.type === 'ficha';
+    const Icone = ficha ? ClipboardList : FileSpreadsheet;
+    const titulo = ficha ? `${extra.numero ? `#${extra.numero} - ` : ''}${extra.codigo}` : extra.nome;
+    const linhas = ficha
+      ? [extra.obra, rotuloStatusFicha(extra.status, extra.purchaseStatus), dinheiro(extra.custo)]
+      : [extra.contrato, rotuloStatusOrcamento(extra.status), extra.total != null ? dinheiro(extra.total) : ''];
+    return (
+      // A ficha abre a lista de fichas; o orçamento só existe no site.
+      <TouchableOpacity
+        style={styles.evento}
+        activeOpacity={ficha ? 0.7 : 1}
+        onPress={() => (ficha ? navigation.navigate('FichasDemanda') : undefined)}
+        onLongPress={onLongPress}
+      >
+        <View style={[styles.cabeca, styles.bloco, { backgroundColor: isDark ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.05)' }]}>
+          <View style={[styles.seloReferencia, { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.75)' }]}>
+            <Icone size={22} color={cores.destaque} />
+          </View>
+          <View style={styles.cresce}>
+            <Text style={[styles.dica, { color: cores.suave, fontWeight: '700', textTransform: 'uppercase' }]}>
+              {ficha ? 'Ficha de demanda' : 'Orçamento'}
+            </Text>
+            <Text style={[styles.titulo, { color: cores.texto }]} numberOfLines={2}>
+              {titulo}
+            </Text>
+            {linhas.filter(Boolean).map((l, i) => (
+              <Text key={i} style={[styles.dica, { color: cores.suave }]} numberOfLines={1}>
+                {l}
+              </Text>
+            ))}
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  }
 
   if (extra.type === 'announcement') {
     const confirmaram = respostas.filter((r) => r.value === 'ciente');
@@ -351,6 +391,7 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
 
 const styles = StyleSheet.create({
   cartao: { width: 250, gap: 8, paddingVertical: 2 },
+  seloReferencia: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   evento: { width: 252, gap: 8 },
   // Entre o mapa e o endereço, a mesma distância da borda do balão.
   cartaoDoMapa: { width: 252, gap: 3 },

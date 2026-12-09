@@ -73,10 +73,15 @@ const suppliesApproveSchema = z.object({
   releasedAmountReais: z.number().positive('Informe o valor que será liberado'),
 });
 
-const rejectSchema = z.object({
-  reason: z.string().min(1, 'Informe o motivo da rejeição'),
-  comment: z.string().optional(),
-});
+const rejectSchema = z
+  .object({
+    reason: z.string().optional(),
+    comment: z.string().optional(),
+  })
+  .refine((b) => !!(b.reason?.trim() || b.comment?.trim()), {
+    message: 'Informe o motivo da rejeição',
+    path: ['reason'],
+  });
 
 const setRequesterPhonesSchema = z.object({
   items: z

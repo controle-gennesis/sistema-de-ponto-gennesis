@@ -966,7 +966,7 @@ export async function nextFdDisplayNumber(): Promise<number> {
 }
 
 /** Escopo da página Fichas de Demanda: próprias + contratos Liberados. Aprovar FD não lista aqui. */
-async function listWhereForUser(userId: string, isAdmin: boolean): Promise<Prisma.DemandSheetApprovalWhereInput> {
+export async function listWhereForUser(userId: string, isAdmin: boolean): Promise<Prisma.DemandSheetApprovalWhereInput> {
   if (isAdmin) return {};
 
   const or: Prisma.DemandSheetApprovalWhereInput[] = [{ createdBy: userId }];

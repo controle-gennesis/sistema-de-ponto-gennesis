@@ -1,9 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { BarChart3, CalendarClock, CalendarDays, Camera, FileText, Images, MapPin, Megaphone, UserRound } from 'lucide-react-native';
+import { BarChart3, CalendarClock, CalendarDays, Camera, ClipboardList, FileText, Images, MapPin, Megaphone, UserRound } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 
-export type OrigemAnexo = 'galeria' | 'camera' | 'arquivo' | 'location' | 'contact' | 'poll' | 'event' | 'announcement' | 'agendar';
+export type OrigemAnexo = 'galeria' | 'camera' | 'arquivo' | 'location' | 'contact' | 'poll' | 'event' | 'announcement' | 'agendar' | 'ficha';
 
 /** Grade de anexos que abre no lugar do teclado, como no iPhone. */
 export default function PainelAnexos({
@@ -26,6 +26,7 @@ export default function PainelAnexos({
     ['arquivo', FileText, 'Documento', '#0a9bd6'],
     ['poll', BarChart3, 'Enquete', '#f7b12f'],
     ['event', CalendarDays, 'Evento', '#e4113c'],
+    ['ficha', ClipboardList, 'Ficha', '#f97316'],
     ...(grupo ? [['announcement', Megaphone, 'Comunicado', '#7c3aed'] as const] : []),
     ['agendar', CalendarClock, 'Agendar', '#0d9488'],
   ] as const;

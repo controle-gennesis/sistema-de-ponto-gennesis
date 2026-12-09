@@ -27,7 +27,27 @@ export type ChatExtra =
     }
   | { type: 'event'; title: string; startsAt: string; local: string | null; description: string | null }
   | { type: 'location'; lat: number; lng: number; label: string | null }
-  | { type: 'announcement'; text: string };
+  | { type: 'announcement'; text: string }
+  | {
+      type: 'orcamento';
+      contractId: string;
+      costCenterId: string;
+      orcamentoId: string;
+      nome: string;
+      contrato: string;
+      status: string | null;
+      total: number | null;
+    }
+  | {
+      type: 'ficha';
+      id: string;
+      numero: number | null;
+      codigo: string;
+      obra: string;
+      status: string;
+      purchaseStatus: string | null;
+      custo: number;
+    };
 
 /** O que o app manda; o servidor completa e valida. */
 export type NovoExtra =
@@ -35,7 +55,8 @@ export type NovoExtra =
   | { type: 'contact'; userId: string }
   | { type: 'event'; title: string; startsAt: string; local: string; description: string }
   | { type: 'location'; lat: number; lng: number; label: string }
-  | { type: 'announcement'; text: string };
+  | { type: 'announcement'; text: string }
+  | { type: 'ficha'; id: string };
 
 export type Reacao = { userId: string; emoji: string; user?: { id: string; name: string } };
 

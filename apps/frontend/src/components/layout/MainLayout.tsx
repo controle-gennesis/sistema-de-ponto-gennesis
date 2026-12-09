@@ -18,6 +18,7 @@ import {
 } from '@/lib/sidebarStorage';
 import { SHOW_CHAT_FLOAT_BUTTON } from '@/lib/chatFloatButton';
 import { Sidebar } from './Sidebar';
+import { MiniChats } from '@/components/conversas/MiniChats';
 import { TopNavbar } from './TopNavbar';
 import { ChangePasswordModal } from '@/components/ui/ChangePasswordModal';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -287,6 +288,8 @@ function MainLayoutShell({ children, userRole, userName, onLogout }: MainLayoutP
           </div>
 
           {SHOW_CHAT_FLOAT_BUTTON && canAccessCollaborationTools ? <ChatWidgetLazy /> : null}
+
+          {canAccessCollaborationTools ? <MiniChats /> : null}
 
           <NativeCallOverlay
             call={nativeCall}

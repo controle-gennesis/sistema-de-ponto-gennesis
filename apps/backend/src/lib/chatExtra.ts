@@ -3,6 +3,11 @@
  * `extra`; o `content` leva um texto equivalente, usado na lista, nos avisos e em apps antigos.
  */
 import { prisma } from './prisma';
+import { OrcamentoService } from '../services/OrcamentoService';
+import { userCanAccessOrcamentoCostCenter } from './orcamentoAcesso';
+import { listWhereForUser } from '../controllers/DemandSheetApprovalController';
+
+const orcamentoService = new OrcamentoService();
 
 export type ChatExtra =
   | { type: 'poll'; question: string; multiple: boolean; options: { id: string; text: string }[] }
@@ -17,14 +22,37 @@ export type ChatExtra =
     }
   | { type: 'event'; title: string; startsAt: string; local: string | null; description: string | null }
   | { type: 'location'; lat: number; lng: number; label: string | null }
-  | { type: 'announcement'; text: string };
+  | { type: 'announcement'; text: string }
+  | {
+      type: 'orcamento';
+      contractId: string;
+      costCenterId: string;
+      orcamentoId: string;
+      nome: string;
+      contrato: string;
+      status: string | null;
+      total: number | null;
+    }
+  | {
+      type: 'ficha';
+      id: string;
+      numero: number | null;
+      codigo: string;
+      obra: string;
+      status: string;
+      purchaseStatus: string | null;
+      custo: number;
+    };
 
 export const PRESENCAS = ['vou', 'talvez', 'nao'];
 
 const texto = (valor: unknown, maximo: number) => (typeof valor === 'string' ? valor.trim().slice(0, maximo) : '');
 
 /** Valida o que veio do app e devolve só os campos conhecidos. */
-export async function lerExtra(bruto: unknown): Promise<{ extra: ChatExtra; content: string }> {
+export async function lerExtra(
+  bruto: unknown,
+  usuario?: { id: string; isAdmin?: boolean },
+): Promise<{ extra: ChatExtra; content: string }> {
   let dados: any = bruto;
   if (typeof bruto === 'string') {
     try {
@@ -116,6 +144,70 @@ export async function lerExtra(bruto: unknown): Promise<{ extra: ChatExtra; cont
       const aviso = texto(dados.text, 2000);
       if (!aviso) throw new Error('Escreva o comunicado');
       return { extra: { type: 'announcement', text: aviso }, content: `📢 Comunicado: ${aviso}` };
+    }
+
+    case 'orcamento': {
+      // Tudo vem do sistema: o app só diz qual orçamento.
+      const contractId = texto(dados.contractId, 60);
+      const orcamentoId = texto(dados.orcamentoId, 80);
+      const contrato = await prisma.contract.findFirst({
+        where: { id: contractId },
+        select: { id: true, name: true, number: true, costCenterId: true },
+      });
+      if (!contrato?.costCenterId) throw new Error('Contrato não encontrado');
+      // Só quem tem acesso aos orçamentos desse contrato pode mandá-lo.
+      if (!usuario || !(await userCanAccessOrcamentoCostCenter(usuario.id, !!usuario.isAdmin, contrato.costCenterId))) {
+        throw new Error('Você não tem acesso a este orçamento');
+      }
+      const indice = await orcamentoService.getIndex(contrato.costCenterId);
+      const o = indice.orcamentos.find((x) => x.id === orcamentoId);
+      if (!o) throw new Error('Orçamento não encontrado');
+      const nome = (o.nome || 'Orçamento').slice(0, 200);
+      return {
+        extra: {
+          type: 'orcamento',
+          contractId: contrato.id,
+          costCenterId: contrato.costCenterId,
+          orcamentoId: o.id,
+          nome,
+          contrato: (contrato.name || contrato.number || '').slice(0, 200),
+          status: o.statusAprovacao ?? null,
+          total: typeof o.totalComBdi === 'number' ? o.totalComBdi : null,
+        },
+        content: `📄 Orçamento: ${nome}`,
+      };
+    }
+
+    case 'ficha': {
+      const f = await prisma.demandSheetApproval.findFirst({
+        // Mesma regra da lista de fichas: só as que a pessoa pode ver.
+        where: usuario
+          ? { AND: [{ id: texto(dados.id, 60) }, await listWhereForUser(usuario.id, !!usuario.isAdmin)] }
+          : { id: '' },
+        select: {
+          id: true,
+          displayNumber: true,
+          codFichaDemanda: true,
+          obra: true,
+          status: true,
+          purchaseStatus: true,
+          custoEstimado: true,
+        },
+      });
+      if (!f) throw new Error('Ficha de demanda não encontrada');
+      return {
+        extra: {
+          type: 'ficha',
+          id: f.id,
+          numero: f.displayNumber,
+          codigo: f.codFichaDemanda,
+          obra: f.obra,
+          status: f.status,
+          purchaseStatus: f.purchaseStatus,
+          custo: Number(f.custoEstimado),
+        },
+        content: `📋 Ficha de demanda${f.displayNumber ? ` #${f.displayNumber}` : ''}: ${f.codFichaDemanda}`,
+      };
     }
 
     default:

@@ -7,6 +7,7 @@ import { AlignLeft, Check, Megaphone, MapPin } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { FotoPessoa } from '@/components/conversas/FotoPessoa';
 import { PRESENCAS, type ChatExtra, type RespostaDaMensagem } from './chatExtras';
+import { CartaoReferencia } from './ReferenciaExtra';
 
 const MapaLocal = dynamic(() => import('./MapaLocal'), { ssr: false });
 
@@ -121,6 +122,10 @@ export function CartaoExtra({
   const [verQuem, setVerQuem] = useState(false);
   const de = isOwn ? 'minha' : 'deles';
   const minhas = respostas.filter((r) => r.userId === meuId).map((r) => r.value);
+
+  if (extra.type === 'orcamento' || extra.type === 'ficha') {
+    return <CartaoReferencia extra={extra} isOwn={isOwn} meta={meta} />;
+  }
 
   if (extra.type === 'poll') {
     const pessoas = new Set(respostas.map((r) => r.userId)).size;

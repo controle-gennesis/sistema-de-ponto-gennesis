@@ -2,11 +2,12 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
-import { BarChart3, CalendarClock, CalendarDays, FileImage, MapPin, Megaphone, Search, UserRound, X } from 'lucide-react';
+import { BarChart3, CalendarClock, CalendarDays, ClipboardList, FileImage, FileSpreadsheet, MapPin, Megaphone, Search, UserRound, X } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { FotoPessoa } from './FotoPessoa';
 import type { NovoExtra, TipoExtra } from './chatExtras';
+import { EscolherFicha, EscolherOrcamento } from './ReferenciaExtra';
 
 const MapaLocal = dynamic(() => import('./MapaLocal'), { ssr: false });
 
@@ -51,6 +52,8 @@ export function MenuAnexar({
             ['Contato', UserRound, '#6b7280', () => onExtra('contact')],
             ['Enquete', BarChart3, '#f0a30a', () => onExtra('poll')],
             ['Evento', CalendarDays, '#e4113c', () => onExtra('event')],
+            ['Orçamento', FileSpreadsheet, '#0ea5e9', () => onExtra('orcamento')],
+            ['Ficha de demanda', ClipboardList, '#f97316', () => onExtra('ficha')],
             ...(onComunicado ? [['Comunicado', Megaphone, '#7c3aed', onComunicado] as const] : []),
             ...(onAgendar ? [['Agendar mensagem', CalendarClock, '#0d9488', onAgendar] as const] : []),
           ] as const
@@ -243,6 +246,8 @@ const TITULOS: Record<TipoExtra, string> = {
   location: 'Enviar localização',
   // O comunicado tem janela própria (RecursosDoChat).
   announcement: 'Novo comunicado',
+  orcamento: 'Enviar orçamento',
+  ficha: 'Enviar ficha de demanda',
 };
 
 /** Janela de criação de enquete, contato, evento ou localização. */
@@ -260,6 +265,8 @@ export function CriarExtraModal({
       {tipo === 'event' && <Evento enviando={enviando} onEnviar={onEnviar} />}
       {tipo === 'contact' && <Contato enviando={enviando} onEnviar={onEnviar} pessoas={pessoas} />}
       {tipo === 'location' && <Localizacao enviando={enviando} onEnviar={onEnviar} />}
+      {tipo === 'orcamento' && <EscolherOrcamento enviando={enviando} onEnviar={onEnviar} />}
+      {tipo === 'ficha' && <EscolherFicha enviando={enviando} onEnviar={onEnviar} />}
     </Modal>
   );
 }

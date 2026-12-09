@@ -29,7 +29,7 @@ export function NavTooltip({ label, children }: { label: string; children: React
       >
         {children}
       </span>
-      {pos &&
+      {pos && label &&
         createPortal(
           <div
             role="tooltip"

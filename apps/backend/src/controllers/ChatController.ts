@@ -692,7 +692,7 @@ export class ChatController {
       let especial: Awaited<ReturnType<typeof lerExtra>> | undefined;
       if (req.body.extra) {
         try {
-          especial = await lerExtra(req.body.extra);
+          especial = await lerExtra(req.body.extra, req.user ? { id: req.user.id, isAdmin: req.user.isAdmin } : undefined);
         } catch (e) {
           throw createError(e instanceof Error ? e.message : 'Mensagem inválida', 400);
         }

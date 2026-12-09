@@ -17,7 +17,6 @@ import {
   Lock,
   LogOut,
   Menu,
-  MessageCircle,
   Moon,
   Settings,
   Star,
@@ -35,6 +34,7 @@ import { usePageTitleOverride } from '@/context/PageTitleContext';
 import { CircularPhotoCropModal } from '@/components/conversas/CircularPhotoCropModal';
 import { NotificationsDropdown } from '@/components/layout/NotificationsDropdown';
 import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
+import { BotaoChatComLista } from '@/components/conversas/MiniChats';
 import { NavSearch } from '@/components/layout/NavSearch';
 import { NavTooltip } from '@/components/layout/NavTooltip';
 import { dispatchOpenMobileSidebar, dispatchCloseMobileSidebar, LAYOUT_CHROME } from '@/lib/layoutChrome';
@@ -455,16 +455,7 @@ export function TopNavbar({
           ) : null}
 
           {canAccessCollaborationTools ? (
-            <NavTooltip label="Chat">
-              <Link
-                href="/ponto/conversas"
-                aria-label={`Chat${chatUnreadCount > 0 ? `, ${chatUnreadCount} não lidas` : ''}`}
-                className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 transition-colors hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-              >
-                <MessageCircle className="h-5 w-5" />
-                <NotificationCountBadge count={chatUnreadCount} rail />
-              </Link>
-            </NavTooltip>
+            <BotaoChatComLista naoLidas={chatUnreadCount} />
           ) : null}
 
           <NotificationsDropdown chatUnreadCount={chatUnreadCount} />

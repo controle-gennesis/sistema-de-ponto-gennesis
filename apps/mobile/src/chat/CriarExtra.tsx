@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import * as Location from 'expo-location';
 import MapView, { Marker } from 'react-native-maps';
-import { X } from 'lucide-react-native';
+import { useQuery } from '@tanstack/react-query';
+import { ClipboardList, X } from 'lucide-react-native';
+import { fetchFdList } from '../services/approvals';
+import { rotuloStatusFicha } from './referencias';
 import SheetModal, { SheetPrimaryButton } from '../components/SheetModal';
 import { useTheme } from '../context/ThemeContext';
 import ListaDeContatos from './ListaDeContatos';
@@ -136,6 +139,47 @@ function Contato({ enviando, onEnviar }: FormProps) {
   );
 }
 
+function Ficha({ enviando, onEnviar }: FormProps) {
+  const { colors } = useTheme();
+  const [busca, setBusca] = useState('');
+  const { data, isLoading, isError } = useQuery({ queryKey: ['chat-referencia-fichas'], queryFn: () => fetchFdList(), staleTime: 60_000 });
+  const q = busca.trim().toLowerCase();
+  const lista = (data ?? [])
+    .filter((f) => !q || `${f.displayNumber ?? ''} ${f.codFichaDemanda ?? ''} ${f.obra ?? ''}`.toLowerCase().includes(q))
+    .slice(0, 100);
+  return (
+    <View style={styles.form}>
+      <CampoBusca value={busca} onChangeText={setBusca} placeholder="Buscar por número, código ou obra..." />
+      <View style={styles.listaFicha}>
+        {isLoading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} /> : null}
+        {!isLoading && !lista.length ? (
+          <Text style={[styles.texto, styles.aviso, { color: colors.textSecondary, marginTop: 24 }]}>
+            {isError ? 'Não foi possível carregar as fichas.' : 'Nenhuma ficha encontrada'}
+          </Text>
+        ) : null}
+        <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+          {lista.map((f) => (
+            <TouchableOpacity key={f.id} style={styles.linhaFicha} disabled={enviando} onPress={() => onEnviar({ type: 'ficha', id: f.id })}>
+              <View style={[styles.seloFicha, { backgroundColor: 'rgba(249,115,22,0.14)' }]}>
+                <ClipboardList size={20} color="#f97316" />
+              </View>
+              <View style={styles.cresce}>
+                <Text style={[styles.texto, { color: colors.text, fontWeight: '600' }]} numberOfLines={1}>
+                  {f.displayNumber ? `#${f.displayNumber} · ` : ''}
+                  {f.codFichaDemanda || 'Ficha de demanda'}
+                </Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 13 }} numberOfLines={1}>
+                  {[f.obra, rotuloStatusFicha(f.status, f.purchaseStatus ?? null)].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
+
 function Localizacao({ enviando, onEnviar }: FormProps) {
   const { colors } = useTheme();
   const [onde, setOnde] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -217,6 +261,7 @@ const TELAS = {
   contact: ['Enviar contato', Contato],
   event: ['Novo evento', Evento],
   location: ['Enviar localização', Localizacao],
+  ficha: ['Enviar ficha de demanda', Ficha],
 } as const;
 
 /** Janela de criação de enquete, contato, evento ou localização. */
@@ -259,4 +304,7 @@ const styles = StyleSheet.create({
   mapa: { height: 220, borderRadius: 16, overflow: 'hidden', backgroundColor: 'rgba(127,127,127,0.12)' },
   centro: { alignItems: 'center', justifyContent: 'center' },
   aviso: { textAlign: 'center', paddingHorizontal: 24 },
+  listaFicha: { height: 360 },
+  linhaFicha: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  seloFicha: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

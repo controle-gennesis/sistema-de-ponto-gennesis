@@ -112,7 +112,7 @@ import {
   usePreferenciaSincronizada,
   type Reacao,
 } from '@/lib/chatRecursos';
-import { AlarmClock, BellOff, Bell, Forward, ListTodo, Megaphone as IconeAvisos } from 'lucide-react';
+import { AlarmClock, ClipboardList, FileSpreadsheet, BellOff, Bell, Forward, ListTodo, Megaphone as IconeAvisos } from 'lucide-react';
 import { AnexosPreview } from '@/components/chat/AnexosPreview';
 import { ChatTopicsSidebar, fetchChatTopics } from '@/components/conversas/ChatTopicsSidebar';
 import { MentionHighlightedText } from '@/components/conversas/MentionHighlightedText';
@@ -731,6 +731,8 @@ const ICONES_DA_PREVIA = [
   ['👤 ', UserRound],
   ['📅 ', CalendarDays],
   ['📍 ', MapPin],
+  ['📄 ', FileSpreadsheet],
+  ['📋 ', ClipboardList],
 ] as const;
 
 /** Nas prévias, troca o emoji do começo por ícone, que alinha direito com o texto. */
@@ -3173,12 +3175,12 @@ function ConversasContent() {
                   setVerArquivadas(false);
                   setShowUsers(v => !v);
                 }}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white shadow-sm transition-colors hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-500/40 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/60"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white shadow-sm transition-colors hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-500/40 dark:bg-red-900/40 dark:text-red-300 dark:hover:bg-red-900/60"
                 title={showUsers ? 'Voltar às conversas' : 'Nova conversa'}
                 aria-label={showUsers ? 'Voltar às conversas' : 'Nova conversa'}
               >
                 {/* O + gira e vira X quando a lista de usuários está aberta. */}
-                <Plus size={18} className={clsx('transition-transform duration-200', showUsers && 'rotate-45')} />
+                <Plus size={22} className={clsx('transition-transform duration-200', showUsers && 'rotate-45')} />
               </button>
               </div>
             </div>
@@ -3424,7 +3426,7 @@ function ConversasContent() {
                           <NotificationCountBadge count={unread} rail />
                         </div>
                         {/* A linha começa no texto, como no app. */}
-                        <div className="flex-1 min-w-0 flex flex-col gap-1 border-b border-gray-200 py-3 pr-3 dark:border-gray-800">
+                        <div className="flex-1 min-w-0 flex flex-col gap-1.5 border-b border-gray-200 py-4 pr-3 dark:border-gray-800">
                           <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0 flex items-center gap-2">
                               <p className={clsx('text-sm truncate', unread > 0 ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-900 dark:text-gray-100')}>
@@ -4280,7 +4282,11 @@ function ConversasContent() {
                     const extraFino = !msg.deletedAt && !!msg.extra && msg.extra.type !== 'poll';
                     // No contato e na localização a hora fica dentro do bloco.
                     const horaNoCartao =
-                      !msg.deletedAt && (msg.extra?.type === 'contact' || msg.extra?.type === 'location');
+                      !msg.deletedAt &&
+                      (msg.extra?.type === 'contact' ||
+                        msg.extra?.type === 'location' ||
+                        msg.extra?.type === 'orcamento' ||
+                        msg.extra?.type === 'ficha');
                     const isAudioOnly =
                       shouldOverlayMeta &&
                       msg.attachments.every(
