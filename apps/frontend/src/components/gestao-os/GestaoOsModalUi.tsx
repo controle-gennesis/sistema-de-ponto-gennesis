@@ -1031,6 +1031,334 @@ export function GestaoOsProgressTab({ detail }: { detail: GestaoOsWorkOrder }) {
   );
 }
 
+const INSPECTION_STATUS_LABEL: Record<string, string> = {
+  OPEN: 'Aberta',
+  IN_TREATMENT: 'Em tratamento',
+  RESOLVED: 'Resolvida',
+};
+const INSPECTION_STATUS_STYLE: Record<string, string> = {
+  OPEN: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200',
+  IN_TREATMENT: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200',
+  RESOLVED: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200',
+};
+
+function InspectionEvidences({ files }: { files?: Array<{ url: string; name: string; mimeType?: string }> }) {
+  if (!files?.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-2">
+      {files.map((file) => {
+        const href = resolveApiMediaUrl(file.url) ?? '#';
+        const isImage = (file.mimeType ?? '').startsWith('image/');
+        return isImage ? (
+          <a key={file.url} href={href} target="_blank" rel="noreferrer">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={href}
+              alt={file.name}
+              className="h-16 w-16 rounded-lg border border-gray-200 object-cover dark:border-gray-700"
+            />
+          </a>
+        ) : (
+          <a
+            key={file.url}
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-lg border border-gray-200 px-2 py-1 text-xs text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+          >
+            {file.name}
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
+async function uploadInspectionFiles(selected: File[]): Promise<GestaoOsAttachment[]> {
+  const sent: GestaoOsAttachment[] = [];
+  for (const file of selected) {
+    const form = new FormData();
+    form.append('file', file);
+    const res = await api.post('/gestao-os/upload-attachment', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: LARGE_FILE_UPLOAD_TIMEOUT_MS,
+    });
+    const data = res.data?.data;
+    if (data?.url) sent.push({ url: data.url, name: data.name || file.name, mimeType: data.mimeType });
+  }
+  return sent;
+}
+
+/** Fiscalização técnica: constatações, inconformidades, evidências e providências. */
+export function GestaoOsInspectionTab({ detail }: { detail: GestaoOsWorkOrder }) {
+  const queryClient = useQueryClient();
+  const list = Array.isArray(detail.inspections) ? detail.inspections : [];
+  const canRegister =
+    Boolean(detail.canInspect) &&
+    ['IN_PROGRESS', 'WAITING_PARTS', 'REWORK', 'COMPLETED'].includes(detail.status);
+  const canAct = Boolean(detail.canInspect) && detail.status !== 'CLOSED' && detail.status !== 'CANCELLED';
+  const [kind, setKind] = useState<'OBSERVATION' | 'NONCONFORMITY'>('OBSERVATION');
+  const [description, setDescription] = useState('');
+  const [evidences, setEvidences] = useState<GestaoOsAttachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'open'>('all');
+  const [actionFor, setActionFor] = useState<string | null>(null);
+  const [actionText, setActionText] = useState('');
+  const [actionStatus, setActionStatus] = useState<'IN_TREATMENT' | 'RESOLVED'>('IN_TREATMENT');
+
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', detail.id] });
+
+  const upload = async (selected: File[]) => {
+    setUploading(true);
+    try {
+      const sent = await uploadInspectionFiles(selected);
+      setEvidences((prev) => [...prev, ...sent]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Falha no envio do arquivo');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await api.post(`/gestao-os/${detail.id}/inspections`, {
+        kind,
+        description: description.trim(),
+        evidences,
+      });
+      await refresh();
+      toast.success('Fiscalização registrada');
+      setDescription('');
+      setEvidences([]);
+      setKind('OBSERVATION');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível registrar');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAction = async (inspectionId: string) => {
+    setSaving(true);
+    try {
+      await api.post(`/gestao-os/${detail.id}/inspections/action`, {
+        inspectionId,
+        text: actionText.trim(),
+        status: actionStatus,
+      });
+      await refresh();
+      toast.success('Providência registrada');
+      setActionFor(null);
+      setActionText('');
+      setActionStatus('IN_TREATMENT');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível registrar a providência');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const visible = list.filter((item) =>
+    filter === 'open' ? item.kind === 'NONCONFORMITY' && item.status !== 'RESOLVED' : true
+  );
+  const openCount = list.filter((item) => item.kind === 'NONCONFORMITY' && item.status !== 'RESOLVED').length;
+  const inputClass =
+    'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
+
+  return (
+    <div className="space-y-4">
+      {canRegister ? (
+        <div className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+          <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">Registrar fiscalização</p>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ['OBSERVATION', 'Constatação ou observação'],
+                ['NONCONFORMITY', 'Inconformidade'],
+              ] as const
+            ).map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setKind(value)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                  kind === value
+                    ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300'
+                    : 'border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800'
+                }`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+          <textarea
+            rows={3}
+            maxLength={2000}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder={
+              kind === 'NONCONFORMITY'
+                ? 'Descreva a inconformidade encontrada'
+                : 'Descreva o que foi constatado na fiscalização'
+            }
+            className={inputClass}
+          />
+          <GestaoOsAttachmentsField
+            files={evidences}
+            uploading={uploading}
+            onFilesSelect={(selected) => void upload(selected)}
+            onRemove={(url) => setEvidences((prev) => prev.filter((item) => item.url !== url))}
+            label="Clique ou arraste as evidências"
+            hint="Opcional. Fotos, vídeos ou documentos"
+            accept="image/*,video/*,application/pdf"
+          />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={saving || uploading || description.trim().length < 5}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {saving ? 'Salvando...' : 'Registrar'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {list.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['all', `Todos (${list.length})`],
+              ['open', `Inconformidades abertas (${openCount})`],
+            ] as const
+          ).map(([value, text]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setFilter(value)}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                filter === value
+                  ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300'
+                  : 'border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800'
+              }`}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {visible.length === 0 ? (
+        <GestaoOsEmptyTab>
+          {list.length === 0 ? 'Nenhuma fiscalização registrada nesta OS.' : 'Nenhum registro neste filtro.'}
+        </GestaoOsEmptyTab>
+      ) : (
+        <GestaoOsDocSection title="Registros">
+          {[...visible].reverse().map((entry) => (
+            <div key={entry.id} className="py-3 first:pt-3 last:pb-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-gray-700 dark:bg-gray-700 dark:text-gray-200">
+                  {entry.kind === 'NONCONFORMITY' ? 'Inconformidade' : 'Constatação'}
+                </span>
+                {entry.status ? (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${INSPECTION_STATUS_STYLE[entry.status]}`}
+                  >
+                    {INSPECTION_STATUS_LABEL[entry.status]}
+                  </span>
+                ) : null}
+              </div>
+              <p className="mt-1 text-sm font-medium text-gray-900 dark:text-gray-100">{entry.description}</p>
+              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                {[when(entry.at), entry.byName, entry.phase ? STATUS_LABELS[entry.phase] : '']
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+              <InspectionEvidences files={entry.evidences} />
+
+              {entry.actions?.length ? (
+                <div className="mt-3 space-y-2 border-l-2 border-gray-200 pl-3 dark:border-gray-700">
+                  {entry.actions.map((action) => (
+                    <div key={action.id}>
+                      <p className="text-sm text-gray-800 dark:text-gray-200">
+                        <span className="font-semibold">Providência:</span> {action.text}
+                      </p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        {[when(action.at), action.byName, INSPECTION_STATUS_LABEL[action.status]]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                      <InspectionEvidences files={action.evidences} />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+
+              {canAct && entry.kind === 'NONCONFORMITY' && entry.status !== 'RESOLVED' ? (
+                actionFor === entry.id ? (
+                  <div className="mt-3 space-y-2 rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+                    <textarea
+                      rows={2}
+                      maxLength={2000}
+                      value={actionText}
+                      onChange={(event) => setActionText(event.target.value)}
+                      placeholder="Providência adotada"
+                      className={inputClass}
+                    />
+                    <select
+                      value={actionStatus}
+                      onChange={(event) => setActionStatus(event.target.value as 'IN_TREATMENT' | 'RESOLVED')}
+                      className={inputClass}
+                    >
+                      <option value="IN_TREATMENT">Em tratamento</option>
+                      <option value="RESOLVED">Resolvida</option>
+                    </select>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActionFor(null)}
+                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void saveAction(entry.id)}
+                        disabled={saving || actionText.trim().length < 3}
+                        className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                      >
+                        {saving ? 'Salvando...' : 'Registrar providência'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionFor(entry.id);
+                      setActionText('');
+                      setActionStatus('IN_TREATMENT');
+                    }}
+                    className="mt-2 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+                  >
+                    Registrar providência
+                  </button>
+                )
+              ) : null}
+            </div>
+          ))}
+        </GestaoOsDocSection>
+      )}
+    </div>
+  );
+}
+
 export function GestaoOsDocumentsTab({ detail }: { detail: GestaoOsWorkOrder }) {
   const [removing, setRemoving] = useState<GestaoOsAttachment | null>(null);
   const [docFilter, setDocFilter] = useState<'all' | 'tech' | 'pending'>('all');

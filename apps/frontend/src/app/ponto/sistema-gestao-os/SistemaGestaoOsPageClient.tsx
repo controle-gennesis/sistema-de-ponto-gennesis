@@ -56,6 +56,7 @@ import {
   GestaoOsChecklistScrollPane,
   GestaoOsDetailModalChrome,
   GestaoOsDocumentsTab,
+  GestaoOsInspectionTab,
   GestaoOsProgressTab,
   GestaoOsEmptyTab,
   GestaoOsHistoryList,
@@ -166,6 +167,7 @@ type GestaoOsChamadoDetailTab =
   | 'seguranca'
   | 'execucao'
   | 'andamento'
+  | 'fiscalizacao'
   | 'documentos'
   | 'historico'
   | 'comentarios';
@@ -177,6 +179,7 @@ const CHAMADO_DETAIL_TABS: ReadonlyArray<{ id: GestaoOsChamadoDetailTab; label: 
   { id: 'seguranca', label: 'Segurança' },
   { id: 'execucao', label: 'Execução' },
   { id: 'andamento', label: 'Andamento' },
+  { id: 'fiscalizacao', label: 'Fiscalização' },
   { id: 'documentos', label: 'Documentos' },
   { id: 'historico', label: 'Timeline' },
   { id: 'comentarios', label: 'Comentários' }
@@ -2489,6 +2492,7 @@ export default function SistemaGestaoOsPageClient() {
                 ) : null}
 
                 {detailTab === 'andamento' ? <GestaoOsProgressTab detail={detail} /> : null}
+                {detailTab === 'fiscalizacao' ? <GestaoOsInspectionTab detail={detail} /> : null}
 
                 {detailTab === 'documentos' ? (
                   <GestaoOsDocumentsTab

@@ -71,6 +71,32 @@ export type GestaoOsProgressEntry = {
   photos: GestaoOsAttachment[];
 };
 
+export type GestaoOsInspectionAction = {
+  id: string;
+  at: string;
+  byId: string;
+  byName?: string;
+  text: string;
+  /** Situação da inconformidade depois desta providência. */
+  status: 'IN_TREATMENT' | 'RESOLVED';
+  evidences: GestaoOsAttachment[];
+};
+
+export type GestaoOsInspectionEntry = {
+  id: string;
+  at: string;
+  byId: string;
+  byName?: string;
+  kind: 'OBSERVATION' | 'NONCONFORMITY';
+  description: string;
+  /** Fase da OS no momento do registro. */
+  phase: GestaoOsStatus;
+  evidences: GestaoOsAttachment[];
+  /** Só nas inconformidades. */
+  status?: 'OPEN' | 'IN_TREATMENT' | 'RESOLVED';
+  actions: GestaoOsInspectionAction[];
+};
+
 export type GestaoOsDocType = 'ART' | 'CAT' | 'LICENCA' | 'TECNICO';
 const DOC_TYPES: GestaoOsDocType[] = ['ART', 'CAT', 'LICENCA', 'TECNICO'];
 
@@ -1521,6 +1547,132 @@ export class GestaoOsService {
       await tx.gestaoOsWorkOrder.update({
         where: { id },
         data: { progressLogs: [...logs, entry] as Prisma.InputJsonValue }
+      });
+    });
+
+    return this.getById(id, access);
+  }
+
+  private assertCanInspect(current: { assigneeId?: string | null }, actorId: string, access: GestaoOsAccessContext) {
+    const team = (current as { teamUserIds?: unknown }).teamUserIds;
+    const allowed =
+      isGestaoOsManager(access) ||
+      current.assigneeId === actorId ||
+      (Array.isArray(team) && team.map(String).includes(actorId));
+    if (!allowed) {
+      throw createError('Só o técnico, a equipe ou o gestor registram a fiscalização', 403);
+    }
+  }
+
+  private inspectionEvidences(value: unknown): GestaoOsAttachment[] {
+    return (parseAttachments(value) ?? [])
+      .filter((file) => file.url.startsWith('/uploads/gestao-os/'))
+      .slice(0, 10)
+      .map(({ url, name, mimeType }) => ({ url, name, mimeType }));
+  }
+
+  /** Constatação ou inconformidade da fiscalização; só acrescenta, nunca edita nem apaga. */
+  async addInspection(
+    id: string,
+    actorId: string,
+    input: { kind?: unknown; description?: unknown; evidences?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    const current = await this.getById(id, access);
+    this.assertCanInspect(current, actorId, access);
+
+    const kind = input.kind === 'NONCONFORMITY' ? 'NONCONFORMITY' : 'OBSERVATION';
+    const description = String(input.description ?? '').trim();
+    if (description.length < 5) throw createError('Descreva a constatação (mínimo 5 caracteres)', 400);
+    if (description.length > 2000) throw createError('Descrição muito longa (máx. 2000 caracteres)', 400);
+    const evidences = this.inspectionEvidences(input.evidences);
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { status: true, inspections: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      if (!['IN_PROGRESS', 'WAITING_PARTS', 'REWORK', 'COMPLETED'].includes(row.status)) {
+        throw createError('A fiscalização é registrada com a OS em execução', 400);
+      }
+      const list = Array.isArray(row.inspections) ? (row.inspections as GestaoOsInspectionEntry[]) : [];
+      const entry: GestaoOsInspectionEntry = {
+        id: randomBytes(8).toString('hex'),
+        at: new Date().toISOString(),
+        byId: actorId,
+        byName: actor?.name,
+        kind,
+        description,
+        phase: row.status,
+        evidences,
+        ...(kind === 'NONCONFORMITY' ? { status: 'OPEN' as const } : {}),
+        actions: []
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: { inspections: [...list, entry] as Prisma.InputJsonValue }
+      });
+    });
+
+    return this.getById(id, access);
+  }
+
+  /** Providência sobre uma inconformidade: muda a situação e fica registrada. */
+  async addInspectionAction(
+    id: string,
+    actorId: string,
+    input: { inspectionId?: unknown; text?: unknown; status?: unknown; evidences?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    const current = await this.getById(id, access);
+    this.assertCanInspect(current, actorId, access);
+
+    const inspectionId = String(input.inspectionId ?? '');
+    const text = String(input.text ?? '').trim();
+    if (text.length < 3) throw createError('Descreva a providência', 400);
+    if (text.length > 2000) throw createError('Texto muito longo (máx. 2000 caracteres)', 400);
+    const status = input.status === 'RESOLVED' ? 'RESOLVED' : 'IN_TREATMENT';
+    const evidences = this.inspectionEvidences(input.evidences);
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { status: true, inspections: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      if (row.status === 'CLOSED' || row.status === 'CANCELLED') {
+        throw createError('Esta OS já foi encerrada', 400);
+      }
+      const list = Array.isArray(row.inspections) ? (row.inspections as GestaoOsInspectionEntry[]) : [];
+      const index = list.findIndex((item) => item.id === inspectionId);
+      if (index < 0) throw createError('Registro de fiscalização não encontrado', 404);
+      const target = list[index];
+      if (target.kind !== 'NONCONFORMITY') {
+        throw createError('Providência só se registra em inconformidade', 400);
+      }
+      if (target.status === 'RESOLVED') {
+        throw createError('Esta inconformidade já foi resolvida', 400);
+      }
+      const action: GestaoOsInspectionAction = {
+        id: randomBytes(8).toString('hex'),
+        at: new Date().toISOString(),
+        byId: actorId,
+        byName: actor?.name,
+        text,
+        status,
+        evidences
+      };
+      const next = list.map((item, i) =>
+        i === index ? { ...item, status, actions: [...(item.actions ?? []), action] } : item
+      );
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: { inspections: next as Prisma.InputJsonValue }
       });
     });
 

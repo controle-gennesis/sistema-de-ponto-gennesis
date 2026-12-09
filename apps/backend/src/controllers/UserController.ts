@@ -4,7 +4,12 @@ import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { hashPassword } from '../lib/passwordHash';
 import { gennecyBotUserWhereExclude } from '../lib/gennecyBotUser';
-import { releaseUserIdentity, buildReleasedIdentity } from '../lib/userIdentityRelease';
+import {
+  releaseUserIdentity,
+  buildReleasedIdentity,
+  originalsToKeep,
+  buildRestoredIdentity,
+} from '../lib/userIdentityRelease';
 import { ensureDefaultEmployeeAccessPermissions } from '../lib/permissionRegistrySync';
 import { findUserIdsMatchingSearch } from '../lib/normalizeSearchText';
 import { ChatService } from '../services/ChatService';
@@ -624,6 +629,20 @@ export class UserController {
         }
       }
 
+      // Reativar: devolve o e-mail e o CPF originais (se ninguém os usou nesse meio tempo).
+      const reactivating = isActive === true && existingUser.isActive === false;
+      let restored: Awaited<ReturnType<typeof buildRestoredIdentity>> = null;
+      if (reactivating) {
+        try {
+          restored = await buildRestoredIdentity(id, existingUser, {
+            email: Boolean(email),
+            cpf: Boolean(cpf),
+          });
+        } catch (err: any) {
+          throw createError(err.message, err.statusCode || 400);
+        }
+      }
+
       const result = await prisma.$transaction(async (tx: any) => {
         const deactivating =
           isActive === false && existingUser.isActive !== false;
@@ -638,6 +657,7 @@ export class UserController {
                   const identity = buildReleasedIdentity(id);
                   return { email: identity.email, cpf: identity.cpf };
                 })(),
+                ...originalsToKeep(existingUser),
                 ...(name && { name }),
                 ...(role && { role }),
               },
@@ -650,6 +670,10 @@ export class UserController {
                 ...(cpf && { cpf }),
                 ...(role && { role }),
                 ...(isActive !== undefined && { isActive }),
+                ...(restored ?? {}),
+                ...(reactivating && !restored && (email || cpf)
+                  ? { releasedEmail: null, releasedCpf: null }
+                  : {}),
               },
             });
 

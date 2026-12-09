@@ -578,6 +578,12 @@ router.post('/:id/attachments', (req, res, next) =>
 router.post('/:id/progress', (req, res, next) =>
   gestaoOsController.addProgress(req, res, next)
 );
+router.post('/:id/inspections', (req, res, next) =>
+  gestaoOsController.addInspection(req, res, next)
+);
+router.post('/:id/inspections/action', (req, res, next) =>
+  gestaoOsController.addInspectionAction(req, res, next)
+);
 router.post('/:id/attachments/review', (req, res, next) =>
   gestaoOsController.reviewAttachment(req, res, next)
 );

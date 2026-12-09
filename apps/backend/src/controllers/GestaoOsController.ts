@@ -25,6 +25,7 @@ function withAttachmentRights<T extends { attachments: unknown; deletedAttachmen
   return {
     ...data,
     canAddProgress,
+    canInspect: canAddProgress,
     attachments: list(data.attachments).map((file) => ({
       ...file,
       canRemove: manager || file.uploadedById === access.userId,
@@ -406,6 +407,44 @@ export class GestaoOsController {
         isAdmin: !!req.user.isAdmin
       });
       const data = await gestaoOsService.addProgress(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addInspection(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.addInspection(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addInspectionAction(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.addInspectionAction(
         req.params.id,
         req.user.id,
         req.body ?? {},

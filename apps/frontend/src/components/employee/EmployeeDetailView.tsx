@@ -113,6 +113,9 @@ interface Employee {
   name: string;
   email: string;
   cpf: string;
+  /** Dados originais guardados quando o usuário foi desativado (voltam ao reativar) */
+  releasedEmail?: string | null;
+  releasedCpf?: string | null;
   role: string;
   isActive: boolean;
   /** URL da foto de perfil (mesmo campo da tabela `users`) */
@@ -1644,14 +1647,25 @@ export function EmployeeDetailView({
                             <div>
                               <div className="text-xs text-gray-500 dark:text-gray-400">CPF</div>
                               <div className="mt-0.5 text-sm font-medium text-gray-900 dark:text-gray-100">
-                                {formatCPF(selectedEmployee.cpf)}
+                                {formatCPF(
+                                  !selectedEmployee.isActive && selectedEmployee.releasedCpf
+                                    ? selectedEmployee.releasedCpf
+                                    : selectedEmployee.cpf
+                                )}
                               </div>
                             </div>
                             <div>
                               <div className="text-xs text-gray-500 dark:text-gray-400">Email</div>
                               <div className="mt-0.5 break-all text-sm font-medium text-gray-900 dark:text-gray-100">
-                                {selectedEmployee.email}
+                                {!selectedEmployee.isActive && selectedEmployee.releasedEmail
+                                  ? selectedEmployee.releasedEmail
+                                  : selectedEmployee.email}
                               </div>
+                              {!selectedEmployee.isActive && selectedEmployee.releasedEmail ? (
+                                <div className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                                  Dados originais guardados. Voltam a valer ao reativar.
+                                </div>
+                              ) : null}
                             </div>
                             <div>
                               <div className="text-xs text-gray-500 dark:text-gray-400">Telefone</div>

@@ -413,6 +413,22 @@ async function ensureMaterialRequestColumns(prisma: PrismaClient): Promise<void>
   }
 }
 
+async function ensureUserReleasedIdentityColumns(prisma: PrismaClient): Promise<void> {
+  if (!(await tableExists(prisma, 'users'))) return;
+  if (
+    (await columnExists(prisma, 'users', 'releasedEmail')) &&
+    (await columnExists(prisma, 'users', 'releasedCpf'))
+  ) {
+    return;
+  }
+  console.warn('[Schema] Colunas releasedEmail/releasedCpf em users ausentes — adicionando.');
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "users"
+      ADD COLUMN IF NOT EXISTS "releasedEmail" TEXT,
+      ADD COLUMN IF NOT EXISTS "releasedCpf" TEXT;
+  `);
+}
+
 async function ensureMaterialRequestItemColumns(prisma: PrismaClient): Promise<void> {
   if (!(await tableExists(prisma, 'material_request_items'))) return;
 
@@ -3650,6 +3666,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensureMetricasPreviaFolhaSnapshot(prisma);
     await ensureMaterialRequestColumns(prisma);
     await ensureMaterialRequestItemColumns(prisma);
+    await ensureUserReleasedIdentityColumns(prisma);
     await ensureMaterialRequestCommentsTable(prisma);
     await ensurePurchaseOrderCommentsTable(prisma);
     await ensureDemandSheetApprovals(prisma);

@@ -37,6 +37,7 @@ import {
   GestaoOsChecklistScrollPane,
   GestaoOsDetailModalChrome,
   GestaoOsDocumentsTab,
+  GestaoOsInspectionTab,
   GestaoOsProgressTab,
   GestaoOsEmptyTab,
   GestaoOsHistoryList,
@@ -95,6 +96,7 @@ type MeusChamadosDetailTab =
   | 'seguranca'
   | 'execucao'
   | 'andamento'
+  | 'fiscalizacao'
   | 'documentos'
   | 'historico'
   | 'comentarios';
@@ -105,6 +107,7 @@ const MEUS_CHAMADOS_DETAIL_TABS: ReadonlyArray<{ id: MeusChamadosDetailTab; labe
   { id: 'seguranca', label: 'Segurança' },
   { id: 'execucao', label: 'Execução' },
   { id: 'andamento', label: 'Andamento' },
+  { id: 'fiscalizacao', label: 'Fiscalização' },
   { id: 'documentos', label: 'Documentos' },
   { id: 'historico', label: 'Timeline' },
   { id: 'comentarios', label: 'Comentários' }
@@ -1099,6 +1102,7 @@ export default function MeusChamadosPageClient() {
                 ) : null}
 
                 {detailTab === 'andamento' ? <GestaoOsProgressTab detail={detail} /> : null}
+                {detailTab === 'fiscalizacao' ? <GestaoOsInspectionTab detail={detail} /> : null}
 
                 {detailTab === 'documentos' ? <GestaoOsDocumentsTab detail={detail} /> : null}
 

@@ -19,6 +19,9 @@ model User {
   cpf               String    @unique
   role              UserRole  @default(EMPLOYEE)
   isActive          Boolean   @default(true)
+  /// E-mail e CPF originais, guardados quando o usuario e desativado (voltam ao reativar)
+  releasedEmail     String?
+  releasedCpf       String?
   isFirstLogin      Boolean   @default(true)
   /// Incrementado no logout e na troca de senha para invalidar tokens JWT já emitidos
   tokenVersion      Int       @default(0)
@@ -5590,6 +5593,8 @@ model GestaoOsWorkOrder {
   deletedAttachments Json?
   /// Registros de andamento da execução (só acrescenta).
   progressLogs Json?
+  /// Fiscalização técnica: constatações, inconformidades e providências (só acrescenta).
+  inspections Json?
 
   cancelReason        String?   @db.Text
   completionNote      String?   @db.Text

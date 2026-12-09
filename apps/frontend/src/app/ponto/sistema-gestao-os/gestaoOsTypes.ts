@@ -36,6 +36,27 @@ export type GestaoOsProgressEntry = {
   photos?: Array<{ url: string; name: string; mimeType?: string }>;
 };
 
+export type GestaoOsInspectionAction = {
+  id: string;
+  at: string;
+  byName?: string;
+  text: string;
+  status: 'IN_TREATMENT' | 'RESOLVED';
+  evidences?: Array<{ url: string; name: string; mimeType?: string }>;
+};
+
+export type GestaoOsInspectionEntry = {
+  id: string;
+  at: string;
+  byName?: string;
+  kind: 'OBSERVATION' | 'NONCONFORMITY';
+  description: string;
+  phase?: GestaoOsStatus;
+  evidences?: Array<{ url: string; name: string; mimeType?: string }>;
+  status?: 'OPEN' | 'IN_TREATMENT' | 'RESOLVED';
+  actions?: GestaoOsInspectionAction[];
+};
+
 export type GestaoOsDocType = 'ART' | 'CAT' | 'LICENCA' | 'TECNICO';
 
 export const DOC_TYPE_LABELS: Record<GestaoOsDocType, string> = {
@@ -184,6 +205,8 @@ export type GestaoOsWorkOrder = {
   deletedAttachments?: GestaoOsAttachment[] | null;
   progressLogs?: GestaoOsProgressEntry[] | null;
   canAddProgress?: boolean;
+  inspections?: GestaoOsInspectionEntry[] | null;
+  canInspect?: boolean;
   cancelReason: string | null;
   completionNote: string | null;
   rating: number | null;
