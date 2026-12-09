@@ -21,7 +21,11 @@ function withAttachmentRights<T extends { attachments: unknown; deletedAttachmen
     ...data,
     attachments: list(data.attachments).map((file) => ({
       ...file,
-      canRemove: manager || file.uploadedById === access.userId
+      canRemove: manager || file.uploadedById === access.userId,
+      canReview:
+        manager &&
+        Boolean(file.docType) &&
+        (file.uploadedById !== access.userId || access.isAdmin)
     })),
     // Arquivo excluído continua guardado; só o gestor consegue abrir.
     deletedAttachments: list(data.deletedAttachments).map((file) =>
@@ -380,6 +384,25 @@ export class GestaoOsController {
         req.params.id,
         req.user.id,
         req.body?.attachments,
+        access
+      );
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async reviewAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.reviewAttachment(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
         access
       );
       res.json({ success: true, data });

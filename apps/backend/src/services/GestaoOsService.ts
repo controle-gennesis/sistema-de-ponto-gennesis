@@ -58,10 +58,26 @@ function newAssetQrToken(): string {
   return randomBytes(16).toString('hex');
 }
 
+export type GestaoOsDocType = 'ART' | 'CAT' | 'LICENCA' | 'TECNICO';
+const DOC_TYPES: GestaoOsDocType[] = ['ART', 'CAT', 'LICENCA', 'TECNICO'];
+
+/** Cada análise do documento técnico; nada é apagado, a última vale. */
+export type GestaoOsAttachmentReview = {
+  status: 'VALIDATED' | 'REJECTED';
+  byId: string;
+  byName?: string;
+  at: string;
+  reason?: string;
+};
+
 export type GestaoOsAttachment = {
   url: string;
   name: string;
   mimeType?: string;
+  /** ART, CAT, licença ou documento técnico; sem valor = anexo comum. */
+  docType?: GestaoOsDocType;
+  /** Só o servidor grava. Sem nenhuma análise = pendente. */
+  reviews?: GestaoOsAttachmentReview[];
   /** Preenchidos pelo servidor: quem anexou, quando e em qual fase. */
   uploadedById?: string;
   uploadedByName?: string;
@@ -214,10 +230,12 @@ function parseAttachments(value: unknown): GestaoOsAttachment[] | undefined {
     const url = String(row.url ?? '').trim();
     const name = String(row.name ?? row.originalName ?? 'anexo').trim() || 'anexo';
     if (!url) continue;
+    const docType = String(row.docType ?? '').toUpperCase() as GestaoOsDocType;
     parsed.push({
       url,
       name,
-      mimeType: row.mimeType ? String(row.mimeType) : undefined
+      mimeType: row.mimeType ? String(row.mimeType) : undefined,
+      ...(DOC_TYPES.includes(docType) ? { docType } : {})
     });
   }
   return parsed;
@@ -1420,6 +1438,67 @@ export class GestaoOsService {
       await tx.gestaoOsWorkOrder.update({
         where: { id },
         data: { attachments: [...existing, ...stamped] as Prisma.InputJsonValue }
+      });
+    });
+
+    return this.getById(id, access);
+  }
+
+  /** Validação ou rejeição de ART, CAT, licença ou documento técnico (só o gestor). */
+  async reviewAttachment(
+    id: string,
+    actorId: string,
+    input: { url?: unknown; status?: unknown; reason?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    if (!isGestaoOsManager(access)) {
+      throw createError('Só o gestor pode validar ou rejeitar documentos', 403);
+    }
+    const url = String(input.url ?? '').trim();
+    const status = String(input.status ?? '').toUpperCase();
+    if (status !== 'VALIDATED' && status !== 'REJECTED') {
+      throw createError('Escolha validar ou rejeitar', 400);
+    }
+    const reason = String(input.reason ?? '').trim();
+    if (status === 'REJECTED' && reason.length < 5) {
+      throw createError('Informe o motivo da rejeição', 400);
+    }
+    if (reason.length > 500) throw createError('Motivo muito longo (máx. 500 caracteres)', 400);
+
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { attachments: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      const existing = Array.isArray(row.attachments)
+        ? (row.attachments as GestaoOsAttachment[])
+        : [];
+      const target = existing.find((file) => file.url === url);
+      if (!target) throw createError('Anexo não encontrado', 404);
+      if (!target.docType) {
+        throw createError('Só ART, CAT, licença ou documento técnico passam por validação', 400);
+      }
+      if (target.uploadedById === actorId && !access.isAdmin) {
+        throw createError('Quem anexou o documento não pode analisá-lo', 403);
+      }
+      const review: GestaoOsAttachmentReview = {
+        status,
+        byId: actorId,
+        byName: actor?.name,
+        at: new Date().toISOString(),
+        ...(reason ? { reason } : {})
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          attachments: existing.map((file) =>
+            file.url === url ? { ...file, reviews: [...(file.reviews ?? []), review] } : file
+          ) as Prisma.InputJsonValue
+        }
       });
     });
 
