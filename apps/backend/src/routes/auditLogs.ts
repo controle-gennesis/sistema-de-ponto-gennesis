@@ -35,7 +35,7 @@ const MODULES: Record<string, string[]> = {
     'User', 'Employee', 'TimeRecord', 'Vacation', 'Overtime', 'MedicalCertificate', 'PointCorrectionRequest',
     'PointCorrectionComment', 'SalaryAdjustment', 'SalaryDiscount', 'DpRequest', 'Holiday', 'PayrollStatus', 'AsoTipo'
   ],
-  'Acessos e permissões': ['UserPermission', 'UserContractPermission', 'UserDpApprovalContract', 'PositionPermissionTemplate', 'FluigWorkflowApproverViewer'],
+  'Acessos e permissões': ['UserPermission', 'UserContractPermission', 'UserDpApprovalContract', 'PositionPermissionTemplate', 'FluigWorkflowApproverViewer', 'PasswordResetToken'],
   Projetos: ['Project', 'ResponsavelTecnico', 'ControleAnuidade', 'ControlePagamentoArt']
 };
 const ALL_LISTED = Object.values(MODULES).flat();
@@ -46,6 +46,25 @@ const ACTION_LABEL: Record<string, string> = {
   APPROVE: 'Aprovação',
   REJECT: 'Rejeição'
 };
+
+/** Impersonações antigas foram gravadas como "criar funcionário"; aqui aparecem pelo que são. */
+const IMPERSONATION_TYPES = ['impersonate', 'stop_impersonate', 'impersonated_by'];
+const IMPERSONATION_VALUE: Record<string, string> = {
+  impersonate: 'Impersonação iniciada',
+  stop_impersonate: 'Impersonação encerrada',
+  impersonated_by: 'Acesso feito por administrador'
+};
+const DETAIL_LABEL: Record<string, string> = {
+  type: 'Tipo',
+  adminName: 'Administrador',
+  targetName: 'Funcionário acessado',
+  adminUserId: 'ID do administrador',
+  targetUserId: 'ID do funcionário acessado'
+};
+function isImpersonation(newData: unknown): boolean {
+  const type = (newData as { type?: unknown } | null)?.type;
+  return typeof type === 'string' && IMPERSONATION_TYPES.includes(type);
+}
 
 function moduleOf(entity: string): string {
   for (const [name, list] of Object.entries(MODULES)) if (list.includes(entity)) return name;
@@ -62,7 +81,11 @@ async function buildWhere(query: Record<string, unknown>): Promise<Prisma.AuditL
   if (to) and.push({ createdAt: { lte: new Date(`${to}T23:59:59.999-03:00`) } });
 
   const action = str(query.action);
-  if (action) and.push({ action });
+  if (action === 'IMPERSONATION') {
+    and.push({ OR: IMPERSONATION_TYPES.map((type) => ({ newData: { path: ['type'], equals: type } })) });
+  } else if (action) {
+    and.push({ action });
+  }
 
   const moduleName = str(query.module);
   if (moduleName === 'Outros') and.push({ entity: { notIn: ALL_LISTED } });
@@ -121,6 +144,7 @@ async function loadRows(where: Prisma.AuditLogWhereInput, skip: number, take: nu
   const refs = await enrichTimelineRefs(rows);
   return rows.map((row) => {
     const user = row.userId ? userMap.get(row.userId) : undefined;
+    const impersonation = isImpersonation(row.newData);
     return {
       id: row.id,
       at: row.createdAt.toISOString(),
@@ -128,16 +152,20 @@ async function loadRows(where: Prisma.AuditLogWhereInput, skip: number, take: nu
       userName: user?.name ?? null,
       unit: user?.employee?.costCenter || user?.employee?.department || null,
       module: moduleOf(row.entity),
-      entity: entityLabel(row.entity),
+      entity: impersonation ? 'Impersonação' : entityLabel(row.entity),
       entityId: row.entityId,
       reference:
         resolveTimelineRef(row.action, row.newData, row.oldData) ||
         (row.entityId ? refs.get(`${row.entity}:${row.entityId}`) : null) ||
         null,
       action: row.action,
-      actionLabel: ACTION_LABEL[row.action] ?? row.action,
+      actionLabel: impersonation ? 'Impersonação' : (ACTION_LABEL[row.action] ?? row.action),
       summary: row.summary,
-      details: auditDetails(row.oldData, row.newData),
+      details: auditDetails(row.oldData, row.newData).map((d) => ({
+        ...d,
+        label: DETAIL_LABEL[d.label] ?? d.label,
+        ...(impersonation && d.label === 'type' && d.to ? { to: IMPERSONATION_VALUE[d.to] ?? d.to } : {})
+      })),
       ipAddress: row.ipAddress
     };
   });
@@ -148,7 +176,10 @@ router.get('/meta', (_req: AuthRequest, res: Response) => {
     success: true,
     data: {
       modules: [...Object.keys(MODULES), 'Outros'],
-      actions: Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label }))
+      actions: [
+        ...Object.entries(ACTION_LABEL).map(([value, label]) => ({ value, label })),
+        { value: 'IMPERSONATION', label: 'Impersonação' }
+      ]
     }
   });
 });

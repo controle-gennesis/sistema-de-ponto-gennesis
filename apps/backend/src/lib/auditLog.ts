@@ -125,6 +125,7 @@ export const AUDIT_ALLOWLIST = new Set<string>([
 
 const ENTITY_LABELS: Record<string, string> = {
   GestaoOsWorkOrder: 'Ordem de serviço',
+  PasswordResetToken: 'Redefinição de senha',
   User: 'Funcionário',
   Employee: 'Funcionário',
   TimeRecord: 'Registro de ponto',
