@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Activity, AlertTriangle, CalendarCheck, ClipboardList, Download, Eye, Loader2, Paperclip, Timer, Trash2, Wrench, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { LARGE_FILE_UPLOAD_TIMEOUT_MS } from '@/lib/api';
 import { GestaoOsAttachmentsField } from '@/components/gestao-os/GestaoOsAttachmentsField';
 import { exportGestaoOsPdf, gestaoOsPdfFileName, openGestaoOsPdf } from '@/lib/exportGestaoOsPdf';
@@ -1652,6 +1652,251 @@ function GestaoOsTimelineField({
       <dd className="min-w-0 whitespace-pre-wrap break-words text-sm text-gray-900 dark:text-gray-100 sm:text-right">
         {children}
       </dd>
+    </div>
+  );
+}
+
+const LIFECYCLE_STEPS = [
+  { id: 'OPEN', label: 'Aberta' },
+  { id: 'UNDER_REVIEW', label: 'Em Análise' },
+  { id: 'APPROVED', label: 'Aprovada' },
+  { id: 'IN_PROGRESS', label: 'Em Execução' },
+  { id: 'COMPLETED', label: 'Concluída' },
+  { id: 'CLOSED', label: 'Encerrada' },
+] as const;
+const LIFECYCLE_INDEX: Record<string, number> = {
+  OPEN: 0,
+  UNDER_REVIEW: 1,
+  APPROVED: 2,
+  SAFETY_CHECK: 2,
+  IN_PROGRESS: 3,
+  WAITING_PARTS: 3,
+  REWORK: 3,
+  COMPLETED: 4,
+  CLOSED: 5,
+};
+const SUSPENDABLE = ['UNDER_REVIEW', 'APPROVED', 'SAFETY_CHECK', 'IN_PROGRESS', 'WAITING_PARTS', 'REWORK'];
+const REVERTABLE = ['UNDER_REVIEW', 'APPROVED', 'SAFETY_CHECK', 'IN_PROGRESS', 'WAITING_PARTS', 'COMPLETED', 'REWORK'];
+
+/** Faixa do ciclo da OS: etapas feitas, atual e pendentes; Suspender, Retomar e Voltar etapa. */
+export function GestaoOsLifecycleBar({ detail }: { detail: GestaoOsWorkOrder }) {
+  const queryClient = useQueryClient();
+  const [mode, setMode] = useState<null | 'suspend' | 'revert'>(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const list = Array.isArray(detail.suspensions) ? detail.suspensions : [];
+  const open = list.find((item) => !item.resumedAt) ?? null;
+  const cancelled = detail.status === 'CANCELLED';
+  const index = LIFECYCLE_INDEX[detail.status] ?? 0;
+  const canSuspendNow = Boolean(detail.canSuspend) && !open && SUSPENDABLE.includes(detail.status);
+  const canRevertNow = Boolean(detail.canRevertStep) && !open && REVERTABLE.includes(detail.status);
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+  const run = async (path: string, body: Record<string, unknown>, okMessage: string) => {
+    setBusy(true);
+    try {
+      await api.post(`/gestao-os/${detail.id}/${path}`, body);
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', detail.id] });
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os-timeline', detail.id] });
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os'] });
+      toast.success(okMessage);
+      setMode(null);
+      setReason('');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível concluir a ação');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const buttonClass =
+    'rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800';
+
+  return (
+    <div className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+      {cancelled ? (
+        <p className="text-sm font-semibold text-red-700 dark:text-red-300">OS cancelada</p>
+      ) : (
+        <ol className="flex items-start">
+          {LIFECYCLE_STEPS.map((step, i) => {
+            const done = i < index || detail.status === 'CLOSED';
+            const current = i === index && detail.status !== 'CLOSED';
+            return (
+              <li key={step.id} className="flex min-w-0 flex-1 flex-col items-center text-center">
+                <div className="flex w-full items-center">
+                  <span className={`h-0.5 flex-1 ${i === 0 ? 'bg-transparent' : done || current ? 'bg-green-500' : 'bg-gray-200 dark:bg-gray-700'}`} />
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      done
+                        ? 'bg-green-500 text-white'
+                        : current
+                          ? 'bg-red-600 text-white'
+                          : 'bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-300'
+                    }`}
+                  >
+                    {done ? '✓' : i + 1}
+                  </span>
+                  <span className={`h-0.5 flex-1 ${i === LIFECYCLE_STEPS.length - 1 ? 'bg-transparent' : done ? 'bg-green-500' : 'bg-gray-200 dark:bg-gray-700'}`} />
+                </div>
+                <span
+                  className={`mt-1 px-0.5 text-[11px] leading-tight ${
+                    current ? 'font-semibold text-gray-900 dark:text-gray-50' : 'text-gray-500 dark:text-gray-400'
+                  }`}
+                >
+                  {step.label}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      {!cancelled && LIFECYCLE_STEPS[index]?.id !== detail.status && detail.status !== 'CLOSED' ? (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          Fase atual: {STATUS_LABELS[detail.status]}
+        </p>
+      ) : null}
+
+      {open ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+          <p className="font-semibold">
+            OS suspensa desde {when(open.at)}
+            {open.byName ? ` por ${open.byName}` : ''}. O prazo (SLA) está parado.
+          </p>
+          <p className="mt-0.5">Motivo: {open.reason}</p>
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        {open && detail.canSuspend ? (
+          <button type="button" disabled={busy} className={buttonClass} onClick={() => run('resume', {}, 'OS retomada')}>
+            Retomar OS
+          </button>
+        ) : null}
+        {canSuspendNow ? (
+          <button type="button" className={buttonClass} onClick={() => { setMode('suspend'); setReason(''); }}>
+            Suspender
+          </button>
+        ) : null}
+        {canRevertNow ? (
+          <button type="button" className={buttonClass} onClick={() => { setMode('revert'); setReason(''); }}>
+            Voltar etapa
+          </button>
+        ) : null}
+      </div>
+
+      {mode ? (
+        <div className="space-y-2">
+          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
+            {mode === 'suspend' ? 'Motivo da suspensão' : 'Justificativa para voltar a etapa'}
+          </label>
+          <textarea
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            rows={2}
+            maxLength={500}
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={busy || reason.trim().length < 3}
+              className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              onClick={() =>
+                mode === 'suspend'
+                  ? run('suspend', { reason: reason.trim() }, 'OS suspensa')
+                  : run('revert-step', { reason: reason.trim() }, 'Etapa revertida')
+              }
+            >
+              {busy ? 'Salvando...' : 'Confirmar'}
+            </button>
+            <button type="button" disabled={busy} className={buttonClass} onClick={() => setMode(null)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type GestaoOsActivityItem = {
+  id: string;
+  at: string;
+  kind: string;
+  title: string;
+  detail?: string;
+  byName?: string;
+  phase?: string;
+};
+
+const ACTIVITY_FILTERS: ReadonlyArray<{ id: string; label: string; kinds: string[] | null }> = [
+  { id: 'all', label: 'Tudo', kinds: null },
+  { id: 'docs', label: 'Documentos', kinds: ['ATTACHMENT', 'ATTACHMENT_REMOVED', 'REVIEW'] },
+  { id: 'exec', label: 'Execução e fiscalização', kinds: ['PROGRESS', 'INSPECTION', 'INSPECTION_ACTION'] },
+  { id: 'data', label: 'Alterações de dados', kinds: ['DATA_CHANGE', 'STATUS', 'SUSPENSION', 'RESUME'] },
+  { id: 'comments', label: 'Comentários', kinds: ['COMMENT', 'COMMENT_REMOVED'] },
+];
+
+/** Registro de tudo o que aconteceu na OS: documentos, andamentos, fiscalização, dados e comentários. */
+export function GestaoOsActivityLog({ workOrderId }: { workOrderId: string }) {
+  const [filter, setFilter] = useState('all');
+  const { data, isLoading } = useQuery({
+    queryKey: ['gestao-os-timeline', workOrderId],
+    queryFn: async () => {
+      const res = await api.get(`/gestao-os/${workOrderId}/timeline`);
+      return (res.data?.data ?? []) as GestaoOsActivityItem[];
+    },
+    staleTime: 10_000,
+  });
+  const kinds = ACTIVITY_FILTERS.find((item) => item.id === filter)?.kinds ?? null;
+  const items = (data ?? []).filter((item) => !kinds || kinds.includes(item.kind));
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+  return (
+    <div className="mt-6 space-y-3">
+      <h3 className="text-sm font-semibold tracking-tight text-gray-900 dark:text-gray-50">
+        Registro de atividades
+      </h3>
+      <div className="flex flex-wrap gap-2">
+        {ACTIVITY_FILTERS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setFilter(item.id)}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+              filter === item.id
+                ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300'
+                : 'border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {isLoading ? (
+        <p className="text-sm text-gray-500 dark:text-gray-400">Carregando...</p>
+      ) : items.length === 0 ? (
+        <GestaoOsEmptyTab>Nenhuma atividade neste filtro.</GestaoOsEmptyTab>
+      ) : (
+        <ol className="divide-y divide-gray-200 rounded-xl border border-gray-200 dark:divide-gray-700 dark:border-gray-700">
+          {[...items].reverse().map((item) => (
+            <li key={item.id} className="px-4 py-3">
+              <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{item.title}</p>
+              {item.detail ? (
+                <p className="mt-0.5 whitespace-pre-wrap text-sm text-gray-700 dark:text-gray-300">
+                  {item.detail}
+                </p>
+              ) : null}
+              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                {[when(item.at), item.byName].filter(Boolean).join(' · ')}
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }

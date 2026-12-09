@@ -56,6 +56,8 @@ import {
   GestaoOsChecklistScrollPane,
   GestaoOsDetailModalChrome,
   GestaoOsDocumentsTab,
+  GestaoOsActivityLog,
+  GestaoOsLifecycleBar,
   GestaoOsInspectionTab,
   GestaoOsProgressTab,
   GestaoOsEmptyTab,
@@ -1943,6 +1945,7 @@ export default function SistemaGestaoOsPageClient() {
                     : 'space-y-5 text-sm'
                 }
               >
+                {detailTab !== 'comentarios' ? <GestaoOsLifecycleBar detail={detail} /> : null}
                 {detailTab === 'resumo' ? (
                   <div className="space-y-4">
                     {ifspDocs.length > 0 ? (
@@ -2506,15 +2509,18 @@ export default function SistemaGestaoOsPageClient() {
                 ) : null}
 
                 {detailTab === 'historico' ? (
-                  detail.events && detail.events.length > 0 ? (
-                    <GestaoOsHistoryList
-                      events={detail.events}
-                      status={detail.status}
-                      formatDateTime={formatDateTime}
-                    />
-                  ) : (
-                    <GestaoOsEmptyTab>Nenhum evento na timeline.</GestaoOsEmptyTab>
-                  )
+                  <>
+                    {detail.events && detail.events.length > 0 ? (
+                      <GestaoOsHistoryList
+                        events={detail.events}
+                        status={detail.status}
+                        formatDateTime={formatDateTime}
+                      />
+                    ) : (
+                      <GestaoOsEmptyTab>Nenhum evento na timeline.</GestaoOsEmptyTab>
+                    )}
+                    <GestaoOsActivityLog workOrderId={detail.id} />
+                  </>
                 ) : null}
 
                 {detailTab === 'comentarios' ? (

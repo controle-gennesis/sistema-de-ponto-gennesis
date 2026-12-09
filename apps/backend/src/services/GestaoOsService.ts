@@ -21,6 +21,7 @@ import { notifyGestaoOsEvent } from '../lib/gestaoOsNotify';
 import { parseParts, parsePartsLoose } from '../lib/gestaoOsParts';
 import { deductGestaoOsPartsFromStock } from '../lib/gestaoOsStockLink';
 import { applyExecutionClock, clampExecutionMs } from '../lib/gestaoOsExecution';
+import { findOpenSuspension, parseSuspensions, type GestaoOsSuspension } from '../lib/gestaoOsSuspension';
 import {
   isChecklistEmpty,
   isExecutionChecklistComplete,
@@ -152,6 +153,26 @@ const STATUS_TRANSITIONS: Record<GestaoOsStatus, GestaoOsStatus[]> = {
   REWORK: ['IN_PROGRESS', 'CANCELLED'],
   CLOSED: [],
   CANCELLED: []
+};
+
+const SUSPENDABLE_STATUSES: GestaoOsStatus[] = [
+  'UNDER_REVIEW',
+  'APPROVED',
+  'SAFETY_CHECK',
+  'IN_PROGRESS',
+  'WAITING_PARTS',
+  'REWORK'
+];
+
+/** Para qual fase a OS volta quando o gestor usa "Voltar etapa". */
+const REVERT_TARGET: Partial<Record<GestaoOsStatus, GestaoOsStatus>> = {
+  UNDER_REVIEW: 'OPEN',
+  APPROVED: 'UNDER_REVIEW',
+  SAFETY_CHECK: 'APPROVED',
+  IN_PROGRESS: 'APPROVED',
+  WAITING_PARTS: 'IN_PROGRESS',
+  COMPLETED: 'IN_PROGRESS',
+  REWORK: 'COMPLETED'
 };
 
 type GestaoOsSafetyChecklistItem = {
@@ -1391,11 +1412,52 @@ export class GestaoOsService {
         raw && !/^mobile:/i.test(raw) && !/^app:/i.test(raw) ? raw : null;
     }
 
+    const changes: Array<{ label: string; from: string; to: string }> = [];
+    {
+      const show = (value: unknown) =>
+        value == null || String(value).trim() === '' ? '—' : String(value).trim().slice(0, 160);
+      const was = current as unknown as Record<string, unknown> & { assignee?: { name?: string } | null };
+      const PRIORITY_PT: Record<string, string> = { LOW: 'Baixa', MEDIUM: 'Média', HIGH: 'Alta', URGENT: 'Urgente' };
+      if (data.priority !== undefined && data.priority !== was.priority) {
+        changes.push({
+          label: 'Prioridade',
+          from: PRIORITY_PT[String(was.priority)] ?? show(was.priority),
+          to: PRIORITY_PT[String(data.priority)] ?? show(data.priority)
+        });
+      }
+      if (data.maintenanceType !== undefined && data.maintenanceType !== was.maintenanceType) {
+        changes.push({ label: 'Tipo de manutenção', from: show(was.maintenanceType), to: show(data.maintenanceType) });
+      }
+      if (nextAssigneeId !== undefined && nextAssigneeId !== (was.assigneeId ?? null)) {
+        const next = nextAssigneeId
+          ? await prisma.user.findUnique({ where: { id: nextAssigneeId }, select: { name: true } })
+          : null;
+        changes.push({ label: 'Responsável', from: show(was.assignee?.name), to: show(next?.name) });
+      }
+      if (data.providerName !== undefined && (data.providerName ?? null) !== (was.providerName ?? null)) {
+        changes.push({ label: 'Empresa/prestador', from: show(was.providerName), to: show(data.providerName) });
+      }
+      if (data.category !== undefined && data.category !== was.category) {
+        changes.push({ label: 'Categoria', from: show(was.category), to: show(data.category) });
+      }
+      if (data.description !== undefined && data.description !== was.description) {
+        changes.push({ label: 'Descrição', from: show(was.description), to: show(data.description) });
+      }
+      if (data.dueAt !== undefined) {
+        const fmt = (value: unknown) =>
+          value ? new Date(value as string | Date).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';
+        if (fmt(data.dueAt) !== fmt(was.dueAt)) {
+          changes.push({ label: 'Prazo', from: fmt(was.dueAt), to: fmt(data.dueAt) });
+        }
+      }
+    }
+
     await prisma.gestaoOsWorkOrder.update({
       where: { id },
       data,
       include: workOrderInclude
     });
+    if (changes.length) await this.appendChangeLog(id, actorId, changes);
 
     const extras: Parameters<typeof persistWorkOrderExtras>[1] = {};
     if (input.parts !== undefined) extras.parts = parseParts(input.parts);
@@ -1491,6 +1553,9 @@ export class GestaoOsService {
     access: GestaoOsAccessContext
   ) {
     const current = await this.getById(id, access);
+    if (findOpenSuspension((current as { suspensions?: unknown }).suspensions)) {
+      throw createError('A OS está suspensa. Retome a OS antes de registrar andamento', 400);
+    }
     const team = (current as { teamUserIds?: unknown }).teamUserIds;
     const allowed =
       isGestaoOsManager(access) ||
@@ -1551,6 +1616,174 @@ export class GestaoOsService {
     });
 
     return this.getById(id, access);
+  }
+
+  private assertCanSuspend(
+    current: { assigneeId?: string | null },
+    actorId: string,
+    access: GestaoOsAccessContext
+  ) {
+    const team = (current as { teamUserIds?: unknown }).teamUserIds;
+    const allowed =
+      isGestaoOsManager(access) ||
+      current.assigneeId === actorId ||
+      (Array.isArray(team) && team.map(String).includes(actorId));
+    if (!allowed) {
+      throw createError('Só o técnico, a equipe ou o gestor suspendem ou retomam a OS', 403);
+    }
+  }
+
+  /** Suspende a OS com motivo: o prazo (SLA) e o tempo de execução param até retomar. */
+  async suspend(id: string, actorId: string, input: { reason?: unknown }, access: GestaoOsAccessContext) {
+    const current = await this.getById(id, access);
+    this.assertCanSuspend(current, actorId, access);
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length < 3) throw createError('Informe o motivo da suspensão', 400);
+    if (reason.length > 500) throw createError('Motivo muito longo (máx. 500 caracteres)', 400);
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+    const now = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: {
+          status: true,
+          suspensions: true,
+          startedAt: true,
+          executionMs: true,
+          lastExecutionResumeAt: true
+        }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      if (!SUSPENDABLE_STATUSES.includes(row.status)) {
+        throw createError('A OS não pode ser suspensa nesta fase', 400);
+      }
+      const list = parseSuspensions(row.suspensions);
+      if (findOpenSuspension(list)) throw createError('A OS já está suspensa', 400);
+      // Para o relógio de execução (só conta enquanto em execução).
+      const clock = applyExecutionClock({
+        currentStatus: row.status,
+        nextStatus: 'WAITING_PARTS',
+        now,
+        startedAt: row.startedAt,
+        executionMs: row.executionMs,
+        lastExecutionResumeAt: row.lastExecutionResumeAt
+      });
+      const entry: GestaoOsSuspension = {
+        id: randomBytes(8).toString('hex'),
+        at: now.toISOString(),
+        byId: actorId,
+        byName: actor?.name,
+        reason,
+        phase: row.status
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          suspensions: [...list, entry] as Prisma.InputJsonValue,
+          executionMs: clock.executionMs,
+          lastExecutionResumeAt: clock.lastExecutionResumeAt
+        }
+      });
+    });
+
+    return this.getById(id, access);
+  }
+
+  /** Retoma a OS: empurra o prazo pelo tempo parado e religa o relógio de execução. */
+  async resume(id: string, actorId: string, access: GestaoOsAccessContext) {
+    const current = await this.getById(id, access);
+    this.assertCanSuspend(current, actorId, access);
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+    const now = new Date();
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { status: true, suspensions: true, dueAt: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      const list = parseSuspensions(row.suspensions);
+      const open = findOpenSuspension(list);
+      if (!open) throw createError('A OS não está suspensa', 400);
+      const pausedMs = Math.max(0, now.getTime() - new Date(open.at).getTime());
+      const next = list.map((item) =>
+        item.id === open.id
+          ? { ...item, resumedAt: now.toISOString(), resumedById: actorId, resumedByName: actor?.name }
+          : item
+      );
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          suspensions: next as Prisma.InputJsonValue,
+          ...(row.dueAt ? { dueAt: new Date(row.dueAt.getTime() + pausedMs) } : {}),
+          ...(row.status === 'IN_PROGRESS' ? { lastExecutionResumeAt: now } : {})
+        }
+      });
+    });
+
+    return this.getById(id, access);
+  }
+
+  /** Só o gestor: volta a OS para a fase anterior, com justificativa registrada na linha do tempo. */
+  async revertStep(id: string, actorId: string, input: { reason?: unknown }, access: GestaoOsAccessContext) {
+    if (!isGestaoOsManager(access)) throw createError('Só o gestor pode voltar a etapa da OS', 403);
+    const current = await this.getById(id, access);
+    if (findOpenSuspension((current as { suspensions?: unknown }).suspensions)) {
+      throw createError('A OS está suspensa. Retome a OS antes de voltar a etapa', 400);
+    }
+    const target = REVERT_TARGET[current.status];
+    if (!target) {
+      throw createError(`Não dá para voltar a etapa de uma OS ${STATUS_FEED_LABELS[current.status]}`, 400);
+    }
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length < 3) throw createError('Informe a justificativa para voltar a etapa', 400);
+    if (reason.length > 500) throw createError('Justificativa muito longa (máx. 500 caracteres)', 400);
+
+    const now = new Date();
+    const clock = applyExecutionClock({
+      currentStatus: current.status,
+      nextStatus: target,
+      now,
+      startedAt: current.startedAt,
+      executionMs: (current as { executionMs?: number | null }).executionMs,
+      lastExecutionResumeAt: (current as { lastExecutionResumeAt?: string | null }).lastExecutionResumeAt
+    });
+    const changed = await prisma.gestaoOsWorkOrder.updateMany({
+      where: { id, status: current.status },
+      data: {
+        status: target,
+        executionMs: clock.executionMs,
+        lastExecutionResumeAt: clock.lastExecutionResumeAt,
+        ...(current.status === 'COMPLETED' ? { completedAt: null } : {})
+      }
+    });
+    if (changed.count === 0) {
+      throw createError('A OS mudou de fase enquanto você operava. Atualize a tela e tente de novo', 409);
+    }
+    await prisma.gestaoOsWorkOrderEvent.create({
+      data: {
+        workOrderId: id,
+        fromStatus: current.status,
+        toStatus: target,
+        note: `Etapa revertida: ${reason}`,
+        actorId
+      }
+    });
+
+    const enriched = await this.getById(id, access);
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true, email: true } });
+    notifyGestaoOsEvent(
+      'status',
+      { ...notifyPayloadFromWo(enriched), actorName: actor?.name, note: `Etapa revertida: ${reason}` },
+      [enriched.requester, enriched.assignee].filter(Boolean) as Array<{
+        email?: string | null;
+        name?: string | null;
+      }>
+    );
+    return enriched;
   }
 
   private assertCanInspect(current: { assigneeId?: string | null }, actorId: string, access: GestaoOsAccessContext) {
@@ -1830,6 +2063,9 @@ export class GestaoOsService {
     access: GestaoOsAccessContext
   ) {
     const current = await this.getById(id, access);
+    if (findOpenSuspension((current as { suspensions?: unknown }).suspensions)) {
+      throw createError('A OS está suspensa. Retome a OS antes de mudar de fase', 400);
+    }
     const nextStatus = parseStatus(input.status);
     const allowed = STATUS_TRANSITIONS[current.status] ?? [];
     if (!allowed.includes(nextStatus)) {
@@ -2262,6 +2498,220 @@ export class GestaoOsService {
     };
   }
 
+  /** Guarda quem alterou qual dado, quando, e o valor antes e depois (só acrescenta). */
+  private async appendChangeLog(
+    id: string,
+    actorId: string,
+    changes: Array<{ label: string; from: string; to: string }>
+  ) {
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({ where: { id }, select: { changeLog: true } });
+      const list = Array.isArray(row?.changeLog) ? (row!.changeLog as unknown[]) : [];
+      const at = new Date().toISOString();
+      const added = changes.map((change) => ({
+        id: randomBytes(8).toString('hex'),
+        at,
+        byId: actorId,
+        byName: actor?.name,
+        ...change
+      }));
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: { changeLog: [...list, ...added] as Prisma.InputJsonValue }
+      });
+    });
+  }
+
+  /** Histórico completo da OS: tudo o que aconteceu, em ordem de data. */
+  async getTimeline(id: string, access: GestaoOsAccessContext) {
+    await this.getById(id, access);
+    const row = await prisma.gestaoOsWorkOrder.findUnique({
+      where: { id },
+      select: {
+        attachments: true,
+        deletedAttachments: true,
+        progressLogs: true,
+        inspections: true,
+        changeLog: true,
+        suspensions: true,
+        events: {
+          orderBy: { createdAt: 'asc' as const },
+          include: { actor: { select: { name: true } } }
+        },
+        comments: {
+          orderBy: { createdAt: 'asc' as const },
+          include: { author: { select: { name: true } } }
+        }
+      }
+    });
+    if (!row) throw createError('Chamado não encontrado', 404);
+
+    type Item = {
+      id: string;
+      at: string;
+      kind: string;
+      title: string;
+      detail?: string;
+      byName?: string;
+      phase?: GestaoOsStatus;
+    };
+    const items: Item[] = [];
+    const arr = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+    const DOC_LABEL: Record<string, string> = {
+      ART: 'ART',
+      CAT: 'CAT',
+      LICENCA: 'Licença',
+      TECNICO: 'Documento técnico'
+    };
+
+    for (const event of row.events) {
+      const to = STATUS_FEED_LABELS[event.toStatus];
+      const from = event.fromStatus ? STATUS_FEED_LABELS[event.fromStatus] : null;
+      items.push({
+        id: `event-${event.id}`,
+        at: event.createdAt.toISOString(),
+        kind: 'STATUS',
+        title: from ? `Fase alterada: ${from} → ${to}` : 'Chamado aberto',
+        detail: event.note?.trim() && event.note.trim() !== 'Chamado aberto' ? event.note.trim() : undefined,
+        byName: event.actor?.name,
+        phase: event.toStatus
+      });
+    }
+
+    const files = [...arr<GestaoOsAttachment>(row.attachments), ...arr<GestaoOsAttachment>(row.deletedAttachments)];
+    files.forEach((file, index) => {
+      const label = file.docType ? ` (${DOC_LABEL[file.docType] ?? file.docType})` : '';
+      if (file.uploadedAt) {
+        items.push({
+          id: `file-${index}-${file.uploadedAt}`,
+          at: file.uploadedAt,
+          kind: 'ATTACHMENT',
+          title: 'Documento anexado',
+          detail: `${file.name}${label}`,
+          byName: file.uploadedByName,
+          phase: file.phase
+        });
+      }
+      for (const review of file.reviews ?? []) {
+        items.push({
+          id: `review-${index}-${review.at}`,
+          at: review.at,
+          kind: 'REVIEW',
+          title: review.status === 'VALIDATED' ? 'Documento validado' : 'Documento rejeitado',
+          detail: `${file.name}${label}${review.reason ? `. Motivo: ${review.reason}` : ''}`,
+          byName: review.byName
+        });
+      }
+      if (file.deletedAt) {
+        items.push({
+          id: `file-del-${index}-${file.deletedAt}`,
+          at: file.deletedAt,
+          kind: 'ATTACHMENT_REMOVED',
+          title: 'Documento excluído',
+          detail: `${file.name}${file.deleteReason ? `. Motivo: ${file.deleteReason}` : ''}`,
+          byName: file.deletedByName
+        });
+      }
+    });
+
+    for (const log of arr<GestaoOsProgressEntry>(row.progressLogs)) {
+      items.push({
+        id: `progress-${log.id}`,
+        at: log.at,
+        kind: 'PROGRESS',
+        title: `Andamento registrado: ${log.percent}%`,
+        detail: log.description,
+        byName: log.byName,
+        phase: log.phase
+      });
+    }
+
+    for (const entry of arr<GestaoOsInspectionEntry>(row.inspections)) {
+      items.push({
+        id: `insp-${entry.id}`,
+        at: entry.at,
+        kind: 'INSPECTION',
+        title: entry.kind === 'NONCONFORMITY' ? 'Fiscalização: inconformidade registrada' : 'Fiscalização: constatação registrada',
+        detail: entry.description,
+        byName: entry.byName,
+        phase: entry.phase
+      });
+      for (const action of entry.actions ?? []) {
+        items.push({
+          id: `insp-act-${action.id}`,
+          at: action.at,
+          kind: 'INSPECTION_ACTION',
+          title: action.status === 'RESOLVED' ? 'Fiscalização: inconformidade resolvida' : 'Fiscalização: providência em tratamento',
+          detail: action.text,
+          byName: action.byName
+        });
+      }
+    }
+
+    for (const change of arr<{ id: string; at: string; byName?: string; label: string; from: string; to: string }>(row.changeLog)) {
+      items.push({
+        id: `change-${change.id}`,
+        at: change.at,
+        kind: 'DATA_CHANGE',
+        title: `Dado alterado: ${change.label}`,
+        detail: `De "${change.from}" para "${change.to}"`,
+        byName: change.byName
+      });
+    }
+
+    for (const susp of parseSuspensions(row.suspensions)) {
+      items.push({
+        id: `susp-${susp.id}`,
+        at: susp.at,
+        kind: 'SUSPENSION',
+        title: 'OS suspensa',
+        detail: `Motivo: ${susp.reason}`,
+        byName: susp.byName,
+        phase: susp.phase as GestaoOsStatus | undefined
+      });
+      if (susp.resumedAt) {
+        items.push({
+          id: `resume-${susp.id}`,
+          at: susp.resumedAt,
+          kind: 'RESUME',
+          title: 'OS retomada',
+          detail: 'O prazo foi estendido pelo tempo em que ficou suspensa.',
+          byName: susp.resumedByName
+        });
+      }
+    }
+
+    const deleterIds = [...new Set(row.comments.map((c) => c.deletedById).filter((v): v is string => Boolean(v)))];
+    const deleters = deleterIds.length
+      ? await prisma.user.findMany({ where: { id: { in: deleterIds } }, select: { id: true, name: true } })
+      : [];
+    const deleterName = new Map(deleters.map((u) => [u.id, u.name]));
+    for (const comment of row.comments) {
+      items.push({
+        id: `comment-${comment.id}`,
+        at: comment.createdAt.toISOString(),
+        kind: 'COMMENT',
+        title: 'Comentário registrado',
+        detail: comment.deletedAt ? undefined : comment.content,
+        byName: comment.author.name
+      });
+      if (comment.deletedAt) {
+        items.push({
+          id: `comment-del-${comment.id}`,
+          at: comment.deletedAt.toISOString(),
+          kind: 'COMMENT_REMOVED',
+          title: `Comentário de ${comment.author.name} excluído`,
+          byName: comment.deletedById ? deleterName.get(comment.deletedById) : undefined
+        });
+      }
+    }
+
+    items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+    return items;
+  }
+
   async listComments(workOrderId: string, access: GestaoOsAccessContext) {
     const row = await prisma.gestaoOsWorkOrder.findUnique({
       where: { id: workOrderId },
@@ -2317,7 +2767,24 @@ export class GestaoOsService {
       });
     }
 
+    const deletedIds = [...new Set(row.comments.map((c) => c.deletedById).filter((v): v is string => Boolean(v)))];
+    const deletedBy = deletedIds.length
+      ? await prisma.user.findMany({ where: { id: { in: deletedIds } }, select: { id: true, name: true } })
+      : [];
+    const deletedName = new Map(deletedBy.map((u) => [u.id, u.name]));
     for (const comment of row.comments) {
+      if (comment.deletedAt) {
+        feed.push({
+          id: comment.id,
+          kind: 'system',
+          content: `Comentário de ${comment.author.name} excluído por ${
+            (comment.deletedById && deletedName.get(comment.deletedById)) || 'usuário'
+          }`,
+          createdAt: comment.deletedAt.toISOString(),
+          author: null
+        });
+        continue;
+      }
       feed.push({
         id: comment.id,
         kind: 'comment',
@@ -2374,13 +2841,17 @@ export class GestaoOsService {
   async deleteComment(commentId: string, userId: string, isAdmin: boolean) {
     const comment = await prisma.gestaoOsWorkOrderComment.findUnique({
       where: { id: commentId },
-      select: { id: true, userId: true }
+      select: { id: true, userId: true, deletedAt: true }
     });
-    if (!comment) throw createError('Comentário não encontrado', 404);
+    if (!comment || comment.deletedAt) throw createError('Comentário não encontrado', 404);
     if (!isAdmin && comment.userId !== userId) {
       throw createError('Sem permissão para excluir este comentário', 403);
     }
-    await prisma.gestaoOsWorkOrderComment.delete({ where: { id: commentId } });
+    // Não apaga de verdade: o comentário fica guardado com quem excluiu e quando.
+    await prisma.gestaoOsWorkOrderComment.update({
+      where: { id: commentId },
+      data: { deletedAt: new Date(), deletedById: userId }
+    });
   }
 
   async atteste(

@@ -372,7 +372,9 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
     ['signatureTechnicianUrl', 'TEXT'],
     ['deletedAttachments', 'JSONB'],
     ['progressLogs', 'JSONB'],
-    ['inspections', 'JSONB']
+    ['inspections', 'JSONB'],
+    ['changeLog', 'JSONB'],
+    ['suspensions', 'JSONB']
   ] as const) {
     if (!(await columnExists(prisma, 'gestao_os_work_orders', col[0]))) {
       await prisma.$executeRawUnsafe(
@@ -382,6 +384,9 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
   }
   await prisma.$executeRawUnsafe(
     `CREATE INDEX IF NOT EXISTS "gestao_os_work_orders_dueAt_idx" ON "gestao_os_work_orders"("dueAt");`
+  );
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE IF EXISTS "gestao_os_work_order_comments" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3), ADD COLUMN IF NOT EXISTS "deletedById" TEXT;`
   );
 
   await prisma.$executeRawUnsafe(`

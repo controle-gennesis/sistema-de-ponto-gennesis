@@ -26,6 +26,8 @@ function withAttachmentRights<T extends { attachments: unknown; deletedAttachmen
     ...data,
     canAddProgress,
     canInspect: canAddProgress,
+    canSuspend: canAddProgress,
+    canRevertStep: manager,
     attachments: list(data.attachments).map((file) => ({
       ...file,
       canRemove: manager || file.uploadedById === access.userId,
@@ -380,6 +382,20 @@ export class GestaoOsController {
     }
   }
 
+  async getTimeline(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccess({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.getTimeline(req.params.id, access);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async addAttachments(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
@@ -412,6 +428,48 @@ export class GestaoOsController {
         req.body ?? {},
         access
       );
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async suspend(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.suspend(req.params.id, req.user.id, req.body ?? {}, access);
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async resume(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.resume(req.params.id, req.user.id, access);
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async revertStep(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.revertStep(req.params.id, req.user.id, req.body ?? {}, access);
       res.json({ success: true, data: withAttachmentRights(data, access) });
     } catch (error) {
       next(error);

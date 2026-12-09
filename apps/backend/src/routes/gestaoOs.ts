@@ -575,6 +575,9 @@ router.post('/', (req, res, next) => gestaoOsController.create(req, res, next));
 router.post('/:id/attachments', (req, res, next) =>
   gestaoOsController.addAttachments(req, res, next)
 );
+router.post('/:id/suspend', (req, res, next) => gestaoOsController.suspend(req, res, next));
+router.post('/:id/resume', (req, res, next) => gestaoOsController.resume(req, res, next));
+router.post('/:id/revert-step', (req, res, next) => gestaoOsController.revertStep(req, res, next));
 router.post('/:id/progress', (req, res, next) =>
   gestaoOsController.addProgress(req, res, next)
 );
@@ -590,6 +593,7 @@ router.post('/:id/attachments/review', (req, res, next) =>
 router.post('/:id/attachments/remove', (req, res, next) =>
   gestaoOsController.removeAttachment(req, res, next)
 );
+router.get('/:id/timeline', (req, res, next) => gestaoOsController.getTimeline(req, res, next));
 router.get('/:id/comments', (req, res, next) => gestaoOsController.listComments(req, res, next));
 router.post('/:id/comments', (req, res, next) => gestaoOsController.createComment(req, res, next));
 router.delete('/comments/:commentId', (req, res, next) =>

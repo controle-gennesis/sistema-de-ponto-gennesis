@@ -5595,6 +5595,10 @@ model GestaoOsWorkOrder {
   progressLogs Json?
   /// Fiscalização técnica: constatações, inconformidades e providências (só acrescenta).
   inspections Json?
+  /// Alterações de dados da OS (prioridade, responsável, prazo...): quem, quando, antes e depois.
+  changeLog Json?
+  /// Suspensões da OS (motivo, quem suspendeu, quando retomou); o prazo (SLA) para enquanto suspensa.
+  suspensions Json?
 
   cancelReason        String?   @db.Text
   completionNote      String?   @db.Text
@@ -5692,6 +5696,9 @@ model GestaoOsWorkOrderComment {
   content     String   @db.Text
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  /// Comentário excluído continua guardado: quem excluiu e quando.
+  deletedAt   DateTime?
+  deletedById String?
 
   workOrder GestaoOsWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
   author    User              @relation("GestaoOsCommentAuthor", fields: [userId], references: [id], onDelete: Cascade)

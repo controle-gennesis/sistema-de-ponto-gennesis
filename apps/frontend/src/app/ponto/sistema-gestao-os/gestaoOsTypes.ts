@@ -207,6 +207,16 @@ export type GestaoOsWorkOrder = {
   canAddProgress?: boolean;
   inspections?: GestaoOsInspectionEntry[] | null;
   canInspect?: boolean;
+  suspensions?: Array<{
+    id: string;
+    at: string;
+    byName?: string;
+    reason: string;
+    resumedAt?: string;
+    resumedByName?: string;
+  }> | null;
+  canSuspend?: boolean;
+  canRevertStep?: boolean;
   cancelReason: string | null;
   completionNote: string | null;
   rating: number | null;
