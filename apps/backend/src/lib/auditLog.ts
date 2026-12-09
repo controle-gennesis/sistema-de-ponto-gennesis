@@ -557,14 +557,35 @@ const UPDATE_DIFF_MODELS = new Set<string>([
   'FinancialControlEntry',
   'Licitacao',
   'Project',
+  // Pessoal e ponto: só alterações reais (campos de acompanhamento são ignorados).
+  'User',
+  'Employee',
+  'Vacation',
+  'Overtime',
+  'TimeRecord',
+  'PointCorrectionRequest',
+  'MedicalCertificate',
 ]);
 
 export function shouldAuditUpdateDiff(model: string): boolean {
   return UPDATE_DIFF_MODELS.has(model);
 }
 
-const SENSITIVE_FIELD = /password|senha|token|secret|hash|salt/i;
+/** Nunca entram no antes e depois: segredos e documentos pessoais. */
+const SENSITIVE_FIELD = /password|senha|token|secret|hash|salt|cpf|rg|pis|fcm|pushsub|biometr|faceid|descriptor/i;
+/** Campos que mudam sozinhos (acompanhamento de uso) e só gerariam ruído. */
+const NOISE_FIELD = /^last(login|seen|activity|access|heartbeat|page|ip|device)|^lastlogin|loginattempt|failedattempt|^online/i;
 const IGNORED_FIELDS = new Set(['updatedAt', 'updated_at']);
+
+function isAuditableKey(key: string): boolean {
+  return !IGNORED_FIELDS.has(key) && !SENSITIVE_FIELD.test(key) && !NOISE_FIELD.test(key);
+}
+
+/** Evita a leitura extra antes de gravar quando só campos de ruído estão mudando. */
+export function hasAuditableKeys(data: unknown): boolean {
+  const obj = asRecord(data);
+  return !!obj && Object.keys(obj).some(isAuditableKey);
+}
 
 function auditScalar(value: unknown): string | number | boolean | null | undefined {
   if (value === null) return null;
@@ -591,7 +612,7 @@ export function buildUpdateDiff(
   const oldData: Record<string, unknown> = {};
   const newData: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(next)) {
-    if (IGNORED_FIELDS.has(key) || SENSITIVE_FIELD.test(key)) continue;
+    if (!isAuditableKey(key)) continue;
     const incoming =
       raw && typeof raw === 'object' && !(raw instanceof Date) && 'set' in (raw as object)
         ? (raw as { set?: unknown }).set
@@ -659,6 +680,39 @@ export function auditAfterWrite(params: {
 
   if (operation === 'update' || operation === 'updateMany' || operation === 'upsert') {
     const action = detectApproveRejectAction(args.data);
+    if (!action && operation === 'updateMany' && shouldAuditUpdateDiff(model)) {
+      // Alteração em lote: um evento-resumo (o antes e depois de cada registro não é guardado).
+      const count =
+        result && typeof result === 'object' && 'count' in (result as object)
+          ? Number((result as { count?: number }).count || 0)
+          : 0;
+      if (!count) return;
+      const fields: Record<string, unknown> = {};
+      for (const [key, raw] of Object.entries(asRecord(args.data) ?? {})) {
+        if (!isAuditableKey(key)) continue;
+        const incoming =
+          raw && typeof raw === 'object' && !(raw instanceof Date) && 'set' in (raw as object)
+            ? (raw as { set?: unknown }).set
+            : raw;
+        const value = auditScalar(incoming);
+        if (value !== undefined) fields[key] = value;
+      }
+      if (!Object.keys(fields).length) return;
+      let filtro = '';
+      try {
+        filtro = JSON.stringify(args.where ?? {}).slice(0, 300);
+      } catch {
+        filtro = '';
+      }
+      recordAuditEvent({
+        action: 'UPDATE',
+        entity: model,
+        entityId: null,
+        summary: `Alterou ${count} registro(s) de ${entityLabel(model).toLowerCase()} em lote: ${Object.keys(fields).slice(0, 5).join(', ')}`,
+        newData: { timelineRef: `${count} registro(s) em lote`, registrosAlterados: count, ...fields, filtro } as Prisma.InputJsonValue,
+      });
+      return;
+    }
     if (!action) {
       if (operation !== 'update' || !shouldAuditUpdateDiff(model)) return;
       const diff = buildUpdateDiff(args.data, before);

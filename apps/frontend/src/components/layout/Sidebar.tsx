@@ -1054,6 +1054,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || permissions.canManageBankHours
           },
           {
+            name: 'Auditoria',
+            section: 'Controle',
+            href: '/ponto/auditoria',
+            icon: ScrollText,
+            description: 'Consulta das operações realizadas no sistema',
+            permission: isAdministrator || can(pk('/ponto/auditoria'))
+          },
+          {
             name: 'Configurações do Ponto',
             section: 'Ponto',
             href: '/ponto/configuracoes-ponto',

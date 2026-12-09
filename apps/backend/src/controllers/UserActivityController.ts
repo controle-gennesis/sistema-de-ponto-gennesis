@@ -465,7 +465,7 @@ export class UserActivityController {
 }
 
 /** Detalhes de uma operação: "de → para" nas alterações, ou os dados informados. */
-function auditDetails(oldData: unknown, newData: unknown): Array<{ label: string; from?: string; to?: string }> {
+export function auditDetails(oldData: unknown, newData: unknown): Array<{ label: string; from?: string; to?: string }> {
   const asObj = (v: unknown) =>
     v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   const text = (v: unknown) => {

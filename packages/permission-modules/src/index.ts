@@ -352,6 +352,13 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
    * (chaves estáveis para checagem em `can()` / API).
    */
   {
+    key: pathToModuleKey('/ponto/auditoria'),
+    name: 'Auditoria das operações',
+    href: '/ponto/auditoria',
+    category: 'Controle',
+    group: 'Geral',
+  },
+  {
     key: pathToModuleKey('/ponto/controle/alterar-permissoes'),
     name: 'Alterar permissões de funcionários',
     href: '/ponto/controle/alterar-permissoes',

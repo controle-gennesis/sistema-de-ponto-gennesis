@@ -872,6 +872,7 @@ export function useRoutePermission(route: string) {
       can(pk('/ponto/sistema-gestao-os/relatorios')) ||
       canAccessModule(pk('/ponto/sistema-gestao-os/locais')) ||
       canAccessModule(pk('/ponto/sistema-gestao-os/equipes')),
+    '/ponto/auditoria': isAdministrator || can(pk('/ponto/auditoria')),
     '/ponto/sistema-gestao-os': isAdministrator || can(pk('/ponto/sistema-gestao-os')),
     '/ponto/sistema-gestao-os/planos':
       isAdministrator || can(pk('/ponto/sistema-gestao-os/planos')),

@@ -10,6 +10,7 @@ import {
   setAuditBaseClient,
   shouldAuditModel,
   shouldAuditUpdateDiff,
+  hasAuditableKeys,
 } from './auditLog';
 
 // Garante .env antes de montar o client (imports do index são hoisted e rodam antes do dotenv.config).
@@ -76,7 +77,8 @@ function withAuditExtension(base: PrismaClient): PrismaClient {
           if (model === 'AuditLog') throw new Error('O registro de auditoria não pode ser alterado');
           const isApproval =
             shouldAuditModel(model) && Boolean(detectApproveRejectAction(args.data));
-          const wantsDiff = shouldAuditModel(model) && shouldAuditUpdateDiff(model);
+          const wantsDiff =
+            shouldAuditModel(model) && shouldAuditUpdateDiff(model) && hasAuditableKeys(args.data);
           let before: unknown = null;
           if (isApproval || wantsDiff) {
             before = await loadRecordBeforeWrite(model, args.where);
