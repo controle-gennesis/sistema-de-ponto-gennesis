@@ -376,7 +376,7 @@ function Bolha({
               )}
 
               {extra && (
-                <div style={ENCOLHER}>
+                <div style={horaNoCartao && (extra.type === 'orcamento' || extra.type === 'ficha') ? undefined : ENCOLHER} className="max-w-full">
                 <CartaoExtra
                   extra={extra}
                   respostas={m.responses ?? []}
