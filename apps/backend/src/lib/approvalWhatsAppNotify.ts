@@ -8,6 +8,8 @@ import { OC_APPROVE_COMPRAS_MODULE_KEY, OC_APPROVE_DIRETORIA_MODULE_KEY } from '
 import { RM_APPROVE_MODULE_KEY } from './rmApprovalAccess';
 import { CONTRACTS_MODULE_KEY } from './contractAccess';
 import { getGestorUserIdsForCostCenter } from './contractGestorApprovalAccess';
+import { MAPA_COTACAO_MODULE_KEY } from './rmApprovalAccess';
+import { assertCostCenterAllowedForOcRmUser } from './unbCostCenterScope';
 
 /** Igual ao gate de acesso da página Fila de Abastecimento (usePermissions.ts). */
 const FUEL_SUPPLIES_QUEUE_MODULE_KEY = pathToModuleKey('/ponto/solicitacoes-combustivel');
@@ -376,4 +378,48 @@ export async function getFuelSuppliesQueueAccessUserIds(): Promise<string[]> {
     }),
   ]);
   return [...new Set([...permitted, ...admins.map((a) => a.userId)])];
+}
+
+/**
+ * Avisa (app e navegador, sem WhatsApp) quem trabalha no Mapa de Cotação do contrato da RM
+ * que um item foi devolvido ou cancelado. Quem fez a ação não é avisado. Nunca lança.
+ */
+export async function notifyMapaCotacaoItemReturned(params: {
+  costCenterId: string | null | undefined;
+  actorUserId: string;
+  cancelled: boolean;
+  subjectLine: string;
+}): Promise<void> {
+  try {
+    if (!params.costCenterId) return;
+    const [permitted, compradores] = await Promise.all([
+      userIdsWithModule(MAPA_COTACAO_MODULE_KEY),
+      prisma.userContractPermission.findMany({
+        where: { accessComprador: true },
+        select: { userId: true },
+      }),
+    ]);
+    const candidates = [...new Set([...permitted, ...compradores.map((c) => c.userId)])].filter(
+      (id) => id !== params.actorUserId,
+    );
+    const recipients: string[] = [];
+    for (const id of candidates) {
+      try {
+        await assertCostCenterAllowedForOcRmUser(id, false, params.costCenterId, {
+          paraMapaCotacao: true,
+        });
+        recipients.push(id);
+      } catch {
+        // fora do contrato: não avisa
+      }
+    }
+    if (recipients.length === 0) return;
+    void sendPushToUsers(recipients, {
+      title: params.cancelled ? 'Mapa de Cotação: item cancelado' : 'Mapa de Cotação: item devolvido',
+      body: pushBodyFromSubjectLine(params.subjectLine),
+      data: { kind: 'mapa-cotacao-devolucao' },
+    });
+  } catch (err) {
+    console.error('[ApprovalWhatsAppNotify] Falha ao avisar o Mapa de Cotação:', err);
+  }
 }

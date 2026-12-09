@@ -270,6 +270,21 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
     staleTime: 20_000,
   });
 
+  // Mapa de Cotação: itens devolvidos de uma OC que voltaram para cotar de novo.
+  const canSeeMapaCotacao = isAdministrator || can(pathToModuleKey('/ponto/mapa-cotacao'));
+  const { data: mapaDevolvidosCount = 0 } = useQuery({
+    queryKey: ['mapa-cotacao-devolvidos-count'],
+    queryFn: async () => {
+      const res = await api.get('/material-requests/mapa-cotacao/devolvidos-count');
+      const n = Number(res.data?.data?.count ?? 0);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    },
+    enabled: canSeeMapaCotacao && !permissionsLoading,
+    refetchInterval: () => visibleTabRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
+    staleTime: 20_000,
+  });
+
   const { data: pendingFuroCount = 0 } = useQuery({
     queryKey: ['stock-shortfalls-pending-count'],
     queryFn: async () => {
@@ -557,6 +572,16 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
         Icon: ShoppingCart,
       });
     }
+    if (canSeeMapaCotacao && mapaDevolvidosCount > 0) {
+      list.push({
+        id: 'mapa-cotacao-devolvidos',
+        title: 'Mapa de Cotação',
+        description: mapaDevolvidosCount === 1 ? 'RM com item devolvido para cotar' : 'RMs com item devolvido para cotar',
+        count: mapaDevolvidosCount,
+        href: '/ponto/mapa-cotacao',
+        Icon: ShoppingCart,
+      });
+    }
     if ((kanbanAssigned?.count ?? 0) > 0) {
       // Abre o card mais recente; ao abri-lo ele sai da contagem e o próximo clique leva ao seguinte.
       const unico = kanbanAssigned!.items[0];
@@ -711,6 +736,8 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
     dpReturnPendingCount,
     canSeeMyMaterialRequests,
     rmCorrecaoCount,
+    mapaDevolvidosCount,
+    canSeeMapaCotacao,
     dpMessagesUnread,
     chatUnreadCount,
     gestaoOsInbox,

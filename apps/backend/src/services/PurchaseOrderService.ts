@@ -27,6 +27,7 @@ import {
 } from '../lib/ocApprovalAccess';
 import {
   getOcApprovalNotifyUserIds,
+  notifyMapaCotacaoItemReturned,
   notifyNewPendingApprovalWhatsApp,
   notifyRequesterApprovedWhatsApp,
 } from '../lib/approvalWhatsAppNotify';
@@ -5042,6 +5043,12 @@ export class PurchaseOrderService {
       });
     });
 
+    void notifyMapaCotacaoItemReturned({
+      costCenterId: order.materialRequest?.costCenter?.id,
+      actorUserId: userId,
+      cancelled: cancelItem,
+      subjectLine: `RM ${order.materialRequest?.requestNumber ?? ''}: ${materialLabel} ${cancelItem ? 'cancelado' : 'devolvido'} da OC ${order.orderNumber}${actorName ? ` por ${actorName}` : ''}. Motivo: ${reasonText}`,
+    });
     const fresh = await this.getById(purchaseOrderId);
     if (!fresh) throw new Error('Ordem de compra não encontrada após a retirada');
     return fresh;
@@ -5064,7 +5071,7 @@ export class PurchaseOrderService {
           select: { materialRequestItemId: true },
         },
         materialRequest: {
-          select: { id: true, status: true },
+          select: { id: true, status: true, requestNumber: true, costCenter: { select: { id: true } } },
         },
       },
     });
@@ -5169,6 +5176,12 @@ export class PurchaseOrderService {
       });
     });
 
+    void notifyMapaCotacaoItemReturned({
+      costCenterId: order.materialRequest?.costCenter?.id,
+      actorUserId: userId,
+      cancelled: false,
+      subjectLine: `RM ${order.materialRequest?.requestNumber ?? ''}: OC ${order.orderNumber} devolvida ao mapa de cotação${actorName ? ` por ${actorName}` : ''}. Motivo: ${reasonText}`,
+    });
     const fresh = await this.getById(purchaseOrderId);
     if (!fresh) throw new Error('Ordem de compra não encontrada após a devolução');
     return fresh;
