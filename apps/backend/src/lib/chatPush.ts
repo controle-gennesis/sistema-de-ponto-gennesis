@@ -118,7 +118,9 @@ export async function avisarMensagem(
     const remetente = await pessoa(mensagem.senderId);
     const autor = mensagem.sender?.name?.trim() || remetente.nome;
     await sendPushToUsers(destinatarios, {
-      title: grupo ? `${autor} · ${chat.groupName?.trim() || 'Grupo'}` : autor,
+      // Grupo: nome do grupo em cima, quem mandou embaixo e a mensagem por último.
+      title: grupo ? chat.groupName?.trim() || 'Grupo' : autor,
+      ...(grupo ? { subtitle: autor } : {}),
       body: resumo(mensagem),
       data: { type: 'chat', chatId: chat.id },
       image: remetente.foto,

@@ -13,6 +13,11 @@ const CHUNK = 100;
 
 export type PushPayload = {
   title: string;
+  /**
+   * Segunda linha, entre o título e o texto (ex.: quem mandou, num grupo). O iPhone mostra numa
+   * linha própria; o Android e o navegador não têm subtítulo, então vai no começo do texto.
+   */
+  subtitle?: string;
   body: string;
   data?: Record<string, unknown>;
   /** Conjunto de botões de ação (registrado no app): ex. 'fuel-refuel', 'reservation-action'. */
@@ -136,12 +141,16 @@ async function deleteTokens(tokens: string[]) {
   await prisma.$executeRaw`DELETE FROM "push_tokens" WHERE "token" = ANY(${tokens}::text[])`;
 }
 
-async function tokensForUsers(userIds: string[]): Promise<string[]> {
+async function tokensForUsers(userIds: string[]): Promise<Array<{ token: string; platform: string | null }>> {
   if (!userIds.length) return [];
-  const rows = await prisma.$queryRaw<Array<{ token: string }>>`
-    SELECT "token" FROM "push_tokens" WHERE "userId" = ANY(${userIds}::text[])
+  return prisma.$queryRaw<Array<{ token: string; platform: string | null }>>`
+    SELECT "token", "platform" FROM "push_tokens" WHERE "userId" = ANY(${userIds}::text[])
   `;
-  return rows.map((r) => r.token);
+}
+
+/** Texto do aviso onde não há subtítulo: "Fulano: mensagem". */
+function textoComSubtitulo(payload: PushPayload) {
+  return payload.subtitle ? `${payload.subtitle}: ${payload.body}` : payload.body;
 }
 
 /**
@@ -164,10 +173,10 @@ export async function sendPushToUsers(userIds: Array<string | null | undefined>,
       categoryOfPayload(payload.data),
     );
     // Navegador: em paralelo, sem segurar o envio para o celular.
-    void sendWebPushToUsers(ids, payload);
+    void sendWebPushToUsers(ids, { ...payload, body: textoComSubtitulo(payload) });
     // Atendimento da Contabilidade não vai para o celular (a tela nem existe no app).
     if (payload.data?.type === 'dp-contabilidade') return;
-    const tokens = (await tokensForUsers(ids)).filter(isValidExpoPushToken);
+    const tokens = (await tokensForUsers(ids)).filter((t) => isValidExpoPushToken(t.token));
     if (!tokens.length) return;
 
     const dead: string[] = [];
@@ -177,10 +186,12 @@ export async function sendPushToUsers(userIds: Array<string | null | undefined>,
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(
-          slice.map((to) => ({
+          slice.map(({ token: to, platform }) => ({
             to,
             title: payload.title,
-            body: payload.body,
+            ...(payload.subtitle && platform === 'ios'
+              ? { subtitle: payload.subtitle, body: payload.body }
+              : { body: textoComSubtitulo(payload) }),
             data: payload.data ?? {},
             sound: 'default',
             channelId: androidChannel(payload.data),
@@ -195,7 +206,7 @@ export async function sendPushToUsers(userIds: Array<string | null | undefined>,
       const json = (await res.json().catch(() => null)) as { data?: ExpoTicket[] } | null;
       json?.data?.forEach((ticket, idx) => {
         if (ticket.status === 'error' && ticket.details?.error === 'DeviceNotRegistered') {
-          dead.push(slice[idx]);
+          dead.push(slice[idx].token);
         }
       });
     }
