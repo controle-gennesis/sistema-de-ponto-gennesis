@@ -1972,6 +1972,7 @@ const ACTIVITY_FILTERS: ReadonlyArray<{ id: string; label: string; kinds: string
   { id: 'docs', label: 'Documentos', kinds: ['ATTACHMENT', 'ATTACHMENT_REMOVED', 'REVIEW'] },
   { id: 'exec', label: 'Execução e fiscalização', kinds: ['PROGRESS', 'INSPECTION', 'INSPECTION_ACTION'] },
   { id: 'data', label: 'Alterações de dados', kinds: ['DATA_CHANGE', 'STATUS', 'SUSPENSION', 'RESUME'] },
+  { id: 'schedule', label: 'Cronograma e medições', kinds: ['SCHEDULE', 'MEASUREMENT'] },
   { id: 'comments', label: 'Comentários', kinds: ['COMMENT', 'COMMENT_REMOVED'] },
 ];
 

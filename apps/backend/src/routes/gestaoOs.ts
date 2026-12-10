@@ -13,8 +13,15 @@ import {
   assertCanViewAllWorkOrders,
   pickCompanyIdFromRequest,
   resolveGestaoOsAccess,
-  resolveGestaoOsAccessAllowPersonal
+  resolveGestaoOsAccessAllowPersonal,
+  GESTAO_OS_ANALISAR_KEY,
+  GESTAO_OS_EXECUTAR_KEY,
+  GESTAO_OS_MEUS_CHAMADOS_KEY,
+  GESTAO_OS_MODULE_KEY
 } from '../lib/gestaoOsAccess';
+import { requireModuleAccess } from '../middleware/permissionAuth';
+import { PERMISSION_ACCESS_ACTION } from '@sistema-ponto/permission-modules';
+import { prisma } from '../lib/prisma';
 
 const router = Router();
 const UPLOAD_MAX_MB = 100;
@@ -581,6 +588,43 @@ router.post('/:id/attachments', (req, res, next) =>
 router.post('/:id/suspend', (req, res, next) => gestaoOsController.suspend(req, res, next));
 router.post('/:id/resume', (req, res, next) => gestaoOsController.resume(req, res, next));
 router.post('/:id/revert-step', (req, res, next) => gestaoOsController.revertStep(req, res, next));
+// Cronograma e medições (POC 2.6, req 29). Gestor = «Analisar OS»; campo = quem tem acesso a chamados
+// (o serviço ainda confere se é o técnico, a equipe ou o gestor da OS).
+const requireScheduleManager = requireModuleAccess(GESTAO_OS_ANALISAR_KEY);
+const requireAnyChamadosModule = async (req: AuthRequest, _res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) return next(createError('Usuário não autenticado', 401));
+    if (req.user.isAdmin) return next();
+    const allowed = await prisma.userPermission.findFirst({
+      where: {
+        userId: req.user.id,
+        module: { in: [GESTAO_OS_MODULE_KEY, GESTAO_OS_MEUS_CHAMADOS_KEY, GESTAO_OS_EXECUTAR_KEY, GESTAO_OS_ANALISAR_KEY] },
+        action: PERMISSION_ACCESS_ACTION,
+        allowed: true
+      },
+      select: { id: true }
+    });
+    if (!allowed) return next(createError('Você não tem permissão para esta ação', 403));
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+};
+router.put('/:id/schedule', requireScheduleManager, (req, res, next) =>
+  gestaoOsController.saveSchedule(req, res, next)
+);
+router.post('/:id/schedule/baseline', requireScheduleManager, (req, res, next) =>
+  gestaoOsController.setScheduleBaseline(req, res, next)
+);
+router.post('/:id/schedule/progress', requireAnyChamadosModule, (req, res, next) =>
+  gestaoOsController.addStageProgress(req, res, next)
+);
+router.post('/:id/measurements', requireAnyChamadosModule, (req, res, next) =>
+  gestaoOsController.createMeasurement(req, res, next)
+);
+router.post('/:id/measurements/decision', requireScheduleManager, (req, res, next) =>
+  gestaoOsController.decideMeasurement(req, res, next)
+);
 router.post('/:id/progress', (req, res, next) =>
   gestaoOsController.addProgress(req, res, next)
 );

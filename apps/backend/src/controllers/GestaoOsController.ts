@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { gestaoOsService } from '../services/GestaoOsService';
+import { isScheduleManager } from '../lib/gestaoOsSchedule';
 import {
   isGestaoOsManager,
   GestaoOsAccessContext,
@@ -29,6 +30,11 @@ function withAttachmentRights<T extends { attachments: unknown; deletedAttachmen
     canSuspend: canAddProgress,
     canRevertStep: manager,
     canSetProvider: manager,
+    canEditSchedule: isScheduleManager(access),
+    canMeasure: canAddProgress,
+    canDecideMeasurement: isScheduleManager(access),
+    viewerId: access.userId,
+    viewerIsAdmin: access.isAdmin,
     attachments: list(data.attachments).map((file) => ({
       ...file,
       canRemove: manager || file.uploadedById === access.userId,
@@ -434,6 +440,60 @@ export class GestaoOsController {
     } catch (error) {
       next(error);
     }
+  }
+
+  private async scheduleAction(
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction,
+    run: (
+      id: string,
+      userId: string,
+      body: Record<string, unknown>,
+      access: GestaoOsAccessContext
+    ) => ReturnType<typeof gestaoOsService.getById>
+  ) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await run(req.params.id, req.user.id, req.body ?? {}, access);
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  saveSchedule(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, body, access) =>
+      gestaoOsService.saveSchedule(id, uid, body, access)
+    );
+  }
+
+  setScheduleBaseline(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, _body, access) =>
+      gestaoOsService.setScheduleBaseline(id, uid, access)
+    );
+  }
+
+  addStageProgress(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, body, access) =>
+      gestaoOsService.addStageProgress(id, uid, body, access)
+    );
+  }
+
+  createMeasurement(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, body, access) =>
+      gestaoOsService.createMeasurement(id, uid, body, access)
+    );
+  }
+
+  decideMeasurement(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, body, access) =>
+      gestaoOsService.decideMeasurement(id, uid, body, access)
+    );
   }
 
   async suspend(req: AuthRequest, res: Response, next: NextFunction) {

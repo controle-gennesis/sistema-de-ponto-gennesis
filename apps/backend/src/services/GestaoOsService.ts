@@ -22,6 +22,25 @@ import { parseParts, parsePartsLoose } from '../lib/gestaoOsParts';
 import { deductGestaoOsPartsFromStock } from '../lib/gestaoOsStockLink';
 import { applyExecutionClock, clampExecutionMs } from '../lib/gestaoOsExecution';
 import { recordGestaoOsAudit, type AuditAction } from '../lib/auditLog';
+import {
+  GestaoOsMeasurement,
+  GestaoOsMeasurementItem,
+  GestaoOsScheduleLogEntry,
+  GestaoOsStage,
+  fmtDate,
+  fmtMoney,
+  fmtNum,
+  measuredQtyByStage,
+  normalizeStageInput,
+  parseIsoDate,
+  parseMeasurements,
+  parseSchedule,
+  parseScheduleLog,
+  round2,
+  round4,
+  isScheduleManager,
+  stageExecutedQty
+} from '../lib/gestaoOsSchedule';
 import { findOpenSuspension, parseSuspensions, type GestaoOsSuspension } from '../lib/gestaoOsSuspension';
 import {
   isChecklistEmpty,
@@ -1588,6 +1607,440 @@ export class GestaoOsService {
     return this.getById(id, access);
   }
 
+  // ─── Cronograma, evolução física e medições (requisito 29) ──────────
+
+  private assertScheduleOpen(current: { status: string }, what: string) {
+    if (current.status === 'CLOSED' || current.status === 'CANCELLED') {
+      throw createError(`OS encerrada ou cancelada não aceita ${what}`, 400);
+    }
+  }
+
+  private canExecuteOs(current: { assigneeId?: string | null }, actorId: string, access: GestaoOsAccessContext) {
+    const team = (current as { teamUserIds?: unknown }).teamUserIds;
+    return (
+      isGestaoOsManager(access) ||
+      current.assigneeId === actorId ||
+      (Array.isArray(team) && team.map(String).includes(actorId))
+    );
+  }
+
+  /**
+   * Salva as etapas do cronograma (só o gestor). Antes do planejamento inicial, livre.
+   * Depois, qualquer mudança de quantidade, preço ou prazo é reprogramação e exige justificativa.
+   */
+  async saveSchedule(
+    id: string,
+    actorId: string,
+    input: { stages?: unknown; reason?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    if (!isScheduleManager(access)) throw createError('Só o gestor (Analisar OS) monta e reprograma o cronograma', 403);
+    const current = await this.getById(id, access);
+    this.assertScheduleOpen(current, 'mudanças no cronograma');
+    if (!Array.isArray(input.stages)) throw createError('Envie as etapas do cronograma', 400);
+    if (input.stages.length === 0) throw createError('Cadastre ao menos uma etapa', 400);
+    if (input.stages.length > 100) throw createError('Máximo de 100 etapas por OS', 400);
+    const incoming = input.stages.map((s, i) => normalizeStageInput(s, i));
+    const reason = String(input.reason ?? '').trim();
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { schedule: true, scheduleLog: true, measurements: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      const schedule = parseSchedule(row.schedule);
+      const log = parseScheduleLog(row.scheduleLog);
+      const measured = measuredQtyByStage(parseMeasurements(row.measurements));
+      const byId = new Map(schedule.stages.map((s) => [s.id, s]));
+      const now = new Date().toISOString();
+      const changes: NonNullable<GestaoOsScheduleLogEntry['changes']> = [];
+      const nextStages: GestaoOsStage[] = [];
+
+      for (const stage of incoming) {
+        const prev = stage.id ? byId.get(stage.id) : undefined;
+        if (!prev) {
+          nextStages.push({ ...stage, id: randomBytes(6).toString('hex'), progress: [] });
+          if (schedule.baselineAt) {
+            changes.push({
+              stage: stage.name,
+              label: 'Etapa incluída',
+              from: '—',
+              to: `${fmtNum(stage.plannedQty)} ${stage.unit} × ${fmtMoney(stage.unitPrice)}`
+            });
+          }
+          continue;
+        }
+        byId.delete(prev.id);
+        const minQty = Math.max(stageExecutedQty(prev), measured.get(prev.id) ?? 0);
+        if (stage.plannedQty < minQty) {
+          throw createError(
+            `A quantidade prevista de "${stage.name}" não pode ficar abaixo do já executado ou medido (${fmtNum(minQty)} ${prev.unit})`,
+            400
+          );
+        }
+        if (schedule.baselineAt) {
+          const diff = (label: string, from: string, to: string) => {
+            if (from !== to) changes.push({ stage: stage.name, label, from, to });
+          };
+          diff('Descrição', prev.name, stage.name);
+          diff('Unidade', prev.unit, stage.unit);
+          diff('Quantidade prevista', fmtNum(prev.plannedQty), fmtNum(stage.plannedQty));
+          diff('Preço unitário', fmtMoney(prev.unitPrice), fmtMoney(stage.unitPrice));
+          diff('Início previsto', fmtDate(prev.plannedStart), fmtDate(stage.plannedStart));
+          diff('Fim previsto', fmtDate(prev.plannedEnd), fmtDate(stage.plannedEnd));
+          diff('Marco', prev.milestone ? 'Sim' : 'Não', stage.milestone ? 'Sim' : 'Não');
+        }
+        nextStages.push({ ...prev, ...stage, id: prev.id });
+      }
+      for (const removed of byId.values()) {
+        if (stageExecutedQty(removed) > 0 || (measured.get(removed.id) ?? 0) > 0) {
+          throw createError(`A etapa "${removed.name}" já tem execução ou medição e não pode ser retirada`, 400);
+        }
+        if (schedule.baselineAt) {
+          changes.push({
+            stage: removed.name,
+            label: 'Etapa retirada',
+            from: `${fmtNum(removed.plannedQty)} ${removed.unit}`,
+            to: '—'
+          });
+        }
+      }
+
+      let entry: GestaoOsScheduleLogEntry;
+      if (schedule.baselineAt) {
+        if (changes.length === 0) throw createError('Nenhuma mudança no cronograma', 400);
+        if (reason.length < 10) throw createError('Informe a justificativa da reprogramação (mín. 10 caracteres)', 400);
+        if (reason.length > 1000) throw createError('Justificativa muito longa (máx. 1000 caracteres)', 400);
+        entry = {
+          id: randomBytes(8).toString('hex'),
+          at: now,
+          byId: actorId,
+          byName: actor?.name,
+          kind: 'REPROGRAM',
+          title: 'Cronograma reprogramado',
+          reason,
+          changes
+        };
+      } else {
+        entry = {
+          id: randomBytes(8).toString('hex'),
+          at: now,
+          byId: actorId,
+          byName: actor?.name,
+          kind: 'STAGES_SAVED',
+          title: 'Etapas do cronograma salvas',
+          detail: `${nextStages.length} etapa(s); valor previsto ${fmtMoney(
+            nextStages.reduce((a, s) => a + s.plannedQty * s.unitPrice, 0)
+          )}`
+        };
+      }
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          schedule: { ...schedule, stages: nextStages } as unknown as Prisma.InputJsonValue,
+          scheduleLog: [...log, entry] as unknown as Prisma.InputJsonValue
+        }
+      });
+    });
+    return this.getById(id, access);
+  }
+
+  /** Fecha o planejamento inicial: guarda a cópia das etapas para comparar com o executado. */
+  async setScheduleBaseline(id: string, actorId: string, access: GestaoOsAccessContext) {
+    if (!isScheduleManager(access)) throw createError('Só o gestor (Analisar OS) fecha o planejamento inicial', 403);
+    const current = await this.getById(id, access);
+    this.assertScheduleOpen(current, 'mudanças no cronograma');
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { schedule: true, scheduleLog: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      const schedule = parseSchedule(row.schedule);
+      if (schedule.baselineAt) throw createError('O planejamento inicial já foi fechado', 400);
+      if (schedule.stages.length === 0) throw createError('Cadastre as etapas antes de fechar o planejamento', 400);
+      const now = new Date().toISOString();
+      const total = schedule.stages.reduce((a, s) => a + s.plannedQty * s.unitPrice, 0);
+      const entry: GestaoOsScheduleLogEntry = {
+        id: randomBytes(8).toString('hex'),
+        at: now,
+        byId: actorId,
+        byName: actor?.name,
+        kind: 'BASELINE',
+        title: 'Planejamento inicial fechado',
+        detail: `${schedule.stages.length} etapa(s); valor previsto ${fmtMoney(total)}. Preços unitários aprovados e travados.`
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          schedule: {
+            baselineAt: now,
+            baselineById: actorId,
+            baselineByName: actor?.name,
+            stages: schedule.stages.map((s) => ({
+              ...s,
+              baseline: {
+                plannedQty: s.plannedQty,
+                unitPrice: s.unitPrice,
+                plannedStart: s.plannedStart,
+                plannedEnd: s.plannedEnd
+              }
+            }))
+          } as unknown as Prisma.InputJsonValue,
+          scheduleLog: [...parseScheduleLog(row.scheduleLog), entry] as unknown as Prisma.InputJsonValue
+        }
+      });
+    });
+    return this.getById(id, access);
+  }
+
+  /** Evolução física: quantidade executada acumulada de uma etapa (técnico, equipe ou gestor). */
+  async addStageProgress(
+    id: string,
+    actorId: string,
+    input: { stageId?: unknown; executedQty?: unknown; note?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    const current = await this.getById(id, access);
+    if (!this.canExecuteOs(current, actorId, access)) {
+      throw createError('Só o técnico, a equipe ou o gestor registram a evolução física', 403);
+    }
+    if (findOpenSuspension((current as { suspensions?: unknown }).suspensions)) {
+      throw createError('A OS está suspensa. Retome a OS antes de registrar a evolução', 400);
+    }
+    if (current.status !== 'IN_PROGRESS' && current.status !== 'WAITING_PARTS') {
+      throw createError('Só dá para registrar a evolução com a OS em execução ou aguardando peça', 400);
+    }
+    const stageId = String(input.stageId ?? '');
+    const executedQty = round4(Number(String(input.executedQty ?? '').replace(',', '.')));
+    if (!Number.isFinite(executedQty) || executedQty < 0) throw createError('Informe a quantidade executada', 400);
+    const note = String(input.note ?? '').trim().slice(0, 500) || undefined;
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { status: true, schedule: true, scheduleLog: true, progressLogs: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      const schedule = parseSchedule(row.schedule);
+      if (!schedule.baselineAt) throw createError('Feche o planejamento inicial antes de registrar a evolução', 400);
+      const stage = schedule.stages.find((s) => s.id === stageId);
+      if (!stage) throw createError('Etapa não encontrada', 404);
+      const last = stageExecutedQty(stage);
+      if (executedQty < last) {
+        throw createError(`A quantidade não pode ser menor que o último registro (${fmtNum(last)} ${stage.unit})`, 400);
+      }
+      if (executedQty === last) throw createError('A quantidade é igual ao último registro', 400);
+      if (executedQty > stage.plannedQty) {
+        throw createError(
+          `A quantidade passa do previsto (${fmtNum(stage.plannedQty)} ${stage.unit}). Peça ao gestor para reprogramar a etapa`,
+          400
+        );
+      }
+      const now = new Date().toISOString();
+      stage.progress = [...(stage.progress ?? []), { at: now, byId: actorId, byName: actor?.name, executedQty, note }];
+      const total = schedule.stages.reduce((a, s) => a + s.plannedQty * s.unitPrice, 0);
+      const done = schedule.stages.reduce((a, s) => a + stageExecutedQty(s) * s.unitPrice, 0);
+      const physical = total > 0 ? Math.floor((done / total) * 100) : 0;
+      const stagePct = Math.round((executedQty / stage.plannedQty) * 100);
+      const description = `Cronograma: ${stage.name} com ${fmtNum(executedQty)} de ${fmtNum(stage.plannedQty)} ${stage.unit} (${stagePct}%)${note ? `. ${note}` : ''}`;
+
+      // A evolução também entra no Andamento (requisito 27), sem baixar o percentual já registrado.
+      const progressLogs = Array.isArray(row.progressLogs) ? (row.progressLogs as unknown as GestaoOsProgressEntry[]) : [];
+      const lastPercent = progressLogs.length ? progressLogs[progressLogs.length - 1].percent : 0;
+      const progressEntry: GestaoOsProgressEntry = {
+        id: randomBytes(8).toString('hex'),
+        at: now,
+        byId: actorId,
+        byName: actor?.name,
+        description: description.slice(0, 1000),
+        percent: Math.max(lastPercent, physical),
+        phase: row.status,
+        photos: []
+      };
+      const entry: GestaoOsScheduleLogEntry = {
+        id: randomBytes(8).toString('hex'),
+        at: now,
+        byId: actorId,
+        byName: actor?.name,
+        kind: 'PROGRESS',
+        title: 'Evolução física registrada',
+        detail: `${stage.name}: ${fmtNum(last)} → ${fmtNum(executedQty)} ${stage.unit} (${stagePct}%). Físico da OS: ${physical}%${note ? `. ${note}` : ''}`
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          schedule: schedule as unknown as Prisma.InputJsonValue,
+          progressLogs: [...progressLogs, progressEntry] as unknown as Prisma.InputJsonValue,
+          scheduleLog: [...parseScheduleLog(row.scheduleLog), entry] as unknown as Prisma.InputJsonValue
+        }
+      });
+    });
+    return this.getById(id, access);
+  }
+
+  /** Nova medição: quantidade executada no período × preço unitário aprovado da etapa. Fica pendente. */
+  async createMeasurement(
+    id: string,
+    actorId: string,
+    input: { periodStart?: unknown; periodEnd?: unknown; note?: unknown; items?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    const current = await this.getById(id, access);
+    if (!this.canExecuteOs(current, actorId, access)) {
+      throw createError('Só o técnico, a equipe ou o gestor lançam medição', 403);
+    }
+    this.assertScheduleOpen(current, 'novas medições');
+    if (findOpenSuspension((current as { suspensions?: unknown }).suspensions)) {
+      throw createError('A OS está suspensa. Retome a OS antes de lançar medição', 400);
+    }
+    const periodStart = parseIsoDate(input.periodStart, 'início do período');
+    const periodEnd = parseIsoDate(input.periodEnd, 'fim do período');
+    if (periodEnd < periodStart) throw createError('O fim do período é antes do início', 400);
+    const note = String(input.note ?? '').trim().slice(0, 500) || undefined;
+    const rawItems = Array.isArray(input.items) ? input.items : [];
+    const wanted = new Map<string, number>();
+    for (const raw of rawItems) {
+      const r = (raw ?? {}) as Record<string, unknown>;
+      const qty = round4(Number(String(r.quantity ?? '').replace(',', '.')));
+      if (!Number.isFinite(qty) || qty < 0) throw createError('Quantidade inválida na medição', 400);
+      if (qty > 0) wanted.set(String(r.stageId ?? ''), qty);
+    }
+    if (wanted.size === 0) throw createError('Informe a quantidade medida de ao menos uma etapa', 400);
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { schedule: true, scheduleLog: true, measurements: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      const schedule = parseSchedule(row.schedule);
+      if (!schedule.baselineAt) throw createError('Feche o planejamento inicial antes de medir', 400);
+      const measurements = parseMeasurements(row.measurements);
+      const measured = measuredQtyByStage(measurements);
+      const items: GestaoOsMeasurementItem[] = [];
+      for (const [stageId, quantity] of wanted) {
+        const stage = schedule.stages.find((s) => s.id === stageId);
+        if (!stage) throw createError('Etapa da medição não encontrada', 404);
+        const saldo = round4(stage.plannedQty - (measured.get(stage.id) ?? 0));
+        if (quantity > saldo) {
+          throw createError(
+            `"${stage.name}": a medição passa do saldo previsto (${fmtNum(saldo)} ${stage.unit}). Reprograme a etapa antes`,
+            400
+          );
+        }
+        items.push({
+          stageId: stage.id,
+          stageName: stage.name,
+          unit: stage.unit,
+          quantity,
+          unitPrice: stage.unitPrice,
+          amount: round2(quantity * stage.unitPrice)
+        });
+      }
+      const now = new Date().toISOString();
+      const number = measurements.reduce((max, m) => Math.max(max, m.number), 0) + 1;
+      const total = round2(items.reduce((a, i) => a + i.amount, 0));
+      const measurement: GestaoOsMeasurement = {
+        id: randomBytes(8).toString('hex'),
+        number,
+        periodStart,
+        periodEnd,
+        note,
+        items,
+        total,
+        status: 'PENDING',
+        createdAt: now,
+        createdById: actorId,
+        createdByName: actor?.name
+      };
+      const entry: GestaoOsScheduleLogEntry = {
+        id: randomBytes(8).toString('hex'),
+        at: now,
+        byId: actorId,
+        byName: actor?.name,
+        kind: 'MEASUREMENT',
+        title: `Medição nº ${number} lançada (aguardando aprovação)`,
+        detail: `Período ${fmtDate(periodStart)} a ${fmtDate(periodEnd)}: ${items
+          .map((i) => `${i.stageName} ${fmtNum(i.quantity)} ${i.unit} × ${fmtMoney(i.unitPrice)} = ${fmtMoney(i.amount)}`)
+          .join('; ')}. Total ${fmtMoney(total)}`
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          measurements: [...measurements, measurement] as unknown as Prisma.InputJsonValue,
+          scheduleLog: [...parseScheduleLog(row.scheduleLog), entry] as unknown as Prisma.InputJsonValue
+        }
+      });
+    });
+    return this.getById(id, access);
+  }
+
+  /** Aprova ou rejeita uma medição pendente (gestor; quem lançou não decide a própria, salvo administrador). */
+  async decideMeasurement(
+    id: string,
+    actorId: string,
+    input: { measurementId?: unknown; decision?: unknown; reason?: unknown },
+    access: GestaoOsAccessContext
+  ) {
+    if (!isScheduleManager(access)) throw createError('Só o gestor (Analisar OS) aprova ou rejeita medição', 403);
+    const current = await this.getById(id, access);
+    this.assertScheduleOpen(current, 'decisão de medição');
+    const decision = String(input.decision ?? '').toUpperCase();
+    if (decision !== 'APPROVE' && decision !== 'REJECT') throw createError('Decisão inválida', 400);
+    const reason = String(input.reason ?? '').trim();
+    if (decision === 'REJECT' && reason.length < 5) throw createError('Informe o motivo da rejeição', 400);
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({
+        where: { id },
+        select: { measurements: true, scheduleLog: true }
+      });
+      if (!row) throw createError('Chamado não encontrado', 404);
+      const measurements = parseMeasurements(row.measurements);
+      const m = measurements.find((x) => x.id === String(input.measurementId ?? ''));
+      if (!m) throw createError('Medição não encontrada', 404);
+      if (m.status !== 'PENDING') throw createError('Esta medição já foi decidida', 400);
+      if (m.createdById === actorId && !access.isAdmin) {
+        throw createError('Quem lançou a medição não pode aprovar ou rejeitar a própria', 403);
+      }
+      const now = new Date().toISOString();
+      m.status = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+      m.decidedAt = now;
+      m.decidedById = actorId;
+      m.decidedByName = actor?.name;
+      if (decision === 'REJECT') m.rejectReason = reason.slice(0, 500);
+      const entry: GestaoOsScheduleLogEntry = {
+        id: randomBytes(8).toString('hex'),
+        at: now,
+        byId: actorId,
+        byName: actor?.name,
+        kind: decision === 'APPROVE' ? 'MEASUREMENT_APPROVED' : 'MEASUREMENT_REJECTED',
+        title: `Medição nº ${m.number} ${decision === 'APPROVE' ? 'aprovada' : 'rejeitada'}`,
+        detail: `Total ${fmtMoney(m.total)}${decision === 'REJECT' ? `. Motivo: ${m.rejectReason}` : ''}`
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          measurements: measurements as unknown as Prisma.InputJsonValue,
+          scheduleLog: [...parseScheduleLog(row.scheduleLog), entry] as unknown as Prisma.InputJsonValue
+        }
+      });
+    });
+    return this.getById(id, access);
+  }
+
   /** Registro de andamento da execução; só acrescenta, nunca edita nem apaga. */
   async addProgress(
     id: string,
@@ -2597,6 +3050,7 @@ export class GestaoOsService {
         inspections: true,
         changeLog: true,
         suspensions: true,
+        scheduleLog: true,
         events: {
           orderBy: { createdAt: 'asc' as const },
           include: { actor: { select: { name: true } } }
@@ -2719,6 +3173,23 @@ export class GestaoOsService {
         title: `Dado alterado: ${change.label}`,
         detail: `De "${change.from}" para "${change.to}"`,
         byName: change.byName
+      });
+    }
+
+    for (const entry of parseScheduleLog(row.scheduleLog)) {
+      const changeText = (entry.changes ?? [])
+        .map((c) => `${c.stage}: ${c.label} de "${c.from}" para "${c.to}"`)
+        .join('; ');
+      items.push({
+        id: `sched-${entry.id}`,
+        at: entry.at,
+        kind: entry.kind.startsWith('MEASUREMENT') ? 'MEASUREMENT' : 'SCHEDULE',
+        title: entry.title,
+        detail:
+          [entry.detail, changeText, entry.reason ? `Justificativa: ${entry.reason}` : '']
+            .filter(Boolean)
+            .join('. ') || undefined,
+        byName: entry.byName
       });
     }
 
@@ -3049,6 +3520,39 @@ const AUDITED_METHODS: Record<string, AuditedSpec> = {
     summary: 'Retomou a OS',
     actor: (a) => asText(a[1]),
     osId: (a) => asText(a[0])
+  },
+  saveSchedule: {
+    action: 'UPDATE',
+    summary: 'Salvou ou reprogramou o cronograma da OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ justificativa: pick(a[2], 'reason') })
+  },
+  setScheduleBaseline: {
+    action: 'UPDATE',
+    summary: 'Fechou o planejamento inicial do cronograma',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0])
+  },
+  addStageProgress: {
+    action: 'UPDATE',
+    summary: 'Registrou evolução física no cronograma',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ quantidadeExecutada: pick(a[2], 'executedQty') })
+  },
+  createMeasurement: {
+    action: 'CREATE',
+    summary: 'Lançou medição da OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0])
+  },
+  decideMeasurement: {
+    action: 'APPROVE',
+    summary: 'Decidiu medição da OS (aprovar ou rejeitar)',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ decisao: pick(a[2], 'decision'), motivo: pick(a[2], 'reason') })
   },
   createComment: {
     action: 'CREATE',

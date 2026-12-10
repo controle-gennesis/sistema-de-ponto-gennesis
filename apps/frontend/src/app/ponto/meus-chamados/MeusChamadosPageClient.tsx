@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { GestaoOsScheduleTab } from '@/components/gestao-os/GestaoOsScheduleTab';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ClipboardList, Eye, Plus, Search, Star, Wrench, X, Building2, AlertTriangle, CheckCircle2, FolderKanban } from 'lucide-react';
@@ -99,6 +100,7 @@ type MeusChamadosDetailTab =
   | 'seguranca'
   | 'execucao'
   | 'andamento'
+  | 'cronograma'
   | 'fiscalizacao'
   | 'documentos'
   | 'historico'
@@ -110,6 +112,7 @@ const MEUS_CHAMADOS_DETAIL_TABS: ReadonlyArray<{ id: MeusChamadosDetailTab; labe
   { id: 'seguranca', label: 'Segurança' },
   { id: 'execucao', label: 'Execução' },
   { id: 'andamento', label: 'Andamento' },
+  { id: 'cronograma', label: 'Cronograma' },
   { id: 'fiscalizacao', label: 'Fiscalização' },
   { id: 'documentos', label: 'Documentos' },
   { id: 'historico', label: 'Timeline' },
@@ -1107,6 +1110,7 @@ export default function MeusChamadosPageClient() {
                 ) : null}
 
                 {detailTab === 'andamento' ? <GestaoOsProgressTab detail={detail} /> : null}
+                {detailTab === 'cronograma' ? <GestaoOsScheduleTab detail={detail} /> : null}
                 {detailTab === 'fiscalizacao' ? <GestaoOsInspectionTab detail={detail} /> : null}
 
                 {detailTab === 'documentos' ? <GestaoOsDocumentsTab detail={detail} /> : null}

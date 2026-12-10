@@ -5633,6 +5633,12 @@ model GestaoOsWorkOrder {
   changeLog Json?
   /// Suspensões da OS (motivo, quem suspendeu, quando retomou); o prazo (SLA) para enquanto suspensa.
   suspensions Json?
+  /// Cronograma da OS: etapas, planejamento inicial (baseline) e evolução física por etapa.
+  schedule     Json?
+  /// Histórico do cronograma e das medições: reprogramações (com justificativa), evolução e decisões.
+  scheduleLog  Json?
+  /// Medições (boletins): quantidade executada x preço unitário aprovado; PENDING, APPROVED ou REJECTED.
+  measurements Json?
 
   cancelReason        String?   @db.Text
   completionNote      String?   @db.Text

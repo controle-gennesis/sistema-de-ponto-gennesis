@@ -118,6 +118,13 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
     );
   `);
 
+  // Cronograma, evolução física e medições da OS (requisito 29).
+  for (const col of ['schedule', 'scheduleLog', 'measurements']) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "gestao_os_work_orders" ADD COLUMN IF NOT EXISTS "${col}" JSONB;`
+    );
+  }
+
   // Rede credenciada (requisito 23): dados completos e situação cadastral.
   for (const [col, type] of [["tradeName","TEXT"],["street","TEXT"],["streetNumber","TEXT"],["district","TEXT"],["city","TEXT"],["state","TEXT"],["zipCode","TEXT"],["responsibleName","TEXT"],["specialtyIds","JSONB"],["statusLog","JSONB"]]) {
     await prisma.$executeRawUnsafe(
