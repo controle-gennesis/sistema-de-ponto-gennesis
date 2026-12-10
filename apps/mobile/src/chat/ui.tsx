@@ -61,7 +61,17 @@ export function ChatAvatar({
     );
   }
   const redondo = { width: size, height: size, borderRadius: size / 2 };
-  if (url && !falhou) return <Image source={{ uri: url }} style={redondo} onError={() => setFalhou(true)} />;
+  if (url && !falhou) {
+    return (
+      <Image
+        source={{ uri: url, cache: 'force-cache' }}
+        fadeDuration={0}
+        resizeMethod="resize"
+        style={redondo}
+        onError={() => setFalhou(true)}
+      />
+    );
+  }
   return (
     <View style={[redondo, styles.centro, { backgroundColor: colors.primary }]}>
       <Users size={size * 0.44} color="#fff" strokeWidth={2} />

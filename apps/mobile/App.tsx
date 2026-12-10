@@ -53,6 +53,7 @@ import NotificationsSheet from './src/components/NotificationsSheet';
 import { AuthPromptsHost } from './src/components/AuthPrompts';
 import { useOfflineSync } from './src/hooks/useOfflineSync';
 import { controleDoTeclado } from './src/lib/teclado';
+import { usePreCarregarChat } from './src/chat/fotos';
 
 export type RootStackParamList = {
   Login: undefined;
@@ -169,6 +170,7 @@ const OpaqueConversaScreen = withOpaqueBackground(ConversaScreen);
 function AppNavigator() {
   const { isAuthenticated, loading, user } = useAuth();
   const isEmpreiteiro = Boolean(user?.empreiteiro?.id);
+  usePreCarregarChat(isAuthenticated && !isEmpreiteiro ? user?.id ?? null : null);
   const { isDark } = useTheme();
   const [minSplashDone, setMinSplashDone] = React.useState(false);
   const [bootFade] = React.useState(() => new Animated.Value(1));

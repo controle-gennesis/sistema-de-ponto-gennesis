@@ -77,6 +77,7 @@ import {
 } from '../../chat/format';
 import { useOnline } from '../../chat/presenca';
 import type { Conversa, Ligacao } from '../../chat/types';
+import { baixarFotosDasConversas } from '../../chat/fotos';
 import { ChatAvatar, Chip, Contador, depoisDeFechar, Opcao, Opcoes, useCoresChat, Vazio } from '../../chat/ui';
 import { ListasSheet, NovaConversaSheet } from '../../chat/folhasLista';
 import TemaSheet from '../../chat/TemaSheet';
@@ -160,6 +161,8 @@ export default function ConversasScreen() {
     queryFn: chatApi.conversas,
     refetchInterval: focada ? 8_000 : false,
   });
+  // Foto nova (conversa nova ou troca de foto) já começa a baixar assim que a lista chega.
+  useEffect(() => baixarFotosDasConversas(consulta.data, userId), [consulta.data, userId]);
   const ligacoes = useQuery({
     queryKey: ['call-history'],
     queryFn: chatApi.ligacoes,
