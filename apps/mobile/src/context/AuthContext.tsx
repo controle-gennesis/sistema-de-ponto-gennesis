@@ -6,6 +6,7 @@ import { unregisterPushTokenFromServer } from '../notifications/pushRegistration
 import { User } from '../types';
 import { buildApiUrl } from '../config/api';
 import { setUnauthorizedHandler } from '../services/api';
+import { pararAudio } from '../chat/tocador';
 import { serializeLoginIdentifier } from '../lib/cpf';
 import {
   authenticateWithBiometrics,
@@ -243,6 +244,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   };
 
   const logout = async () => {
+    // O áudio do chat segue tocando fora da conversa: ao sair da conta, para (a barra dele some junto).
+    pararAudio();
     const avisarServidor = async () => {
       // Antes de apagar a sessão: este aparelho para de receber push da conta que está saindo.
       await unregisterPushTokenFromServer();

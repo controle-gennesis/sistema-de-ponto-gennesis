@@ -1,9 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { BarChart3, CalendarClock, CalendarDays, Camera, ClipboardList, FileText, Images, MapPin, Megaphone, UserRound } from 'lucide-react-native';
+import { BarChart3, CalendarClock, CalendarDays, Camera, ClipboardList, FileSpreadsheet, FileText, Images, MapPin, Megaphone, UserRound } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 
-export type OrigemAnexo = 'galeria' | 'camera' | 'arquivo' | 'location' | 'contact' | 'poll' | 'event' | 'announcement' | 'agendar' | 'ficha';
+export type OrigemAnexo = 'galeria' | 'camera' | 'arquivo' | 'location' | 'contact' | 'poll' | 'event' | 'announcement' | 'agendar' | 'ficha' | 'orcamento';
 
 /** Grade de anexos que abre no lugar do teclado, como no iPhone. */
 export default function PainelAnexos({
@@ -26,7 +26,8 @@ export default function PainelAnexos({
     ['arquivo', FileText, 'Documento', '#0a9bd6'],
     ['poll', BarChart3, 'Enquete', '#f7b12f'],
     ['event', CalendarDays, 'Evento', '#e4113c'],
-    ['ficha', ClipboardList, 'Ficha', '#f97316'],
+    ['ficha', ClipboardList, 'FD', '#f97316'],
+    ['orcamento', FileSpreadsheet, 'Orçamento', '#dc2626'],
     ...(grupo ? [['announcement', Megaphone, 'Comunicado', '#7c3aed'] as const] : []),
     ['agendar', CalendarClock, 'Agendar', '#0d9488'],
   ] as const;
@@ -35,13 +36,13 @@ export default function PainelAnexos({
     <View
       style={[
         styles.painel,
-        { paddingBottom: folga + 20, backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.07)' },
+        { paddingBottom: folga + 8, backgroundColor: isDark ? colors.card : '#eceef2' },
       ]}
     >
       {itens.map(([origem, Icone, rotulo, cor]) => (
         <TouchableOpacity key={origem} style={styles.item} onPress={() => onEscolher(origem)} activeOpacity={0.7}>
           <View style={[styles.circulo, { backgroundColor: isDark ? colors.card : '#ffffff' }]}>
-            <Icone size={28} color={cor} strokeWidth={2.2} />
+            <Icone size={26} color={cor} strokeWidth={2.2} />
           </View>
           <Text style={[styles.rotulo, { color: colors.text }]}>{rotulo}</Text>
         </TouchableOpacity>
@@ -51,17 +52,19 @@ export default function PainelAnexos({
 }
 
 const styles = StyleSheet.create({
+  // Ocupa o lugar do teclado inteiro, de borda a borda, com os cantos de cima arredondados.
   painel: {
+    flex: 1,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    rowGap: 20,
-    paddingTop: 26,
-    marginTop: 10,
-    // Vai de borda a borda, por cima do respiro lateral do rodapé.
-    marginHorizontal: -6,
-    borderRadius: 32,
+    alignContent: 'flex-start',
+    rowGap: 16,
+    paddingTop: 20,
+    paddingHorizontal: 6,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
   },
-  item: { width: '25%', alignItems: 'center', gap: 8 },
-  circulo: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
+  item: { width: '25%', alignItems: 'center', gap: 7 },
+  circulo: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center' },
   rotulo: { fontSize: 13 },
 });

@@ -56,7 +56,8 @@ export type NovoExtra =
   | { type: 'event'; title: string; startsAt: string; local: string; description: string }
   | { type: 'location'; lat: number; lng: number; label: string }
   | { type: 'announcement'; text: string }
-  | { type: 'ficha'; id: string };
+  | { type: 'ficha'; id: string }
+  | { type: 'orcamento'; contractId: string; orcamentoId: string };
 
 export type Reacao = { userId: string; emoji: string; user?: { id: string; name: string } };
 

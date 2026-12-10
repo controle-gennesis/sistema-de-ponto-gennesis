@@ -4,9 +4,11 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import * as Location from 'expo-location';
 import MapView, { Marker } from 'react-native-maps';
 import { useQuery } from '@tanstack/react-query';
-import { ClipboardList, X } from 'lucide-react-native';
+import { ClipboardList, FileSpreadsheet, X } from 'lucide-react-native';
 import { fetchFdList } from '../services/approvals';
-import { rotuloStatusFicha } from './referencias';
+import api from '../services/api';
+import { readApiJson } from '../services/http';
+import { rotuloStatusFicha, rotuloStatusOrcamento } from './referencias';
 import SheetModal, { SheetPrimaryButton } from '../components/SheetModal';
 import { useTheme } from '../context/ThemeContext';
 import ListaDeContatos from './ListaDeContatos';
@@ -154,7 +156,7 @@ function Ficha({ enviando, onEnviar }: FormProps) {
         {isLoading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} /> : null}
         {!isLoading && !lista.length ? (
           <Text style={[styles.texto, styles.aviso, { color: colors.textSecondary, marginTop: 24 }]}>
-            {isError ? 'Não foi possível carregar as fichas.' : 'Nenhuma ficha encontrada'}
+            {isError ? 'Não foi possível carregar as FDs.' : 'Nenhuma FD encontrada'}
           </Text>
         ) : null}
         <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
@@ -166,7 +168,7 @@ function Ficha({ enviando, onEnviar }: FormProps) {
               <View style={styles.cresce}>
                 <Text style={[styles.texto, { color: colors.text, fontWeight: '600' }]} numberOfLines={1}>
                   {f.displayNumber ? `#${f.displayNumber} · ` : ''}
-                  {f.codFichaDemanda || 'Ficha de demanda'}
+                  {f.codFichaDemanda || 'FD'}
                 </Text>
                 <Text style={{ color: colors.textSecondary, fontSize: 13 }} numberOfLines={1}>
                   {[f.obra, rotuloStatusFicha(f.status, f.purchaseStatus ?? null)].filter(Boolean).join(' · ')}
@@ -179,6 +181,108 @@ function Ficha({ enviando, onEnviar }: FormProps) {
     </View>
   );
 }
+
+type OrcamentoLinha = {
+  contractId: string;
+  orcamentoId: string;
+  nome: string;
+  contrato: string;
+  status: string | null;
+  em: string;
+  familia: string;
+  versao: number;
+};
+
+/** Mesma lista do site: orçamentos dos contratos que a pessoa pode ver, só a revisão mais recente. */
+async function buscarOrcamentos(): Promise<OrcamentoLinha[]> {
+  const res = await readApiJson<any>(await api.get('/api/contracts?limit=500'));
+  const bruto = res?.data ?? res;
+  const contratos = (Array.isArray(bruto) ? bruto : []).filter(
+    (c: { id?: string; costCenterId?: string }) => c?.id && c.costCenterId,
+  ) as { id: string; costCenterId: string; name?: string; number?: string }[];
+  // Um pedido por centro de custo (vários contratos podem dividir o mesmo), poucos de cada vez.
+  // Contratos sem permissão respondem erro e ficam de fora (o servidor decide).
+  const porCentro = [...new Map(contratos.map((c) => [c.costCenterId, c])).values()];
+  const buscar = async (c: (typeof contratos)[number]) => {
+      const r = await readApiJson<any>(await api.get(`/api/orcamento/${c.costCenterId}`));
+      const corpo = r?.orcamentos ? r : r?.data;
+      const lista = Array.isArray(corpo?.orcamentos) ? corpo.orcamentos : [];
+      return lista.map(
+        (o: { id: string; nome: string; statusAprovacao?: string; updatedAt?: string; familiaId?: string; versao?: number }) => ({
+          contractId: c.id,
+          orcamentoId: o.id,
+          nome: o.nome,
+          contrato: (c.name || c.number || '').trim(),
+          status: o.statusAprovacao ?? null,
+          em: o.updatedAt ?? '',
+          familia: typeof o.familiaId === 'string' && o.familiaId.trim() ? o.familiaId.trim() : o.id,
+          versao: Number.isFinite(Number(o.versao)) && Number(o.versao) >= 1 ? Math.floor(Number(o.versao)) : 1,
+        }),
+      ) as OrcamentoLinha[];
+  };
+  const resultados: PromiseSettledResult<OrcamentoLinha[]>[] = [];
+  for (let i = 0; i < porCentro.length; i += 6) {
+    resultados.push(...(await Promise.allSettled(porCentro.slice(i, i + 6).map(buscar))));
+  }
+  const ccPorContrato = new Map(contratos.map((c) => [c.id, c.costCenterId]));
+  // Um centro de custo em dois contratos não repete o orçamento; de cada um fica a revisão mais nova.
+  const atuais = new Map<string, OrcamentoLinha>();
+  for (const o of resultados.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))) {
+    const chave = `${ccPorContrato.get(o.contractId)}::${o.familia}`;
+    const atual = atuais.get(chave);
+    if (!atual || o.versao > atual.versao) atuais.set(chave, o);
+  }
+  return [...atuais.values()].sort((a, b) => b.em.localeCompare(a.em));
+}
+
+function Orcamento({ enviando, onEnviar }: FormProps) {
+  const { colors } = useTheme();
+  const [busca, setBusca] = useState('');
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['chat-referencia-orcamentos'],
+    queryFn: buscarOrcamentos,
+    staleTime: 60_000,
+  });
+  const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const q = semAcento(busca.trim());
+  const lista = (data ?? []).filter((o) => !q || semAcento(`${o.nome} ${o.contrato}`).includes(q)).slice(0, 100);
+  return (
+    <View style={styles.form}>
+      <CampoBusca value={busca} onChangeText={setBusca} placeholder="Buscar orçamento ou contrato..." />
+      <View style={styles.listaFicha}>
+        {isLoading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} /> : null}
+        {!isLoading && !lista.length ? (
+          <Text style={[styles.texto, styles.aviso, { color: colors.textSecondary, marginTop: 24 }]}>
+            {isError ? 'Não foi possível carregar os orçamentos.' : 'Nenhum orçamento encontrado'}
+          </Text>
+        ) : null}
+        <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+          {lista.map((o) => (
+            <TouchableOpacity
+              key={`${o.contractId}-${o.orcamentoId}`}
+              style={styles.linhaFicha}
+              disabled={enviando}
+              onPress={() => onEnviar({ type: 'orcamento', contractId: o.contractId, orcamentoId: o.orcamentoId })}
+            >
+              <View style={[styles.seloFicha, { backgroundColor: 'rgba(220,38,38,0.12)' }]}>
+                <FileSpreadsheet size={20} color="#dc2626" />
+              </View>
+              <View style={styles.cresce}>
+                <Text style={[styles.texto, { color: colors.text, fontWeight: '600' }]} numberOfLines={1}>
+                  {o.nome}
+                </Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 13 }} numberOfLines={1}>
+                  {[o.contrato, rotuloStatusOrcamento(o.status)].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </View>
+    </View>
+  );
+}
+
 
 function Localizacao({ enviando, onEnviar }: FormProps) {
   const { colors } = useTheme();
@@ -261,7 +365,8 @@ const TELAS = {
   contact: ['Enviar contato', Contato],
   event: ['Novo evento', Evento],
   location: ['Enviar localização', Localizacao],
-  ficha: ['Enviar ficha de demanda', Ficha],
+  ficha: ['Enviar FD', Ficha],
+  orcamento: ['Enviar orçamento', Orcamento],
 } as const;
 
 /** Janela de criação de enquete, contato, evento ou localização. */

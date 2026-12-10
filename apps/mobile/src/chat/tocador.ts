@@ -9,12 +9,17 @@ import type { AudioPlayer } from 'expo-audio';
  */
 const temAudio = Boolean(requireOptionalNativeModule('ExpoAudio'));
 
-export type Tocando = { id: string | null; tocando: boolean; progresso: number };
+/** De quem é o áudio: aparece na barra de «tocando agora» e na tela de bloqueio. */
+export type Origem = { nome?: string | null; foto?: string | null; chatId?: string | null };
+
+export type Tocando = { id: string | null; tocando: boolean; progresso: number; origem?: Origem };
 
 const PARADO: Tocando = { id: null, tocando: false, progresso: 0 };
 let estado = PARADO;
 let player: AudioPlayer | null = null;
 let espera: ReturnType<typeof setTimeout> | undefined;
+/** Logo depois de tocar/pausar, o player ainda informa o estado antigo: até aqui, vale o que a tela mostra. */
+let confiarDepois = 0;
 const ouvintes = new Set<(e: Tocando) => void>();
 
 function publicar(novo: Tocando) {
@@ -24,9 +29,22 @@ function publicar(novo: Tocando) {
 
 export function pararAudio() {
   clearTimeout(espera);
-  player?.remove();
+  const antigo = player;
   player = null;
+  // Avisa a tela antes de mexer na parte nativa: se ela falhar, o X ainda fecha a barra.
   publicar(PARADO);
+  if (!antigo) return;
+  for (const passo of [
+    () => antigo.pause(),
+    () => antigo.setActiveForLockScreen(false),
+    () => antigo.remove(),
+  ]) {
+    try {
+      passo();
+    } catch (e) {
+      console.warn('[audio] falhou ao parar', e);
+    }
+  }
 }
 
 export function useTocando() {
@@ -40,6 +58,22 @@ export function useTocando() {
   return valor;
 }
 
+/** Pausa ou continua o áudio que já está carregado (barra de «tocando agora»). */
+export function alternarAudio() {
+  if (!player || !estado.id) return;
+  const tocando = !estado.tocando;
+  confiarDepois = Date.now() + 700;
+  // A tela muda na hora; se a parte nativa falhar, o erro aparece no terminal do Expo.
+  publicar({ ...estado, tocando });
+  try {
+    if (tocando) player.play();
+    else player.pause();
+  } catch (e) {
+    console.warn('[audio] falhou ao pausar/continuar', e);
+    pararAudio();
+  }
+}
+
 export function mudarVelocidade(velocidade: number) {
   player?.setPlaybackRate(velocidade);
 }
@@ -50,6 +84,7 @@ export function tocarOuPausar(
   url: string | undefined,
   velocidade: number,
   falhou: () => void,
+  origem?: Origem,
 ): boolean {
   // O iPhone não lê o WEBM gravado no site.
   if (!temAudio || !url || (Platform.OS === 'ios' && /\.webm$/i.test(anexo.fileName))) return false;
@@ -62,17 +97,31 @@ export function tocarOuPausar(
   try {
     const { createAudioPlayer, setAudioModeAsync } = require('expo-audio') as typeof import('expo-audio');
     pararAudio();
-    void setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false }).catch(() => {});
+    // Continua tocando com o app em segundo plano ou a tela bloqueada.
+    void setAudioModeAsync({
+      playsInSilentMode: true,
+      allowsRecording: false,
+      shouldPlayInBackground: true,
+      interruptionMode: 'doNotMix',
+    }).catch(() => {});
     const novo = createAudioPlayer({ uri: url }, { updateInterval: 200 });
     player = novo;
     novo.shouldCorrectPitch = true;
+    // Controles na tela de bloqueio/notificação: é por eles que se pausa fora da conversa, e no
+    // Android são eles que seguram o áudio em segundo plano por mais de ~3 minutos.
+    try {
+      novo.setActiveForLockScreen(true, { title: origem?.nome || 'Mensagem de voz', artist: 'Gennesis Conecta' });
+    } catch {}
     novo.addListener('playbackStatusUpdate', (s) => {
       if (player !== novo) return;
       if (s.isLoaded) clearTimeout(espera);
       if (s.didJustFinish) return pararAudio();
-      publicar({ id: anexo.id, tocando: estado.tocando, progresso: s.duration ? s.currentTime / s.duration : 0 });
+      // Depois de carregar, segue o player: pode ter sido pausado pela tela de bloqueio.
+      const tocando = s.isLoaded && Date.now() > confiarDepois ? s.playing : estado.tocando;
+      publicar({ id: anexo.id, tocando, progresso: s.duration ? s.currentTime / s.duration : 0, origem });
     });
-    publicar({ id: anexo.id, tocando: true, progresso: 0 });
+    confiarDepois = Date.now() + 700;
+    publicar({ id: anexo.id, tocando: true, progresso: 0, origem });
     novo.setPlaybackRate(velocidade);
     novo.play();
     espera = setTimeout(() => {

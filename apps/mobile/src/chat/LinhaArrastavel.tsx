@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, PanResponder, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Animated, Easing, PanResponder, StyleSheet, TouchableOpacity, View } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
 
 export type AcaoDaLinha = { icon: LucideIcon; label: string; cor: string; onPress: () => void };
@@ -40,8 +40,9 @@ export default function LinhaArrastavel({
   const atual = useRef({ posicao, esquerda, direita, onAbrir, onFechar });
   atual.current = { posicao, esquerda, direita, onAbrir, onFechar };
 
+  // Deslize suave, sem mola: chega e para.
   const levar = (para: number) =>
-    Animated.spring(x, { toValue: para, useNativeDriver: false, damping: 24, stiffness: 260, mass: 0.8 }).start();
+    Animated.timing(x, { toValue: para, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
 
   useEffect(() => {
     levar(posicao);
@@ -71,38 +72,22 @@ export default function LinhaArrastavel({
   ).current;
 
   /**
-   * Entrada de cada botão, presa ao quanto a linha já andou. Cada um cresce no próprio lugar, a partir do
-   * centro: só começa quando a linha passa do meio dele e nunca fica maior que o espaço já aberto, então não
-   * cobre o texto da conversa. No fim passa um pouco do tamanho e volta (o quique), e o ícone gira de leve
-   * até endireitar. Ao fechar, o mesmo caminho ao contrário.
+   * Entrada de cada botão, presa ao quanto a linha já andou: vai surgindo devagar (opacidade) e crescendo
+   * um pouco no próprio lugar, sem quique nem giro. Ao fechar, o mesmo caminho ao contrário.
    */
   const entrada = (ladoDoBotao: 1 | -1, daBorda: number) => {
-    const respiro = VAO / 2;
     const borda = VAO + daBorda * LARGURA; // lado do botão virado para a borda da tela
     const centro = borda + BOTAO / 2;
-    const dentro = borda + BOTAO; // lado do botão virado para a conversa
+    const cheio = borda + BOTAO + VAO / 2; // espaço do botão já todo aberto
     // Na direita a linha anda para o negativo: as faixas e as saídas vêm espelhadas.
     const espelha = (faixa: number[]) => (ladoDoBotao === 1 ? faixa : faixa.map((v) => -v).reverse());
     const ordem = <T,>(saida: T[]) => (ladoDoBotao === 1 ? saida : [...saida].reverse());
     const pela = (faixa: number[], saida: number[]) =>
       x.interpolate({ inputRange: espelha(faixa), outputRange: ordem(saida), extrapolate: 'clamp' });
-    const inicio = centro + respiro;
-    const cheio = dentro + respiro;
     return {
       botao: {
-        opacity: pela([inicio, inicio + 12], [0, 1]),
-        transform: [{ scale: pela([inicio, cheio, cheio + 3, cheio + respiro], [0, 1, 1.08, 1]) }],
-      },
-      icone: {
-        transform: [
-          {
-            rotate: x.interpolate({
-              inputRange: espelha([inicio, cheio]),
-              outputRange: ordem([`${-35 * ladoDoBotao}deg`, '0deg']),
-              extrapolate: 'clamp',
-            }),
-          },
-        ],
+        opacity: pela([centro, cheio], [0, 1]),
+        transform: [{ scale: pela([centro, cheio], [0.7, 1]) }],
       },
     };
   };
@@ -110,7 +95,7 @@ export default function LinhaArrastavel({
   const botoes = (acoes: AcaoDaLinha[], ladoDoBotao: 1 | -1) =>
     acoes.map(({ icon: Icone, label, cor, onPress }, i) => {
       // Na esquerda o primeiro está na borda; na direita, o último.
-      const { botao, icone } = entrada(ladoDoBotao, ladoDoBotao === 1 ? i : acoes.length - 1 - i);
+      const { botao } = entrada(ladoDoBotao, ladoDoBotao === 1 ? i : acoes.length - 1 - i);
       return (
         <Animated.View key={label} style={botao}>
           <TouchableOpacity
@@ -123,9 +108,7 @@ export default function LinhaArrastavel({
               onPress();
             }}
           >
-            <Animated.View style={icone}>
-              <Icone size={21} color="#fff" strokeWidth={2.2} />
-            </Animated.View>
+            <Icone size={21} color="#fff" strokeWidth={2.2} />
           </TouchableOpacity>
         </Animated.View>
       );

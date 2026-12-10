@@ -118,7 +118,7 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
           </View>
           <View style={styles.cresce}>
             <Text style={[styles.dica, { color: cores.suave, fontWeight: '700', textTransform: 'uppercase' }]}>
-              {ficha ? 'Ficha de demanda' : 'Orçamento'}
+              {ficha ? 'FD' : 'Orçamento'}
             </Text>
             <Text style={[styles.titulo, { color: cores.texto }]} numberOfLines={2}>
               {titulo}

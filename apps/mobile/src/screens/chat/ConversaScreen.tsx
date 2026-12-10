@@ -111,6 +111,8 @@ import FundoDaConversa from '../../chat/FundoDaConversa';
 import TemaSheet from '../../chat/TemaSheet';
 import { erro } from '../../chat/folhasLista';
 import PainelAnexos from '../../chat/PainelAnexos';
+import PainelEmojis, { apagarUltimo, BuscaDeEmoji } from '../../chat/PainelEmojis';
+import { useGuardado } from '../../chat/armazenamento';
 import CriarExtra, { type TipoExtra } from '../../chat/CriarExtra';
 import TopicosSheet, { type AberturaDosTopicos } from '../../chat/TopicosSheet';
 import PessoaSheet from '../../chat/PessoaSheet';
@@ -233,24 +235,48 @@ export default function ConversaScreen() {
   const [enviando, setEnviando] = useState(false);
   const lista = useRef<FlatList<ChatMessage>>(null);
   // Painel do "+": ocupa o lugar do teclado.
-  const [anexando, setPainel] = useState(false);
+  // Painel no lugar do teclado: anexos (o "+") ou emojis. `setPainel(false)` fecha qualquer um.
+  const [painelTipo, setPainelTipo] = useState<'anexos' | 'emojis' | null>(null);
+  const anexando = painelTipo === 'anexos';
+  const painelAberto = painelTipo !== null;
+  const setPainel = useCallback((aberto: boolean) => setPainelTipo(aberto ? 'anexos' : null), []);
+  // O último aberto continua desenhado enquanto o painel desce.
+  const [tipoDoPainel, setTipoDoPainel] = useState<'anexos' | 'emojis'>('anexos');
+  useEffect(() => {
+    if (painelTipo) setTipoDoPainel(painelTipo);
+  }, [painelTipo]);
+  const [buscandoEmoji, setBuscandoEmoji] = useState(false);
+  useEffect(() => {
+    if (painelTipo !== 'emojis') setBuscandoEmoji(false);
+  }, [painelTipo]);
+  const [emojisRecentes, guardarRecentes] = useGuardado<string[]>(userId ? `chat-emojis-recentes:${userId}` : null, []);
   const campoTexto = useRef<React.ComponentRef<typeof TextInput>>(null);
   useEffect(() => {
-    if (!anexando) return;
+    if (!painelAberto) return;
     const voltar = BackHandler.addEventListener('hardwareBackPress', () => {
       setPainel(false);
       return true;
     });
     return () => voltar.remove();
-  }, [anexando]);
-  const alternarPainel = () => {
-    if (anexando) {
-      setPainel(false);
+  }, [painelAberto, setPainel]);
+  /** Lido pelos eventos do teclado: com o painel abrindo, o teclado desce mas a conversa fica no lugar. */
+  const anexandoRef = useRef(false);
+  /** Abre o painel pedido no lugar do teclado; se ele já estiver aberto, volta para o teclado. */
+  const trocarPainel = (tipo: 'anexos' | 'emojis') => {
+    if (painelTipo === tipo) {
+      anexandoRef.current = false;
+      setPainelTipo(null);
       campoTexto.current?.focus();
       return;
     }
+    anexandoRef.current = true;
+    setPainelTipo(tipo);
     Keyboard.dismiss();
-    setPainel(true);
+  };
+  const alternarPainel = () => trocarPainel('anexos');
+  const escolherEmoji = (e: string) => {
+    setTexto((t) => t + e);
+    guardarRecentes([e, ...emojisRecentes.filter((x) => x !== e)].slice(0, 21));
   };
 
   /** Mais nova primeiro: a lista é invertida e já abre no fim da conversa. */
@@ -300,7 +326,7 @@ export default function ConversaScreen() {
     return () => {
       voltou.remove();
       setOpenChat(null);
-      pararAudio();
+      // O áudio segue tocando fora da conversa; para pelos controles da tela de bloqueio.
     };
   }, [focada, chatId]);
 
@@ -605,8 +631,12 @@ export default function ConversaScreen() {
   }, []);
 
   const abrirMenu = useCallback((m: ChatMessage, lugar: LugarNaTela) => {
+    // Com o teclado (ou o painel do "+") aberto, a conversa desce ao fechá-lo: o menu já abre com a
+    // mensagem onde ela vai parar, e não onde estava (antes ela aparecia no lugar errado e pulava).
+    const desce = tecladoAberto.current || anexandoRef.current ? subidaAtual.current : 0;
     Keyboard.dismiss();
-    setAlvo({ m, ...lugar });
+    setPainel(false);
+    setAlvo({ m, ...lugar, y: lugar.y + desce });
   }, []);
 
   const responderA = useCallback((m: ChatMessage) => {
@@ -770,14 +800,26 @@ export default function ConversaScreen() {
   );
   const subida = useRef(new Animated.Value(0)).current;
   const [alturaTeclado, setAlturaTeclado] = useState(0);
+  // O painel do "+" tem a altura do último teclado: um entra exatamente no lugar do outro, sem a conversa
+  // mexer na troca. Antes de abrir o teclado alguma vez, usa a altura comum do teclado do aparelho.
+  const [alturaPainel, setAlturaPainel] = useState(Platform.OS === 'ios' ? 291 + insets.bottom : 300);
+  const tecladoAberto = useRef(false);
+  // iPhone: a faixa do gesto fica atrás do teclado e sobra o mesmo respiro de cima dos botões.
+  // Android: a tela já termina acima da barra de navegação, que o teclado também cobre.
+  const folgaDoTeclado = Platform.OS === 'ios' ? Math.max(insets.bottom, 8) - 8 : insets.bottom;
+  const alturaDoPainelNaTela = Platform.OS === 'android' ? Math.max(alturaPainel - folgaDoTeclado, 0) : alturaPainel;
+  /** Quanto a conversa está erguida agora (teclado ou painel). */
+  const subidaAtual = useRef(0);
+  const moverRef = useRef<(altura: number, duracao: number) => void>(() => {});
   useEffect(() => {
     const eventos = Platform.OS === 'ios' ? Keyboard : controleDoTeclado?.KeyboardEvents;
     if (!eventos) return;
     const mover = (altura: number, duracao: number) => {
       // iPhone: a faixa do gesto fica atrás do teclado e sobra o mesmo respiro de cima dos botões.
       // Android: a tela já termina acima da barra de navegação, que o teclado também cobre.
-      const folga = Platform.OS === 'ios' ? Math.max(insets.bottom, 8) - 8 : insets.bottom;
+      const folga = folgaDoTeclado;
       const sobe = altura ? Math.max(0, altura - folga) : 0;
+      subidaAtual.current = sobe;
       Animated.timing(subida, {
         toValue: -sobe,
         duration: duracao || 250,
@@ -786,14 +828,42 @@ export default function ConversaScreen() {
         // O respiro da lista só muda depois: redesenhar a tela agora atrasaria a subida.
       }).start(({ finished }) => finished && setAlturaTeclado(sobe));
     };
+    moverRef.current = mover;
     // A biblioteca do Android entrega a altura direto; o React Native, dentro de `endCoordinates`.
-    const abriu = eventos.addListener('keyboardWillShow', (e: any) => mover(e.endCoordinates?.height ?? e.height, e.duration));
-    const fechou = eventos.addListener('keyboardWillHide', (e: any) => mover(0, e.duration));
+    const abriu = eventos.addListener('keyboardWillShow', (e: any) => {
+      const altura = e.endCoordinates?.height ?? e.height;
+      tecladoAberto.current = true;
+      // Teclado físico (iPad, Bluetooth) mostra só uma faixa: o painel não encolhe para ela.
+      if (altura >= 200) setAlturaPainel(altura);
+      mover(altura, e.duration);
+    });
+    const fechou = eventos.addListener('keyboardWillHide', (e: any) => {
+      tecladoAberto.current = false;
+      // Teclado saindo para o painel entrar: a conversa continua onde está.
+      if (!anexandoRef.current) mover(0, e.duration);
+    });
     return () => {
       abriu.remove();
       fechou.remove();
     };
   }, [insets.bottom, subida]);
+  // Ao trocar para o teclado, o painel fica um pouco mais por baixo dele, para não abrir um buraco enquanto sobe.
+  const [painelMontado, setPainelMontado] = useState(false);
+  useEffect(() => {
+    if (painelAberto) {
+      setPainelMontado(true);
+      return;
+    }
+    const t = setTimeout(() => setPainelMontado(false), 450);
+    return () => clearTimeout(t);
+  }, [painelAberto]);
+  useEffect(() => {
+    anexandoRef.current = painelAberto;
+    if (tecladoAberto.current) return; // quem move é o teclado
+    if (painelAberto) moverRef.current(alturaPainel, 250);
+    // Fechou para digitar: o teclado que vem sobe a conversa; senão, ela desce.
+    else if (!campoTexto.current?.isFocused()) moverRef.current(0, 250);
+  }, [painelAberto, alturaPainel]);
   const datinha = useRef<DataFlutuanteRef>(null);
   // A data flutuante faz o papel da data do dia depois que ela passa por trás do vidro: nunca aparecem
   // as duas iguais, e a do dia seguinte empurra a anterior. Para isso guardamos onde cada mensagem fica.
@@ -1224,12 +1294,7 @@ export default function ConversaScreen() {
           {
             borderTopColor:
               Platform.OS !== 'ios' ? 'transparent' : isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.14)',
-            paddingBottom:
-              anexando && !editando && !gravando && pesquisa === null
-                ? 2
-                : Platform.OS === 'ios'
-                  ? Math.max(insets.bottom, 8)
-                  : 8,
+            paddingBottom: Platform.OS === 'ios' ? Math.max(insets.bottom, 8) : 8,
           },
         ]}
       >
@@ -1301,6 +1366,15 @@ export default function ConversaScreen() {
             onIr={setAchado}
             onData={irParaData}
           />
+        ) : buscandoEmoji ? (
+          // Busca de emoji: o teclado sobe por cima do painel e o campo fica logo acima dele.
+          <BuscaDeEmoji
+            onEscolher={escolherEmoji}
+            onFechar={() => {
+              setBuscandoEmoji(false);
+              Keyboard.dismiss();
+            }}
+          />
         ) : gravando ? (
           <Gravando onEnviar={enviarAudio} onFechar={() => setGravando(false)} />
         ) : soAdmins ? (
@@ -1329,8 +1403,17 @@ export default function ConversaScreen() {
               multiline
               maxLength={5000}
             />
-            <TouchableOpacity style={styles.botaoCampo} onPress={() => setFolha('emoji')} accessibilityLabel="Emojis">
-              <Smile size={22} color={colors.textSecondary} />
+            <TouchableOpacity
+              style={styles.botaoCampo}
+              // Emojis no lugar do teclado; com eles abertos, o mesmo botão volta para o teclado.
+              onPress={() => trocarPainel('emojis')}
+              accessibilityLabel={painelTipo === 'emojis' ? 'Teclado' : 'Emojis'}
+            >
+              {painelTipo === 'emojis' ? (
+                <IconeTeclado size={22} color={colors.textSecondary} strokeWidth={2} />
+              ) : (
+                <Smile size={22} color={colors.textSecondary} />
+              )}
             </TouchableOpacity>
           </View>
           {/* Digitando, a câmera dá lugar ao texto. */}
@@ -1367,10 +1450,55 @@ export default function ConversaScreen() {
           </CreateListButton>
         </View>
         )}
-        {anexando && !editando && !gravando && !soAdmins && pesquisa === null ? (
+      </View>
+      </Animated.View>
+
+      {/* Painel do "+": fica logo abaixo do rodapé, no lugar e na altura do teclado, e anda junto com a
+          conversa. Trocar teclado ↔ painel não mexe em mais nada da tela. */}
+      {/* Só some depois de descer (gravar, editar ou buscar também fecham o painel). */}
+      {painelMontado && !soAdmins ? (
+        <Animated.View
+          style={[
+            styles.painelAnexos,
+            {
+              height: alturaDoPainelNaTela,
+              transform: [
+                {
+                  // Android: a tela termina acima da barra de navegação, e a conversa sobe só o que o
+                  // teclado tem acima dela. O painel ocupa exatamente isso (com a altura inteira, ele
+                  // passava por cima do campo de mensagem).
+                  translateY: Platform.OS === 'android'
+                    ? subida.interpolate({
+                        inputRange: [-alturaDoPainelNaTela - 2000, 0],
+                        outputRange: [-2000, alturaDoPainelNaTela],
+                      })
+                    // iPhone: cobre o respiro de baixo do rodapé, como o teclado faz. No último trecho
+                    // desce um pouco mais, para não sobrar uma tira dele com a conversa embaixo.
+                    : subida.interpolate({
+                    inputRange: [-alturaPainel - 2000, -Math.max(folgaDoTeclado, 1), 0],
+                    outputRange: [
+                      -folgaDoTeclado - 2000,
+                      alturaPainel - folgaDoTeclado - Math.max(folgaDoTeclado, 1),
+                      alturaPainel,
+                    ],
+                  }),
+                },
+              ],
+            },
+          ]}
+        >
+          {tipoDoPainel === 'emojis' ? (
+            <PainelEmojis
+              folga={Platform.OS === 'ios' ? insets.bottom : 4}
+              recentes={emojisRecentes}
+              onEscolher={escolherEmoji}
+              onApagar={() => setTexto((t) => apagarUltimo(t))}
+              onBuscar={() => setBuscandoEmoji(true)}
+            />
+          ) : (
           <PainelAnexos
             grupo={conversa?.chatType === 'GROUP'}
-            folga={Platform.OS === 'ios' ? insets.bottom : 0}
+            folga={Platform.OS === 'ios' ? insets.bottom : 4}
             onEscolher={(origem) => {
               setPainel(false);
               if (origem === 'galeria' || origem === 'camera' || origem === 'arquivo') void anexar(origem);
@@ -1378,9 +1506,9 @@ export default function ConversaScreen() {
               else setCriando(origem);
             }}
           />
-        ) : null}
-      </View>
-      </Animated.View>
+          )}
+        </Animated.View>
+      ) : null}
       </View>
 
       {/* Opções da mensagem (toque e segure) */}
@@ -1458,7 +1586,7 @@ export default function ConversaScreen() {
         onClose={() => setATarefa(null)}
       />
       <EmojiSheet
-        visible={folha === 'emoji' || Boolean(reagindo)}
+        visible={Boolean(reagindo)}
         onClose={() => {
           setFolha(null);
           setReagindo(null);
@@ -1619,6 +1747,13 @@ const styles = StyleSheet.create({
   mensagens: { paddingVertical: 8 },
   carregando: { marginTop: 40 },
   falha: { textAlign: 'center', marginTop: 40 },
+  painelAnexos: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    overflow: 'hidden',
+  },
   rodape: {
     position: 'absolute',
     left: 0,

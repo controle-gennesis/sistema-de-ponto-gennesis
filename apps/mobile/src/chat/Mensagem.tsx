@@ -320,6 +320,8 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
                     <AudioCartao
                       anexo={a}
                       foto={m.sender?.profilePhotoUrl}
+                      nome={m.sender?.name}
+                      chatId={m.chatId}
                       cores={cores}
                       meta={dentro}
                       onPress={() => onAnexo(a)}

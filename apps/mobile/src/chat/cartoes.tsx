@@ -106,11 +106,13 @@ export function AlbumCartao({
 export function AudioCartao({
   anexo,
   foto,
+  nome,
+  chatId,
   cores,
   meta,
   onPress,
   onLongPress,
-}: Base & { anexo: ChatAttachment; foto?: string | null; onPress: () => void }) {
+}: Base & { anexo: ChatAttachment; foto?: string | null; nome?: string | null; chatId?: string; onPress: () => void }) {
   const { selo } = useFundos();
   const barras = useMemo(() => {
     let h = 7;
@@ -138,7 +140,7 @@ export function AudioCartao({
     mudarVelocidade(nova);
   };
   const ouvir = () => {
-    if (!tocarOuPausar(anexo, resolveMediaUrl(anexo.fileUrl), velocidade, onPress)) onPress();
+    if (!tocarOuPausar(anexo, resolveMediaUrl(anexo.fileUrl), velocidade, onPress, { nome, foto, chatId })) onPress();
   };
   const tempo = segundos ? `${Math.floor(Math.round(segundos) / 60)}:${String(Math.round(segundos) % 60).padStart(2, '0')}` : ' ';
 
