@@ -31,7 +31,7 @@
       "buildNumber": "4"
     },
     "android": {
-      "versionCode": 29,
+      "versionCode": 30,
       "icon": "./assets/logo-android.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/logo-android.png",
