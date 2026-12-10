@@ -992,7 +992,7 @@ export default function KanbanBoardScreen() {
             directionalLockEnabled
             overScrollMode="never"
             ListFooterComponent={
-              readOnly ? null : (
+              readOnly ? undefined : (
                 <TouchableOpacity
                   style={styles.newColumnBtn}
                   onPress={() => {

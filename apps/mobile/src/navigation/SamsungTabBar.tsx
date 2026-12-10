@@ -82,7 +82,7 @@ export default function SamsungTabBar({ state, descriptors, navigation }: Bottom
             accessibilityLabel={options.tabBarAccessibilityLabel ?? String(label)}
             onPress={onPress}
             onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
-            android_ripple={null}
+            android_ripple={undefined}
             style={styles.item}
           >
             <View>

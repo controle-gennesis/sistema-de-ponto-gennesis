@@ -40,7 +40,7 @@ export default function HomeScreen() {
   const { user, logout } = useAuth();
   const { colors, isDark } = useTheme();
   const [refreshing, setRefreshing] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   // Teclado aberto: abre espaço embaixo para o botão de enviar a avaliação não ficar escondido.

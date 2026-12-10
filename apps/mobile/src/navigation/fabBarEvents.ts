@@ -3,7 +3,7 @@ import { DeviceEventEmitter, EmitterSubscription } from 'react-native';
 export const FAB_BAR_PRESS = 'fabbar:press';
 export const FAB_BAR_LONG_PRESS = 'fabbar:longpress';
 
-export type FabBarTabName = 'Combustivel' | 'Reservas' | 'DpRequests' | 'GestaoOs';
+export type FabBarTabName = 'Combustivel' | 'Reservas' | 'DpRequests' | 'GestaoOs' | 'Ponto';
 
 export function emitFabBarPress(tab: FabBarTabName) {
   DeviceEventEmitter.emit(FAB_BAR_PRESS, tab);

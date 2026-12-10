@@ -83,9 +83,9 @@ export default function ForgotPasswordModal({
   const [cooldown, setCooldown] = useState(0);
   const [codeFocused, setCodeFocused] = useState(false);
   const [focused, setFocused] = useState<'id' | 'pwd' | 'confirm' | null>(null);
-  const codeRef = useRef<TextInput>(null);
-  const pwdRef = useRef<TextInput>(null);
-  const confirmRef = useRef<TextInput>(null);
+  const codeRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const pwdRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const confirmRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const C = useMemo(
     () => ({

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, StyleSheet, Platform, Pressable, Text, PanResponder } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeBottomTabNavigator } from '@react-navigation/bottom-tabs/unstable';
@@ -19,6 +19,7 @@ import type { ActivityKind } from '../notifications/activityStorage';
 import { useTheme } from '../context/ThemeContext';
 import { type FabBarTabName } from './fabBarEvents';
 import { useChromeVisibility } from './ChromeVisibilityContext';
+import { useArrastoDoMenu } from '../components/Menu';
 import {
   getAndroidTabBarBottomPad,
   getAndroidTabBarHeight,
@@ -99,7 +100,7 @@ function IosNativeTabs({ onTabChange }: { onTabChange: (name: string) => void })
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: isDark ? '#9ca3af' : '#6b7280',
         overrideScrollViewContentInsetAdjustmentBehavior: false,
-        tabBarMinimizeBehavior: 'never',
+        tabBarMinimizeBehavior: 'none',
         tabBarBlurEffect: isDark ? 'systemMaterialDark' : 'systemMaterial',
         // Esconde de verdade (não o minimize que vira bolinha).
         tabBarStyle: { display: tabBarHidden ? 'none' : 'flex' },
@@ -183,7 +184,6 @@ function AndroidLucideTabs({ onTabChange }: { onTabChange: (name: string) => voi
   const androidTopPad = getAndroidTabBarTopPad();
   const androidBottomPad = getAndroidTabBarBottomPad(insets.bottom);
   const androidTabBarH = getAndroidTabBarHeight(insets.bottom);
-  const tabBarH = getTabBarHeight(insets.bottom);
   const badges = useTabBadges();
 
   return (
@@ -191,7 +191,6 @@ function AndroidLucideTabs({ onTabChange }: { onTabChange: (name: string) => voi
       initialRouteName="Home"
       safeAreaInsets={{ top: 0, right: 0, left: 0, bottom: 0 }}
       tabBar={(props) => <ChromeAwareTabBar {...props} />}
-      sceneContainerStyle={{ paddingBottom: tabBarH }}
       screenOptions={({ route }) => ({
         headerShown: false,
         animation: 'none',
@@ -199,7 +198,7 @@ function AndroidLucideTabs({ onTabChange }: { onTabChange: (name: string) => voi
         tabBarInactiveTintColor: isDark ? '#9ca3af' : '#6b7280',
         tabBarActiveBackgroundColor: 'transparent',
         tabBarShowLabel: true,
-        tabBarLabelPosition: Platform.isPad ? 'below-icon' : undefined,
+        tabBarLabelPosition: Platform.OS === 'ios' && Platform.isPad ? 'below-icon' : undefined,
         tabBarLabelStyle: {
           fontSize: 10,
           fontWeight: '600',
@@ -247,7 +246,7 @@ function AndroidLucideTabs({ onTabChange }: { onTabChange: (name: string) => voi
               shadowOpacity: 0,
             },
         tabBarButton: ({ href: _href, ...rest }) => (
-          <Pressable {...rest} android_ripple={null} />
+          <Pressable {...rest} android_ripple={undefined} />
         ),
         tabBarIcon: ({ color }) => {
           const Icon = LUCIDE_ICONS[route.name] ?? House;
@@ -322,8 +321,11 @@ function EdgeMenuSwipe() {
   const chrome = useChromeVisibility();
   const insets = useSafeAreaInsets();
   const openMenu = chrome?.openMenu;
+  const arrasto = useArrastoDoMenu();
+  const inicio = useRef(0);
   const top = chrome?.headerHeight ?? 100;
 
+  // Com o menu empurrado, a tela acompanha o dedo; sem ele, abre ao soltar.
   const pan = useMemo(
     () =>
       PanResponder.create({
@@ -332,14 +334,21 @@ function EdgeMenuSwipe() {
         onMoveShouldSetPanResponderCapture: (_, g) =>
           g.dx > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 1.35,
         onPanResponderTerminationRequest: () => false,
+        // O gesto só é reconhecido depois de uns 20px: conta a partir dali, senão a tela pula.
+        onPanResponderGrant: (_, g) => {
+          inicio.current = g.dx;
+        },
+        onPanResponderMove: (_, g) => arrasto?.mover(g.dx - inicio.current),
         onPanResponderRelease: (_, g) => {
-          if (g.dx > 48 || g.vx > 0.3) openMenu?.();
+          if (arrasto) arrasto.soltar(g.dx - inicio.current, g.vx);
+          else if (g.dx > 48 || g.vx > 0.3) openMenu?.();
         },
         onPanResponderTerminate: (_, g) => {
-          if (g.dx > 48 || g.vx > 0.3) openMenu?.();
+          if (arrasto) arrasto.soltar(g.dx - inicio.current, g.vx);
+          else if (g.dx > 48 || g.vx > 0.3) openMenu?.();
         },
       }),
-    [openMenu],
+    [openMenu, arrasto],
   );
 
   return (

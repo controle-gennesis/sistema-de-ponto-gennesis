@@ -136,7 +136,6 @@ export const apiRequest = async (
                     ...fetchOptions.headers,
                     Authorization: `Bearer ${newToken}`,
                   },
-                  _retry: true,
                 };
                 const retryResponse = await fetch(url, retryOptions);
                 resolve(retryResponse);
@@ -164,7 +163,6 @@ export const apiRequest = async (
             ...fetchOptions.headers,
             Authorization: `Bearer ${newToken}`,
           },
-          _retry: true,
         };
         return fetch(url, retryOptions);
       }
