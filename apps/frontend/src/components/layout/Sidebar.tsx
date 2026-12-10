@@ -1641,6 +1641,18 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
+            name: 'Orçamentos de OS',
+            href: '/ponto/sistema-gestao-os/orcamentos',
+            icon: FileText,
+            description: 'Validação técnica e aprovação dos orçamentos das OS',
+            permission:
+              isAdministrator ||
+              canAccessModule(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
+              canAccessModule(pk('/ponto/controle/gestao-os-aprovar-orcamento')) ||
+              canAccessModule(pk('/ponto/controle/gestao-os-analisar')),
+            section: 'Central de Chamados'
+          },
+          {
             name: 'Rede Credenciada',
             href: '/ponto/sistema-gestao-os/credenciadas',
             icon: Building2,

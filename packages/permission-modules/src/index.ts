@@ -548,6 +548,20 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
     group: 'Gestão de OS',
   },
   {
+    key: pathToModuleKey('/ponto/controle/gestao-os-validar-orcamento'),
+    name: 'Validar orçamento da OS (validação técnica)',
+    href: '/ponto/controle/gestao-os-validar-orcamento',
+    category: 'Controle',
+    group: 'Gestão de OS',
+  },
+  {
+    key: pathToModuleKey('/ponto/controle/gestao-os-aprovar-orcamento'),
+    name: 'Aprovar orçamento da OS',
+    href: '/ponto/controle/gestao-os-aprovar-orcamento',
+    category: 'Controle',
+    group: 'Gestão de OS',
+  },
+  {
     key: pathToModuleKey('/ponto/controle/gestao-os-executar'),
     name: 'Executar OS',
     href: '/ponto/controle/gestao-os-executar',
