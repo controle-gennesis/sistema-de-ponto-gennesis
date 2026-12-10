@@ -4466,7 +4466,7 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
       onMouseDown={iniciarSelecaoFaixa}
       className={
         embedded
-          ? 'overflow-hidden bg-white dark:bg-gray-900'
+          ? 'orc-memoria-tabela overflow-hidden bg-white dark:bg-gray-900'
           : 'overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900'
       }
     >

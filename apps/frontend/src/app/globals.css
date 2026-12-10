@@ -2787,3 +2787,18 @@ html.dark [data-chat-imagem] .app-theme-bg {
 .app-page-scroll:has([aria-busy='true']) .rodape-empresa {
   display: none;
 }
+
+/* Memória de cálculo: o fundo do cartão de cada item é da cor do item nos cantos do código (cima, esquerda)
+   e do total (baixo, direita), para não sobrar uma pontinha branca na curva do canto arredondado. */
+.orc-memoria-cantos,
+.orc-memoria-cantos .orc-memoria-tabela {
+  --orc-canto-fundo: #fff;
+  background:
+    linear-gradient(var(--orc-canto), var(--orc-canto)) top left / 0.75rem 0.75rem no-repeat,
+    linear-gradient(var(--orc-canto), var(--orc-canto)) bottom right / 0.75rem 0.75rem no-repeat,
+    var(--orc-canto-fundo);
+}
+.dark .orc-memoria-cantos,
+.dark .orc-memoria-cantos .orc-memoria-tabela {
+  --orc-canto-fundo: rgb(17 24 39);
+}

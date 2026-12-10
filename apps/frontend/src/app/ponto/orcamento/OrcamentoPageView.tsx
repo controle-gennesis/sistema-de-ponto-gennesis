@@ -4736,8 +4736,8 @@ const ORC_CORES_PINTURA: { hex: string; label: string }[] = [
 ];
 
 /**
- * Coluna «Valor total com desconto» (total com BDI × (1 − desconto)): fica escondida por padrão.
- * Diferente das outras, o que se guarda em `colunasOcultasMontagem` é o marcador `…:on` (= mostrar).
+ * Coluna «Valor total com desconto» (total com BDI × (1 − desconto)): aparece por padrão, como as outras.
+ * O marcador antigo `…:on` (de quando ela vinha escondida) ainda é aceito ao ler, mas não muda nada.
  */
 const ORC_COL_DESC_ID = 'totalBdiDesc';
 const ORC_COL_DESC_ON = `${ORC_COL_DESC_ID}:on`;
@@ -7947,6 +7947,8 @@ const FdCampoLocal = memo(function FdCampoLocal({
     () => (draftKey ? fdCampoDrafts.get(draftKey) : undefined) ?? committedValue
   );
   const focusedRef = useRef(false);
+  /** Esc durante a edição: sai da célula sem gravar o que foi digitado. */
+  const cancelarEdicaoRef = useRef(false);
   const [focadoVisual, setFocadoVisual] = useState(false);
   const localRef = useRef(local);
   localRef.current = local;
@@ -8117,6 +8119,18 @@ const FdCampoLocal = memo(function FdCampoLocal({
           if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
           return;
         }
+        // Esc com a fórmula aberta: descarta o que foi digitado e tira a seleção da célula.
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (commitTimerRef.current) {
+            clearTimeout(commitTimerRef.current);
+            commitTimerRef.current = null;
+          }
+          cancelarEdicaoRef.current = true;
+          e.currentTarget.blur();
+          return;
+        }
         if (e.key !== 'Enter') return;
         e.preventDefault();
         e.stopPropagation();
@@ -8126,6 +8140,14 @@ const FdCampoLocal = memo(function FdCampoLocal({
         focusedRef.current = false;
         setFocadoVisual(false);
         setEditando(false);
+        if (cancelarEdicaoRef.current) {
+          cancelarEdicaoRef.current = false;
+          onBlurExtraRef.current?.();
+          localRef.current = committedValue;
+          setLocal(committedValue);
+          if (draftKey) fdCampoDrafts.delete(draftKey);
+          return;
+        }
         // Só selecionada (nada digitado): não grava nem mexe na fórmula guardada.
         if (inativo) return;
         onBlurExtraRef.current?.();
@@ -9556,11 +9578,15 @@ export function OrcamentoPageView({
 
   /** Importado de planilha: a grade fica com as colunas dela. */
   const colunasDaPlanilha = !!meta.numeracaoPlanilha;
-  // Lista de colunas realmente escondidas: a de desconto só aparece quando o marcador «:on» está ligado.
+  // Lista de colunas realmente escondidas (o marcador antigo «:on» da coluna de desconto é ignorado).
   const colunasOcultasEfetivas = useMemo(() => {
-    const base = colunasOcultasMontagem.filter((id) => id !== ORC_COL_DESC_ON && id !== ORC_COL_DESC_ID);
+    const base = colunasOcultasMontagem.filter((id) => id !== ORC_COL_DESC_ON);
     if (colunasDaPlanilha) base.push(...ORC_COLUNAS_FORA_DA_PLANILHA);
-    if (!colunasOcultasMontagem.includes(ORC_COL_DESC_ON)) base.push(ORC_COL_DESC_ID);
+    // «Valor total com desconto sem BDI» saiu da grade: fica só «Valor total com desconto» (com BDI).
+    base.push('totalDesc');
+    // Importado de planilha: a coluna de desconto só aparece se a importação a trouxe (marcador «:on»),
+    // porque ali ela nem fica no menu de colunas.
+    if (colunasDaPlanilha && !colunasOcultasMontagem.includes(ORC_COL_DESC_ON)) base.push(ORC_COL_DESC_ID);
     for (const id of ['pu', 'puBdi']) if (base.includes(id)) base.push(`${id}Desc`);
     return base;
   }, [colunasOcultasMontagem, colunasDaPlanilha]);
@@ -16493,8 +16519,39 @@ export function OrcamentoPageView({
         vManual: snap.vManual,
       });
     }
-    // Composições recém-vinculadas entram no fim do memorial, depois das linhas que já existiam.
-    const nextDim = { ...atual, linhas: [...mantidas, ...novas] };
+    // Composições recém-vinculadas ocupam as primeiras linhas vazias, de cima para baixo; só as que
+    // não couberem entram no fim. Assim a inclusão começa no topo, e não depois das linhas em branco.
+    const linhaEmBranco = (ln: LinhaMedicao) =>
+      !ln.cabecalhoSecao &&
+      !(ln.descricao ?? '').trim() &&
+      !(ln.detalhes ?? '').trim() &&
+      !ln.origemMemoriaKey &&
+      !ln.origemLinhaId &&
+      !ln.C && !ln.L && !ln.H && !ln.N && !ln.empolamento &&
+      ln.valorManual == null && ln.subtotalManual == null &&
+      ln.aManual == null && ln.vManual == null &&
+      !ln.mesclaDescricao && !ln.mesclaDetalhes &&
+      !Object.values(ln.formulas ?? {}).some((f) => (f ?? '').trim());
+    const linhasFinais = [...mantidas];
+    const sobra: LinhaMedicao[] = [];
+    let procurarDe = 0;
+    for (const nova of novas) {
+      let vaga = -1;
+      for (let i = procurarDe; i < linhasFinais.length; i++) {
+        if (linhaEmBranco(linhasFinais[i])) {
+          vaga = i;
+          break;
+        }
+      }
+      if (vaga === -1) {
+        sobra.push(nova);
+        procurarDe = linhasFinais.length;
+      } else {
+        linhasFinais[vaga] = nova;
+        procurarDe = vaga + 1;
+      }
+    }
+    const nextDim = { ...atual, linhas: [...linhasFinais, ...sobra] };
     setDimensoesPorItem((prev) => aplicarVinculosMemoria({ ...prev, [itemKey]: nextDim }));
     syncQuantidadeOrcamentoDaMemoria(itemKey, nextDim);
   };
@@ -22733,7 +22790,17 @@ export function OrcamentoPageView({
                                           <div
                                             key={row.key}
                                             id={`memorial-medicoes-${row.key}`}
-                                            className="scroll-mt-4 overflow-hidden rounded-lg bg-white dark:bg-gray-900"
+                                            // Os cantos de cima à esquerda (código) e de baixo à direita (total) são da cor
+                                            // do item também no fundo (globals.css): sem isso o fundo branco aparecia numa
+                                            // pontinha na curva do arredondamento, atrás dos quadros coloridos.
+                                            className="orc-memoria-cantos scroll-mt-4 overflow-hidden rounded-lg"
+                                            style={
+                                              {
+                                                '--orc-canto':
+                                                  estiloLinhaItemOrc(aparenciaMemorial, isDark)?.backgroundColor ??
+                                                  (isDark ? 'rgb(69 10 10)' : '#dc2626'),
+                                              } as React.CSSProperties
+                                            }
                                           >
                                             <OrcamentoMedicaoPainel
                                               rowKey={row.key}
@@ -27552,17 +27619,14 @@ export function OrcamentoPageView({
               // CONFEA 508 e 516: o menu lista exatamente o que a grade tem.
               if (rodapeConfea) {
                 if (col.comDesconto) return comColunasDesconto;
-                if (col.id === 'totalDesc') return meta.requerConfigDesconto === true;
+                if (col.id === 'totalDesc') return false;
                 return true;
               }
               // Demais contratos: o menu de sempre.
               if (col.comDesconto || col.id === 'totalDesc') return false;
               return !(colunasDaPlanilha && col.id === ORC_COL_DESC_ID);
             }).map((col) => {
-              const ehDesc = col.id === ORC_COL_DESC_ID;
-              const visivel = ehDesc
-                ? colunasOcultasMontagem.includes(ORC_COL_DESC_ON)
-                : !colunasOcultasMontagem.includes(col.id);
+              const visivel = !colunasOcultasMontagem.includes(col.id);
               return (
                 <div
                   key={col.id}
@@ -27571,11 +27635,8 @@ export function OrcamentoPageView({
                   <Checkbox
                     checked={visivel}
                     onChange={(checked) => {
-                      setColunasOcultasMontagem((prev) => {
-                        if (ehDesc) {
-                          const sem = prev.filter((id) => id !== ORC_COL_DESC_ON);
-                          return checked ? [...sem, ORC_COL_DESC_ON] : sem;
-                        }
+                      setColunasOcultasMontagem((prev0) => {
+                        const prev = prev0.filter((id) => id !== ORC_COL_DESC_ON);
                         if (checked) return prev.filter((id) => id !== col.id);
                         if (prev.includes(col.id)) return prev;
                         return [...prev, col.id];
@@ -27591,7 +27652,7 @@ export function OrcamentoPageView({
             <button
               type="button"
               className="w-full rounded-md px-2 py-1.5 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-700/50"
-              onClick={() => setColunasOcultasMontagem([ORC_COL_DESC_ON])}
+              onClick={() => setColunasOcultasMontagem([])}
             >
               Mostrar todas
             </button>
