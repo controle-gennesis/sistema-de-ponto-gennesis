@@ -37,7 +37,6 @@ import {
   Wallet,
   CalendarX2,
   MailPlus,
-  MessageCircle,
   MessageSquare,
   FileCheck,
   DollarSign,
@@ -468,39 +467,11 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
     isAdministrator || can(pk('/ponto/solicitacoes-ferramentas'));
   const canSeeEntregaLogistica =
     isAdministrator || can(pk('/ponto/entrega-logistica'));
-  const canSeeCentralAtendimentos =
-    isAdministrator || can(pk('/ponto/conversas-whatsapp'));
   const canSeeAtendimentoContabil =
     isAdministrator ||
     can(pk('/ponto/dp-contabilidade'));
   const canSeeSolicitacoesContabilidade =
     isAdministrator || can(pk('/ponto/solicitacoes-contabilidade'));
-
-  const { data: chatUnreadCount = 0 } = useQuery({
-    queryKey: ['chat-unread-count', user?.id],
-    queryFn: async () => {
-      const res = await api.get('/chats/direct/unread/count');
-      const n = Number(res.data?.data?.count ?? res.data?.count);
-      return Number.isFinite(n) && n > 0 ? n : 0;
-    },
-    enabled: canAccessCollaborationTools && !!user?.id,
-    staleTime: 15_000,
-    refetchInterval: () => visibleTabRefetchInterval(30_000),
-    refetchOnWindowFocus: true,
-  });
-
-  const { data: centralAtendimentosPendingCount = 0 } = useQuery({
-    queryKey: ['central-atendimentos-pending-count'],
-    queryFn: async () => {
-      const res = await api.get('/whatsapp/central-pending-count');
-      const n = Number(res.data?.data?.count ?? res.data?.count);
-      return Number.isFinite(n) && n > 0 ? n : 0;
-    },
-    enabled: canSeeCentralAtendimentos && !isLoading,
-    refetchInterval: () => visibleTabRefetchInterval(30_000),
-    refetchOnWindowFocus: true,
-    staleTime: 15_000,
-  });
 
   const { data: atendimentoContabilPendingCount = 0 } = useQuery({
     queryKey: ['dp-contabilidade-pending-count'],
@@ -702,7 +673,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
     if (href === '/ponto/solicitacoes-reserva-veiculos') return vehicleReservationSuppliesPendingCount;
     if (href === '/ponto/solicitacoes-ferramentas') return toolRentalSuppliesPendingCount;
     if (href === '/ponto/entrega-logistica') return entregaLogisticaPendingCount;
-    if (href === '/ponto/conversas-whatsapp') return centralAtendimentosPendingCount;
     if (href === '/ponto/dp-contabilidade') return atendimentoContabilPendingCount + accountingUnreadMessages;
     if (href === '/ponto/solicitacoes-contabilidade') return paraEncerrarCount + accountingUnreadMessages;
     if (href === '/ponto/contratos') return mensalReportPendingCount;
@@ -977,6 +947,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || can(pk('/ponto/entrega-logistica'))
           },
           {
+            name: 'Auditoria',
+            section: 'Geral',
+            href: '/ponto/auditoria',
+            icon: ScrollText,
+            description: 'Consulta das operações realizadas no sistema',
+            permission: isAdministrator || can(pk('/ponto/auditoria'))
+          },
+          {
             name: 'Central de Treinamentos',
             section: 'Geral',
             href: '/ponto/treinamentos',
@@ -1050,14 +1028,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
               isAdministrator ||
               isDepartmentPessoal ||
               can(pk('/ponto/solicitacoes-contabilidade')),
-          },
-          {
-            name: 'Central de Atendimentos',
-            section: 'Atendimento',
-            href: '/ponto/conversas-whatsapp',
-            icon: MessageSquare,
-            description: 'Conversas do chatbot WhatsApp para o pessoal ver',
-            permission: isAdministrator || can(pk('/ponto/conversas-whatsapp'))
           },
           {
             name: 'Solicitações - Fluig',
@@ -1671,6 +1641,28 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
+            name: 'Orçamentos de OS',
+            href: '/ponto/sistema-gestao-os/orcamentos',
+            icon: FileText,
+            description: 'Validação técnica e aprovação dos orçamentos das OS',
+            permission:
+              isAdministrator ||
+              canAccessModule(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
+              canAccessModule(pk('/ponto/controle/gestao-os-aprovar-orcamento')) ||
+              canAccessModule(pk('/ponto/controle/gestao-os-analisar')),
+            section: 'Central de Chamados'
+          },
+          {
+            name: 'Rede Credenciada',
+            href: '/ponto/sistema-gestao-os/credenciadas',
+            icon: Building2,
+            description: 'Empresas credenciadas, especialidades e situação',
+            permission:
+              isAdministrator ||
+              canAccessModule(pk('/ponto/sistema-gestao-os/credenciadas')),
+            section: 'Central de Chamados'
+          },
+          {
             name: 'Treinamentos',
             href: '/ponto/treinamentos/administracao',
             icon: GraduationCap,
@@ -1912,15 +1904,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
     [
       canAccessCollaborationTools
         ? {
-            href: '/ponto/conversas' as const,
-            label: 'Conversas',
-            popId: 'footer:conversas',
-            Icon: MessageCircle,
-            badge: chatUnreadCount,
-          }
-        : null,
-      canAccessCollaborationTools
-        ? {
             href: '/ponto/kanban' as const,
             label: 'Tasks',
             popId: 'footer:kanban',
@@ -1986,7 +1969,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
 
   const favoritosHrefSet = new Set(railFavoritosVisiveis.map((i) => i.href));
   const atalhosBadgeOculto =
-    (favoritosHrefSet.has('/ponto/conversas') ? 0 : chatUnreadCount) +
     (canSeeAprovacoesAtalho && !favoritosHrefSet.has('/ponto/aprovacoes')
       ? approvalCounts.total
       : 0);
@@ -2359,8 +2341,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
       bumpRailPop(railModuleActiveId);
       return;
     }
-    if (isFooterShortcutActive('/ponto/conversas')) bumpRailPop('footer:conversas');
-    else if (isFooterShortcutActive('/ponto/kanban')) bumpRailPop('footer:kanban');
+    if (isFooterShortcutActive('/ponto/kanban')) bumpRailPop('footer:kanban');
     else if (isFooterShortcutActive('/ponto/agenda')) bumpRailPop('footer:agenda');
     else if (isFooterShortcutActive('/ponto/flow')) bumpRailPop('footer:flow');
     else if (isFooterShortcutActive('/ponto/drive')) bumpRailPop('footer:drive');

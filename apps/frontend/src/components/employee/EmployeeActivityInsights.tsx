@@ -11,6 +11,7 @@ import {
   Globe,
   Loader2,
   LogIn,
+  Pencil,
   LogOut,
   Plus,
   Trash2,
@@ -44,7 +45,8 @@ type TimelineItemType =
   | 'create'
   | 'delete'
   | 'approve'
-  | 'reject';
+  | 'reject'
+  | 'update';
 
 type InsightsResponse = {
   topPages: Array<{ path: string; label: string | null; count: number }>;
@@ -55,6 +57,7 @@ type InsightsResponse = {
     at: string;
     title: string;
     subtitle?: string | null;
+    details?: Array<{ label: string; from?: string; to?: string }>;
   }>;
   timelineTotal?: number;
   totals: { logins: number; visits: number; actions?: number };
@@ -163,6 +166,11 @@ function timelineVisual(type: TimelineItemType): {
         Icon: CheckCircle2,
         wrap: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300',
       };
+    case 'update':
+      return {
+        Icon: Pencil,
+        wrap: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300',
+      };
     case 'reject':
       return {
         Icon: XCircle,
@@ -212,6 +220,7 @@ export function EmployeeActivityInsights({
 }) {
   const { isDark } = useTheme();
   const [timelineVisible, setTimelineVisible] = useState(TIMELINE_PAGE_SIZE);
+  const [openDetailId, setOpenDetailId] = useState<string | null>(null);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['user-activity-insights', userId, from, to],
@@ -729,6 +738,31 @@ export function EmployeeActivityInsights({
                                   >
                                     {formatTimelineRef(item.subtitle)}
                                   </p>
+                                ) : null}
+                                {item.details && item.details.length > 0 ? (
+                                  <div className="mt-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setOpenDetailId((prev) => (prev === item.id ? null : item.id))
+                                      }
+                                      className="text-[11px] font-medium text-red-600 hover:underline dark:text-red-400"
+                                    >
+                                      {openDetailId === item.id ? 'Ocultar detalhes' : 'Ver detalhes'}
+                                    </button>
+                                    {openDetailId === item.id ? (
+                                      <ul className="mt-1 space-y-0.5 rounded-md bg-gray-50 px-2 py-1.5 text-xs text-gray-700 dark:bg-gray-800/60 dark:text-gray-300">
+                                        {item.details.map((detail, i) => (
+                                          <li key={`${detail.label}-${i}`} className="break-words">
+                                            <span className="font-medium">{detail.label}:</span>{' '}
+                                            {detail.from !== undefined
+                                              ? `${detail.from} → ${detail.to}`
+                                              : detail.to}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    ) : null}
+                                  </div>
                                 ) : null}
                               </div>
                             </li>

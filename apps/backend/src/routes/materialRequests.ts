@@ -6,6 +6,7 @@ import { AuthRequest } from '../middleware/auth';
 import { MaterialRequestService } from '../services/MaterialRequestService';
 import { createError } from '../middleware/errorHandler';
 import { prisma } from '../lib/prisma';
+import { OC_STATUSES_COVERING_RM_ITEMS } from '../lib/rmProcurementCoverage';
 import { savePersistentUpload } from '../lib/persistentUpload';
 import {
   desmarcarItensAguardandoAprovacao,
@@ -162,6 +163,40 @@ router.get('/minhas/correcao-count', async (req: AuthRequest, res: Response, nex
       },
     });
     return res.json({ success: true, data: { count } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Mapa de Cotação: RMs com item devolvido de uma OC e ainda sem nova OC — sininho do comprador.
+router.get('/mapa-cotacao/devolvidos-count', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user?.id) throw createError('Usuário não autenticado', 401);
+    const { scopeCostCenterIds } = await getUserOcRmListCostCenterScope(
+      req.user.id,
+      !!req.user.isAdmin,
+      null,
+      { paraMapaCotacao: true },
+    );
+    if (scopeCostCenterIds !== null && scopeCostCenterIds.length === 0) {
+      return res.json({ success: true, data: { count: 0 } });
+    }
+    const rows = await prisma.materialRequestItem.findMany({
+      where: {
+        status: 'APPROVED',
+        procurementNote: { path: ['kind'], equals: 'RETURNED' },
+        purchaseOrderItems: {
+          none: { purchaseOrder: { status: { in: [...OC_STATUSES_COVERING_RM_ITEMS] as any } } },
+        },
+        materialRequest: {
+          status: { in: ['APPROVED', 'PARTIALLY_FULFILLED'] },
+          ...(scopeCostCenterIds !== null ? { costCenterId: { in: scopeCostCenterIds } } : {}),
+        },
+      },
+      select: { materialRequestId: true },
+      distinct: ['materialRequestId'],
+    });
+    return res.json({ success: true, data: { count: rows.length } });
   } catch (error) {
     return next(error);
   }

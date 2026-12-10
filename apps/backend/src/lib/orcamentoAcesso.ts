@@ -1,3 +1,4 @@
+import { ORCAMENTO_MODULE_KEY, pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { prisma } from './prisma';
 import { userHidesContractOrcamento } from './unbCostCenterScope';
 
@@ -19,4 +20,29 @@ export async function userCanAccessOrcamentoCostCenter(
     select: { id: true },
   });
   return !!liberado;
+}
+
+export type AcaoOrcamento = 'criar' | 'editar' | 'excluir';
+
+/** Funcionários e Externos → Acesso → Orçamentos (Criar / Editar / Excluir). */
+export async function userTemAcaoOrcamento(
+  userId: string,
+  isAdmin: boolean,
+  acoes: AcaoOrcamento[]
+): Promise<boolean> {
+  if (isAdmin) return true;
+  const permissao = await prisma.userPermission.findFirst({
+    where: { userId, module: ORCAMENTO_MODULE_KEY, action: { in: acoes }, allowed: true },
+    select: { id: true },
+  });
+  return !!permissao;
+}
+
+/** Quem acessa a página de Cronogramas continua alterando o cronograma (e só ele). */
+export async function userAcessaCronogramas(userId: string): Promise<boolean> {
+  const permissao = await prisma.userPermission.findFirst({
+    where: { userId, module: pathToModuleKey('/ponto/cronogramas'), allowed: true },
+    select: { id: true },
+  });
+  return !!permissao;
 }

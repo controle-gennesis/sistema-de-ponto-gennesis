@@ -43,6 +43,8 @@ export interface GroupPeerView {
   stream: MediaStream | null;
   micMuted?: boolean;
   camOff?: boolean;
+  /** Está apresentando a tela. */
+  screen?: boolean;
   isHost?: boolean;
 }
 
@@ -74,9 +76,14 @@ export function waitWsOpen(ws: WebSocket, ms: number): Promise<void> {
   });
 }
 
+const canalDeVideo = (pc: RTCPeerConnection) =>
+  pc.getTransceivers().find((t) => t.receiver.track?.kind === 'video');
+
 export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
   const [phase, setPhase] = useState<NativeCallPhase>('idle');
   const [incoming, setIncoming] = useState<IncomingCallPayload | null>(null);
+  /** Ligação que a outra pessoa recusou, para o cartão de aviso. */
+  const [recusada, setRecusada] = useState<{ chatId: string; peerUserId: string; nome: string; video: boolean } | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [micMuted, setMicMuted] = useState(false);
@@ -85,6 +92,8 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
   /** Modo da chamada atual (para UI: botões de câmera e layout só áudio). */
   const [callIsVideo, setCallIsVideo] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
+  /** Chamada 1:1: o que o outro lado diz estar enviando. */
+  const [remoteMedia, setRemoteMedia] = useState<{ micMuted: boolean; camOff: boolean; screen: boolean } | null>(null);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [callDurationSec, setCallDurationSec] = useState(0);
   const [callQuality, setCallQuality] = useState<CallQualityLevel>('unknown');
@@ -98,6 +107,24 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
   const [groupInviteLink, setGroupInviteLink] = useState<string | null>(null);
   /** ID do chat GROUP_CALL (texto da ligação); `activeChatId` continua sendo o grupo para sinalização. */
   const [callSideChatId, setCallSideChatId] = useState<string | null>(null);
+
+  /** Emojis subindo na tela; cada um some sozinho. `de` = 'eu' ou o id de quem mandou. */
+  const [reacoes, setReacoes] = useState<Array<{ id: string; de: string; emoji: string }>>([]);
+  const [minhaMao, setMinhaMao] = useState(false);
+  const [maosLevantadas, setMaosLevantadas] = useState<string[]>([]);
+  const mostrarReacao = useCallback((de: string, emoji: string) => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setReacoes((prev) => [...prev.slice(-11), { id, de, emoji }]);
+    window.setTimeout(() => setReacoes((prev) => prev.filter((r) => r.id !== id)), 3500);
+  }, []);
+
+  // Cópias lidas de dentro dos avisos do servidor e do "parar" do navegador.
+  const micMutedRef = useRef(micMuted);
+  micMutedRef.current = micMuted;
+  const camOffRef = useRef(camOff);
+  camOffRef.current = camOff;
+  const sharingRef = useRef(isScreenSharing);
+  sharingRef.current = isScreenSharing;
 
   const wsRef = useRef<WebSocket | null>(null);
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -151,11 +178,36 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
     setCamOff(false);
     setCallIsVideo(false);
     setIsScreenSharing(false);
+    setRemoteMedia(null);
+    setReacoes([]);
+    setMinhaMao(false);
+    setMaosLevantadas([]);
     setCallDurationSec(0);
     setCallQuality('unknown');
     setCallLatencyMs(null);
     setPacketLossPct(null);
   }, [closeAllGroupPeers]);
+
+  /** Conta aos outros se o microfone, a câmera e a tela estão sendo enviados. */
+  const emitMediaState = useCallback((nextMicMuted: boolean, nextCamOff: boolean, screen = sharingRef.current) => {
+    const ctx = callCtxRef.current;
+    if (!ctx || wsRef.current?.readyState !== WebSocket.OPEN) return;
+    wsRef.current.send(
+      JSON.stringify({
+        type: 'call:group-media-state',
+        callId: ctx.callId,
+        micMuted: nextMicMuted,
+        camOff: nextCamOff,
+        screen,
+      })
+    );
+  }, []);
+
+  /** Troca o que vai no canal de vídeo em todas as conexões, sem renegociar. */
+  const trocarVideoEnviado = useCallback(async (track: MediaStreamTrack | null) => {
+    const conexoes = [pcRef.current, ...Array.from(groupPcsRef.current.values())];
+    await Promise.all(conexoes.map((pc) => (pc ? canalDeVideo(pc)?.sender.replaceTrack(track) : undefined)));
+  }, []);
 
   const closePeer = useCallback(() => {
     try {
@@ -193,6 +245,12 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
       stopOutgoingCallRingback();
     }
   }, [phase]);
+
+  // 1:1 atendida: manda o estado atual (a câmera pode ter sido ligada ainda chamando).
+  useEffect(() => {
+    if (phase !== 'connected' || callCtxRef.current?.isGroupCall) return;
+    emitMediaState(micMutedRef.current, camOffRef.current);
+  }, [phase, emitMediaState]);
 
   useEffect(() => {
     if (phase !== 'connected') {
@@ -263,6 +321,10 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       pcRef.current = pc;
       stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+      // Chamada de voz: reserva o canal de vídeo, para dar para ligar a câmera depois.
+      if (stream.getVideoTracks().length === 0) {
+        pc.addTransceiver('video', { direction: 'sendrecv', streams: [stream] });
+      }
       pc.ontrack = (ev) => {
         const [r] = ev.streams;
         if (r) setRemoteStream(r);
@@ -311,6 +373,12 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
         }
       };
       await pc.setRemoteDescription(new RTCSessionDescription(offerSdp));
+      // Sem câmera ainda: deixa o canal de vídeo aberto nos dois sentidos.
+      const video = canalDeVideo(pc);
+      if (video && !video.sender.track) {
+        video.direction = 'sendrecv';
+        video.sender.setStreams?.(stream);
+      }
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       wsRef.current?.send(
@@ -341,7 +409,7 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
         if (!incoming) return;
         setGroupPeers((prev) => ({
           ...prev,
-          [remoteUserId]: { name: prev[remoteUserId]?.name || 'Participante', stream: incoming },
+          [remoteUserId]: { ...prev[remoteUserId], name: prev[remoteUserId]?.name || 'Participante', stream: incoming },
         }));
         setPhase((p) => (p === 'calling' ? 'connected' : p));
       };
@@ -360,6 +428,10 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       groupPcsRef.current.set(remoteUserId, pc);
       stream.getTracks().forEach((t) => pc.addTrack(t, stream));
+      // Sem câmera ainda: reserva o canal de vídeo, para ligar câmera ou apresentar depois.
+      if (stream.getVideoTracks().length === 0) {
+        pc.addTransceiver('video', { direction: 'sendrecv', streams: [stream] });
+      }
       attachGroupPcHandlers(pc, ctx.callId, remoteUserId);
 
       const offer = await pc.createOffer();
@@ -390,6 +462,11 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
       if (!pc) return;
 
       await pc.setRemoteDescription(new RTCSessionDescription(offerSdp));
+      const video = canalDeVideo(pc);
+      if (video && !video.sender.track) {
+        video.direction = 'sendrecv';
+        video.sender.setStreams?.(stream);
+      }
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       wsRef.current?.send(
@@ -418,6 +495,17 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
           return;
         }
         const type = msg.type as string;
+
+        if (type === 'call:reaction') {
+          const de = msg.userId as string;
+          if (!callCtxRef.current || callCtxRef.current.callId !== msg.callId || !de) return;
+          if (typeof msg.emoji === 'string') mostrarReacao(de, msg.emoji);
+          if (typeof msg.mao === 'boolean') {
+            const levantou = msg.mao;
+            setMaosLevantadas((prev) => [...prev.filter((id) => id !== de), ...(levantou ? [de] : [])]);
+          }
+          return;
+        }
 
         if (type === 'call:group-signaling-offer') {
           const callId = msg.callId as string;
@@ -462,6 +550,7 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
             name?: string | null;
             micMuted?: boolean;
             camOff?: boolean;
+            screen?: boolean;
             isHost?: boolean;
           }>;
           setGroupPeers((prev) => {
@@ -474,12 +563,23 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
                 stream: next[pid]?.stream ?? null,
                 micMuted: Boolean(m.micMuted),
                 camOff: Boolean(m.camOff),
+                screen: Boolean(m.screen),
                 isHost: Boolean(m.isHost),
               };
             });
             return next;
           });
           setGroupCallLocked(Boolean(msg.locked));
+          // O servidor começa com o padrão da chamada; se o meu estado for outro, aviso.
+          const eu = members.find((m) => String(m.id) === opts.userId);
+          if (
+            eu &&
+            (Boolean(eu.micMuted) !== micMutedRef.current ||
+              Boolean(eu.camOff) !== camOffRef.current ||
+              Boolean(eu.screen) !== sharingRef.current)
+          ) {
+            emitMediaState(micMutedRef.current, camOffRef.current);
+          }
           return;
         }
 
@@ -526,6 +626,14 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
           const callId = msg.callId as string;
           const userId = msg.userId as string;
           if (callCtxRef.current?.callId !== callId || !userId || userId === opts.userId) return;
+          if (!callCtxRef.current.isGroupCall) {
+            setRemoteMedia({
+              micMuted: Boolean(msg.micMuted),
+              camOff: Boolean(msg.camOff),
+              screen: Boolean(msg.screen),
+            });
+            return;
+          }
           setGroupPeers((prev) => {
             if (!prev[userId]) return prev;
             return {
@@ -534,6 +642,7 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
                 ...prev[userId],
                 micMuted: Boolean(msg.micMuted),
                 camOff: Boolean(msg.camOff),
+                screen: Boolean(msg.screen),
               },
             };
           });
@@ -578,6 +687,7 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
               t.enabled = false;
             });
           }
+          micMutedRef.current = true;
           setMicMuted(true);
           toast('Host silenciou seu microfone');
           return;
@@ -619,6 +729,7 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
 
         if (type === 'call:incoming') {
           if (phaseRef.current === 'connected' || callCtxRef.current) return;
+          setRecusada(null);
           const sideIn = msg.callSideChatId as string | undefined;
           if (sideIn) setCallSideChatId(sideIn);
           setIncoming({
@@ -661,7 +772,8 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
         if (type === 'call:rejected') {
           const callId = msg.callId as string;
           if (callCtxRef.current?.callId !== callId) return;
-          toast.error('Chamada recusada');
+          const { chatId, peerUserId, peerName: nome, video } = callCtxRef.current;
+          setRecusada({ chatId, peerUserId, nome: nome || 'Contato', video });
           endCallRef.current();
           return;
         }
@@ -810,7 +922,19 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
 
     connectWs();
 
+    // Recarregar ou fechar a aba no meio da ligação também é desligar: sem avisar o
+    // servidor, ela ficava sem registro e as duas pessoas presas como "ocupadas".
+    const desligarAoSair = () => {
+      const ctx = callCtxRef.current;
+      if (!ctx || phaseRef.current === 'ringing' || wsRef.current?.readyState !== WebSocket.OPEN) return;
+      wsRef.current.send(JSON.stringify({ type: 'call:end', callId: ctx.callId }));
+      callCtxRef.current = null;
+    };
+    window.addEventListener('pagehide', desligarAoSair);
+
     return () => {
+      window.removeEventListener('pagehide', desligarAoSair);
+      desligarAoSair();
       disposed = true;
       if (reconnectTimerRef.current) {
         window.clearTimeout(reconnectTimerRef.current);
@@ -869,6 +993,7 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
         return;
       }
 
+      setRecusada(null);
       const callId = crypto.randomUUID();
       callCtxRef.current = {
         callId,
@@ -1224,18 +1349,50 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
     ws.send(JSON.stringify({ type: 'call:upgrade-to-group', callId: ctx.callId, targetUserIds: ids }));
   }, []);
 
-  const emitGroupMediaState = useCallback(
-    (nextMicMuted: boolean, nextCamOff: boolean) => {
-      const ctx = callCtxRef.current;
-      if (!ctx?.isGroupCall || wsRef.current?.readyState !== WebSocket.OPEN) return;
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'call:group-media-state',
-          callId: ctx.callId,
-          micMuted: nextMicMuted,
-          camOff: nextCamOff,
-        })
-      );
+  const enviarNaChamada = useCallback((dados: Record<string, unknown>) => {
+    const ctx = callCtxRef.current;
+    if (!ctx || wsRef.current?.readyState !== WebSocket.OPEN) return false;
+    wsRef.current.send(JSON.stringify({ type: 'call:reaction', callId: ctx.callId, ...dados }));
+    return true;
+  }, []);
+
+  const enviarReacao = useCallback(
+    (emoji: string) => {
+      if (enviarNaChamada({ emoji })) mostrarReacao('eu', emoji);
+    },
+    [enviarNaChamada, mostrarReacao]
+  );
+
+  const alternarMao = useCallback(() => {
+    if (enviarNaChamada({ mao: !minhaMao })) setMinhaMao(!minhaMao);
+  }, [enviarNaChamada, minhaMao]);
+
+  /** Troca o microfone ou a câmera sem derrubar a ligação. */
+  const trocarDispositivo = useCallback(
+    async (tipo: 'audio' | 'video', deviceId: string) => {
+      const atual = localMediaRef.current;
+      if (!atual || (tipo === 'video' && screenTrackRef.current)) return;
+      try {
+        const novo = await navigator.mediaDevices.getUserMedia({ [tipo]: { deviceId: { exact: deviceId } } });
+        const [track] = novo.getTracks();
+        if (!track) return;
+        const antigos = atual.getTracks().filter((t) => t.kind === tipo);
+        track.enabled = antigos[0]?.enabled ?? true;
+        const conexoes = [pcRef.current, ...Array.from(groupPcsRef.current.values())];
+        await Promise.all(
+          conexoes.map((pc) => pc?.getSenders().find((s) => s.track?.kind === tipo)?.replaceTrack(track))
+        );
+        antigos.forEach((t) => {
+          t.stop();
+          atual.removeTrack(t);
+        });
+        atual.addTrack(track);
+        if (tipo === 'video') cameraTrackRef.current = track;
+        setLocalStream(new MediaStream(atual.getTracks()));
+      } catch (e) {
+        console.error(e);
+        toast.error(tipo === 'audio' ? 'Não foi possível usar esse microfone' : 'Não foi possível usar essa câmera');
+      }
     },
     []
   );
@@ -1248,21 +1405,135 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
       t.enabled = !next;
     });
     setMicMuted(next);
-    emitGroupMediaState(next, camOff);
-  }, [micMuted, camOff, emitGroupMediaState]);
+    emitMediaState(next, camOff);
+  }, [micMuted, camOff, emitMediaState]);
 
-  const toggleCam = useCallback(() => {
+  const abrindoCameraRef = useRef(false);
+  /** Abre a câmera pela primeira vez (chamada de voz, em grupo ou não). */
+  const ligarCamera = useCallback(async () => {
+    const atual = localMediaRef.current;
+    if (!atual || abrindoCameraRef.current) return;
+    abrindoCameraRef.current = true;
+    try {
+      const novo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+      const [track] = novo.getVideoTracks();
+      if (!track) return;
+      // A ligação pode ter acabado enquanto o navegador pedia a permissão.
+      if (localMediaRef.current !== atual) {
+        track.stop();
+        return;
+      }
+      const pc = pcRef.current;
+      if (pc && !canalDeVideo(pc)) {
+        track.stop();
+        toast.error('O aparelho da outra pessoa não permite vídeo nesta chamada');
+        return;
+      }
+      atual.addTrack(track);
+      cameraTrackRef.current = track;
+      // Sem conexão ainda, o vídeo entra junto quando atenderem.
+      await trocarVideoEnviado(track);
+      setLocalStream(new MediaStream(atual.getTracks()));
+      camOffRef.current = false;
+      setCamOff(false);
+      emitMediaState(micMutedRef.current, false);
+    } catch (e) {
+      console.error(e);
+      toast.error('Não foi possível acessar a câmera');
+    } finally {
+      abrindoCameraRef.current = false;
+    }
+  }, [emitMediaState, trocarVideoEnviado]);
+
+  const camOffAntesRef = useRef(true);
+  /** Para de apresentar e volta ao que havia antes (câmera ou nada). */
+  const stopScreenShare = useCallback(async () => {
+    const tela = screenTrackRef.current;
+    const atual = localMediaRef.current;
+    if (!tela || !atual) return;
+    screenTrackRef.current = null;
+    tela.onended = null;
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
+
+    const camera = cameraTrackRef.current;
+    atual.removeTrack(tela);
+    if (camera) atual.addTrack(camera);
+    const semCamera = camera ? camOffAntesRef.current : true;
+    sharingRef.current = false;
+    camOffRef.current = semCamera;
+    setLocalStream(new MediaStream(atual.getTracks()));
+    setIsScreenSharing(false);
+    setCamOff(semCamera);
+    await trocarVideoEnviado(camera);
+    emitMediaState(micMutedRef.current, semCamera, false);
+  }, [emitMediaState, trocarVideoEnviado]);
+
+  const toggleScreenShare = useCallback(async () => {
+    if (sharingRef.current) {
+      await stopScreenShare();
+      return;
+    }
+    const atual = localMediaRef.current;
+    if (!atual) return;
+    if (!navigator.mediaDevices.getDisplayMedia) {
+      toast.error('Este navegador não permite compartilhar a tela');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const [tela] = stream.getVideoTracks();
+      // A ligação pode ter acabado enquanto a pessoa escolhia a janela.
+      if (!tela || localMediaRef.current !== atual) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const camera = cameraTrackRef.current;
+      camOffAntesRef.current = camOffRef.current;
+      screenStreamRef.current = stream;
+      screenTrackRef.current = tela;
+      tela.onended = () => void stopScreenShare();
+      if (camera) atual.removeTrack(camera);
+      atual.addTrack(tela);
+      sharingRef.current = true;
+      camOffRef.current = false;
+      setLocalStream(new MediaStream(atual.getTracks()));
+      setIsScreenSharing(true);
+      setCamOff(false);
+      await trocarVideoEnviado(tela);
+      emitMediaState(micMutedRef.current, false, true);
+    } catch (e) {
+      // Fechar a janela de escolha não é erro.
+      if ((e as DOMException)?.name === 'NotAllowedError') return;
+      console.error(e);
+      toast.error('Não foi possível compartilhar a tela');
+    }
+  }, [emitMediaState, stopScreenShare, trocarVideoEnviado]);
+
+  const toggleCam = useCallback(async () => {
     const s = localMediaRef.current;
     if (!s) return;
+    // Apresentando: o botão da câmera encerra a apresentação e liga a câmera.
+    if (sharingRef.current) {
+      camOffAntesRef.current = false;
+      await stopScreenShare();
+      const camera = cameraTrackRef.current;
+      if (camera) camera.enabled = true;
+      else await ligarCamera();
+      return;
+    }
     const vts = s.getVideoTracks();
-    if (vts.length === 0) return;
+    if (vts.length === 0) {
+      await ligarCamera();
+      return;
+    }
     const next = !camOff;
     vts.forEach((t) => {
       t.enabled = !next;
     });
     setCamOff(next);
-    emitGroupMediaState(micMuted, next);
-  }, [camOff, micMuted, emitGroupMediaState]);
+    emitMediaState(micMuted, next);
+  }, [camOff, micMuted, emitMediaState, ligarCamera, stopScreenShare]);
 
   const requestGroupJoin = useCallback((callId: string) => {
     if (!callId || wsRef.current?.readyState !== WebSocket.OPEN) return;
@@ -1300,113 +1571,6 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
     setGroupPendingJoinIds((prev) => prev.filter((id) => id !== targetUserId));
   }, []);
 
-  const stopScreenShare = useCallback(() => {
-    const pc = pcRef.current;
-    const currentLocal = localMediaRef.current;
-    const camTrack = cameraTrackRef.current;
-    const activeScreen = screenTrackRef.current;
-    if (!pc || !currentLocal || !activeScreen) return;
-
-    const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
-    if (sender && camTrack) {
-      void sender.replaceTrack(camTrack);
-    }
-
-    try {
-      activeScreen.stop();
-    } catch {
-      /* ignore */
-    }
-    screenTrackRef.current = null;
-    try {
-      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
-    } catch {
-      /* ignore */
-    }
-    screenStreamRef.current = null;
-
-    currentLocal.getVideoTracks().forEach((t) => {
-      if (t !== camTrack) {
-        try {
-          currentLocal.removeTrack(t);
-        } catch {
-          /* ignore */
-        }
-      }
-    });
-    if (camTrack && !currentLocal.getVideoTracks().includes(camTrack)) {
-      currentLocal.addTrack(camTrack);
-    }
-    setLocalStream(new MediaStream(currentLocal.getTracks()));
-    setIsScreenSharing(false);
-    setCamOff(false);
-  }, []);
-
-  const toggleScreenShare = useCallback(async () => {
-    if (!callIsVideo) return;
-    if (callCtxRef.current?.isGroupCall) {
-      toast.error('Compartilhamento de tela não está disponível na chamada em grupo.');
-      return;
-    }
-    const pc = pcRef.current;
-    const currentLocal = localMediaRef.current;
-    if (!pc || !currentLocal) return;
-
-    if (isScreenSharing) {
-      stopScreenShare();
-      return;
-    }
-
-    const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
-    if (!videoSender) return;
-
-    try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
-        audio: false,
-      });
-      const [screenTrack] = stream.getVideoTracks();
-      if (!screenTrack) return;
-
-      if (!cameraTrackRef.current) {
-        cameraTrackRef.current = currentLocal.getVideoTracks()[0] ?? null;
-      }
-
-      screenTrack.onended = () => {
-        stopScreenShare();
-      };
-
-      await videoSender.replaceTrack(screenTrack);
-
-      const camTrack = cameraTrackRef.current;
-      currentLocal.getVideoTracks().forEach((t) => {
-        if (t !== camTrack) {
-          try {
-            currentLocal.removeTrack(t);
-          } catch {
-            /* ignore */
-          }
-        }
-      });
-      if (camTrack) {
-        try {
-          currentLocal.removeTrack(camTrack);
-        } catch {
-          /* ignore */
-        }
-      }
-      currentLocal.addTrack(screenTrack);
-      screenStreamRef.current = stream;
-      screenTrackRef.current = screenTrack;
-      setLocalStream(new MediaStream(currentLocal.getTracks()));
-      setIsScreenSharing(true);
-      setCamOff(false);
-    } catch (e) {
-      console.error(e);
-      toast.error('Não foi possível compartilhar a tela');
-    }
-  }, [callIsVideo, isScreenSharing, stopScreenShare]);
-
   return {
     phase,
     incoming,
@@ -1418,6 +1582,10 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
     callIsVideo,
     activeChatId,
     callSideChatId,
+    /** Ligação desta aba, para o chat marcar o balão certo. */
+    activeCallId: callCtxRef.current?.callId ?? incoming?.callId ?? null,
+    recusada,
+    fecharRecusada: () => setRecusada(null),
     callDurationSec,
     callQuality,
     callLatencyMs,
@@ -1434,6 +1602,13 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
     toggleCam,
     toggleScreenShare,
     isScreenSharing,
+    remoteMedia,
+    reacoes,
+    minhaMao,
+    maosLevantadas,
+    enviarReacao,
+    alternarMao,
+    trocarDispositivo,
     isGroupCall,
     groupPeers,
     groupCallLocked,

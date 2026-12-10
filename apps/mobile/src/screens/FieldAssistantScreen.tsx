@@ -34,7 +34,7 @@ export default function FieldAssistantScreen() {
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const loadChat = async (id: string) => {
     const res = await api.get(`/api/chats/direct/${id}`);

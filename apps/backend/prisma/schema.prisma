@@ -19,6 +19,9 @@ model User {
   cpf               String    @unique
   role              UserRole  @default(EMPLOYEE)
   isActive          Boolean   @default(true)
+  /// E-mail e CPF originais, guardados quando o usuario e desativado (voltam ao reativar)
+  releasedEmail     String?
+  releasedCpf       String?
   isFirstLogin      Boolean   @default(true)
   /// Incrementado no logout e na troca de senha para invalidar tokens JWT já emitidos
   tokenVersion      Int       @default(0)
@@ -103,6 +106,8 @@ model User {
   messageFavorites                          MessageFavorite[]
   chatUserPrivacy                           ChatUserPrivacy[]
   messageHiddenForUser                      MessageHiddenForUser[]
+  messageReads                              MessageRead[]
+  messageResponses MessageResponse[]
   extratoCaixaFiltrosSalvos                 ExtratoCaixaFiltroSalvo[]
   kanbanBoardsCreated                       KanbanBoard[]                        @relation("KanbanBoardCreator")
   kanbanBoardShares                         KanbanBoardShare[]                   @relation("KanbanBoardShareUser")
@@ -116,6 +121,7 @@ model User {
   plannerEvents                             PlannerEvent[]                       @relation("PlannerEventOwner")
   plannerEventAttendances                   PlannerEventAttendee[]               @relation("PlannerEventAttendeeUser")
   plannerTasks                              PlannerTask[]                        @relation("PlannerTaskOwner")
+  plannerTaskAssignments                    PlannerTaskAssignee[]                @relation("PlannerTaskAssignee")
   plannerTaskLists                          PlannerTaskList[]                    @relation("PlannerTaskListOwner")
   plannerAgendaSharesOwned                  PlannerAgendaShare[]                 @relation("PlannerAgendaShareOwner")
   plannerAgendaSharesReceived               PlannerAgendaShare[]                 @relation("PlannerAgendaShareSharedWith")
@@ -168,6 +174,12 @@ model User {
   trainingCoursesCreated                    TrainingCourse[]                     @relation("TrainingCourseCreator")
   trainingEnrollments                       TrainingEnrollment[]                 @relation("TrainingEnrollmentUser")
   totvsCredential                           UserTotvsCredential?
+
+  messageReactions  MessageReaction[]
+  chatMutes         ChatMute[]
+  chatPreference    ChatUserPreference?
+  messageReminders  MessageReminder[]
+  scheduledMessages ScheduledMessage[]
 
   @@map("users")
 }
@@ -880,10 +892,10 @@ model DpRequest {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([contabDireta, displayNumber])
   @@index([employeeId])
   @@index([status])
   @@index([costCenterId])
-  @@unique([contabDireta, displayNumber])
   @@map("dp_requests")
 }
 
@@ -1056,6 +1068,8 @@ model Chat {
   closedBy            String? // Quem encerrou
   closedAt            DateTime? // Quando foi encerrada
   lastMessageAt       DateTime? // Ãltima mensagem enviada
+  /// Grupo de avisos: só administradores enviam mensagens
+  onlyAdminsSend      Boolean    @default(false)
   pinnedMessageId     String? // Mensagem fixada no topo
   /// Quando `chatType` = GROUP_CALL: conversa âsalaâ da chamada nativa (histÃ³rico fora do grupo).
   parentGroupChatId   String?
@@ -1072,10 +1086,15 @@ model Chat {
   closer              User?             @relation("ChatCloser", fields: [closedBy], references: [id], onDelete: SetNull)
   recipient           User?             @relation("ChatRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
   pinnedMessage       Message?          @relation("ChatPinnedMessage", fields: [pinnedMessageId], references: [id], onDelete: SetNull)
+  /// Até 3 mensagens fixadas no topo (a mais recente também fica em `pinnedMessageId`, para apps antigos)
+  pinnedMessages      ChatPinnedMessage[]
   userPrivacySettings ChatUserPrivacy[]
   parentGroupChat     Chat?             @relation("GroupCallSideChat", fields: [parentGroupChatId], references: [id], onDelete: SetNull)
   groupCallSideChats  Chat[]            @relation("GroupCallSideChat")
   topics              ChatTopic[]
+
+  mutes             ChatMute[]
+  scheduledMessages ScheduledMessage[]
 
   @@index([initiatorId])
   @@index([recipientDepartment])
@@ -1087,6 +1106,23 @@ model Chat {
   @@index([parentGroupChatId])
   @@index([groupCallSessionId])
   @@map("chats")
+}
+
+/// Mensagens fixadas no topo da conversa: até 3 por conversa
+model ChatPinnedMessage {
+  id         String   @id @default(cuid())
+  chatId     String
+  messageId  String
+  /// Quem fixou (só o id)
+  pinnedById String?
+  createdAt  DateTime @default(now())
+
+  chat    Chat    @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([chatId, messageId])
+  @@index([chatId])
+  @@map("chat_pinned_messages")
 }
 
 model ChatParticipant {
@@ -1143,6 +1179,10 @@ model Message {
   // Anexos
   attachments MessageAttachment[]
 
+  /// Enquete, contato, evento ou localização (ver src/lib/chatExtra.ts)
+  extra     Json?
+  responses MessageResponse[]
+
   // Auditoria
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1161,7 +1201,12 @@ model Message {
   sender         User                   @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
   favorites      MessageFavorite[]
   pinnedInChats  Chat[]                 @relation("ChatPinnedMessage")
+  pins           ChatPinnedMessage[]
   hiddenForUsers MessageHiddenForUser[]
+  reads          MessageRead[]
+
+  reactions MessageReaction[]
+  reminders MessageReminder[]
 
   @@index([chatId])
   @@index([senderId])
@@ -1171,6 +1216,37 @@ model Message {
   @@index([topicId])
   @@index([chatId, topicId])
   @@map("messages")
+}
+
+/// Quem leu cada mensagem e quando (em grupos, uma linha por pessoa)
+model MessageRead {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  readAt    DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+  @@map("message_reads")
+}
+
+// Voto em enquete ou presença em evento
+model MessageResponse {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  value     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, value])
+  @@index([userId])
+  @@map("message_responses")
 }
 
 // Favoritar mensagem (por usuÃ¡rio; cada um tem seus favoritos)
@@ -1446,6 +1522,9 @@ model EspelhoNfBankAccount {
 // Espelho NF â Espelho salvo
 model EspelhoNfMirror {
   id                          String    @id @default(cuid())
+
+  /// Número sequencial exibido na lista (ID), como nas fichas de demanda.
+  displayNumber               Int?      @unique
   measurementRef              String
   costCenterId                String
   dueDate                     DateTime?
@@ -1494,6 +1573,9 @@ model EspelhoNfMirror {
   finalizedAt                 DateTime?
   finalizedById               String?
   finalizedByName             String?
+  /// Quem criou o espelho (vazio nos antigos: o nome vem do histórico de auditoria).
+  createdById                 String?
+  createdByName               String?
   createdAt                   DateTime  @default(now())
   updatedAt                   DateTime  @updatedAt
 
@@ -1544,6 +1626,10 @@ model Contract {
   defaultReajustes Json?
   /// Cor de fundo do título (#RRGGBB) dos orçamentos novos do contrato, em todas as abas.
   defaultTituloFundo String?
+  /// Situação do contrato (req 09): VIGENTE, SUSPENSO ou ENCERRADO. Só condiciona os empenhos.
+  status           String   @default("VIGENTE")
+  /// Histórico das trocas de situação: [{ at, byId, byName, from, to, reason }].
+  statusLog        Json?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -2022,6 +2108,8 @@ model MaterialRequestItem {
   attachmentUrl     String? // URL relativa do anexo (ex.: /uploads/material-request-items/...)
   attachmentName    String? // Nome original do arquivo
   status            MaterialRequestItemStatus @default(PENDING) // Status do item
+  /// Última retirada da OC ou cancelamento: quem, quando, qual OC e o motivo.
+  procurementNote Json?
   fulfilledQuantity Decimal?                  @db.Decimal(10, 2) // Quantidade jÃ¡ atendida
   createdAt         DateTime                  @default(now())
   updatedAt         DateTime                  @updatedAt
@@ -3375,7 +3463,6 @@ model UserOrcamentoUnlockCostCenter {
   @@map("user_orcamento_unlock_cost_centers")
 }
 
-
 /// UsuÃ¡rios autorizados a ver a pÃ¡gina de um aprovador especÃ­fico no Fluig (fluxos G3/G5).
 model FluigWorkflowApproverViewer {
   id              String   @id @default(cuid())
@@ -3538,12 +3625,17 @@ model WhatsAppMessage {
   mediaKey       String?
   fileName       String?
   mimeType       String?
+  /// Id da mensagem na Meta (wamid), para acompanhar entregue/lida.
+  waMessageId    String?
+  /// sent | delivered | read | failed (só mensagens enviadas pela Central).
+  deliveryStatus String?
   createdAt      DateTime @default(now())
 
   conversation WhatsAppConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId])
   @@index([createdAt])
+  @@index([waMessageId])
   @@map("whatsapp_messages")
 }
 
@@ -3921,11 +4013,26 @@ model PlannerTask {
 
   user User            @relation("PlannerTaskOwner", fields: [userId], references: [id], onDelete: Cascade)
   list PlannerTaskList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  assignees PlannerTaskAssignee[]
 
   @@index([userId, completed, position])
   @@index([userId, dueDate])
   @@index([listId, completed, position])
   @@map("planner_tasks")
+}
+
+/// Pessoas que receberam a tarefa. Elas veem a tarefa e podem concluí-la; só o dono edita.
+model PlannerTaskAssignee {
+  taskId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  task PlannerTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User        @relation("PlannerTaskAssignee", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@index([userId])
+  @@map("planner_task_assignees")
 }
 
 /// ConexÃ£o OAuth do Google Calendar por usuÃ¡rio.
@@ -5185,6 +5292,20 @@ model GestaoOsProvider {
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  /// Rede credenciada: nome fantasia, endereço, responsável e especialidades (ids de Tipos de Serviço).
+  tradeName       String?
+  street          String?
+  streetNumber    String?
+  district        String?
+  city            String?
+  state           String?
+  zipCode         String?
+  responsibleName String?
+  specialtyIds    Json?
+  /// ACTIVE, SUSPENDED, INACTIVE ou DESCREDENCIADA. Só ACTIVE pode receber OS.
+  status          String   @default("ACTIVE")
+  /// Mudanças de situação: quem, quando, de/para e motivo (só acrescenta).
+  statusLog       Json?
 
   company    GestaoOsCompany?    @relation(fields: [companyId], references: [id], onDelete: SetNull)
   workOrders GestaoOsWorkOrder[]
@@ -5314,6 +5435,8 @@ model GestaoOsBuilding {
   prepostoUserId    String?
   managerUserId     String?
   fiscalUserId      String?
+  /// Centro de custo do predio; os chamados sao filtrados por ele.
+  costCenterId      String?
   /// Nome do responsavel pela localidade quando ele nao e usuario do sistema.
   responsibleName   String?
   /// Telefone de contato da localidade.
@@ -5504,6 +5627,24 @@ model GestaoOsWorkOrder {
 
   /// Anexos: [{ url, name, mimeType? }]
   attachments Json?
+  /// Anexos excluidos: ficam guardados com quem excluiu, quando e o motivo.
+  deletedAttachments Json?
+  /// Registros de andamento da execução (só acrescenta).
+  progressLogs Json?
+  /// Fiscalização técnica: constatações, inconformidades e providências (só acrescenta).
+  inspections Json?
+  /// Alterações de dados da OS (prioridade, responsável, prazo...): quem, quando, antes e depois.
+  changeLog Json?
+  /// Suspensões da OS (motivo, quem suspendeu, quando retomou); o prazo (SLA) para enquanto suspensa.
+  suspensions Json?
+  /// Cronograma da OS: etapas, planejamento inicial (baseline) e evolução física por etapa.
+  schedule     Json?
+  /// Histórico do cronograma e das medições: reprogramações (com justificativa), evolução e decisões.
+  scheduleLog  Json?
+  /// Medições (boletins): quantidade executada x preço unitário aprovado; PENDING, APPROVED ou REJECTED.
+  measurements Json?
+  /// Empenho do contrato que paga as medições desta OS (req 09/10). Só o id, sem relação.
+  commitmentId String?
 
   cancelReason        String?   @db.Text
   completionNote      String?   @db.Text
@@ -5601,6 +5742,9 @@ model GestaoOsWorkOrderComment {
   content     String   @db.Text
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  /// Comentário excluído continua guardado: quem excluiu e quando.
+  deletedAt   DateTime?
+  deletedById String?
 
   workOrder GestaoOsWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
   author    User              @relation("GestaoOsCommentAuthor", fields: [userId], references: [id], onDelete: Cascade)
@@ -6191,6 +6335,20 @@ model PushToken {
   @@map("push_tokens")
 }
 
+/// Navegador autorizado a receber avisos (Web Push).
+model WebPushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([userId])
+  @@map("web_push_subscriptions")
+}
+
 /// Código de 6 dígitos (WhatsApp) para redefinir a senha pelo telefone. Só o hash é guardado.
 model PasswordResetCode {
   id        String   @id @default(cuid())
@@ -6439,4 +6597,208 @@ model MaterialRequestItemCorrectionReview {
 
   @@index([materialRequestId])
   @@map("material_request_item_correction_reviews")
+}
+
+/// Reação a uma mensagem (uma por pessoa, como no WhatsApp)
+model MessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+  @@map("message_reactions")
+}
+
+/// Conversa silenciada por uma pessoa (`until` vazio = até reativar)
+model ChatMute {
+  userId String
+  chatId String
+  until  DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chat Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@id([userId, chatId])
+  @@index([chatId])
+  @@map("chat_mutes")
+}
+
+/// Favoritas, listas, fixadas e arquivadas do chat, iguais no site e no app
+model ChatUserPreference {
+  userId    String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("chat_user_preferences")
+}
+
+/// "Me lembre desta mensagem"
+model MessageReminder {
+  id        String    @id @default(cuid())
+  userId    String
+  messageId String
+  remindAt  DateTime
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sentAt, remindAt])
+  @@map("message_reminders")
+}
+
+/// Mensagem escrita agora para ser enviada depois
+model ScheduledMessage {
+  id        String    @id @default(cuid())
+  chatId    String
+  senderId  String
+  topicId   String?
+  content   String
+  sendAt    DateTime
+  sentAt    DateTime?
+  /// Por que não saiu (ex.: a pessoa deixou o grupo)
+  error     String?
+  createdAt DateTime  @default(now())
+
+  chat   Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender User @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([sentAt, sendAt])
+  @@index([senderId, chatId])
+  @@map("scheduled_messages")
+}
+
+// ===== Trilha 2 =====
+
+/// Empenho (nota de empenho) do contrato (POC 2.1, req 09). Saldo = original + reforços − anulações − consumos.
+model ContractCommitment {
+  id            String   @id @default(cuid())
+  contractId    String
+  /// Número da nota de empenho (ex.: 2026NE000123).
+  number        String
+  issueDate     DateTime @db.Date
+  originalValue Decimal  @db.Decimal(15, 2)
+  description   String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  movements ContractCommitmentMovement[]
+
+  @@unique([contractId, number])
+  @@index([contractId])
+  @@map("contract_commitments")
+}
+
+/// Movimentação do empenho: REFORCO, ANULACAO ou CONSUMO (ex.: medição aprovada da OS).
+model ContractCommitmentMovement {
+  id           String   @id @default(cuid())
+  commitmentId String
+  kind         String
+  amount       Decimal  @db.Decimal(15, 2)
+  reason       String?
+  /// Origem do consumo (ex.: GESTAO_OS_MEASUREMENT) e o id da medição.
+  sourceType   String?
+  sourceId     String?
+  sourceLabel  String?
+  workOrderId  String?
+  byId         String
+  byName       String?
+  createdAt    DateTime @default(now())
+
+  commitment ContractCommitment @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+
+  @@index([commitmentId])
+  @@index([workOrderId])
+  @@map("contract_commitment_movements")
+}
+
+/// Orçamento da OS (POC 2.2, req 13): itens de serviço e material, situação e vínculos (só ids, sem relação).
+model GestaoOsBudget {
+  id                  String    @id @default(cuid())
+  number              Int       @unique
+  workOrderId         String
+  /// DRAFT, IN_ANALYSIS, NEEDS_COMPLEMENT, CONTESTED, VALIDATED, APPROVED, REJECTED, CANCELLED
+  status              String    @default("DRAFT")
+  scope               String?
+  total               Decimal   @default(0) @db.Decimal(15, 2)
+  buildingId          String?
+  buildingName        String?
+  costCenterId        String?
+  /// Unidade demandante (centro de custo do prédio), como texto.
+  unitLabel           String?
+  contractId          String?
+  commitmentId        String?
+  attachments         Json?
+  createdById         String
+  createdByName       String?
+  validatedById       String?
+  validatedByName     String?
+  validatedAt         DateTime?
+  approvedById        String?
+  approvedByName      String?
+  approvedAt          DateTime?
+  scheduleGeneratedAt DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  items  GestaoOsBudgetItem[]
+  events GestaoOsBudgetEvent[]
+
+  @@index([workOrderId])
+  @@index([status])
+  @@map("gestao_os_budgets")
+}
+
+/// Item do orçamento: SERVICO ou MATERIAL, quantidade x preço unitário.
+model GestaoOsBudgetItem {
+  id            String  @id @default(cuid())
+  budgetId      String
+  position      Int
+  kind          String
+  description   String
+  unit          String
+  quantity      Decimal @db.Decimal(15, 4)
+  unitPrice     Decimal @db.Decimal(15, 4)
+  total         Decimal @db.Decimal(15, 2)
+  /// Código de referência (ex.: SINAPI), para o req 16.
+  referenceCode String?
+
+  budget GestaoOsBudget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@index([budgetId])
+  @@map("gestao_os_budget_items")
+}
+
+/// Histórico do orçamento (req 18): quem (nome, CPF, matrícula), papel, quando, decisão e justificativa.
+model GestaoOsBudgetEvent {
+  id             String   @id @default(cuid())
+  budgetId       String
+  action         String
+  fromStatus     String?
+  toStatus       String?
+  reason         String?
+  detail         String?
+  byId           String
+  byName         String?
+  byCpf          String?
+  byRegistration String?
+  byRole         String?
+  createdAt      DateTime @default(now())
+
+  budget GestaoOsBudget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@index([budgetId])
+  @@map("gestao_os_budget_events")
 }

@@ -842,10 +842,10 @@ export class DpRequestController {
         const stored = await storeAccountingAttachments(parsedDetails);
         parsedDetails = stored.details;
         storedAttachmentKeys = stored.storedKeys;
-      } else if (validated.requestType === 'ADM_OUTROS') {
-        // "Outros" (ADM): anexos opcionais, também gravados no S3 (no banco fica só a referência).
+      } else if (isAdmRequest) {
+        // Administração: anexos opcionais, também gravados no S3 (no banco fica só a referência).
         const stored = await storeAccountingAttachments(parsedDetails, {
-          folder: 'dp-adm-outros',
+          folder: validated.requestType === 'ADM_OUTROS' ? 'dp-adm-outros' : 'dp-adm',
           fileNamePrefix: 'adm-',
         });
         parsedDetails = stored.details;

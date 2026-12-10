@@ -28,7 +28,7 @@ import {
 import { GlassBlur } from '../components/GlassBg';
 import KanbanSheet from '../components/KanbanSheet';
 import { PLANNER_ICON_MAP, PLANNER_ICON_OPTIONS } from '../lib/plannerIcons';
-import { MemberPickerSheet } from '../components/KanbanMemberUi';
+import { MemberAvatar, MemberPickerSheet } from '../components/KanbanMemberUi';
 import FormFieldLabel from '../components/FormFieldLabel';
 import DateField, { formatDateValue } from '../components/DateField';
 import TimeField from '../components/TimeField';
@@ -65,7 +65,6 @@ import {
 } from 'lucide-react-native';
 import Toast from 'react-native-toast-message';
 import AppHeader, { HeaderIconButton } from '../components/AppHeader';
-import UserAvatar from '../components/UserAvatar';
 import { PersonPickerListRow } from '../components/PersonPickerUi';
 import { formatCpfDisplay } from '../lib/cpf';
 import { useAuth } from '../context/AuthContext';
@@ -95,10 +94,12 @@ import {
   deletePlannerTask,
   deletePlannerTaskList,
   fetchPlannerTaskLists,
+  LISTA_ATRIBUIDAS,
   toDateInputValue,
   toTimeInputValue,
   updatePlannerTask,
   updatePlannerTaskList,
+  type PlannerPessoa,
   type PlannerTask,
   type PlannerTaskList,
 } from '../services/plannerTasks';
@@ -580,6 +581,8 @@ export default function AgendaScreen() {
   const [taskTime, setTaskTime] = useState('');
   const [taskListId, setTaskListId] = useState<string | null>(null);
   const [listEditId, setListEditId] = useState<string | null>(null);
+  const [taskPeople, setTaskPeople] = useState<PlannerPessoa[]>([]);
+  const [taskPickerOpen, setTaskPickerOpen] = useState(false);
   /** Tarefas marcadas há instantes: aparecem concluídas (riscadas) antes de deslizar para a seção. */
   const [completingIds, setCompletingIds] = useState<string[]>([]);
 
@@ -792,6 +795,7 @@ export default function AgendaScreen() {
     return [...plannerEvents, ...linked];
   }, [plannerEvents, gestaoOsQuery.data, meUser?.id]);
   const lists = listsQuery.data ?? [];
+  const ownLists = lists.filter((l) => l.id !== LISTA_ATRIBUIDAS);
   const activeList: PlannerTaskList | undefined =
     lists.find((l) => l.id === activeListId) || lists[0];
 
@@ -1153,7 +1157,7 @@ export default function AgendaScreen() {
 
   const addAttendee = (user: KanbanPickerUser) => {
     setEventAttendees((prev) => {
-      if (prev.some((a) => a.id === user.id)) return prev;
+      if (prev.some((a) => a.id === user.id)) return prev.filter((a) => a.id !== user.id);
       return [
         ...prev,
         {
@@ -1164,8 +1168,6 @@ export default function AgendaScreen() {
         },
       ];
     });
-    setMemberPickerOpen(false);
-    setMemberSearch('');
   };
 
   const confirmDeleteEvent = (ev: PlannerEvent) => {
@@ -1214,6 +1216,7 @@ export default function AgendaScreen() {
   };
 
   const toggleStar = async (task: PlannerTask) => {
+    if (task.isOwner === false) return;
     try {
       patchTaskInCache(task.id, { starred: !task.starred });
       await updatePlannerTask(task.id, { starred: !task.starred });
@@ -1229,11 +1232,31 @@ export default function AgendaScreen() {
     setTaskNotes('');
     setTaskDate('');
     setTaskTime('');
-    setTaskListId(activeList?.id ?? null);
+    // Na lista das atribuídas não se cria: a tarefa nova vai para uma lista sua.
+    setTaskListId((activeList?.id !== LISTA_ATRIBUIDAS ? activeList?.id : ownLists[0]?.id) ?? null);
+    setTaskPeople([]);
     setTaskSheetOpen(true);
   };
 
   const openEditTask = (task: PlannerTask) => {
+    // Tarefa que outra pessoa passou para você: só dá para ver e concluir.
+    if (task.isOwner === false) {
+      const prazo = task.dueDate
+        ? `Prazo: ${new Date(task.dueDate).toLocaleDateString('pt-BR')}${
+            toTimeInputValue(task.dueDate) !== '00:00' ? ` às ${toTimeInputValue(task.dueDate)}` : ''
+          }`
+        : '';
+      Alert.alert(
+        task.title,
+        [task.notes?.trim(), prazo, task.owner ? `Atribuída por ${task.owner.name}` : ''].filter(Boolean).join('\n\n'),
+        [
+          { text: 'Fechar', style: 'cancel' },
+          { text: task.completed ? 'Reabrir' : 'Concluir', onPress: () => void toggleTask(task) },
+        ],
+      );
+      return;
+    }
+    setTaskPeople(task.assignees ?? []);
     setEditingTask(task);
     setNewTaskTitle(task.title);
     setTaskNotes(task.notes || '');
@@ -1246,8 +1269,9 @@ export default function AgendaScreen() {
 
   const saveTask = async () => {
     const title = newTaskTitle.trim();
-    const listId = taskListId || activeList?.id;
+    const listId = taskListId || (activeList?.id !== LISTA_ATRIBUIDAS ? activeList?.id : ownLists[0]?.id);
     if (!title || !listId) return;
+    const assigneeIds = taskPeople.map((p) => p.id);
     let dueDate: string | null = null;
     if (taskDate) {
       const [y, m, d] = taskDate.split('-').map(Number);
@@ -1261,9 +1285,10 @@ export default function AgendaScreen() {
           listId,
           notes: taskNotes.trim(),
           dueDate,
+          assigneeIds,
         });
       } else {
-        await createPlannerTask({ title, listId, notes: taskNotes.trim(), dueDate });
+        await createPlannerTask({ title, listId, notes: taskNotes.trim(), dueDate, assigneeIds });
       }
       setNewTaskTitle('');
       setTaskNotes('');
@@ -1277,6 +1302,10 @@ export default function AgendaScreen() {
   };
 
   const removeTask = (task: PlannerTask) => {
+    if (task.isOwner === false) {
+      Toast.show({ type: 'info', text1: 'Só quem criou a tarefa pode excluí-la' });
+      return;
+    }
     Alert.alert('Excluir tarefa', `Excluir "${task.title}"?`, [
       { text: 'Cancelar', style: 'cancel' },
       {
@@ -1325,6 +1354,7 @@ export default function AgendaScreen() {
   };
 
   const openListMenu = (list: PlannerTaskList) => {
+    if (list.id === LISTA_ATRIBUIDAS) return;
     Alert.alert(list.title, undefined, [
       {
         text: 'Renomear',
@@ -1365,7 +1395,7 @@ export default function AgendaScreen() {
   };
 
   const clearCompleted = () => {
-    const done = activeList?.tasks.filter((t) => t.completed) ?? [];
+    const done = activeList?.tasks.filter((t) => t.completed && t.isOwner !== false) ?? [];
     if (done.length === 0) return;
     Alert.alert(
       'Limpar concluídas',
@@ -1878,7 +1908,7 @@ export default function AgendaScreen() {
                           <Text style={styles.tkDoneBadgeText}>{doneTasks.length}</Text>
                         </View>
                       </TouchableOpacity>
-                      {doneOpen ? (
+                      {doneOpen && activeList?.id !== LISTA_ATRIBUIDAS ? (
                         <TouchableOpacity onPress={clearCompleted} hitSlop={8}>
                           <Text style={styles.tkClearText}>Limpar</Text>
                         </TouchableOpacity>
@@ -1914,6 +1944,17 @@ export default function AgendaScreen() {
         onClose={() => setEventModal(null)}
         title={eventModal?.mode === 'edit' ? 'Editar evento' : 'Novo evento'}
         leftHeader
+        // A lista de pessoas fica dentro desta folha: o iPhone não abre uma segunda janela ao lado.
+        overlay={
+          <MemberPickerSheet
+            visible={memberPickerOpen}
+            onClose={() => setMemberPickerOpen(false)}
+            onSelect={(u) => addAttendee(u)}
+            excludeUserIds={meUser?.id ? [meUser.id] : []}
+            selectedIds={eventAttendees.map((a) => a.id)}
+            title="Adicionar pessoa"
+          />
+        }
       >
         <ScrollView
           style={{ maxHeight: winH * 0.7 }}
@@ -2058,12 +2099,7 @@ export default function AgendaScreen() {
               <View style={styles.peopleList}>
                 {eventAttendees.map((u) => (
                   <View key={u.id} style={styles.peopleChip}>
-                    <UserAvatar
-                      uri={u.profilePhotoUrl}
-                      size={28}
-                      backgroundColor={colors.primary}
-                      iconColor="#fff"
-                    />
+                    <MemberAvatar name={u.name} photoUrl={u.profilePhotoUrl} size={28} />
                     <Text style={styles.peopleChipName} numberOfLines={1}>
                       {u.name}
                     </Text>
@@ -2144,21 +2180,25 @@ export default function AgendaScreen() {
         </ScrollView>
       </KanbanSheet>
 
-      {/* Adicionar pessoa: a mesma folha de seleção usada nos cards do Tasks */}
-      <MemberPickerSheet
-        visible={memberPickerOpen}
-        onClose={() => setMemberPickerOpen(false)}
-        onSelect={(u) => addAttendee(u)}
-        excludeUserIds={[...eventAttendees.map((a) => a.id), ...(meUser?.id ? [meUser.id] : [])]}
-        title="Adicionar pessoa"
-      />
-
       {/* Tarefa (criar / editar): folha padrão do app */}
       <KanbanSheet
         visible={taskSheetOpen}
         onClose={() => setTaskSheetOpen(false)}
         title={editingTask ? 'Editar tarefa' : 'Nova tarefa'}
         leftHeader
+        // A lista de pessoas fica dentro desta folha: o iPhone não abre uma segunda janela ao lado.
+        overlay={
+          <MemberPickerSheet
+            visible={taskPickerOpen}
+            onClose={() => setTaskPickerOpen(false)}
+            onSelect={(u) =>
+              setTaskPeople((prev) => (prev.some((p) => p.id === u.id) ? prev.filter((p) => p.id !== u.id) : [...prev, u]))
+            }
+            excludeUserIds={meUser?.id ? [meUser.id] : []}
+            selectedIds={taskPeople.map((p) => p.id)}
+            title="Atribuir a"
+          />
+        }
       >
         <ScrollView
           style={{ maxHeight: winH * 0.68 }}
@@ -2246,12 +2286,45 @@ export default function AgendaScreen() {
             </View>
           </View>
 
-          {lists.length > 1 ? (
+          <View style={styles.formField}>
+            <FormFieldLabel label="Atribuir a" style={styles.sheetLabel} />
+            <View style={styles.peopleActions}>
+              <TouchableOpacity
+                style={styles.addPersonBtn}
+                onPress={() => setTaskPickerOpen(true)}
+                activeOpacity={0.7}
+                accessibilityLabel="Atribuir a uma pessoa"
+              >
+                <Plus size={20} color={colors.text} strokeWidth={2.2} />
+              </TouchableOpacity>
+            </View>
+            {taskPeople.length === 0 ? null : (
+              <View style={styles.peopleList}>
+                {taskPeople.map((u) => (
+                  <View key={u.id} style={styles.peopleChip}>
+                    <MemberAvatar name={u.name} photoUrl={u.profilePhotoUrl} size={28} />
+                    <Text style={styles.peopleChipName} numberOfLines={1}>
+                      {u.name}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => setTaskPeople((prev) => prev.filter((p) => p.id !== u.id))}
+                      hitSlop={8}
+                      accessibilityLabel={`Remover ${u.name}`}
+                    >
+                      <X size={14} color={colors.textSecondary} />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+
+          {ownLists.length > 1 ? (
             <View style={styles.formField}>
               <FormFieldLabel label="Lista" style={styles.sheetLabel} />
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
-                  {lists.map((l) => {
+                  {ownLists.map((l) => {
                     const active = (taskListId || activeList?.id) === l.id;
                     return (
                       <TouchableOpacity
@@ -2375,6 +2448,9 @@ function TaskRow({
 }) {
   const checked = task.completed || completing;
   const due = checked ? null : taskDueText(task, groupKey);
+  const minha = task.isOwner !== false;
+  const nomes = (task.assignees ?? []).map((p) => p.name.split(' ')[0]).join(', ');
+  const quem = !minha ? `De ${task.owner?.name.split(' ')[0] ?? 'outra pessoa'}` : nomes ? `Para ${nomes}` : '';
   return (
     <Pressable
       onPress={onOpen}
@@ -2408,8 +2484,13 @@ function TaskRow({
         {due ? (
           <Text style={[styles.tkDue, due.overdue && styles.tkDueOverdue]}>{due.text}</Text>
         ) : null}
+        {quem ? (
+          <Text style={styles.tkDue} numberOfLines={1}>
+            {quem}
+          </Text>
+        ) : null}
       </View>
-      {task.completed ? (
+      {!minha ? null : task.completed ? (
         <TouchableOpacity onPress={onDelete} hitSlop={10} accessibilityLabel="Excluir tarefa">
           <Trash2 size={16} color={colors.textSecondary} strokeWidth={1.9} />
         </TouchableOpacity>
@@ -2630,6 +2711,8 @@ function getStyles(colors: any, isDark: boolean) {
       borderColor: isDark ? 'transparent' : 'rgba(15, 23, 42, 0.08)',
     },
     tkChipRound: {
+      backgroundColor: 'transparent',
+      borderColor: 'transparent',
       width: 36,
       height: 36,
       paddingHorizontal: 0,

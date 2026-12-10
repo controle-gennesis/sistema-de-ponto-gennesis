@@ -1,13 +1,18 @@
 import { Response, NextFunction } from 'express';
+import { decodeUploadFileName, fixMulterOriginalName } from '../lib/fixUploadFileName';
 import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { ChatService } from '../services/ChatService';
+import { lerExtra } from '../lib/chatExtra';
 import { readFuelStoredPhoto } from '../lib/fuelPhotoStorage';
+import { desenharPaginaDoPdf, paginaGuardada } from '../lib/pdfPreview';
+import { duracaoDoAudio } from '../lib/audioDuracao';
+
+const duracoesGuardadas = new Map<string, number | null>();
 import {
   gennecyChatAssistant,
   getGennecyBotUserId,
   resolveGennecyInvokeMode,
-  shouldProcessGennecyMessage,
 } from '../services/GennecyChatAssistantService';
 import { GENNECY_FUEL_MENU_MESSAGE, isGennecyFuelMenuMessage } from '../services/GennecyFuelFlowService';
 import multer from 'multer';
@@ -21,7 +26,7 @@ const upload = multer({
   storage,
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB
-    files: 5
+    files: 30
   }
 });
 
@@ -51,7 +56,7 @@ export class ChatController {
         for (const file of req.files as Express.Multer.File[]) {
           const uploadResult = await chatService.uploadFile(file, userId);
           attachments.push({
-            fileName: file.originalname,
+            fileName: fixMulterOriginalName(decodeUploadFileName(file.originalname)),
             fileUrl: uploadResult.url,
             fileKey: uploadResult.key,
             fileSize: uploadResult.size,
@@ -165,7 +170,7 @@ export class ChatController {
         for (const file of req.files as Express.Multer.File[]) {
           const uploadResult = await chatService.uploadFile(file, userId);
           attachments.push({
-            fileName: file.originalname,
+            fileName: fixMulterOriginalName(decodeUploadFileName(file.originalname)),
             fileUrl: uploadResult.url,
             fileKey: uploadResult.key,
             fileSize: uploadResult.size,
@@ -409,6 +414,16 @@ export class ChatController {
     }
   }
 
+  /** Ids de quem está online agora. */
+  async listOnlineUsers(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user?.id) throw createError('Usuário não autenticado', 401);
+      res.json({ success: true, data: await chatService.listOnlineUserIds() });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
   /**
    * Abre (ou cria) um chat direto com outro usuário
    */
@@ -518,14 +533,16 @@ export class ChatController {
       if (!userId) throw createError('Usuário não autenticado', 401);
 
       const { id } = req.params;
-      const { groupName, groupDescription } = req.body as {
+      const { groupName, groupDescription, onlyAdminsSend } = req.body as {
         groupName?: string;
         groupDescription?: string | null;
+        onlyAdminsSend?: boolean;
       };
 
       const chat = await chatService.updateGroupChat(id, userId, {
         groupName,
-        groupDescription
+        groupDescription,
+        onlyAdminsSend
       });
       res.json({ success: true, message: 'Grupo atualizado', data: chat });
     } catch (error: any) {
@@ -663,7 +680,7 @@ export class ChatController {
         for (const file of req.files as Express.Multer.File[]) {
           const uploadResult = await chatService.uploadFile(file, userId);
           attachments.push({
-            fileName: file.originalname,
+            fileName: fixMulterOriginalName(decodeUploadFileName(file.originalname)),
             fileUrl: uploadResult.url,
             fileKey: uploadResult.key,
             fileSize: uploadResult.size,
@@ -672,13 +689,23 @@ export class ChatController {
         }
       }
 
-      if (!rawContent.trim() && attachments.length === 0) {
+      let especial: Awaited<ReturnType<typeof lerExtra>> | undefined;
+      if (req.body.extra) {
+        try {
+          especial = await lerExtra(req.body.extra, req.user ? { id: req.user.id, isAdmin: req.user.isAdmin } : undefined);
+        } catch (e) {
+          throw createError(e instanceof Error ? e.message : 'Mensagem inválida', 400);
+        }
+      }
+
+      if (!especial && !rawContent.trim() && attachments.length === 0) {
         throw createError('Informe uma mensagem ou anexo', 400);
       }
 
-      const content = rawContent.trim() || '(anexo)';
+      const content = especial?.content ?? (rawContent.trim() || '(anexo)');
 
       const message = await chatService.sendDirectMessage({
+        extra: especial?.extra,
         chatId,
         senderId: userId,
         content,
@@ -687,13 +714,13 @@ export class ChatController {
         topicId: req.body.topicId != null ? String(req.body.topicId).trim() || undefined : undefined
       });
 
+      // A Gennecy não responde a enquete, contato, evento ou localização.
       const hasAttachments = attachments.length > 0;
-      const gennecyMode = await resolveGennecyInvokeMode(chatId, userId, content, {
-        hasAttachments,
-      });
-      const gennecyProcessing = await shouldProcessGennecyMessage(chatId, userId, content, {
-        hasAttachments,
-      });
+      const gennecyMode = especial
+        ? null
+        : await resolveGennecyInvokeMode(chatId, userId, content, { hasAttachments });
+      // Com texto (sempre há), ter um modo é o mesmo que ter de processar: sem consultar de novo.
+      const gennecyProcessing = gennecyMode !== null;
       if (gennecyProcessing) {
         void gennecyChatAssistant
           .processOutgoingMessage({
@@ -713,6 +740,18 @@ export class ChatController {
         gennecyProcessing,
         gennecyMode,
       });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
+  /** Voto em enquete ou presença em evento. */
+  async respondDirectMessage(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const userId = req.user?.id;
+      if (!userId) throw createError('Usuário não autenticado', 401);
+      const data = await chatService.respondToMessage(userId, req.params.messageId, req.body?.values);
+      res.json({ success: true, data });
     } catch (error: any) {
       next(error);
     }
@@ -757,6 +796,85 @@ export class ChatController {
       res.setHeader('Content-Type', stored.contentType);
       res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
       res.status(200).send(stored.buffer);
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
+  /** Página de um PDF anexado, já como imagem (o app do celular usa na prévia e no leitor). */
+  async previewDirectAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user?.id) throw createError('Usuário não autenticado', 401);
+
+      const url = String(req.query.url || '').trim();
+      if (!url) throw createError('URL do anexo é obrigatória', 400);
+      const pagina = Math.max(1, Math.floor(Number(req.query.page) || 1));
+      const largura = Math.min(1400, Math.max(300, Math.floor(Number(req.query.width) || 900)));
+      // Sem os parâmetros da URL: o link assinado muda, o arquivo é o mesmo.
+      const chave = [url.split('?')[0], pagina, largura].join('|');
+
+      let pronta = paginaGuardada(chave);
+      if (!pronta) {
+        const stored = await readFuelStoredPhoto({ fileUrl: url, fileName: 'anexo.pdf' });
+        if (!stored) throw createError('Não foi possível ler o anexo', 404);
+        if (stored.buffer.length > 25 * 1024 * 1024) throw createError('PDF grande demais para a prévia', 413);
+        if (stored.buffer.subarray(0, 1024).indexOf('%PDF') < 0) throw createError('O anexo não é um PDF', 415);
+        pronta = await desenharPaginaDoPdf(stored.buffer, pagina, largura, chave);
+      }
+      if (!pronta) throw createError('Página não encontrada', 404);
+
+      res.json({ success: true, data: pronta });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
+  /** E-mail, CPF e telefone de alguém com quem se tem uma conversa (tela "Dados do usuário"). */
+  async getDirectUserContact(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const meuId = req.user?.id;
+      if (!meuId) throw createError('Usuário não autenticado', 401);
+      const userId = String(req.params.userId);
+
+      // Só de quem está numa conversa junto: não serve para consultar qualquer cadastro.
+      const juntos = await prisma.chat.count({
+        where: {
+          AND: [{ participants: { some: { userId: meuId } } }, { participants: { some: { userId } } }],
+        },
+      });
+      if (!juntos) throw createError('Usuário não encontrado', 404);
+
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { email: true, cpf: true, employee: { select: { phone: true } } },
+      });
+      if (!user) throw createError('Usuário não encontrado', 404);
+
+      res.json({ success: true, data: { email: user.email, cpf: user.cpf, telefone: user.employee?.phone ?? null } });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
+  /** Tempo (em segundos) de um áudio anexado, para o app do celular. */
+  async durationDirectAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user?.id) throw createError('Usuário não autenticado', 401);
+
+      const url = String(req.query.url || '').trim();
+      if (!url) throw createError('URL do anexo é obrigatória', 400);
+      const chave = url.split('?')[0];
+
+      let segundos = duracoesGuardadas.get(chave);
+      if (segundos === undefined) {
+        const stored = await readFuelStoredPhoto({ fileUrl: url, fileName: 'anexo.webm' });
+        if (!stored) throw createError('Não foi possível ler o anexo', 404);
+        segundos = duracaoDoAudio(stored.buffer);
+        if (duracoesGuardadas.size >= 500) duracoesGuardadas.clear();
+        duracoesGuardadas.set(chave, segundos);
+      }
+
+      res.json({ success: true, data: { segundos } });
     } catch (error: any) {
       next(error);
     }
@@ -856,6 +974,20 @@ export class ChatController {
     }
   }
 
+  /** Quem leu uma mensagem enviada por quem está perguntando. */
+  async getMessageReaders(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const userId = req.user?.id;
+      if (!userId) throw createError('Usuário não autenticado', 401);
+      const { messageId } = req.params;
+      if (!messageId) throw createError('ID da mensagem é obrigatório', 400);
+      const data = await chatService.getMessageReaders(userId, messageId);
+      res.json({ success: true, data });
+    } catch (error: any) {
+      next(error);
+    }
+  }
+
   /** Limpa o histórico só para o usuário atual. */
   async clearConversationForMe(req: AuthRequest, res: Response, next: NextFunction) {
     try {
@@ -893,9 +1025,10 @@ export class ChatController {
     try {
       const userId = req.user?.id;
       if (!userId) throw createError('Usuário não autenticado', 401);
-      const { chatId } = req.params;
+      const { chatId, messageId } = req.params;
       if (!chatId) throw createError('ID do chat obrigatório', 400);
-      const chat = await chatService.unpinMessage(chatId, userId);
+      // Sem messageId (apps antigos): desafixa a mais recente.
+      const chat = await chatService.unpinMessage(chatId, userId, messageId);
       res.json({ success: true, data: chat });
     } catch (error: any) {
       next(error);
@@ -903,7 +1036,7 @@ export class ChatController {
   }
 
   static uploadFiles() {
-    return upload.array('attachments', 5);
+    return upload.array('attachments', 30);
   }
 
   static uploadGroupAvatar() {

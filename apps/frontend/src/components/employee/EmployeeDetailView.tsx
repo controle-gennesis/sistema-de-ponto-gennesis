@@ -14,6 +14,7 @@ import {
 import * as XLSX from 'xlsx';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { CadastroListLoading } from '@/components/ui/CadastroListSummary';
+import { EmployeeDetailSkeleton } from './EmployeeDetailSkeleton';
 import { AppUnderlineTabButton, AppUnderlineTabList } from '@/components/ui/AppTabButton';
 import { useBreadcrumbEntity } from '@/hooks/useBreadcrumbEntity';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
@@ -113,6 +114,9 @@ interface Employee {
   name: string;
   email: string;
   cpf: string;
+  /** Dados originais guardados quando o usuário foi desativado (voltam ao reativar) */
+  releasedEmail?: string | null;
+  releasedCpf?: string | null;
   role: string;
   isActive: boolean;
   /** URL da foto de perfil (mesmo campo da tabela `users`) */
@@ -1382,11 +1386,7 @@ export function EmployeeDetailView({
   };
 
   if (isLoading && !selectedEmployee) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-red-600" />
-      </div>
-    );
+    return <EmployeeDetailSkeleton />;
   }
 
   if (error || !selectedEmployee) {
@@ -1644,14 +1644,25 @@ export function EmployeeDetailView({
                             <div>
                               <div className="text-xs text-gray-500 dark:text-gray-400">CPF</div>
                               <div className="mt-0.5 text-sm font-medium text-gray-900 dark:text-gray-100">
-                                {formatCPF(selectedEmployee.cpf)}
+                                {formatCPF(
+                                  !selectedEmployee.isActive && selectedEmployee.releasedCpf
+                                    ? selectedEmployee.releasedCpf
+                                    : selectedEmployee.cpf
+                                )}
                               </div>
                             </div>
                             <div>
                               <div className="text-xs text-gray-500 dark:text-gray-400">Email</div>
                               <div className="mt-0.5 break-all text-sm font-medium text-gray-900 dark:text-gray-100">
-                                {selectedEmployee.email}
+                                {!selectedEmployee.isActive && selectedEmployee.releasedEmail
+                                  ? selectedEmployee.releasedEmail
+                                  : selectedEmployee.email}
                               </div>
+                              {!selectedEmployee.isActive && selectedEmployee.releasedEmail ? (
+                                <div className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">
+                                  Dados originais guardados. Voltam a valer ao reativar.
+                                </div>
+                              ) : null}
                             </div>
                             <div>
                               <div className="text-xs text-gray-500 dark:text-gray-400">Telefone</div>

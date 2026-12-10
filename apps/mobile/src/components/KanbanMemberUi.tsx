@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Search, UserPlus } from 'lucide-react-native';
+import { Check, Search } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 import KanbanSheet from './KanbanSheet';
 import UserAvatar from './UserAvatar';
@@ -80,6 +80,7 @@ export function MemberPickerSheet({
   excludeUserIds = [],
   title = 'Adicionar pessoa',
   cardId,
+  selectedIds,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -88,9 +89,11 @@ export function MemberPickerSheet({
   title?: string;
   /** Card que vai receber a pessoa: limita a lista a quem tem acesso ao quadro dele. */
   cardId?: string;
+  /** Várias pessoas de uma vez: a folha fica aberta, quem está aqui aparece marcado e `onSelect` marca/desmarca. */
+  selectedIds?: string[];
 }) {
-  const { colors } = useTheme();
-  const styles = useMemo(() => getStyles(colors), [colors]);
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => getStyles(colors, isDark), [colors, isDark]);
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -114,6 +117,7 @@ export function MemberPickerSheet({
     setBusyId(u.id);
     try {
       await onSelect(u);
+      if (selectedIds) return;
       setSearch('');
       onClose();
     } finally {
@@ -122,13 +126,13 @@ export function MemberPickerSheet({
   };
 
   return (
-    <KanbanSheet visible={visible} onClose={onClose} title={title} subtitle="Busque pelo nome ou e-mail" icon={UserPlus}>
+    <KanbanSheet visible={visible} onClose={onClose} title={title} leftHeader>
           <View style={styles.searchWrap}>
             <Search size={16} color={colors.textSecondary} />
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder="Buscar pessoa..."
+              placeholder="Buscar por nome ou e-mail"
               placeholderTextColor={colors.textSecondary}
               style={styles.searchInput}
               autoCapitalize="none"
@@ -156,7 +160,7 @@ export function MemberPickerSheet({
                     disabled={busyId !== null}
                     onPress={() => void pick(u)}
                   >
-                    <MemberAvatar name={u.name} photoUrl={u.profilePhotoUrl} size={34} />
+                    <MemberAvatar name={u.name} photoUrl={u.profilePhotoUrl} size={42} />
                     <View style={{ flex: 1 }}>
                       <Text style={styles.name} numberOfLines={1}>
                         {u.name}
@@ -168,18 +172,32 @@ export function MemberPickerSheet({
                     {busyId === u.id ? (
                       <ActivityIndicator size="small" color={colors.primary} />
                     ) : (
-                      <Check size={16} color="transparent" />
+                      <Check size={20} color={selectedIds?.includes(u.id) ? colors.primary : 'transparent'} strokeWidth={2.8} />
                     )}
                   </TouchableOpacity>
                 ))
               )}
             </ScrollView>
           )}
+          {selectedIds ? (
+            <TouchableOpacity
+              style={styles.concluir}
+              activeOpacity={0.8}
+              onPress={() => {
+                setSearch('');
+                onClose();
+              }}
+            >
+              <Text style={styles.concluirTexto}>
+                {selectedIds.length ? `Concluir (${selectedIds.length})` : 'Concluir'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
     </KanbanSheet>
   );
 }
 
-function getStyles(colors: any) {
+function getStyles(colors: any, isDark: boolean) {
   return StyleSheet.create({
     overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
     sheet: {
@@ -211,19 +229,20 @@ function getStyles(colors: any) {
       alignItems: 'center',
       justifyContent: 'center',
     },
+    // Mesma barra de busca e linha de pessoa do resto do app.
     searchWrap: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      backgroundColor: colors.background,
-      borderRadius: 12,
-      paddingHorizontal: 12,
+      minHeight: 44,
+      backgroundColor: isDark ? '#1f2937' : '#f3f4f6',
+      borderRadius: 22,
+      paddingHorizontal: 14,
       marginBottom: 8,
     },
     searchInput: {
       flex: 1,
-      minHeight: 42,
-      paddingVertical: 12,
+      paddingVertical: Platform.OS === 'ios' ? 12 : 8,
       color: colors.text,
       fontSize: 15,
     },
@@ -231,15 +250,16 @@ function getStyles(colors: any) {
       minHeight: Dimensions.get('window').height * 0.38,
       maxHeight: Dimensions.get('window').height * 0.5,
     },
+    concluir: { minHeight: 52, borderRadius: 26, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+    concluirTexto: { color: '#fff', fontSize: 16, fontWeight: '700' },
     empty: { textAlign: 'center', color: colors.textSecondary, marginVertical: 24 },
     row: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
-      paddingVertical: 10,
-      paddingHorizontal: 4,
+      paddingVertical: 9,
     },
-    name: { fontSize: 14, fontWeight: '600', color: colors.text },
-    email: { fontSize: 12, color: colors.textSecondary },
+    name: { fontSize: 15, fontWeight: '600', color: colors.text },
+    email: { fontSize: 13, marginTop: 1, color: colors.textSecondary },
   });
 }

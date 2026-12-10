@@ -26,11 +26,68 @@ export type GestaoOsDocumentKind =
 export type GestaoOsOrigin = 'REQUEST' | 'SAC' | 'UNPLANNED' | 'PLANTAO';
 export type GestaoOsSacKind = 'CHAMADO' | 'DUVIDA' | 'INFORMACAO' | 'RECLAMACAO' | 'ELOGIO';
 
+export type GestaoOsProgressEntry = {
+  id: string;
+  at: string;
+  byName?: string;
+  description: string;
+  percent: number;
+  phase?: GestaoOsStatus;
+  photos?: Array<{ url: string; name: string; mimeType?: string }>;
+};
+
+export type GestaoOsInspectionAction = {
+  id: string;
+  at: string;
+  byName?: string;
+  text: string;
+  status: 'IN_TREATMENT' | 'RESOLVED';
+  evidences?: Array<{ url: string; name: string; mimeType?: string }>;
+};
+
+export type GestaoOsInspectionEntry = {
+  id: string;
+  at: string;
+  byName?: string;
+  kind: 'OBSERVATION' | 'NONCONFORMITY';
+  description: string;
+  phase?: GestaoOsStatus;
+  evidences?: Array<{ url: string; name: string; mimeType?: string }>;
+  status?: 'OPEN' | 'IN_TREATMENT' | 'RESOLVED';
+  actions?: GestaoOsInspectionAction[];
+};
+
+export type GestaoOsDocType = 'ART' | 'CAT' | 'LICENCA' | 'TECNICO';
+
+export const DOC_TYPE_LABELS: Record<GestaoOsDocType, string> = {
+  ART: 'ART',
+  CAT: 'CAT',
+  LICENCA: 'Licença',
+  TECNICO: 'Outro documento técnico',
+};
+
+export type GestaoOsAttachmentReview = {
+  status: 'VALIDATED' | 'REJECTED';
+  byName?: string;
+  at: string;
+  reason?: string;
+};
+
 export type GestaoOsAttachment = {
   url: string;
   name: string;
   mimeType?: string;
   kind?: GestaoOsDocumentKind;
+  uploadedByName?: string;
+  uploadedAt?: string;
+  phase?: GestaoOsStatus;
+  canRemove?: boolean;
+  canReview?: boolean;
+  docType?: GestaoOsDocType;
+  reviews?: GestaoOsAttachmentReview[];
+  deletedByName?: string;
+  deletedAt?: string;
+  deleteReason?: string;
 };
 
 export type GestaoOsUserRef = {
@@ -141,8 +198,28 @@ export type GestaoOsWorkOrder = {
   attestedAt?: string | null;
   closeQrVerifiedAt?: string | null;
   buildingCloseQrRequired?: boolean;
+  /** Centro de custo do prédio (só no detalhe do chamado). */
+  responsibleUnit?: string | null;
   providerName: string | null;
+  providerId?: string | null;
+  provider?: { id: string; name: string; document: string | null; status: string } | null;
+  canSetProvider?: boolean;
   attachments: GestaoOsAttachment[] | null;
+  deletedAttachments?: GestaoOsAttachment[] | null;
+  progressLogs?: GestaoOsProgressEntry[] | null;
+  canAddProgress?: boolean;
+  inspections?: GestaoOsInspectionEntry[] | null;
+  canInspect?: boolean;
+  suspensions?: Array<{
+    id: string;
+    at: string;
+    byName?: string;
+    reason: string;
+    resumedAt?: string;
+    resumedByName?: string;
+  }> | null;
+  canSuspend?: boolean;
+  canRevertStep?: boolean;
   cancelReason: string | null;
   completionNote: string | null;
   rating: number | null;

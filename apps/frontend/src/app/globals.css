@@ -626,15 +626,30 @@ body::-webkit-scrollbar:vertical {
   filter: invert(1);
 }
 
-/* Highlight de mensagem ao navegar pela busca */
+/* Destaque da mensagem ao ir até ela (busca, resposta): faixa de ponta a ponta na cor do tema, que some */
 @keyframes msg-flash {
-  0%   { box-shadow: 0 0 0 3px rgba(239,68,68,0.5); }
-  70%  { box-shadow: 0 0 0 6px rgba(239,68,68,0.15); }
-  100% { box-shadow: 0 0 0 0 transparent; }
+  0%, 60% { opacity: 1; }
+  100%    { opacity: 0; }
 }
-.msg-highlight > div {
+.msg-highlight {
+  position: relative;
+  isolation: isolate;
+}
+.msg-highlight::before {
+  --msg-flash: color-mix(in srgb, var(--chat-bolha, #fde4e4) 65%, transparent);
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--msg-flash);
+  /* A sombra estica a faixa até as bordas da conversa sem criar rolagem para o lado. */
+  box-shadow: 0 0 0 100vmax var(--msg-flash);
+  clip-path: inset(-3px -100vmax);
+  pointer-events: none;
   animation: msg-flash 1.8s ease forwards;
-  border-radius: 1rem;
+}
+.dark .msg-highlight::before {
+  --msg-flash: color-mix(in srgb, var(--chat-bolha-escura, #4a2529) 70%, transparent);
 }
 
 /* Gráficos de barras (Análises de Abastecimento): a barra cresce da esquerda para a direita, uma após a outra */
@@ -1372,6 +1387,32 @@ body::-webkit-scrollbar:vertical {
 
 .notif-bell-btn:hover .notif-bell-btn__icon {
   animation: notif-bell-ring 0.7s ease-in-out;
+}
+
+.central-headset-btn:hover .central-headset-btn__icon {
+  animation: central-headset-wiggle 0.6s ease-in-out;
+}
+
+@keyframes central-headset-wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg) translateY(0);
+  }
+  25% {
+    transform: rotate(-12deg) translateY(-1px);
+  }
+  50% {
+    transform: rotate(10deg) translateY(-1px);
+  }
+  75% {
+    transform: rotate(-5deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .central-headset-btn:hover .central-headset-btn__icon {
+    animation: none;
+  }
 }
 
 .notif-bell-btn:active {
@@ -2150,6 +2191,58 @@ button[data-form-field-trigger='true']:is(:focus, :focus-visible) {
   animation: app-modal-panel-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Botões da chamada: no passar do mouse muda só a cor. */
+.chamada-botao { transition: background-color 0.2s ease, color 0.2s ease; }
+/* Sem o contorno branco do navegador; no teclado, um anel azul discreto. */
+.chamada-botao:focus { outline: none; }
+.chamada-botao:focus-visible { box-shadow: 0 0 0 2px rgba(147, 197, 253, 0.55); }
+
+/* Chamada: a tela cheia encolhe até o cartão e cresce a partir dele. */
+@keyframes ligacao-abre {
+  from { opacity: 0; transform: scale(0.18); border-radius: 48px; }
+  to { opacity: 1; transform: none; border-radius: 0; }
+}
+@keyframes ligacao-fecha {
+  from { opacity: 1; transform: none; border-radius: 0; }
+  to { opacity: 0; transform: scale(0.18); border-radius: 48px; }
+}
+@keyframes ligacao-cartao-entra {
+  from { opacity: 0; transform: scale(1.35) translateY(-12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ligacao-cartao-sai {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(1.35) translateY(-12px); }
+}
+@keyframes ligacao-reacao {
+  0% { opacity: 0; transform: translateY(0) scale(0.6); }
+  12% { opacity: 1; transform: translateY(-30px) scale(1.1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-320px) scale(1); }
+}
+.ligacao-abre { animation: ligacao-abre 280ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.ligacao-fecha { animation: ligacao-fecha 220ms cubic-bezier(0.4, 0, 0.7, 0.4) forwards; }
+.ligacao-cartao-entra { transform-origin: bottom right; animation: ligacao-cartao-entra 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.ligacao-cartao-sai { transform-origin: bottom right; animation: ligacao-cartao-sai 140ms ease-in forwards; }
+.ligacao-reacao { animation: ligacao-reacao 3.4s ease-out forwards; }
+
+/* "Chamando": os pontinhos aparecem um depois do outro (. .. ...). */
+@keyframes ligacao-ponto-2 { 0%, 33% { opacity: 0; } 34%, 100% { opacity: 1; } }
+@keyframes ligacao-ponto-3 { 0%, 66% { opacity: 0; } 67%, 100% { opacity: 1; } }
+.ligacao-ponto-2 { animation: ligacao-ponto-2 1.2s linear infinite; }
+.ligacao-ponto-3 { animation: ligacao-ponto-3 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ligacao-ponto-2,
+  .ligacao-ponto-3 { animation: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ligacao-abre,
+  .ligacao-fecha,
+  .ligacao-cartao-entra,
+  .ligacao-cartao-sai { animation: none; }
+}
+
 .app-popover-panel {
   transform-origin: top right;
   animation: app-popover-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -2622,4 +2715,90 @@ tr.orc-lista-row-enter > td {
 /* Gráficos: sem o quadrado claro (padrão do Recharts) atrás da barra sob o mouse. */
 .recharts-rectangle.recharts-tooltip-cursor[fill="#ccc"] {
   fill: transparent;
+}
+
+/* Tema do chat (menu da conversa): cor do fundo, imagem e desenhos. */
+[data-chat-tema].app-theme-bg,
+[data-chat-tema] .app-theme-bg {
+  background-color: var(--chat-fundo);
+}
+
+html.dark [data-chat-tema].app-theme-bg,
+html.dark [data-chat-tema] .app-theme-bg {
+  background-color: var(--chat-fundo-escuro);
+}
+
+/* A imagem dos desenhos é opaca: com outra cor, ela precisa se misturar ao fundo. */
+[data-chat-cor].app-theme-bg::before,
+[data-chat-cor] .app-theme-bg::before {
+  mix-blend-mode: multiply;
+}
+
+html.dark [data-chat-cor].app-theme-bg::before,
+html.dark [data-chat-cor] .app-theme-bg::before {
+  filter: grayscale(1);
+  mix-blend-mode: screen;
+  opacity: 0.7;
+}
+
+/* Foto escolhida pela pessoa. A barra de digitação fica transparente por cima. */
+[data-chat-imagem].app-theme-bg::before,
+html.dark [data-chat-imagem].app-theme-bg::before {
+  background-image: var(--chat-imagem);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: cover;
+}
+
+html.dark [data-chat-imagem].app-theme-bg::before {
+  opacity: 0.5;
+}
+
+[data-chat-imagem] .app-theme-bg,
+html.dark [data-chat-imagem] .app-theme-bg {
+  background-color: transparent;
+}
+
+[data-chat-imagem] .app-theme-bg::before {
+  display: none;
+}
+
+[data-chat-desenhos='nao'].app-theme-bg::before,
+[data-chat-desenhos='nao'] .app-theme-bg::before {
+  display: none;
+}
+
+/* Quem está falando na chamada: anel azul que pulsa em volta da foto. */
+@keyframes ligacao-voz {
+  0% { box-shadow: 0 0 0 0 rgba(168, 199, 250, 0.8); }
+  100% { box-shadow: 0 0 0 16px rgba(168, 199, 250, 0); }
+}
+.ligacao-voz { animation: ligacao-voz 1.1s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ligacao-voz { animation: none; box-shadow: 0 0 0 4px rgba(168, 199, 250, 0.8); }
+}
+
+/* Orçamento nas abas que cabem na janela: só a planilha rola, a página de fora fica parada. */
+.app-page-scroll:has(.orc-tela-fixa) {
+  overflow-y: hidden;
+}
+
+/* Rodapé com o CNPJ: some enquanto a tela mostra o esqueleto de carregamento (aria-busy). */
+.app-page-scroll:has([aria-busy='true']) .rodape-empresa {
+  display: none;
+}
+
+/* Memória de cálculo: o fundo do cartão de cada item é da cor do item nos cantos do código (cima, esquerda)
+   e do total (baixo, direita), para não sobrar uma pontinha branca na curva do canto arredondado. */
+.orc-memoria-cantos,
+.orc-memoria-cantos .orc-memoria-tabela {
+  --orc-canto-fundo: #fff;
+  background:
+    linear-gradient(var(--orc-canto), var(--orc-canto)) top left / 0.75rem 0.75rem no-repeat,
+    linear-gradient(var(--orc-canto), var(--orc-canto)) bottom right / 0.75rem 0.75rem no-repeat,
+    var(--orc-canto-fundo);
+}
+.dark .orc-memoria-cantos,
+.dark .orc-memoria-cantos .orc-memoria-tabela {
+  --orc-canto-fundo: rgb(17 24 39);
 }

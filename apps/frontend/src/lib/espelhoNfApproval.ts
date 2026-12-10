@@ -1,3 +1,4 @@
+import { guardarNoNavegador } from './espelhoNfCache';
 import api from '@/lib/api';
 
 export type EspelhoApprovalStatus =
@@ -49,7 +50,7 @@ export function getEspelhoApprovalStatusMap(): Record<string, EspelhoApprovalRec
 
 function setEspelhoApprovalStatusMap(map: Record<string, EspelhoApprovalRecord>): void {
   if (!hasWindow()) return;
-  localStorage.setItem(ESPELHO_APPROVAL_STORAGE_KEY, JSON.stringify(map));
+  guardarNoNavegador(ESPELHO_APPROVAL_STORAGE_KEY, map);
 }
 
 export function resolveEspelhoApprovalStatus(

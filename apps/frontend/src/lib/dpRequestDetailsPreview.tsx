@@ -290,17 +290,8 @@ function AdmOutrosPreview({
   sectionBaseCls: string;
   titleCls: string;
 }) {
-  const [preview, setPreview] = React.useState<DpPreviewAttachment | null>(null);
   const colaboradorId = toTrimmedString(details.colaboradorEmployeeId);
   const colaborador = colaboradorId ? (employeeNameById?.get(colaboradorId) ?? colaboradorId) : '';
-  const anexos = (Array.isArray(details.anexos) ? details.anexos : [])
-    .map((raw) => {
-      const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
-      if (!o) return null;
-      const url = toTrimmedString(o.url);
-      return parseDpAttachment(url ? { ...o, fileUrl: absoluteUploadUrl(url) } : o);
-    })
-    .filter((a): a is DpPreviewAttachment => !!a);
   const labelCls = 'text-xs font-medium text-gray-500 dark:text-gray-400';
   const valueCls = 'whitespace-pre-wrap text-sm text-gray-900 dark:text-gray-100';
   return (
@@ -320,20 +311,55 @@ function AdmOutrosPreview({
         <p className={labelCls}>Descrição</p>
         <p className={valueCls}>{renderValueOrDash(toTrimmedString(details.descricao))}</p>
       </div>
-      {anexos.length > 0 ? (
-        <div className="space-y-0.5">
-          <p className={labelCls}>Anexos ({anexos.length})</p>
-          {anexos.map((a, i) => (
-            <DpAttachmentRow key={`${a.fileName}-${i}`} attachment={a} onPreview={setPreview} />
-          ))}
-        </div>
-      ) : null}
+      <AdmAnexosPreview details={details} />
+    </div>
+  );
+}
+
+/** Anexos da Administração: gravados no S3 (`url`) ou, nos antigos, em Base64. */
+function admAnexosDe(details: Record<string, unknown> | null | undefined): DpPreviewAttachment[] {
+  return (Array.isArray(details?.anexos) ? details.anexos : [])
+    .map((raw) => {
+      const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+      if (!o) return null;
+      const url = toTrimmedString(o.url);
+      return parseDpAttachment(url ? { ...o, fileUrl: absoluteUploadUrl(url) } : o);
+    })
+    .filter((a): a is DpPreviewAttachment => !!a);
+}
+
+function AdmAnexosPreview({ details }: { details: Record<string, unknown> }) {
+  const [preview, setPreview] = React.useState<DpPreviewAttachment | null>(null);
+  const anexos = admAnexosDe(details);
+  if (anexos.length === 0) return null;
+  return (
+    <div className="space-y-0.5">
+      <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Anexos ({anexos.length})</p>
+      {anexos.map((a, i) => (
+        <DpAttachmentRow key={`${a.fileName}-${i}`} attachment={a} onPreview={setPreview} />
+      ))}
       {preview ? <DpAttachmentLightbox attachment={preview} onClose={() => setPreview(null)} /> : null}
     </div>
   );
 }
 
-export function DpRequestDetailsPreview({ requestType, details, employeeNameById }: Props) {
+export function DpRequestDetailsPreview(props: Props) {
+  const { requestType, details } = props;
+  // "Outros" já mostra os anexos dentro do próprio quadro.
+  const temAnexos =
+    requestType.startsWith('ADM_') && requestType !== 'ADM_OUTROS' && admAnexosDe(details).length > 0;
+  if (!temAnexos || !details) return <DpRequestDetailsContent {...props} />;
+  return (
+    <div className="space-y-3">
+      <DpRequestDetailsContent {...props} />
+      <div className="rounded-lg border border-gray-200 px-4 py-3 text-sm dark:border-gray-700">
+        <AdmAnexosPreview details={details} />
+      </div>
+    </div>
+  );
+}
+
+function DpRequestDetailsContent({ requestType, details, employeeNameById }: Props) {
   const d = details ?? null;
   if (!d) return null;
 

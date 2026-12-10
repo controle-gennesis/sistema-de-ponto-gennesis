@@ -101,12 +101,6 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
   { key: pathToModuleKey('/ponto/solicitacoes-contabilidade'), name: 'Solicitações Contábeis', href: '/ponto/solicitacoes-contabilidade', category: 'Departamento Pessoal' },
   { key: pathToModuleKey('/ponto/dp-contabilidade'), name: 'Atendimento Contábil', href: '/ponto/dp-contabilidade', category: 'Contabilidade' },
   {
-    key: pathToModuleKey('/ponto/conversas-whatsapp'),
-    name: 'Central de Atendimentos',
-    href: '/ponto/conversas-whatsapp',
-    category: 'Departamento Pessoal',
-  },
-  {
     key: pathToModuleKey('/ponto/solicitacoes-fluig'),
     name: 'Solicitações - Fluig',
     href: '/ponto/solicitacoes-fluig',
@@ -336,6 +330,12 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
     category: 'Cadastros',
   },
   {
+    key: pathToModuleKey('/ponto/sistema-gestao-os/credenciadas'),
+    name: 'Rede Credenciada',
+    href: '/ponto/sistema-gestao-os/credenciadas',
+    category: 'Cadastros',
+  },
+  {
     key: pathToModuleKey('/ponto/treinamentos/administracao'),
     name: 'Treinamentos',
     href: '/ponto/treinamentos/administracao',
@@ -357,6 +357,13 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
    * Controle — permissões administrativas que não correspondem a uma página do menu lateral
    * (chaves estáveis para checagem em `can()` / API).
    */
+  {
+    key: pathToModuleKey('/ponto/auditoria'),
+    name: 'Auditoria das operações',
+    href: '/ponto/auditoria',
+    category: 'Controle',
+    group: 'Geral',
+  },
   {
     key: pathToModuleKey('/ponto/controle/alterar-permissoes'),
     name: 'Alterar permissões de funcionários',
@@ -541,6 +548,20 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
     group: 'Gestão de OS',
   },
   {
+    key: pathToModuleKey('/ponto/controle/gestao-os-validar-orcamento'),
+    name: 'Validar orçamento da OS (validação técnica)',
+    href: '/ponto/controle/gestao-os-validar-orcamento',
+    category: 'Controle',
+    group: 'Gestão de OS',
+  },
+  {
+    key: pathToModuleKey('/ponto/controle/gestao-os-aprovar-orcamento'),
+    name: 'Aprovar orçamento da OS',
+    href: '/ponto/controle/gestao-os-aprovar-orcamento',
+    category: 'Controle',
+    group: 'Gestão de OS',
+  },
+  {
     key: pathToModuleKey('/ponto/controle/gestao-os-executar'),
     name: 'Executar OS',
     href: '/ponto/controle/gestao-os-executar',
@@ -570,12 +591,19 @@ export function isCadastroCrudModuleKey(moduleKey: string): boolean {
 /** Relatórios de Contrato (Métricas) — Ver só visualiza; Editar preenche reuniões. */
 export const RELATORIOS_CONTRATO_MODULE_KEY = pathToModuleKey('/ponto/metricas/relatorios-contrato');
 
+/** Orçamentos — Ver só consulta; Criar, Editar e Excluir são marcados à parte. */
+export const ORCAMENTO_MODULE_KEY = pathToModuleKey('/ponto/orcamento');
+
 /**
  * Módulos com Ver/Criar/Editar/Excluir na matriz Acesso
- * (Cadastros + Relatórios de Contrato).
+ * (Cadastros + Relatórios de Contrato + Orçamentos).
  */
 export function isGranularCrudModuleKey(moduleKey: string): boolean {
-  return isCadastroCrudModuleKey(moduleKey) || moduleKey === RELATORIOS_CONTRATO_MODULE_KEY;
+  return (
+    isCadastroCrudModuleKey(moduleKey) ||
+    moduleKey === RELATORIOS_CONTRATO_MODULE_KEY ||
+    moduleKey === ORCAMENTO_MODULE_KEY
+  );
 }
 
 /**

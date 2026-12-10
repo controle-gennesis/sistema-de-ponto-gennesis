@@ -3,14 +3,9 @@
 import React from 'react';
 import { Bot } from 'lucide-react';
 import { clsx } from 'clsx';
+import { FotoPessoa } from '@/components/conversas/FotoPessoa';
 import type { ChatMentionOption } from '@/lib/chatMentions';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
-
-function getInitials(name: string) {
-  const parts = name.trim().split(/\s+/);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  return name.substring(0, 2).toUpperCase();
-}
 
 export interface ChatMentionPickerProps {
   options: ChatMentionOption[];
@@ -65,28 +60,18 @@ export function ChatMentionPicker({
                 onMouseEnter={() => onHoverIndex(i)}
                 onClick={() => onSelect(opt)}
               >
-                <span
-                  className={clsx(
-                    'flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold',
-                    opt.kind === 'bot'
-                      ? 'bg-red-600 text-white'
-                      : 'bg-gray-200 text-gray-700 dark:bg-gray-600 dark:text-gray-200',
-                  )}
-                >
-                  {opt.kind === 'bot' ? (
-                    photo ? (
+                {opt.kind === 'bot' ? (
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-red-600 text-white">
+                    {photo ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={photo} alt="" className="h-full w-full object-cover" />
                     ) : (
                       <Bot className="h-4 w-4" strokeWidth={2.5} />
-                    )
-                  ) : photo ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={photo} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    getInitials(opt.label)
-                  )}
-                </span>
+                    )}
+                  </span>
+                ) : (
+                  <FotoPessoa foto={opt.photoUrl} className="h-9 w-9" />
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{opt.label}</span>
                   {opt.subtitle ? (

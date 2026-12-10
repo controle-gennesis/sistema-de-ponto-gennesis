@@ -858,9 +858,10 @@ export default function HomePage() {
                                 {dueLabel}
                               </span>
                             ) : null}
+                            {/* Estrela é de quem criou a tarefa. */}
                             <button
                               type="button"
-                              disabled={busy}
+                              disabled={busy || task.isOwner === false}
                               onClick={() => starTaskMut.mutate(task)}
                               aria-label={
                                 task.starred ? 'Remover estrela' : 'Marcar com estrela'

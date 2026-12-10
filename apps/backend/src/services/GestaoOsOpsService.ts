@@ -1,4 +1,5 @@
 import { GestaoOsStatus, Prisma } from '@prisma/client';
+import { findOpenSuspension } from '../lib/gestaoOsSuspension';
 import { prisma } from '../lib/prisma';
 import { createError } from '../middleware/errorHandler';
 import {
@@ -71,7 +72,9 @@ export async function loadOsNumbers(ids: string[]): Promise<Map<string, number |
   return map;
 }
 
-export function enrichWorkOrderWithExtras<T extends { id: string; status: GestaoOsStatus; dueAt?: Date | string | null }>(
+export function enrichWorkOrderWithExtras<
+  T extends { id: string; status: GestaoOsStatus; dueAt?: Date | string | null; suspensions?: unknown }
+>(
   row: T,
   extras?: ExtrasRow | null
 ) {
@@ -94,8 +97,9 @@ export function enrichWorkOrderWithExtras<T extends { id: string; status: Gestao
     lastExecutionResumeAt: extras?.lastExecutionResumeAt
       ? extras.lastExecutionResumeAt.toISOString()
       : null,
-    slaOverdue: sla.overdue,
-    slaWarning: sla.warning,
+    // Suspensa: o prazo está parado, então não conta como atrasada nem em risco.
+    slaOverdue: findOpenSuspension(row.suspensions) ? false : sla.overdue,
+    slaWarning: findOpenSuspension(row.suspensions) ? false : sla.warning,
     slaRemainingMs: sla.remainingMs,
     origin: extras?.origin ?? 'REQUEST',
     sacKind: extras?.sacKind ?? null,
@@ -661,6 +665,7 @@ export class GestaoOsOpsService {
         displayNumber: true,
         status: true,
         dueAt: true,
+        suspensions: true,
         category: true,
         locationLabel: true,
         priority: true,

@@ -68,6 +68,7 @@ type ApprovedMirror = EspelhoMirrorDraft & {
   status: EspelhoApprovalStatus;
   nfNumber?: string;
   finalizedAt?: string | null;
+  displayNumber?: number | null;
   finalizedByName?: string;
   nfAttachment?: Attachment;
   xmlAttachment?: Attachment;
@@ -186,6 +187,7 @@ export default function EspelhosAprovadosPage() {
         return {
           ...(m as object),
           id: String(m.id ?? ''),
+          displayNumber: (m.displayNumber as number | null | undefined) ?? null,
           createdAt: m.createdAt ? String(m.createdAt) : undefined,
           approvalDecidedAt: m.approvalDecidedAt ? String(m.approvalDecidedAt) : null,
           approvalDecidedByName: String(m.approvalDecidedByName ?? ''),
@@ -243,7 +245,7 @@ export default function EspelhosAprovadosPage() {
     );
     if (!q) return base;
     return base.filter((m) =>
-      [m.takerName, m.providerName, m.measurementRef, costCenterName(m.costCenterId)]
+      [String(m.displayNumber ?? ''), m.takerName, m.providerName, m.measurementRef, costCenterName(m.costCenterId)]
         .join(' ')
         .toLowerCase()
         .normalize('NFD')
@@ -504,6 +506,7 @@ export default function EspelhosAprovadosPage() {
                   <thead className="border-b border-gray-200 dark:border-gray-700">
                     <tr>
                       {[
+                        ['center', 'ID'],
                         ['left', 'Espelho'],
                         ['left', 'Prestador'],
                         ['left', 'Centro de custo'],
@@ -531,9 +534,13 @@ export default function EspelhosAprovadosPage() {
                           onClick={() => setDetail(m)}
                           className={getListTableRowClassName(true)}
                         >
+                          <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
+                            {m.displayNumber ?? '—'}
+                          </td>
                           <td className="px-3 py-3 text-left sm:px-6">
-                            <div className="min-w-0">
-                              <ListRowNavigableLabel className="truncate font-semibold">
+                            {/* Largura fixa: texto longo é cortado em vez de alargar a tabela. */}
+                            <div className="w-52 min-w-0 xl:w-72" title={`${m.takerName}\n${m.measurementRef}`}>
+                              <ListRowNavigableLabel className="block truncate text-sm font-semibold">
                                 {m.takerName.trim() || 'Tomador não informado'}
                               </ListRowNavigableLabel>
                               <p className="truncate text-xs text-gray-500 dark:text-gray-400">

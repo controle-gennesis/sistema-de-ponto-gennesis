@@ -27,7 +27,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://sistema-pontobackend-production.up.railway.app"
+        "EXPO_PUBLIC_API_URL": "https://sistema-pontobackend-production.up.railway.app",
+        "EXPO_USE_SOURCE": "1"
       }
     }
   },

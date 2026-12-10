@@ -118,6 +118,31 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
     );
   `);
 
+  // Cronograma, evolução física e medições da OS (requisito 29).
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "gestao_os_work_orders" ADD COLUMN IF NOT EXISTS "commitmentId" TEXT;`
+  );
+  for (const col of ['schedule', 'scheduleLog', 'measurements']) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "gestao_os_work_orders" ADD COLUMN IF NOT EXISTS "${col}" JSONB;`
+    );
+  }
+
+  // Rede credenciada (requisito 23): dados completos e situação cadastral.
+  for (const [col, type] of [["tradeName","TEXT"],["street","TEXT"],["streetNumber","TEXT"],["district","TEXT"],["city","TEXT"],["state","TEXT"],["zipCode","TEXT"],["responsibleName","TEXT"],["specialtyIds","JSONB"],["statusLog","JSONB"]]) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "gestao_os_providers" ADD COLUMN IF NOT EXISTS "${col}" ${type};`
+    );
+  }
+  if (!(await columnExists(prisma, 'gestao_os_providers', 'status'))) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "gestao_os_providers" ADD COLUMN "status" TEXT NOT NULL DEFAULT 'ACTIVE';`
+    );
+    await prisma.$executeRawUnsafe(
+      `UPDATE "gestao_os_providers" SET "status" = 'INACTIVE' WHERE "isActive" = false;`
+    );
+  }
+
   await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS "gestao_os_service_categories" (
       "id" TEXT PRIMARY KEY,
@@ -369,7 +394,12 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
     ['safetyChecklistResponses', 'JSONB'],
     ['safetyPhotoUrl', 'TEXT'],
     ['signatureRequesterUrl', 'TEXT'],
-    ['signatureTechnicianUrl', 'TEXT']
+    ['signatureTechnicianUrl', 'TEXT'],
+    ['deletedAttachments', 'JSONB'],
+    ['progressLogs', 'JSONB'],
+    ['inspections', 'JSONB'],
+    ['changeLog', 'JSONB'],
+    ['suspensions', 'JSONB']
   ] as const) {
     if (!(await columnExists(prisma, 'gestao_os_work_orders', col[0]))) {
       await prisma.$executeRawUnsafe(
@@ -379,6 +409,9 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
   }
   await prisma.$executeRawUnsafe(
     `CREATE INDEX IF NOT EXISTS "gestao_os_work_orders_dueAt_idx" ON "gestao_os_work_orders"("dueAt");`
+  );
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE IF EXISTS "gestao_os_work_order_comments" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3), ADD COLUMN IF NOT EXISTS "deletedById" TEXT;`
   );
 
   await prisma.$executeRawUnsafe(`
@@ -608,6 +641,7 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
       ['prepostoUserId', 'TEXT'],
       ['managerUserId', 'TEXT'],
       ['fiscalUserId', 'TEXT'],
+      ['costCenterId', 'TEXT'],
       ['qrToken', 'TEXT']
     ] as const) {
       if (!(await columnExists(prisma, 'gestao_os_buildings', col[0]))) {

@@ -269,7 +269,19 @@ export default function GestaoOsDetailScreen({ route, navigation }: Props) {
       parts: next?.parts ?? parts,
       note: next?.note ?? note
     };
-    await saveGestaoOsLocalDraft(id, payload);
+    // O rascunho guarda as peças no formato completo; aqui só se edita nome e quantidade.
+    await saveGestaoOsLocalDraft(id, {
+      ...payload,
+      parts: payload.parts.map((p) => ({
+        id: p.id,
+        name: p.name,
+        supplier: null,
+        quantity: p.quantity,
+        unitCost: null,
+        expectedAt: null,
+        notes: null,
+      })),
+    });
     try {
       await patchWorkOrder(id, {
         checklistResponses: payload.checklist.length ? payload.checklist : undefined,

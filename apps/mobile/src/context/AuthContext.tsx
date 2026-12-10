@@ -6,6 +6,7 @@ import { unregisterPushTokenFromServer } from '../notifications/pushRegistration
 import { User } from '../types';
 import { buildApiUrl } from '../config/api';
 import { setUnauthorizedHandler } from '../services/api';
+import { pararAudio } from '../chat/tocador';
 import { serializeLoginIdentifier } from '../lib/cpf';
 import {
   authenticateWithBiometrics,
@@ -243,7 +244,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   };
 
   const logout = async () => {
-    try {
+    // O áudio do chat segue tocando fora da conversa: ao sair da conta, para (a barra dele some junto).
+    pararAudio();
+    const avisarServidor = async () => {
       // Antes de apagar a sessão: este aparelho para de receber push da conta que está saindo.
       await unregisterPushTokenFromServer();
       const token = await storage.getItem('token');
@@ -253,6 +256,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
           headers: { Authorization: `Bearer ${token}` },
         });
       }
+    };
+    try {
+      // Sair não pode depender do servidor: sem resposta em poucos segundos, sai assim mesmo.
+      await Promise.race([avisarServidor(), new Promise<void>((resolve) => setTimeout(resolve, 3000))]);
     } catch (error) {
       console.error('Erro ao fazer logout:', error);
     } finally {

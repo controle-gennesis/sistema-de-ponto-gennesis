@@ -1,7 +1,13 @@
 import cron from 'node-cron';
 import { prisma } from '../lib/prisma';
 import { ensureFluigDatasetMirrorSchema } from '../lib/ensureFluigDatasetMirrorSchema';
-import { FLUIG_CONSULTAS_SUSPENSAS, FluigService, type FluigDatasetValues } from './FluigService';
+import {
+  FLUIG_CONSULTAS_SUSPENSAS,
+  FLUIG_DATASETS_LIBERADOS_NA_SUSPENSAO,
+  FluigService,
+  comFluigLiberado,
+  type FluigDatasetValues,
+} from './FluigService';
 import { comOrigemFluig } from '../lib/fluigRequestLog';
 
 const fluigForMirror = new FluigService();
@@ -194,7 +200,7 @@ export async function syncFluigDatasetMirror(
 
   const promise = (async (): Promise<FluigDatasetMirrorSyncResult> => {
     await ensureFluigDatasetMirrorSchema(prisma);
-    const data = await fluigForMirror.fetchDatasetUncached(datasetId);
+    const data = await comFluigLiberado(datasetId, () => fluigForMirror.fetchDatasetUncached(datasetId));
     const result = await replaceMirrorSnapshot(datasetId, data);
     lastRunAtByDataset.set(datasetId, Date.now());
     console.log(
@@ -282,7 +288,7 @@ export async function getFluigDatasetMirrorPayload(
 
 /** Horário automático só no site no ar. Localhost não busca o Fluig sozinho. */
 function shouldScheduleFluigMirror(): boolean {
-  if (FLUIG_CONSULTAS_SUSPENSAS) return false;
+  if (FLUIG_CONSULTAS_SUSPENSAS && FLUIG_DATASETS_LIBERADOS_NA_SUSPENSAO.length === 0) return false;
   if (process.env.NODE_ENV !== 'production') return false;
   const db = process.env.DATABASE_URL || '';
   if (/localhost|127\.0\.0\.1/i.test(db)) return false;
@@ -298,7 +304,12 @@ export function startFluigDatasetMirrorScheduler(): void {
 
   const tz = process.env.TZ || 'America/Sao_Paulo';
 
-  const run = (reason: string, ids: readonly string[]) => {
+  const run = (reason: string, allIds: readonly string[]) => {
+    // Com a suspensão ligada, só os datasets liberados (página Fluig - Processos) são copiados.
+    const ids = FLUIG_CONSULTAS_SUSPENSAS
+      ? allIds.filter((id) => FLUIG_DATASETS_LIBERADOS_NA_SUSPENSAO.includes(id))
+      : allIds;
+    if (ids.length === 0) return;
     void comOrigemFluig({ origem: 'espelho_diario', detalhe: reason }, () =>
       syncFluigDatasetIds(ids, { force: true })
     )

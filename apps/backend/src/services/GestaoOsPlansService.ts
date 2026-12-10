@@ -6,7 +6,7 @@ import {
   assertCanManageCadastros,
   type GestaoOsAccessContext
 } from '../lib/gestaoOsAccess';
-import { gestaoOsService } from './GestaoOsService';
+import { assignOsNumber, gestaoOsService } from './GestaoOsService';
 import {
   parseChecklistLabels,
   upsertChecklistTemplate,
@@ -484,6 +484,20 @@ export class GestaoOsPlansService {
             status: GestaoOsStatus.APPROVED,
             approvedAt: now,
             maintenanceType
+          }
+        });
+      }
+
+      // Quando a OS preventiva já nasce aprovada, ela não passa pela análise: numera aqui.
+      if (checklistItems.length || assigneeId || plan.teamId) {
+        const osNumber = await assignOsNumber(wo.id);
+        await prisma.gestaoOsWorkOrderEvent.create({
+          data: {
+            workOrderId: wo.id,
+            fromStatus: GestaoOsStatus.OPEN,
+            toStatus: GestaoOsStatus.APPROVED,
+            note: `OS #${osNumber} gerada pelo plano preventivo "${plan.name}"`,
+            actorId: requesterId
           }
         });
       }

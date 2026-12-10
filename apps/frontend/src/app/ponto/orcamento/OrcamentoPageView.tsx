@@ -59,6 +59,7 @@ import { ObraSelectField, ObraLocalField, localAposEscolherObra } from '@/compon
 import toast from 'react-hot-toast';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useCadastroCrudPermissions } from '@/hooks/useCadastroCrudPermissions';
 import * as XLSX from 'xlsx';
 import {
   ehContratoConfea,
@@ -267,6 +268,7 @@ import {
   type MapaCotacaoAnexo,
   type MapasCotacao,
 } from './orcamentoMapaCotacao';
+import { OrcamentoAbaSkeleton, OrcamentoPaginaSkeleton } from './OrcamentoSkeleton';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
 import { useTheme } from '@/context/ThemeContext';
@@ -4734,8 +4736,8 @@ const ORC_CORES_PINTURA: { hex: string; label: string }[] = [
 ];
 
 /**
- * Coluna «Valor total com desconto» (total com BDI × (1 − desconto)): fica escondida por padrão.
- * Diferente das outras, o que se guarda em `colunasOcultasMontagem` é o marcador `…:on` (= mostrar).
+ * Coluna «Valor total com desconto» (total com BDI × (1 − desconto)): aparece por padrão, como as outras.
+ * O marcador antigo `…:on` (de quando ela vinha escondida) ainda é aceito ao ler, mas não muda nada.
  */
 const ORC_COL_DESC_ID = 'totalBdiDesc';
 const ORC_COL_DESC_ON = `${ORC_COL_DESC_ID}:on`;
@@ -5902,6 +5904,10 @@ async function enviarOrcamentoParaApi(
   });
 }
 
+/** Permissão de quem está com a tela aberta; o servidor confere de novo. */
+const permissaoDeGravar = { editar: true, criar: true };
+const criadosNestaSessao = new Set<string>();
+
 async function saveOrcamentoToApi(
   centroCustoId: string,
   orcamentoId: string,
@@ -5912,6 +5918,7 @@ async function saveOrcamentoToApi(
   },
   opts?: { force?: boolean; semDedupe?: boolean }
 ): Promise<void> {
+  if (!permissaoDeGravar.editar && !(permissaoDeGravar.criar && criadosNestaSessao.has(orcamentoId))) return;
   const anterior = filaDeSalvamento.get(orcamentoId) ?? Promise.resolve();
   const atual = anterior
     .catch(() => undefined)
@@ -5936,7 +5943,9 @@ async function criarOrcamentoApi(
   const res = await api.post(`/orcamento/${centroCustoId}/orcamentos`, { nome }, {
     timeout: ORCAMENTO_API_WRITE_TIMEOUT_MS,
   });
-  return normalizeListaVersaoFields(res.data as OrcamentoListaEntry);
+  const criado = normalizeListaVersaoFields(res.data as OrcamentoListaEntry);
+  criadosNestaSessao.add(criado.id);
+  return criado;
 }
 
 async function excluirOrcamentoApi(centroCustoId: string, orcamentoId: string): Promise<void> {
@@ -5968,6 +5977,7 @@ async function saveServicosPadraoToApi(
   centroCustoId: string,
   data: { servicos: ServicoPadrao[]; imports: ImportRecord[] }
 ): Promise<void> {
+  if (!permissaoDeGravar.editar && !permissaoDeGravar.criar) return;
   await api.put(`/orcamento/${centroCustoId}/servicos-padrao`, data, {
     timeout: ORCAMENTO_API_WRITE_TIMEOUT_MS,
   });
@@ -6020,6 +6030,7 @@ async function fetchComposicoesGeral(): Promise<ComposicaoItem[]> {
 }
 
 async function saveComposicoesGeralToApi(items: ComposicaoItem[]) {
+  if (!permissaoDeGravar.editar && !permissaoDeGravar.criar) return;
   try {
     await api.put('/orcamento/composicoes/geral', { items }, {
       timeout: ORCAMENTO_API_WRITE_TIMEOUT_MS,
@@ -7936,6 +7947,8 @@ const FdCampoLocal = memo(function FdCampoLocal({
     () => (draftKey ? fdCampoDrafts.get(draftKey) : undefined) ?? committedValue
   );
   const focusedRef = useRef(false);
+  /** Esc durante a edição: sai da célula sem gravar o que foi digitado. */
+  const cancelarEdicaoRef = useRef(false);
   const [focadoVisual, setFocadoVisual] = useState(false);
   const localRef = useRef(local);
   localRef.current = local;
@@ -8106,6 +8119,18 @@ const FdCampoLocal = memo(function FdCampoLocal({
           if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
           return;
         }
+        // Esc com a fórmula aberta: descarta o que foi digitado e tira a seleção da célula.
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (commitTimerRef.current) {
+            clearTimeout(commitTimerRef.current);
+            commitTimerRef.current = null;
+          }
+          cancelarEdicaoRef.current = true;
+          e.currentTarget.blur();
+          return;
+        }
         if (e.key !== 'Enter') return;
         e.preventDefault();
         e.stopPropagation();
@@ -8115,6 +8140,14 @@ const FdCampoLocal = memo(function FdCampoLocal({
         focusedRef.current = false;
         setFocadoVisual(false);
         setEditando(false);
+        if (cancelarEdicaoRef.current) {
+          cancelarEdicaoRef.current = false;
+          onBlurExtraRef.current?.();
+          localRef.current = committedValue;
+          setLocal(committedValue);
+          if (draftKey) fdCampoDrafts.delete(draftKey);
+          return;
+        }
         // Só selecionada (nada digitado): não grava nem mexe na fórmula guardada.
         if (inativo) return;
         onBlurExtraRef.current?.();
@@ -8449,8 +8482,19 @@ export function OrcamentoPageView({
     isAdministrator: usuarioAdministrador,
     canUnlockOrcamento,
   } = usePermissions();
+  const {
+    canCreate: podeCriarOrcamento,
+    canEdit: podeEditarOrcamento,
+    canDelete: podeExcluirOrcamento,
+    isLoading: carregandoPermissaoOrcamento,
+  } = useCadastroCrudPermissions('/ponto/orcamento');
+  // Na página de Cronogramas o cronograma continua editável (o servidor grava só ele).
+  const semPermissaoEditar = !carregandoPermissaoOrcamento && !podeEditarOrcamento && !cronogramaOnly;
+  permissaoDeGravar.editar = carregandoPermissaoOrcamento || podeEditarOrcamento || cronogramaOnly;
+  permissaoDeGravar.criar = carregandoPermissaoOrcamento || podeCriarOrcamento;
   const podeAcessarFichasDemanda =
-    usuarioAdministrador || podeAcessarModulo(pathToModuleKey('/ponto/aprovacao-fds'));
+    !semPermissaoEditar &&
+    (usuarioAdministrador || podeAcessarModulo(pathToModuleKey('/ponto/aprovacao-fds')));
   const queryClient = useQueryClient();
   const { isDark } = useTheme();
   const { costCenters, isLoading: loadingCentros } = useCostCenters();
@@ -9534,11 +9578,15 @@ export function OrcamentoPageView({
 
   /** Importado de planilha: a grade fica com as colunas dela. */
   const colunasDaPlanilha = !!meta.numeracaoPlanilha;
-  // Lista de colunas realmente escondidas: a de desconto só aparece quando o marcador «:on» está ligado.
+  // Lista de colunas realmente escondidas (o marcador antigo «:on» da coluna de desconto é ignorado).
   const colunasOcultasEfetivas = useMemo(() => {
-    const base = colunasOcultasMontagem.filter((id) => id !== ORC_COL_DESC_ON && id !== ORC_COL_DESC_ID);
+    const base = colunasOcultasMontagem.filter((id) => id !== ORC_COL_DESC_ON);
     if (colunasDaPlanilha) base.push(...ORC_COLUNAS_FORA_DA_PLANILHA);
-    if (!colunasOcultasMontagem.includes(ORC_COL_DESC_ON)) base.push(ORC_COL_DESC_ID);
+    // «Valor total com desconto sem BDI» saiu da grade: fica só «Valor total com desconto» (com BDI).
+    base.push('totalDesc');
+    // Importado de planilha: a coluna de desconto só aparece se a importação a trouxe (marcador «:on»),
+    // porque ali ela nem fica no menu de colunas.
+    if (colunasDaPlanilha && !colunasOcultasMontagem.includes(ORC_COL_DESC_ON)) base.push(ORC_COL_DESC_ID);
     for (const id of ['pu', 'puBdi']) if (base.includes(id)) base.push(`${id}Desc`);
     return base;
   }, [colunasOcultasMontagem, colunasDaPlanilha]);
@@ -9548,7 +9596,8 @@ export function OrcamentoPageView({
   const aparenciaFichaDemanda = aparenciaDaAba(meta, 'fichaDemanda');
   /** Aparência da aba visível (shell / CSS vars / fonte). */
   const aparenciaOrcamento = aparenciaDaAba(meta, abaAparenciaFromViewTab(orcamentoViewTab));
-  const versaoCongelada = meta.congelado === true;
+  /** Somente leitura: revisão antiga congelada ou usuário sem «Editar». */
+  const versaoCongelada = semPermissaoEditar || meta.congelado === true;
   const versaoNumero = meta.versao && meta.versao >= 1 ? meta.versao : 1;
   const statusMetaAtual = normalizarStatusAprovacaoOrcamento(meta.statusAprovacao);
   /** Orçamento + FD trancados (FD lançada): só quem tem autorização destranca. */
@@ -9560,6 +9609,10 @@ export function OrcamentoPageView({
   gradeTravadaRef.current = gradeTravada;
 
   const alternarGradeTravada = useCallback(() => {
+    if (semPermissaoEditar) {
+      toast.error('Você só tem permissão para ver este orçamento.');
+      return;
+    }
     if (versaoCongelada) {
       toast.error('Esta revisão está congelada. Crie uma nova revisão para editar.');
       return;
@@ -10851,6 +10904,10 @@ export function OrcamentoPageView({
     const status = normalizarStatusAprovacaoOrcamento(listaOrcamentos.find((o) => o.id === id)?.statusAprovacao);
     if (!usuarioAdministrador && (status === 'aguardando_aprovacao' || status === 'aprovado')) {
       toast.error('Não é possível excluir o orçamento: a Ficha de Demanda já foi lançada.');
+      return;
+    }
+    if (!podeExcluirOrcamento) {
+      toast.error('Você não tem permissão para excluir orçamentos.');
       return;
     }
     setOrcamentoExcluirConfirm({ id, nome });
@@ -14729,6 +14786,13 @@ export function OrcamentoPageView({
     if (cronogramaOnly || listaGlobalEntry) {
       // Não usar fallback genérico — colide com o crumb da rota e some do breadcrumb.
       if (orcamentoIdNaRota && nomeOrcamentoSemCodigo) {
+        // Contrato clicável: volta para a lista já filtrada por ele.
+        if (!cronogramaOnly && nomeContratoBreadcrumb) {
+          crumbs.push({
+            label: nomeContratoBreadcrumb,
+            href: `/ponto/orcamentos?contrato=${encodeURIComponent(embeddedContractId)}`,
+          });
+        }
         crumbs.push({
           label: nomeBreadcrumbOrcamento,
           ...(revisaoBadge ? { badge: revisaoBadge } : {}),
@@ -16453,14 +16517,41 @@ export function OrcamentoPageView({
         empolamento: snap.C || snap.aManual || snap.vManual || snap.N ? 1 : 0,
         aManual: snap.aManual,
         vManual: snap.vManual,
-        subtotalManual: snap.subtotalManual,
-        formulas: formulaSubtotalMemoria(snap)
-          ? { subtotalManual: formulaSubtotalMemoria(snap) }
-          : undefined,
       });
     }
-    // Composições recém-vinculadas entram no topo do memorial, antes das linhas que já existiam.
-    const nextDim = { ...atual, linhas: [...novas, ...mantidas] };
+    // Composições recém-vinculadas ocupam as primeiras linhas vazias, de cima para baixo; só as que
+    // não couberem entram no fim. Assim a inclusão começa no topo, e não depois das linhas em branco.
+    const linhaEmBranco = (ln: LinhaMedicao) =>
+      !ln.cabecalhoSecao &&
+      !(ln.descricao ?? '').trim() &&
+      !(ln.detalhes ?? '').trim() &&
+      !ln.origemMemoriaKey &&
+      !ln.origemLinhaId &&
+      !ln.C && !ln.L && !ln.H && !ln.N && !ln.empolamento &&
+      ln.valorManual == null && ln.subtotalManual == null &&
+      ln.aManual == null && ln.vManual == null &&
+      !ln.mesclaDescricao && !ln.mesclaDetalhes &&
+      !Object.values(ln.formulas ?? {}).some((f) => (f ?? '').trim());
+    const linhasFinais = [...mantidas];
+    const sobra: LinhaMedicao[] = [];
+    let procurarDe = 0;
+    for (const nova of novas) {
+      let vaga = -1;
+      for (let i = procurarDe; i < linhasFinais.length; i++) {
+        if (linhaEmBranco(linhasFinais[i])) {
+          vaga = i;
+          break;
+        }
+      }
+      if (vaga === -1) {
+        sobra.push(nova);
+        procurarDe = linhasFinais.length;
+      } else {
+        linhasFinais[vaga] = nova;
+        procurarDe = vaga + 1;
+      }
+    }
+    const nextDim = { ...atual, linhas: [...linhasFinais, ...sobra] };
     setDimensoesPorItem((prev) => aplicarVinculosMemoria({ ...prev, [itemKey]: nextDim }));
     syncQuantidadeOrcamentoDaMemoria(itemKey, nextDim);
   };
@@ -18509,6 +18600,7 @@ export function OrcamentoPageView({
         kind: 'item',
         values: [rotulo, descricaoItem, un, '', precoUnitSemBdi ?? '', '', observacao, '', '', '', ''],
         merge: [6, 10],
+        quebraColunas: [6],
         formats: { 3: 'qty', 4: 'currency', 5: 'currency' },
         tones: { 0: 'item', 1: 'label', 2: 'plain', 3: 'plain', 4: 'plain', 5: 'plain', 6: 'label' },
       };
@@ -19767,7 +19859,8 @@ export function OrcamentoPageView({
               ? !cronogramaOnly &&
                 (orcamentoViewTab === 'memorial' || orcamentoViewTab === 'mapaCotacao' || orcamentoViewTab === 'cronograma')
                 ? 'flex w-full min-w-0 flex-col'
-                : 'flex h-[calc(100dvh-6rem)] flex-col overflow-hidden lg:h-[calc(100dvh-8rem)]'
+                : // orc-tela-fixa: a página de fora não rola (globals.css); só a planilha rola por dentro.
+                  'orc-tela-fixa flex h-[calc(100dvh-6rem)] flex-col overflow-hidden lg:h-[calc(100dvh-8rem)]'
               : 'space-y-6'
           }
         >
@@ -19935,7 +20028,9 @@ export function OrcamentoPageView({
           )}
 
           {/* Lista / detalhe de orçamentos */}
-          {!centroCustoId ? (
+          {embeddedOrcamentoIdFromRoute && !orcamentoAtivoId && carregandoListaOrcamentos ? (
+              <OrcamentoPaginaSkeleton />
+            ) : !centroCustoId ? (
               <Card>
                 <CardContent className="py-12 text-center text-gray-500 dark:text-gray-400">
                   Selecione um contrato acima para criar orçamentos.
@@ -19969,6 +20064,8 @@ export function OrcamentoPageView({
                           />
                         </div>
                       )}
+                      {podeCriarOrcamento && (
+                      <>
                       <button
                         type="button"
                         onClick={abrirModalEscolherOrigemImport}
@@ -20008,6 +20105,8 @@ export function OrcamentoPageView({
                         )}
                         Novo Orçamento
                       </button>
+                      </>
+                      )}
                     </div>
                   </div>
                 </CardHeader>
@@ -20269,25 +20368,7 @@ export function OrcamentoPageView({
                     : 'flex min-h-0 flex-1 flex-col overflow-hidden !p-0 !pt-0'
                 }
               >
-                {loadingFromApi && (
-                  <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-gray-200 bg-gray-50 px-4 py-8 dark:border-gray-700 dark:bg-gray-900 sm:py-10">
-                    <div className="flex flex-col items-center justify-center gap-3 text-center">
-                      <Loader2 className="h-7 w-7 animate-spin text-red-600 dark:text-red-400" />
-                      <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                        Carregando orçamento…
-                      </p>
-                      <p className="text-xs text-gray-600 dark:text-gray-400">
-                        Buscando dados salvos. Na próxima abertura fica mais rápido.
-                      </p>
-                    </div>
-                  </div>
-                )}
-                {abaPesadaPendente && (
-                  <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 py-12 text-gray-600 dark:text-gray-400">
-                    <Loader2 className="h-7 w-7 shrink-0 animate-spin text-red-600 dark:text-red-400" aria-hidden />
-                    <span className="text-sm font-medium">Montando a aba…</span>
-                  </div>
-                )}
+                {(loadingFromApi || abaPesadaPendente) && <OrcamentoAbaSkeleton aba={orcamentoViewTab} />}
 
                 {!loadingFromApi && orcamentoViewTab === 'dados' && fichaDemandaOnly && (
                   fichaDemandaRecord ? (
@@ -20395,7 +20476,7 @@ export function OrcamentoPageView({
                   >
                     {(() => {
                       const movimentos = [...movimentosHistoricoOrcamento(meta)].reverse();
-                      const statusDados = versaoCongelada
+                      const statusDados = meta.congelado === true
                         ? { rotulo: `Revisão ${formatOrcamentoRevisao(versaoNumero)} congelada`, cor: 'bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200' }
                         : orcamentoTrancado
                           ? { rotulo: 'Trancado · FD lançada', cor: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' }
@@ -20527,7 +20608,7 @@ export function OrcamentoPageView({
                                 Editar dados
                               </button>
                             </div>
-                      {versaoCongelada ? (
+                      {meta.congelado === true ? (
                         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-200">
                           <span>
                             Revisão {formatOrcamentoRevisao(versaoNumero)} congelada (somente leitura).
@@ -20758,7 +20839,9 @@ export function OrcamentoPageView({
                         toast.success('Configuração do desconto reaberta: as marcações podem ser alteradas.');
                       }}
                       motivoBloqueio={
-                        versaoCongelada
+                        semPermissaoEditar
+                          ? 'Você só tem permissão para ver este orçamento.'
+                          : versaoCongelada
                           ? 'Revisão congelada: só leitura.'
                           : orcamentoTrancado
                             ? 'Orçamento trancado (FD lançada): peça para destrancar antes de mudar o desconto.'
@@ -22707,7 +22790,17 @@ export function OrcamentoPageView({
                                           <div
                                             key={row.key}
                                             id={`memorial-medicoes-${row.key}`}
-                                            className="scroll-mt-4 overflow-hidden rounded-lg bg-white dark:bg-gray-900"
+                                            // Os cantos de cima à esquerda (código) e de baixo à direita (total) são da cor
+                                            // do item também no fundo (globals.css): sem isso o fundo branco aparecia numa
+                                            // pontinha na curva do arredondamento, atrás dos quadros coloridos.
+                                            className="orc-memoria-cantos scroll-mt-4 overflow-hidden rounded-lg"
+                                            style={
+                                              {
+                                                '--orc-canto':
+                                                  estiloLinhaItemOrc(aparenciaMemorial, isDark)?.backgroundColor ??
+                                                  (isDark ? 'rgb(69 10 10)' : '#dc2626'),
+                                              } as React.CSSProperties
+                                            }
                                           >
                                             <OrcamentoMedicaoPainel
                                               rowKey={row.key}
@@ -23020,7 +23113,7 @@ export function OrcamentoPageView({
                                     />
                                   </button>
                                   <div
-                                    className="min-w-0 flex-1"
+                                    className="relative h-5 min-w-0 flex-1"
                                     onClick={(e) => e.stopPropagation()}
                                     onMouseDown={(e) => e.stopPropagation()}
                                   >
@@ -23036,7 +23129,7 @@ export function OrcamentoPageView({
                                           ? 'Orçamento travado — não é possível editar'
                                           : 'Clique para editar o título'
                                       }
-                                      className="w-full min-w-0 cursor-text border-0 bg-transparent p-0 text-left text-xs font-bold uppercase tracking-wide text-white caret-white outline-none ring-0 placeholder:text-white/50 focus:ring-0"
+                                      className="absolute left-0 top-0 z-[2] h-5 w-auto min-w-full [field-sizing:content] cursor-text border-0 bg-transparent p-0 text-left text-xs font-bold uppercase tracking-wide text-white caret-white outline-none ring-0 placeholder:text-white/50 focus:ring-0"
                                     />
                                   </div>
                                 </div>
@@ -23153,7 +23246,7 @@ export function OrcamentoPageView({
                                     />
                                   </button>
                                   <div
-                                    className="min-w-0 flex-1"
+                                    className="relative h-5 min-w-0 flex-1"
                                     onClick={(e) => e.stopPropagation()}
                                     onMouseDown={(e) => e.stopPropagation()}
                                   >
@@ -23170,7 +23263,7 @@ export function OrcamentoPageView({
                                           ? 'Orçamento travado — não é possível editar'
                                           : 'Clique para editar o subtítulo'
                                       }
-                                      className="w-full min-w-0 cursor-text border-0 bg-transparent p-0 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-800 outline-none ring-0 placeholder:text-gray-400 focus:ring-0 dark:text-gray-200 dark:placeholder:text-gray-500 sm:text-xs"
+                                      className="absolute left-0 top-0 z-[2] h-5 w-auto min-w-full [field-sizing:content] cursor-text border-0 bg-transparent p-0 text-left text-[11px] font-semibold uppercase tracking-wide text-gray-800 outline-none ring-0 placeholder:text-gray-400 focus:ring-0 dark:text-gray-200 dark:placeholder:text-gray-500 sm:text-xs"
                                     />
                                   </div>
                                 </div>
@@ -23897,7 +23990,8 @@ export function OrcamentoPageView({
               </CardContent>
             </Card>
             {orcamentoAtivoId && (
-              <div className="h-14 shrink-0" aria-hidden />
+              // Do tamanho da barra de baixo: a planilha termina à mesma distância dela que fica da barra de cima.
+              <div className="h-16 shrink-0" aria-hidden />
             )}
             </div>
           )}
@@ -23908,7 +24002,15 @@ export function OrcamentoPageView({
           <>
             {/* Etiqueta de salvamento: no topo, à direita (junto da busca/sino), no espaço da barra do sistema. */}
             {(() => {
-              const indicador = (
+              const indicador = semPermissaoEditar ? (
+                <span
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                  title="Você não tem a permissão Editar em Orçamentos. Nada que mudar aqui será salvo."
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden />
+                  Somente leitura
+                </span>
+              ) : (
                 <IndicadorSalvamento
                   orcamentoId={orcamentoAtivoId ?? null}
                   autosavePendente={() => !!orcamentoAutosaveTimerRef.current}
@@ -24163,7 +24265,7 @@ export function OrcamentoPageView({
                   >
                     <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden />
                   </button>
-                  {!fichaDemandaOnly && orcamentoTrancado && !versaoCongelada ? (
+                  {!fichaDemandaOnly && orcamentoTrancado && meta.congelado !== true ? (
                     podeDestrancarOrcamento ? (
                       <button
                         type="button"
@@ -27423,7 +27525,7 @@ export function OrcamentoPageView({
                 <Trash2 className="h-5 w-5 shrink-0" aria-hidden />
               </button>
             )}
-            {!fichaDemandaOnly && (
+            {!fichaDemandaOnly && !semPermissaoEditar && (
               <button
                 type="button"
                 onClick={() => {
@@ -27517,17 +27619,14 @@ export function OrcamentoPageView({
               // CONFEA 508 e 516: o menu lista exatamente o que a grade tem.
               if (rodapeConfea) {
                 if (col.comDesconto) return comColunasDesconto;
-                if (col.id === 'totalDesc') return meta.requerConfigDesconto === true;
+                if (col.id === 'totalDesc') return false;
                 return true;
               }
               // Demais contratos: o menu de sempre.
               if (col.comDesconto || col.id === 'totalDesc') return false;
               return !(colunasDaPlanilha && col.id === ORC_COL_DESC_ID);
             }).map((col) => {
-              const ehDesc = col.id === ORC_COL_DESC_ID;
-              const visivel = ehDesc
-                ? colunasOcultasMontagem.includes(ORC_COL_DESC_ON)
-                : !colunasOcultasMontagem.includes(col.id);
+              const visivel = !colunasOcultasMontagem.includes(col.id);
               return (
                 <div
                   key={col.id}
@@ -27536,11 +27635,8 @@ export function OrcamentoPageView({
                   <Checkbox
                     checked={visivel}
                     onChange={(checked) => {
-                      setColunasOcultasMontagem((prev) => {
-                        if (ehDesc) {
-                          const sem = prev.filter((id) => id !== ORC_COL_DESC_ON);
-                          return checked ? [...sem, ORC_COL_DESC_ON] : sem;
-                        }
+                      setColunasOcultasMontagem((prev0) => {
+                        const prev = prev0.filter((id) => id !== ORC_COL_DESC_ON);
                         if (checked) return prev.filter((id) => id !== col.id);
                         if (prev.includes(col.id)) return prev;
                         return [...prev, col.id];
@@ -27556,7 +27652,7 @@ export function OrcamentoPageView({
             <button
               type="button"
               className="w-full rounded-md px-2 py-1.5 text-left text-sm font-medium text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-700/50"
-              onClick={() => setColunasOcultasMontagem([ORC_COL_DESC_ON])}
+              onClick={() => setColunasOcultasMontagem([])}
             >
               Mostrar todas
             </button>

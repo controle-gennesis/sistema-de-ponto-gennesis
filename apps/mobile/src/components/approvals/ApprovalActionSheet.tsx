@@ -1,12 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  TextInput,
   Platform,
-  Alert,
   ActivityIndicator,
   Modal,
   Image,
@@ -16,7 +14,7 @@ import * as Sharing from 'expo-sharing';
 import { Directory, File as FsFile, Paths } from 'expo-file-system';
 import { Download, Paperclip, X as XIcon } from 'lucide-react-native';
 import { resolveMediaUrl } from '../../utils/resolveMediaUrl';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import SheetModal from '../SheetModal';
 import { showAppToast } from '../AppToast';
 import { useTheme } from '../../context/ThemeContext';
@@ -32,27 +30,14 @@ import {
   type DpRequestStatus,
 } from '../../services/dpRequests';
 import {
-  approveFdRequest,
-  approveFuelRequest,
-  approveMedicao,
-  approveOcRequest,
-  approveRmRequest,
-  nextOcApproveStatus,
-  rejectFdRequest,
-  rejectFuelRequest,
-  rejectOcRequest,
-  rejectRmRequest,
-  returnMedicao,
   type AditivoApprovalRow,
   type FuelApprovalRow,
   type FdApprovalRow,
   type MedicaoApprovalRow,
-  type OcApprovalRow,
 } from '../../services/approvals';
 import {
   formatApprovalDate,
   formatApprovalMoney,
-  parseApprovalMoneyInput,
   type ApprovalListItem,
   type ApprovalTabId,
 } from '../../lib/approvalsHome';
@@ -109,9 +94,6 @@ export default function ApprovalActionSheet({
   const { tab, item } = lastRef.current;
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => getStyles(colors, isDark), [colors, isDark]);
-  const queryClient = useQueryClient();
-  const [comment, setComment] = useState('');
-  const [medicaoAmount, setMedicaoAmount] = useState('');
 
   const dpRaw = tab === 'dp' && item ? (item.raw as DpRequest) : null;
   const fuelRaw = tab === 'fuel' && item ? (item.raw as FuelApprovalRow) : null;
@@ -210,105 +192,6 @@ export default function ApprovalActionSheet({
     );
   }, [dpRaw, employeeNameById]);
 
-  useEffect(() => {
-    // Fechando não limpa os campos: eles continuam na tela até a folha sair.
-    if (!visible || !item) return;
-    setComment('');
-    if (tab === 'medicao') {
-      const raw = item.raw as MedicaoApprovalRow;
-      setMedicaoAmount(
-        raw.executedAmount != null ? String(raw.executedAmount).replace('.', ',') : '',
-      );
-    } else {
-      setMedicaoAmount('');
-    }
-  }, [visible, item, tab]);
-
-  const actionMutation = useMutation({
-    mutationFn: async (opts: { action: 'approve' | 'reject' }) => {
-      if (!item || !tab) throw new Error('Item inválido');
-      const { action } = opts;
-
-      if (tab === 'fuel') {
-        if (action === 'approve') await approveFuelRequest(item.id, comment);
-        else await rejectFuelRequest(item.id, comment.trim() || 'Recusado pelo gestor');
-        return;
-      }
-      if (tab === 'fd') {
-        if (action === 'approve') await approveFdRequest(item.id, comment);
-        else await rejectFdRequest(item.id, comment.trim() || 'Recusado pelo gestor');
-        return;
-      }
-      if (tab === 'rm') {
-        if (action === 'approve') await approveRmRequest(item.id);
-        else await rejectRmRequest(item.id, comment.trim() || 'Cancelado pelo gestor');
-        return;
-      }
-      if (tab === 'oc') {
-        const row = item.raw as OcApprovalRow;
-        if (action === 'approve') {
-          const next = nextOcApproveStatus(row.status);
-          if (!next) throw new Error('Esta OC não pode ser aprovada nesta etapa');
-          await approveOcRequest(item.id, next);
-        } else {
-          await rejectOcRequest(item.id, comment.trim() || 'Cancelado pelo gestor');
-        }
-        return;
-      }
-      if (tab === 'medicao') {
-        const row = item.raw as MedicaoApprovalRow;
-        const empreiteiroId = row.empreiteiroId || row.empreiteiro?.id;
-        if (!empreiteiroId) throw new Error('Empreiteiro não encontrado');
-        if (action === 'approve') {
-          const amount = parseApprovalMoneyInput(medicaoAmount) ?? Number(row.executedAmount);
-          if (!(amount > 0)) throw new Error('Informe o valor aprovado');
-          await approveMedicao(empreiteiroId, item.id, amount);
-        } else {
-          const note = comment.trim();
-          if (!note) throw new Error('Informe o motivo da devolução');
-          await returnMedicao(empreiteiroId, item.id, note);
-        }
-      }
-    },
-    onSuccess: async (_data, vars) => {
-      showAppToast({
-        type: 'success',
-        text1: vars.action === 'approve' ? 'Aprovado com sucesso' : 'Recusado com sucesso',
-      });
-      onClose();
-      await queryClient.invalidateQueries({ queryKey: ['approvals'] });
-    },
-    onError: (err: Error) => {
-      showAppToast({
-        type: 'error',
-        text1: err.message || 'Não foi possível concluir a ação',
-      });
-    },
-  });
-
-  const confirmAction = (action: 'approve' | 'reject') => {
-    if (!item || !tab) return;
-    if (action === 'reject' && tab === 'medicao' && !comment.trim()) {
-      showAppToast({ type: 'error', text1: 'Informe o motivo da devolução' });
-      return;
-    }
-    Alert.alert(
-      action === 'approve' ? 'Aprovar' : 'Recusar',
-      action === 'approve'
-        ? 'Confirma a aprovação deste item?'
-        : 'Confirma a recusa deste item?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: action === 'approve' ? 'Aprovar' : 'Recusar',
-          style: action === 'approve' ? 'default' : 'destructive',
-          onPress: () => actionMutation.mutate({ action }),
-        },
-      ],
-    );
-  };
-
-  const showMedicaoActions = !!item && tab === 'medicao' && item.pending;
   const headerTitle = !item
     ? ''
     : dpRaw
@@ -691,57 +574,6 @@ export default function ApprovalActionSheet({
             </View>
           ) : null}
 
-          {showMedicaoActions ? (
-            <>
-              <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>Valor aprovado</Text>
-                <TextInput
-                  value={medicaoAmount}
-                  onChangeText={setMedicaoAmount}
-                  keyboardType="decimal-pad"
-                  placeholder="0,00"
-                  placeholderTextColor={colors.textSecondary}
-                  style={styles.input}
-                />
-              </View>
-              <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>Motivo da devolução</Text>
-                <TextInput
-                  value={comment}
-                  onChangeText={setComment}
-                  placeholder="Obrigatório ao devolver"
-                  placeholderTextColor={colors.textSecondary}
-                  style={[styles.input, styles.inputMultiline]}
-                  multiline
-                  textAlignVertical="top"
-                />
-              </View>
-            </>
-          ) : null}
-            {showMedicaoActions ? (
-            <View style={styles.sheetActions}>
-              <TouchableOpacity
-                style={[styles.actionBtn, styles.rejectBtn]}
-                disabled={actionMutation.isPending}
-                onPress={() => confirmAction('reject')}
-                activeOpacity={0.8}
-              >
-                <Text style={styles.actionBtnText}>Devolver</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.actionBtn, styles.approveBtn]}
-                disabled={actionMutation.isPending}
-                onPress={() => confirmAction('approve')}
-                activeOpacity={0.8}
-              >
-                {actionMutation.isPending ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <Text style={styles.actionBtnText}>Aprovar</Text>
-                )}
-              </TouchableOpacity>
-            </View>
-          ) : null}
         </View>
       ) : null}
     </SheetModal>

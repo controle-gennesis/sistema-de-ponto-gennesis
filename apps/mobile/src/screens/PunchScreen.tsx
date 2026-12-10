@@ -243,7 +243,7 @@ export default function PunchScreen() {
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
   const [heading, setHeading] = useState<number | null>(null);
   const [arriveFlash, setArriveFlash] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const [pendingPunches, setPendingPunches] = useState(0);
 

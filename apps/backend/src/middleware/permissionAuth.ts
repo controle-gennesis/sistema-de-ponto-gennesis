@@ -21,6 +21,28 @@ import {
   userHasControleNfsSharedDataAccess,
 } from '../lib/controleNfsAccess';
 
+/** Setor com acesso à Central de Atendimentos (a página não passa pela tela de permissões). */
+export const CENTRAL_ATENDIMENTOS_DEPARTMENT = 'projetos';
+
+export async function userHasCentralAtendimentosAccess(userId: string): Promise<boolean> {
+  const emp = await prisma.employee.findFirst({
+    where: { userId, department: { contains: CENTRAL_ATENDIMENTOS_DEPARTMENT, mode: 'insensitive' } },
+    select: { id: true },
+  });
+  return !!emp;
+}
+
+export const requireCentralAtendimentos = async (req: AuthRequest, _res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) return next(createError('Usuário não autenticado', 401));
+    if (req.user.isAdmin) return next();
+    if (await userHasCentralAtendimentosAccess(req.user.id)) return next();
+    return next(createError('Você não tem permissão para esta ação', 403));
+  } catch (error) {
+    return next(error);
+  }
+};
+
 /** Acesso total ao submenu (módulo) — ação persistida como `acesso`. */
 export const requireModuleAccess = (moduleKey: string) => {
   return async (req: AuthRequest, res: Response, next: NextFunction) => {

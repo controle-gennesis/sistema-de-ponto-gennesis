@@ -37,6 +37,8 @@ export function resolveApiMediaUrl(url: string | null | undefined): string | und
   if (isGestaoOsMediaPlaceholder(u)) return undefined;
   if (/^https?:\/\//i.test(u)) return u;
   if (/^data:image\//i.test(u)) return u;
+  // Arquivo local do navegador, mostrado enquanto envia.
+  if (/^blob:/i.test(u)) return u;
   if (u.startsWith('/')) {
     if (isBackendUploadPath(u)) {
       const apiOrigin = API_BASE_URL.replace(/\/api\/?$/i, '').replace(/\/$/, '');

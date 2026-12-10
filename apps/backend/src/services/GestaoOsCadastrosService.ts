@@ -118,6 +118,31 @@ const DEFAULT_CATEGORIES = [
   { name: 'Outros', code: 'OUT' }
 ] as const;
 
+const PROVIDER_STATUSES = ['ACTIVE', 'SUSPENDED', 'INACTIVE', 'DESCREDENCIADA'] as const;
+type ProviderStatus = (typeof PROVIDER_STATUSES)[number];
+export const PROVIDER_STATUS_LABEL: Record<ProviderStatus, string> = {
+  ACTIVE: 'Ativa',
+  SUSPENDED: 'Suspensa',
+  INACTIVE: 'Inativa',
+  DESCREDENCIADA: 'Descredenciada'
+};
+
+function parseIdList(value: unknown): string[] {
+  return Array.isArray(value) ? [...new Set(value.map(String).filter(Boolean))] : [];
+}
+
+/** Dígitos verificadores do CNPJ. */
+export function isValidCnpj(digits: string): boolean {
+  if (!/^\d{14}$/.test(digits) || /^(\d)\1{13}$/.test(digits)) return false;
+  const calc = (len: number) => {
+    const weights = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    const sum = weights.reduce((acc, w, i) => acc + Number(digits[i]) * w, 0);
+    const rest = sum % 11;
+    return rest < 2 ? 0 : 11 - rest;
+  };
+  return calc(12) === Number(digits[12]) && calc(13) === Number(digits[13]);
+}
+
 export class GestaoOsCadastrosService {
   // ─── Empresas / Filiais ───────────────────────────────────────────
 
@@ -318,6 +343,7 @@ export class GestaoOsCadastrosService {
     responsibleName?: string | null;
     phone?: string | null;
     email?: string | null;
+    costCenterId?: string | null;
   }) {
     const name = String(input.name ?? '').trim();
     if (!name) throw createError('Informe o nome do prédio', 400);
@@ -326,7 +352,8 @@ export class GestaoOsCadastrosService {
         name,
         code: input.code?.trim() || null,
         companyId: input.companyId?.trim() || null,
-        branchId: input.branchId?.trim() || null
+        branchId: input.branchId?.trim() || null,
+        costCenterId: input.costCenterId?.trim() || null
       }
     });
     await persistBuildingEdital(created.id, {
@@ -364,6 +391,7 @@ export class GestaoOsCadastrosService {
       phone?: string | null;
       email?: string | null;
       regenerateQr?: boolean;
+      costCenterId?: string | null;
     }
   ) {
     const existing = await prisma.gestaoOsBuilding.findUnique({ where: { id } });
@@ -375,7 +403,10 @@ export class GestaoOsCadastrosService {
         ...(input.code !== undefined ? { code: input.code?.trim() || null } : {}),
         ...(input.companyId !== undefined ? { companyId: input.companyId?.trim() || null } : {}),
         ...(input.branchId !== undefined ? { branchId: input.branchId?.trim() || null } : {}),
-        ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {})
+        ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {}),
+        ...(input.costCenterId !== undefined
+          ? { costCenterId: input.costCenterId?.trim() || null }
+          : {})
       }
     });
     await persistBuildingEdital(id, {
@@ -876,73 +907,163 @@ export class GestaoOsCadastrosService {
 
   // ─── Prestadores ──────────────────────────────────────────────────
 
-  async listProviders(companyId?: string | null) {
-    const where: Prisma.GestaoOsProviderWhereInput = {};
-    if (companyId) where.OR = [{ companyId }, { companyId: null }];
-    return prisma.gestaoOsProvider.findMany({
-      where,
-      orderBy: { name: 'asc' },
-      include: { company: { select: { id: true, name: true } } }
-    });
-  }
-
-  async createProvider(input: {
-    companyId?: string | null;
-    name?: string;
-    document?: string | null;
-    specialty?: string | null;
-    contactName?: string | null;
-    phone?: string | null;
-    email?: string | null;
-    notes?: string | null;
-  }) {
-    const name = String(input.name ?? '').trim();
-    if (!name) throw createError('Informe o nome do prestador', 400);
-    return prisma.gestaoOsProvider.create({
-      data: {
-        companyId: input.companyId?.trim() || null,
-        name,
-        document: input.document?.trim() || null,
-        specialty: input.specialty?.trim() || null,
-        contactName: input.contactName?.trim() || null,
-        phone: input.phone?.trim() || null,
-        email: input.email?.trim() || null,
-        notes: input.notes?.trim() || null
-      }
-    });
-  }
-
-  async updateProvider(
-    id: string,
-    input: {
-      companyId?: string | null;
-      name?: string;
-      document?: string | null;
-      specialty?: string | null;
-      contactName?: string | null;
-      phone?: string | null;
-      email?: string | null;
-      notes?: string | null;
-      isActive?: boolean;
-    }
+  async listProviders(
+    companyId?: string | null,
+    opts: { status?: string; available?: boolean; search?: string } = {}
   ) {
-    const existing = await prisma.gestaoOsProvider.findUnique({ where: { id } });
-    if (!existing) throw createError('Prestador não encontrado', 404);
-    return prisma.gestaoOsProvider.update({
-      where: { id },
-      data: {
-        ...(input.name != null ? { name: String(input.name).trim() || existing.name } : {}),
-        ...(input.companyId !== undefined ? { companyId: input.companyId?.trim() || null } : {}),
-        ...(input.document !== undefined ? { document: input.document?.trim() || null } : {}),
-        ...(input.specialty !== undefined ? { specialty: input.specialty?.trim() || null } : {}),
-        ...(input.contactName !== undefined
-          ? { contactName: input.contactName?.trim() || null }
-          : {}),
-        ...(input.phone !== undefined ? { phone: input.phone?.trim() || null } : {}),
-        ...(input.email !== undefined ? { email: input.email?.trim() || null } : {}),
-        ...(input.notes !== undefined ? { notes: input.notes?.trim() || null } : {}),
-        ...(input.isActive !== undefined ? { isActive: Boolean(input.isActive) } : {})
+    const and: Prisma.GestaoOsProviderWhereInput[] = [];
+    if (companyId) and.push({ OR: [{ companyId }, { companyId: null }] });
+    if (opts.available) and.push({ status: 'ACTIVE' });
+    else if (opts.status && PROVIDER_STATUSES.includes(opts.status as ProviderStatus)) {
+      and.push({ status: opts.status });
+    }
+    const search = opts.search?.trim();
+    if (search) {
+      const digits = search.replace(/\D/g, '');
+      and.push({
+        OR: [
+          { name: { contains: search, mode: 'insensitive' } },
+          { tradeName: { contains: search, mode: 'insensitive' } },
+          { city: { contains: search, mode: 'insensitive' } },
+          ...(digits.length >= 3 ? [{ document: { contains: digits } }] : [])
+        ]
+      });
+    }
+    const rows = await prisma.gestaoOsProvider.findMany({
+      where: and.length ? { AND: and } : {},
+      orderBy: { name: 'asc' },
+      include: {
+        company: { select: { id: true, name: true } },
+        _count: { select: { workOrders: true } }
       }
+    });
+    const ids = [...new Set(rows.flatMap((r) => parseIdList(r.specialtyIds)))];
+    const categories = ids.length
+      ? await prisma.gestaoOsServiceCategory.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, name: true }
+        })
+      : [];
+    const catName = new Map(categories.map((c) => [c.id, c.name]));
+    return rows.map((row) => ({
+      ...row,
+      statusLabel: PROVIDER_STATUS_LABEL[row.status as ProviderStatus] ?? row.status,
+      workOrderCount: row._count.workOrders,
+      specialties: parseIdList(row.specialtyIds)
+        .filter((id) => catName.has(id))
+        .map((id) => ({ id, name: catName.get(id) as string }))
+    }));
+  }
+
+  /** Confere e normaliza os dados da credenciada; vale para incluir e alterar. */
+  private async providerPayload(
+    input: Record<string, unknown>,
+    existing: Record<string, unknown> | null,
+    id: string | null
+  ) {
+    const text = (key: string, max = 200) => {
+      if (input[key] === undefined) return existing ? (existing[key] as string | null) ?? null : null;
+      const value = String(input[key] ?? '').trim();
+      return value ? value.slice(0, max) : null;
+    };
+    const name = text('name');
+    if (!name) throw createError('Informe a razão social', 400);
+    const rawDoc = input.document !== undefined ? String(input.document ?? '') : String(existing?.document ?? '');
+    const document = rawDoc.replace(/\D/g, '');
+    if (!isValidCnpj(document)) throw createError('CNPJ inválido. Confira os 14 dígitos', 400);
+    const duplicate = await prisma.gestaoOsProvider.findFirst({
+      where: { document, ...(id ? { NOT: { id } } : {}) },
+      select: { name: true }
+    });
+    if (duplicate) throw createError(`Já existe credenciada com este CNPJ (${duplicate.name})`, 400);
+    const street = text('street');
+    const city = text('city');
+    const state = text('state', 2)?.toUpperCase() ?? null;
+    if (!street || !city || !state) throw createError('Informe o endereço: rua, cidade e UF', 400);
+    const responsibleName = text('responsibleName');
+    if (!responsibleName) throw createError('Informe o responsável pela empresa', 400);
+    const phone = text('phone', 40);
+    const email = text('email');
+    if (!phone && !email) throw createError('Informe ao menos um contato: telefone ou e-mail', 400);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw createError('E-mail inválido', 400);
+    const specialtyInput =
+      input.specialtyIds !== undefined ? parseIdList(input.specialtyIds) : parseIdList(existing?.specialtyIds);
+    const valid = specialtyInput.length
+      ? await prisma.gestaoOsServiceCategory.findMany({
+          where: { id: { in: specialtyInput } },
+          select: { id: true, name: true }
+        })
+      : [];
+    if (!valid.length) throw createError('Escolha ao menos uma especialidade', 400);
+    const zip = text('zipCode', 12)?.replace(/\D/g, '') || null;
+    return {
+      name,
+      tradeName: text('tradeName'),
+      document,
+      street,
+      streetNumber: text('streetNumber', 20),
+      district: text('district'),
+      city,
+      state,
+      zipCode: zip,
+      responsibleName,
+      contactName: text('contactName'),
+      phone,
+      email,
+      notes: text('notes', 2000),
+      specialtyIds: valid.map((c) => c.id) as Prisma.InputJsonValue,
+      specialty: valid.map((c) => c.name).join(', ').slice(0, 250)
+    };
+  }
+
+  async createProvider(input: Record<string, unknown>) {
+    const data = await this.providerPayload(input, null, null);
+    const companyId = typeof input.companyId === 'string' && input.companyId.trim() ? input.companyId.trim() : null;
+    return prisma.gestaoOsProvider.create({
+      data: { ...data, companyId, status: 'ACTIVE', isActive: true }
+    });
+  }
+
+  async updateProvider(id: string, input: Record<string, unknown>) {
+    const existing = await prisma.gestaoOsProvider.findUnique({ where: { id } });
+    if (!existing) throw createError('Credenciada não encontrada', 404);
+    // A situação só muda pela ação própria, com motivo.
+    const data = await this.providerPayload(input, existing as unknown as Record<string, unknown>, id);
+    return prisma.gestaoOsProvider.update({ where: { id }, data });
+  }
+
+  /** Ativa, suspende, inativa ou descredencia; guarda quem, quando e o motivo. Nada é apagado. */
+  async changeProviderStatus(id: string, actorId: string, input: { status?: unknown; reason?: unknown }) {
+    const status = String(input.status ?? '').toUpperCase() as ProviderStatus;
+    if (!PROVIDER_STATUSES.includes(status)) throw createError('Situação inválida', 400);
+    const reason = String(input.reason ?? '').trim();
+    if (reason.length < 5) throw createError('Informe o motivo da mudança de situação', 400);
+    if (reason.length > 500) throw createError('Motivo muito longo (máx. 500 caracteres)', 400);
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+    return prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_providers" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsProvider.findUnique({ where: { id }, select: { status: true, statusLog: true } });
+      if (!row) throw createError('Credenciada não encontrada', 404);
+      if (row.status === status) throw createError('A credenciada já está nessa situação', 400);
+      const log = Array.isArray(row.statusLog) ? (row.statusLog as unknown[]) : [];
+      return tx.gestaoOsProvider.update({
+        where: { id },
+        data: {
+          status,
+          isActive: status === 'ACTIVE',
+          statusLog: [
+            ...log,
+            {
+              at: new Date().toISOString(),
+              byId: actorId,
+              byName: actor?.name,
+              from: row.status,
+              to: status,
+              reason
+            }
+          ] as Prisma.InputJsonValue
+        }
+      });
     });
   }
 

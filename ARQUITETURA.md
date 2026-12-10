@@ -337,7 +337,7 @@ usuário, criptografada), `GoogleCalendarConnection`.
 | Responsáveis Técnicos / Anuidades / ARTs | `ponto/responsaveis-tecnicos`, `ponto/controle-anuidade`, `ponto/controle-pagamentos-art` |
 | Jurídico | `ponto/juridico/processos` |
 | Central de Chamados (Gestão de OS) | `ponto/sistema-gestao-os` |
-| Chat e WhatsApp | `ponto/conversas`, `ponto/conversas-whatsapp` |
+| Chat e WhatsApp | `ponto/conversas`, `ponto/central-de-atendimentos` |
 | Kanban / Agenda | `ponto/kanban`, `ponto/agenda` |
 | Frota / Abastecimento / Ferramentas | `ponto/reserva-veiculos`, `ponto/solicitar-combustivel`, `ponto/solicitar-ferramentas` |
 | Treinamentos / Ajuda | `ponto/treinamentos`, `ponto/central-de-ajuda` |

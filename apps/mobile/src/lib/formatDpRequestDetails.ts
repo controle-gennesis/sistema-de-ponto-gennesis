@@ -119,20 +119,35 @@ export function formatDpRequestDetails(
   details: Record<string, unknown> | null | undefined,
   employeeNameById?: Map<string, string>,
 ): DpDetailsPreview | null {
+  const preview = formatDetailsByType(requestType, details, employeeNameById);
+  // Anexos da Administração valem para todos os tipos ADM.
+  const anexos = details?.anexos;
+  if (!preview || !requestType.startsWith('ADM_') || !Array.isArray(anexos) || !anexos.length) {
+    return preview;
+  }
+  return {
+    ...preview,
+    items: [...preview.items, { title: 'Anexos', subtitle: `${anexos.length} arquivo(s) anexado(s)` }],
+  };
+}
+
+function formatDetailsByType(
+  requestType: string,
+  details: Record<string, unknown> | null | undefined,
+  employeeNameById?: Map<string, string>,
+): DpDetailsPreview | null {
   if (!details || typeof details !== 'object') return null;
   const d = details;
   const nameById = employeeNameById;
 
   if (requestType === 'ADM_OUTROS') {
     const colaboradorId = str(d.colaboradorEmployeeId);
-    const qtdAnexos = Array.isArray(d.anexos) ? d.anexos.length : 0;
     const items: DpDetailItem[] = [
       { title: 'Assunto', subtitle: dash(str(d.assunto)) },
       ...(colaboradorId
         ? [{ title: 'Colaborador relacionado', subtitle: nameById?.get(colaboradorId) ?? colaboradorId }]
         : []),
       { title: 'Descrição', subtitle: dash(str(d.descricao)) },
-      ...(qtdAnexos > 0 ? [{ title: 'Anexos', subtitle: `${qtdAnexos} arquivo(s) anexado(s)` }] : []),
     ];
     return { sectionTitle: 'Detalhes da solicitação (ADM/TST)', items };
   }

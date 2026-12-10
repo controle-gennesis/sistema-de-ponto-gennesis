@@ -9,7 +9,7 @@ import {
 } from '@/components/employee/EmployeeDetailView';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import { Loading } from '@/components/ui/Loading';
+import { EmployeeDetailSkeleton } from '@/components/employee/EmployeeDetailSkeleton';
 import api from '@/lib/api';
 
 const VALID_TABS: EmployeeDetailTab[] = ['info', 'remuneration', 'records', 'permissions', 'activity'];
@@ -72,7 +72,7 @@ function FuncionarioDetailInner() {
     return (
       <ProtectedRoute route="/ponto/funcionarios">
         <MainLayout userRole={user.role} userName={user.name} onLogout={handleLogout}>
-          <Loading message="Carregando..." fullScreen size="lg" />
+          <EmployeeDetailSkeleton />
         </MainLayout>
       </ProtectedRoute>
     );
@@ -107,7 +107,7 @@ function FuncionarioDetailInner() {
 
 export default function FuncionarioDetailPage() {
   return (
-    <Suspense fallback={<Loading message="Carregando funcionário..." fullScreen size="lg" />}>
+    <Suspense fallback={null}>
       <FuncionarioDetailInner />
     </Suspense>
   );

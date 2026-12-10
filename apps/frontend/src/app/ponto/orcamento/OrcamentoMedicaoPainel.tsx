@@ -274,6 +274,19 @@ function blocoDoTexto(texto: string): string[][] {
   return linhas.map(l => l.split('\t'));
 }
 
+/** A mesma cópia em tabela HTML, para o Excel e afins manterem o cabeçalho destacado. */
+function htmlDaCopia(copia: CopiaCelulaMedicao) {
+  const limpar = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const borda = 'border:1px solid #cbd5e1;padding:2px 8px';
+  const linhas = copia.celulas.map((linha, i) => {
+    const cabecalho = (copia.tiposLinha?.[i] ?? 'dados') !== 'dados';
+    const tag = cabecalho ? 'th' : 'td';
+    const estilo = cabecalho ? `${borda};background:#e2e8f0;color:#475569;font-weight:bold` : borda;
+    return `<tr>${linha.map(c => `<${tag} style="${estilo}">${limpar(c)}</${tag}>`).join('')}</tr>`;
+  });
+  return `<table style="border-collapse:collapse">${linhas.join('')}</table>`;
+}
+
 type CaixaContorno = { left: number; top: number; width: number; height: number };
 
 /** Cantos da faixa. O cabeçalho sticky entra sempre que a seleção o inclui. */
@@ -1291,6 +1304,8 @@ function CampoNumeroFormula({
   const copiaPendenteRef = useRef<string | null>(null);
   const [focado, setFocado] = useState(false);
   const [estoura, setEstoura] = useState(false);
+  /** Largura (px) da caixa quando a fórmula não cabe na célula: ela cresce para a direita enquanto edita. */
+  const [larguraExp, setLarguraExp] = useState<number | null>(null);
   const [rolagem, setRolagem] = useState(0);
   const estouraRef = useRef(false);
 
@@ -1312,11 +1327,13 @@ function CampoNumeroFormula({
     const el = inputElRef.current;
     if (!el || !focado) {
       setEstoura(false);
+      setLarguraExp(null);
       return;
     }
     const texto = el.value;
     if (!texto.trim().startsWith('=')) {
       setEstoura(false);
+      setLarguraExp(null);
       return;
     }
     const estilo = window.getComputedStyle(el);
@@ -1332,7 +1349,22 @@ function CampoNumeroFormula({
     probe.remove();
     const folga =
       (parseFloat(estilo.paddingLeft) || 0) + (parseFloat(estilo.paddingRight) || 0);
-    const naoCabe = largura > el.clientWidth - folga + 1;
+    const caixa = caixaRef.current;
+    const base = caixa?.clientWidth ?? el.clientWidth;
+    const precisa = largura + folga + 6;
+    if (precisa <= base + 1) {
+      estouraRef.current = false;
+      setEstoura(false);
+      setLarguraExp(null);
+      setRolagem(0);
+      return;
+    }
+    // Não cabe: a caixa cresce para a direita (até a borda da tela) e só rola se ainda assim não couber.
+    const esquerda = caixa?.getBoundingClientRect().left ?? 0;
+    const disponivel = window.innerWidth - esquerda - 12;
+    const expandida = Math.max(base, Math.min(precisa, disponivel));
+    setLarguraExp(expandida);
+    const naoCabe = precisa > expandida + 1;
     estouraRef.current = naoCabe;
     setEstoura(naoCabe);
     if (!naoCabe) setRolagem(0);
@@ -1381,12 +1413,20 @@ function CampoNumeroFormula({
       ref={caixaRef}
       className="relative h-full w-full overflow-visible focus-within:z-[3] focus-within:shadow-[inset_0_0_0_2px_#dc2626] dark:focus-within:shadow-[inset_0_0_0_2px_#f87171]"
     >
+      {larguraExp ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute left-0 top-0 z-[2] h-full bg-white shadow-[inset_0_0_0_2px_#dc2626,0_6px_18px_rgba(0,0,0,0.2)] dark:bg-gray-900 dark:shadow-[inset_0_0_0_2px_#f87171,0_6px_18px_rgba(0,0,0,0.5)]"
+          style={{ width: larguraExp }}
+        />
+      ) : null}
       {colorido ? (
         <div
           aria-hidden
           className={`pointer-events-none absolute inset-0 z-0 box-border !flex !items-center overflow-hidden whitespace-pre ${className ?? ''} !bg-transparent !shadow-none !ring-0 ${
             estoura ? '!justify-start !text-left' : ''
-          }`}
+          } ${larguraExp ? '!z-[3]' : ''}`}
+          style={larguraExp ? { right: 'auto', width: larguraExp } : undefined}
         >
           <span
             className={`whitespace-pre ${estoura ? 'w-max' : 'block w-full min-w-0'}`}
@@ -1408,6 +1448,11 @@ function CampoNumeroFormula({
           inputRef?.(el);
         }}
         value={textoVisivel}
+        style={
+          larguraExp
+            ? { ...(rest as { style?: React.CSSProperties }).style, position: 'absolute', left: 0, top: 0, height: '100%', width: larguraExp, zIndex: 4 }
+            : (rest as { style?: React.CSSProperties }).style
+        }
         onChange={e => {
           aoMudar(e);
           marcarCursor(e.currentTarget);
@@ -1520,7 +1565,7 @@ function CampoNumeroFormula({
             : ''
         } ${editando ? '' : '!caret-transparent cursor-cell selection:bg-transparent'}`}
       />
-      {focado && onArrastarAbaixo ? (
+      {focado && onArrastarAbaixo && !larguraExp ? (
         <AlcaArrastarFormula
           ancoraRef={caixaRef}
           onArrastarAbaixo={onArrastarAbaixo}
@@ -2510,6 +2555,15 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
     const marcados: number[] = [];
     let colFim = destCol;
     let dadosEscritos = 0;
+    const primeira = linhas[0];
+    const noTopo =
+      destIdx < 0 ||
+      (destIdx === 0 &&
+        (!primeira ||
+          (!primeira.cabecalhoSecao &&
+            !String(primeira.descricao ?? '').trim() &&
+            !String(primeira.detalhes ?? '').trim() &&
+            !primeira.C && !primeira.L && !primeira.H && !primeira.N)));
 
     const aplicarRotulo = (col: ColunaMedicao | undefined, bruto: string) => {
       if (!col) return;
@@ -2530,12 +2584,12 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
           colFim = Math.max(colFim, destCol + c);
           aplicarRotulo(col, texto);
         });
-        if (destIdx < 0) {
+        if (noTopo && r === 0) {
           marcados.push(LINHA_ROTULOS);
           continue;
         }
       }
-      if (tipo === 'secao' || (tipo === 'rotulos' && destIdx >= 0)) {
+      if (tipo === 'secao' || tipo === 'rotulos') {
         const offDesc = COL_DESC - destCol;
         const descInformada = offDesc >= 0 && offDesc < row.length;
         const desc = descInformada
@@ -2594,7 +2648,7 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
     });
 
     const idxs = marcados.filter(i => i >= 0);
-    if (destIdx < 0 && tipos.includes('rotulos')) {
+    if (marcados.includes(LINHA_ROTULOS)) {
       setSelecao({
         idxIni: LINHA_ROTULOS,
         idxFim: idxs.length ? idxs[idxs.length - 1]! : LINHA_ROTULOS,
@@ -2610,7 +2664,12 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
   const colarBloco = (destIdx: number, destCol: number, bloco: string[][], origem: CopiaCelulaMedicao | null) => {
     if (readOnly || !bloco.length) return;
     const tipos = origem?.tiposLinha;
-    if (tipos && tipos.length === bloco.length && tipos.some(t => t !== 'dados')) {
+    const comCabecalho = !!tipos && tipos.length === bloco.length && tipos.some(t => t !== 'dados');
+    // Não importa em qual célula da linha se clicou: as colunas copiadas mantêm o lugar.
+    if (origem && (bloco[0]?.length ?? 0) > 1 && (comCabecalho || origem.faixa.colIni === 0)) {
+      destCol = origem.faixa.colIni;
+    }
+    if (tipos && comCabecalho) {
       colarBlocoComCabecalho(destIdx, destCol, bloco, tipos, origem);
       return;
     }
@@ -2836,10 +2895,7 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
       const f = selecaoRef.current;
       if (!f || editando()) return;
       const acoes = acoesFaixaRef.current;
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'c') {
-        const texto = acoes.copiarFaixa(f);
-        void navigator.clipboard?.writeText(texto).catch(() => {});
-      } else if (ev.key === 'Escape') {
+      if (ev.key === 'Escape') {
         setSelecao(null);
         setSelecaoExtras([]);
         definirCopiaCelulaMedicao(null);
@@ -2860,6 +2916,7 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
       if (!f || editando() || !ev.clipboardData) return;
       ev.preventDefault();
       ev.clipboardData.setData('text/plain', acoesFaixaRef.current.copiarFaixa(f));
+      if (copiaCelulaMedicao) ev.clipboardData.setData('text/html', htmlDaCopia(copiaCelulaMedicao));
     };
     const colar = (ev: ClipboardEvent) => {
       const f = selecaoRef.current;
@@ -2886,6 +2943,16 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
       document.removeEventListener('mousedown', fora, true);
     };
   }, [selecao, readOnly, linhasEfetivas]);
+
+  useEffect(() => {
+    if (!copiaCelula) return;
+    const soltarCopia = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') definirCopiaCelulaMedicao(null);
+    };
+    // Na captura: alguns campos não deixam o Esc chegar ao documento.
+    window.addEventListener('keydown', soltarCopia, true);
+    return () => window.removeEventListener('keydown', soltarCopia, true);
+  }, [copiaCelula]);
 
   useEffect(() => {
     undoDimRef.current = [];
@@ -2940,14 +3007,16 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
   /** A seleção é marcada só pelo contorno vermelho (sem fundo rosado nas células). */
   const marcasCelula = (_idx: number, _col: ColunaMedicao): React.ReactNode => null;
 
-  const colarNaDescricao = (idx: number) => (e: React.ClipboardEvent<HTMLInputElement>) => {
+  const colarNaDescricao = (idx: number) => colarNoCampoDeTexto(idx, COL_DESC, descAberta === idx);
+
+  const colarNoCampoDeTexto = (idx: number, col: number, aberta: boolean) => (e: React.ClipboardEvent<HTMLInputElement>) => {
     const texto = e.clipboardData.getData('text/plain');
     const copia = copiaCelulaMedicao;
-    if (descAberta !== idx && !readOnly) {
+    if (!aberta && !readOnly) {
       // Célula só selecionada (sem edição): o input é somente leitura, então colamos pela memória.
       e.preventDefault();
       e.currentTarget.blur();
-      colarTexto(idx, COL_DESC, texto);
+      colarTexto(idx, col, texto);
       return;
     }
     const ehBloco =
@@ -2958,7 +3027,7 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
     if (!ehBloco) return;
     e.preventDefault();
     e.currentTarget.blur();
-    colarTexto(idx, COL_DESC, texto);
+    colarTexto(idx, col, texto);
   };
 
   const textoFonteCelula = (draftKey: string, formula: string | undefined, valorFormatado: string) => {
@@ -3429,7 +3498,8 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
         className={`sticky top-0 z-30 ${MEMORIAL_TITLE_ROW_MIN_H} px-2 py-0 text-center align-middle sm:px-3 !border-t-0 !border-b !border-r !border-gray-200 bg-white dark:!border-gray-600 dark:bg-gray-900 !shadow-none ${colMed}`}
         title="Unidade de medida"
       >
-        <span className="text-[11px] font-bold uppercase tracking-wide leading-none text-gray-700 dark:text-gray-200">
+        {/* Maior que os rótulos ao lado: em 11px o ² e o ³ quase não se distinguem. */}
+        <span className="text-sm font-bold uppercase leading-none text-gray-800 dark:text-gray-100">
           {unidadeMedida.trim() || '—'}
         </span>
       </th>
@@ -3629,7 +3699,8 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
   const renderHeaderRow = (_ln0: LinhaMedicao) => {
     return (
       <tr className={gradeTableRowTrCls} data-linha-medicao={LINHA_ROTULOS}>
-        <th className={thRestSticky} style={stickyHeaderTopStyle} data-col-medicao={0}>
+        <th className={`${thRestSticky} !p-0 focus-within:z-[22]`} style={stickyHeaderTopStyle} data-col-medicao={0}>
+          <div className={caixaFocoDescricaoCls}>
           <MemorialCampoLocal
             committedValue={dim.rotulosColunas?.detalhes ?? 'DETALHES'}
             onCommit={(raw) => updateRotuloColunaMedicao?.('detalhes', raw.trim() || 'DETALHES')}
@@ -3642,7 +3713,9 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
             className={inputThRotuloCls}
             placeholder="DETALHES"
             ariaLabel="Rótulo da coluna Detalhes"
+            onPaste={colarNoCampoDeTexto(LINHA_ROTULOS, 0, rotuloAberto === `${LINHA_ROTULOS}:detalhes`)}
           />
+          </div>
         </th>
         <CelulaCabecalho
           as="th"
@@ -3663,6 +3736,7 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
             onBlur={() => setDescAberta((atual) => (atual === LINHA_ROTULOS ? null : atual))}
             className={inputThDescricaoCls}
             ariaLabel="Rótulo da coluna Descrição"
+            onPaste={colarNaDescricao(LINHA_ROTULOS)}
           />
         </CelulaCabecalho>
         {renderRotuloSelect('C', undefined, 'th', LINHA_ROTULOS, true)}
@@ -3732,8 +3806,12 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
         onClick={e => abrirMenuCtxMedicao(e, idx)}
         onContextMenu={e => abrirMenuCtxMedicao(e, idx)}
       >
-        <td className={thRest} data-col-medicao={0}>
-          <div className={rotuloFixoCls}>{dim.rotulosColunas?.detalhes?.trim() || 'DETALHES'}</div>
+        <td className={`${thRest} relative !p-0 focus-within:z-[4]`} data-col-medicao={0}>
+          <div className={caixaFocoDescricaoCls}>
+            <div tabIndex={readOnly ? -1 : 0} className={rotuloFixoCls}>
+              {dim.rotulosColunas?.detalhes?.trim() || 'DETALHES'}
+            </div>
+          </div>
         </td>
         <CelulaCabecalho
           as="td"
@@ -3752,6 +3830,7 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
             onPedirEdicao={() => setDescAberta(idx)}
             className={inputThDescricaoCls}
             ariaLabel="Descrição da linha de cabeçalho de seção"
+            onPaste={colarNaDescricao(idx)}
             inputRef={el => {
               descInputRefs.current[idx] = el;
             }}
@@ -4075,6 +4154,7 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
               editando={detAberta === idx}
               onPedirEdicao={() => setDetAberta(idx)}
               ariaLabel="Detalhes da linha"
+              onPaste={colarNoCampoDeTexto(idx, 0, detAberta === idx)}
               className={`${inputCls} !absolute inset-0 !px-3 sm:!px-3.5 ${
                 'text-left'
               } ${detAberta === idx ? '' : '!text-transparent'}`}
@@ -4387,7 +4467,7 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
       onMouseDown={iniciarSelecaoFaixa}
       className={
         embedded
-          ? 'overflow-hidden bg-white dark:bg-gray-900'
+          ? 'orc-memoria-tabela overflow-hidden bg-white dark:bg-gray-900'
           : 'overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900'
       }
     >

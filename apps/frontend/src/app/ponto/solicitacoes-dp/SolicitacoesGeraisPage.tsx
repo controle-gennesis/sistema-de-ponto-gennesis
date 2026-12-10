@@ -966,6 +966,9 @@ export function SolicitacoesGeraisPage() {
       if (form.requestType === 'ADM_OUTROS') {
         if (!String(d.assunto ?? '').trim()) throw new Error('Informe o assunto');
         if (!String(d.descricao ?? '').trim()) throw new Error('Descreva a solicitação');
+        if (!String(d.colaboradorEmployeeId ?? '').trim()) delete d.colaboradorEmployeeId;
+      }
+      if (isAdmTstRequestType(form.requestType)) {
         const anexosPayload: Record<string, unknown>[] = [];
         for (let i = 0; i < admAnexos.length; i++) {
           const file = admAnexos[i].file;
@@ -973,7 +976,6 @@ export function SolicitacoesGeraisPage() {
           anexosPayload.push(await fileToDpAttachment(file));
         }
         d.anexos = anexosPayload;
-        if (!String(d.colaboradorEmployeeId ?? '').trim()) delete d.colaboradorEmployeeId;
       }
       const payload: Record<string, unknown> = {
         urgency: form.urgency,

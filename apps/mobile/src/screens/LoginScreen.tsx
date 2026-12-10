@@ -104,8 +104,8 @@ export default function LoginScreen({ fromBootSplash = true, active = true }: Pr
   const [focusedField, setFocusedField] = useState<'identifier' | 'password' | null>(null);
   const [error, setError] = useState('');
   const [introDone, setIntroDone] = useState(false);
-  const passwordRef = useRef<TextInput>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const passwordRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   /** Altura real do conteúdo do formulário (para o sheet subir só o necessário com o teclado). */
   const contentHeightRef = useRef(0);
   const {

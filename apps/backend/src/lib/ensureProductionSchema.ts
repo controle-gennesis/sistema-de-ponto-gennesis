@@ -3,6 +3,7 @@ import { ensureGestaoOsSchema } from './ensureGestaoOsSchema';
 import { ensureSupportTicketsSchema } from './ensureSupportTicketsSchema';
 import { ensureToolRentalRequestsSchema } from './ensureToolRentalRequestsSchema';
 import { ensureCaixinhaAccountsTable } from './ensureCaixinhaAccounts';
+import { ensureTrilha2Schema } from './ensureTrilha2Schema';
 import { ensureFluigDatasetMirrorSchema, ensureFluigRequestLogTable } from './ensureFluigDatasetMirrorSchema';
 import { resolveOrcafascioClientIdForContractName } from './orcafascioClients';
 
@@ -413,6 +414,22 @@ async function ensureMaterialRequestColumns(prisma: PrismaClient): Promise<void>
   }
 }
 
+async function ensureUserReleasedIdentityColumns(prisma: PrismaClient): Promise<void> {
+  if (!(await tableExists(prisma, 'users'))) return;
+  if (
+    (await columnExists(prisma, 'users', 'releasedEmail')) &&
+    (await columnExists(prisma, 'users', 'releasedCpf'))
+  ) {
+    return;
+  }
+  console.warn('[Schema] Colunas releasedEmail/releasedCpf em users ausentes — adicionando.');
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "users"
+      ADD COLUMN IF NOT EXISTS "releasedEmail" TEXT,
+      ADD COLUMN IF NOT EXISTS "releasedCpf" TEXT;
+  `);
+}
+
 async function ensureMaterialRequestItemColumns(prisma: PrismaClient): Promise<void> {
   if (!(await tableExists(prisma, 'material_request_items'))) return;
 
@@ -422,6 +439,14 @@ async function ensureMaterialRequestItemColumns(prisma: PrismaClient): Promise<v
       ALTER TABLE "material_request_items"
         ADD COLUMN IF NOT EXISTS "attachmentUrl" TEXT,
         ADD COLUMN IF NOT EXISTS "attachmentName" TEXT;
+    `);
+  }
+
+  if (!(await columnExists(prisma, 'material_request_items', 'procurementNote'))) {
+    console.warn('[Schema] Coluna procurementNote em material_request_items ausente — adicionando.');
+    await prisma.$executeRawUnsafe(`
+      ALTER TABLE "material_request_items"
+        ADD COLUMN IF NOT EXISTS "procurementNote" JSONB;
     `);
   }
 
@@ -3462,6 +3487,38 @@ async function ensurePunchPocColumns(prisma: PrismaClient): Promise<void> {
   }
 }
 
+/** Até 3 mensagens fixadas por conversa (migração 20261212160000_chat_pinned_messages). */
+async function ensureChatPinnedMessagesTable(prisma: PrismaClient): Promise<void> {
+  if (await tableExists(prisma, 'chat_pinned_messages')) return;
+  if (!(await tableExists(prisma, 'chats')) || !(await tableExists(prisma, 'messages'))) return;
+  console.warn('[Schema] Tabela chat_pinned_messages ausente — criando.');
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "chat_pinned_messages" (
+      "id" TEXT NOT NULL,
+      "chatId" TEXT NOT NULL,
+      "messageId" TEXT NOT NULL,
+      "pinnedById" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "chat_pinned_messages_pkey" PRIMARY KEY ("id"),
+      CONSTRAINT "chat_pinned_messages_chatId_fkey" FOREIGN KEY ("chatId") REFERENCES "chats"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "chat_pinned_messages_messageId_fkey" FOREIGN KEY ("messageId") REFERENCES "messages"("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );
+  `);
+  await prisma.$executeRawUnsafe(
+    `CREATE UNIQUE INDEX IF NOT EXISTS "chat_pinned_messages_chatId_messageId_key" ON "chat_pinned_messages"("chatId", "messageId");`
+  );
+  await prisma.$executeRawUnsafe(
+    `CREATE INDEX IF NOT EXISTS "chat_pinned_messages_chatId_idx" ON "chat_pinned_messages"("chatId");`
+  );
+  await prisma.$executeRawUnsafe(`
+    INSERT INTO "chat_pinned_messages" ("id", "chatId", "messageId", "createdAt")
+    SELECT 'pin_' || c."id", c."id", c."pinnedMessageId", CURRENT_TIMESTAMP
+    FROM "chats" c
+    WHERE c."pinnedMessageId" IS NOT NULL
+    ON CONFLICT ("chatId", "messageId") DO NOTHING;
+  `);
+}
+
 async function ensureFuelWeeklyQuotaColumns(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRawUnsafe(`
     ALTER TABLE "contracts" ADD COLUMN IF NOT EXISTS "weeklyFuelTankQuota" DECIMAL(6,2);
@@ -3642,6 +3699,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensureMetricasPreviaFolhaSnapshot(prisma);
     await ensureMaterialRequestColumns(prisma);
     await ensureMaterialRequestItemColumns(prisma);
+    await ensureUserReleasedIdentityColumns(prisma);
     await ensureMaterialRequestCommentsTable(prisma);
     await ensurePurchaseOrderCommentsTable(prisma);
     await ensureDemandSheetApprovals(prisma);
@@ -3695,6 +3753,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensureQuoteMapUnitPricePrecision(prisma);
     await ensureToolRentalRequestsSchema(prisma);
     await ensureGestaoOsSchema(prisma);
+    await ensureTrilha2Schema(prisma);
     await ensurePunchPocColumns(prisma);
     await ensureSupportTicketsSchema(prisma);
     await ensureFluigDatasetMirrorSchema(prisma);
@@ -3711,6 +3770,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensureQuoteMapDiscountColumns(prisma);
     await repairInflatedFuelLiters(prisma);
     await ensureFuelWeeklyQuotaColumns(prisma);
+    await ensureChatPinnedMessagesTable(prisma);
     console.log('[Schema] Verificação de tabelas/colunas críticas concluída.');
   } catch (e) {
     console.error('[Schema] Falha ao garantir esquema de produção:', e);

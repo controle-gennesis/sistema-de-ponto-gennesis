@@ -7,6 +7,12 @@ import {
   registerPushToken,
   removePushToken,
 } from '../services/PushNotificationService';
+import {
+  getWebPushPublicKey,
+  isValidWebPushSubscription,
+  saveWebPushSubscription,
+  removeWebPushSubscription,
+} from '../services/WebPushService';
 
 const router = Router();
 
@@ -58,6 +64,36 @@ router.put('/preferences', async (req: AuthRequest, res, next) => {
     return res.json({ success: true });
   } catch (error) {
     return res.status(400).json({ success: false, message: error instanceof Error ? error.message : 'Erro' });
+  }
+});
+
+/** Avisos no navegador: chave pública (null = ainda não configurado no servidor). */
+router.get('/web/public-key', (_req, res) => {
+  return res.json({ success: true, data: { publicKey: getWebPushPublicKey() } });
+});
+
+router.post('/web', async (req: AuthRequest, res, next) => {
+  try {
+    const { subscription } = req.body ?? {};
+    if (!isValidWebPushSubscription(subscription)) {
+      return res.status(400).json({ success: false, message: 'Autorização do navegador inválida' });
+    }
+    await saveWebPushSubscription(req.user!.id, subscription);
+    return res.json({ success: true });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete('/web', async (req: AuthRequest, res, next) => {
+  try {
+    const { endpoint } = req.body ?? {};
+    if (typeof endpoint === 'string' && endpoint) {
+      await removeWebPushSubscription(req.user!.id, endpoint);
+    }
+    return res.json({ success: true });
+  } catch (error) {
+    return next(error);
   }
 });
 

@@ -23,7 +23,7 @@ type SearchItem = {
 const EXTRA_ITEMS: SearchItem[] = [
   { name: 'Início', href: '/ponto/home', category: 'Principal' },
   { name: 'Agenda', href: '/ponto/agenda', category: 'Principal' },
-  { name: 'Conversas', href: '/ponto/conversas', category: 'Principal' },
+  { name: 'Chat', href: '/ponto/conversas', category: 'Principal' },
   { name: 'Aprovações', href: '/ponto/aprovacoes', category: 'Principal' },
 ];
 

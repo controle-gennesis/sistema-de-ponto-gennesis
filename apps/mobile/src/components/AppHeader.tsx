@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -11,12 +11,15 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { Menu as MenuIcon, ArrowLeft, Bell } from 'lucide-react-native';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, Bell, MessageCircle } from 'lucide-react-native';
+import Svg, { Line } from 'react-native-svg';
+import { chatApi, chaves } from '../chat/api';
+import CreateListButton from './CreateListButton';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../context/ThemeContext';
 import { useNotifications } from '../notifications/NotificationsContext';
 import { useChromeVisibility } from '../navigation/ChromeVisibilityContext';
-import Menu from './Menu';
 import { GlassBlur } from './GlassBg';
 
 /** Folga abaixo da status bar — no Android evitar padding duplo (insets + StatusBar). */
@@ -30,16 +33,34 @@ type AppHeaderProps = {
   title?: string;
   /** Substitui o sino de notificações (ex.: trocar quadro) */
   rightAction?: React.ReactNode;
+  /** No lugar da seta de voltar (ex.: concluir uma seleção). */
+  leftAction?: React.ReactNode;
+  /** Largura das laterais quando há mais de um botão à direita (as duas, para o título não sair do meio). */
+  sideWidth?: number;
+  /** Botão do chat à direita do sino (páginas da barra de baixo). */
+  showChat?: boolean;
 };
+
+/** Ícone do menu: duas linhas, a de baixo mais curta (como no app do Claude). */
+function MenuIcon({ size = 22, color }: { size?: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Line x1={4} y1={9} x2={20} y2={9} stroke={color} strokeWidth={1.9} strokeLinecap="round" />
+      <Line x1={4} y1={15} x2={14} y2={15} stroke={color} strokeWidth={1.9} strokeLinecap="round" />
+    </Svg>
+  );
+}
 
 export function HeaderIconButton({
   onPress,
   accessibilityLabel,
   children,
+  fundoNoAndroid = false,
 }: {
   onPress?: () => void;
   accessibilityLabel: string;
   children: React.ReactNode;
+  fundoNoAndroid?: boolean;
 }) {
   const { colors, isDark } = useTheme();
   return (
@@ -51,8 +72,8 @@ export function HeaderIconButton({
       activeOpacity={0.7}
     >
       {/* Fundo em círculo, separado do conteúdo para a bolinha de notificações poder sair dele. */}
-      {/* Android: só o ícone, sem fundo. */}
-      {Platform.OS === 'ios' ? <GlassBlur radius={22} /> : null}
+      {/* Android: só o ícone, sem fundo (a não ser que a tela peça). */}
+      {Platform.OS === 'ios' || fundoNoAndroid ? <GlassBlur radius={22} /> : null}
       {children}
     </TouchableOpacity>
   );
@@ -76,20 +97,48 @@ function NotificationBell({ iconColor }: { iconColor: string }) {
   );
 }
 
+/** Atalho do chat, com a quantidade de mensagens não lidas. */
+function ChatButton() {
+  const navigation = useNavigation<any>();
+  const { data } = useQuery({
+    queryKey: chaves.naoLidas,
+    queryFn: chatApi.totalNaoLidas,
+    refetchInterval: 20_000,
+  });
+  const total = data?.count ?? 0;
+
+  return (
+    <View>
+      <CreateListButton onPress={() => navigation.navigate('Chat')} accessibilityLabel="Chat">
+        <MessageCircle size={22} color="#ffffff" strokeWidth={2.3} />
+      </CreateListButton>
+      {total > 0 ? (
+        /* A borda branca é a camada de fora: com borderWidth, o vermelho vaza numa linha em volta dela. */
+        <View style={styles.chatBadge} pointerEvents="none">
+          <View style={styles.chatBadgeMiolo}>
+            <Text style={styles.chatBadgeText}>{total > 9 ? '9+' : total}</Text>
+          </View>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export default function AppHeader({
   showBack = false,
   onBack,
   title,
   rightAction,
+  leftAction,
+  sideWidth,
+  showChat = false,
 }: AppHeaderProps) {
   const navigation = useNavigation();
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const chrome = useChromeVisibility();
-  const [localMenu, setLocalMenu] = useState(false);
-  const showMenu = chrome?.menuOpen ?? localMenu;
-  const openMenu = chrome?.openMenu ?? (() => setLocalMenu(true));
-  const closeMenu = chrome?.closeMenu ?? (() => setLocalMenu(false));
+  // O menu fica na raiz do app (MenuEmpurrado), por baixo das telas.
+  const openMenu = chrome?.openMenu ?? (() => {});
 
   const iconColor = colors.text;
   const handleBack = onBack ?? (() => navigation.goBack());
@@ -105,10 +154,12 @@ export default function AppHeader({
     return (
       <View style={[styles.topSafe, { paddingTop: topPad }]}>
         <View style={styles.stackHeader}>
-          <View style={styles.side}>
-            <HeaderIconButton onPress={handleBack} accessibilityLabel="Voltar">
-              <ArrowLeft size={22} color={iconColor} strokeWidth={2.2} />
-            </HeaderIconButton>
+          <View style={[styles.side, sideWidth ? { width: sideWidth } : null]}>
+            {leftAction ?? (
+              <HeaderIconButton onPress={handleBack} accessibilityLabel="Voltar">
+                <ArrowLeft size={22} color={iconColor} strokeWidth={2.2} />
+              </HeaderIconButton>
+            )}
           </View>
 
           <View style={styles.center} pointerEvents="none">
@@ -122,7 +173,7 @@ export default function AppHeader({
             ) : null}
           </View>
 
-          <View style={[styles.side, styles.sideRight]}>
+          <View style={[styles.side, styles.sideRight, sideWidth ? { width: sideWidth } : null]}>
             {rightAction ?? <NotificationBell iconColor={iconColor} />}
           </View>
         </View>
@@ -141,24 +192,26 @@ export default function AppHeader({
             onPress={openMenu}
             accessibilityLabel="Menu"
           >
-            <MenuIcon size={22} color={iconColor} strokeWidth={2.2} />
+            <MenuIcon size={22} color={iconColor} />
           </HeaderIconButton>
         </View>
 
-        <View style={styles.center} pointerEvents="none">
+        {/* Com o chat há dois botões à direita: o logo se prende às bordas para seguir no meio. */}
+        <View style={showChat ? styles.logoCenter : styles.center} pointerEvents="none">
           <Image
             source={
               isDark
                 ? require('../../assets/logobrancavermelha.png')
                 : require('../../assets/logo.png')
             }
-            style={styles.logo}
+            style={[styles.logo, showChat ? styles.logoMenor : null]}
             resizeMode="contain"
           />
         </View>
 
-        <View style={[styles.side, styles.sideRight]}>
+        <View style={showChat ? styles.headerActions : [styles.side, styles.sideRight]}>
           <NotificationBell iconColor={iconColor} />
+          {showChat ? <ChatButton /> : null}
         </View>
       </View>
     </View>
@@ -168,7 +221,6 @@ export default function AppHeader({
     return (
       <>
         {headerInner}
-        <Menu visible={showMenu} onClose={closeMenu} />
       </>
     );
   }
@@ -218,8 +270,6 @@ export default function AppHeader({
           {headerInner}
         </View>
       </Animated.View>
-
-      <Menu visible={showMenu} onClose={closeMenu} />
     </>
   );
 }
@@ -302,6 +352,35 @@ const styles = StyleSheet.create({
     width: 168,
     height: 44,
   },
+  logoCenter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 4,
+    bottom: HEADER_BOTTOM_PAD,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoMenor: { width: 144 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, zIndex: 2 },
+  chatBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    padding: 2,
+    borderRadius: 10,
+    backgroundColor: '#fff',
+  },
+  chatBadgeMiolo: {
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    backgroundColor: '#ce3736',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chatBadgeText: { color: '#fff', fontSize: 10, fontWeight: '700', lineHeight: 12, textAlign: 'center', includeFontPadding: false },
   bellWrap: {
     width: 22,
     height: 22,
@@ -310,12 +389,12 @@ const styles = StyleSheet.create({
   },
   badge: {
     position: 'absolute',
-    top: -4,
-    right: -6,
-    minWidth: 14,
-    height: 14,
-    borderRadius: 4,
-    paddingHorizontal: 3,
+    top: -6,
+    right: -7,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 8.5,
+    paddingHorizontal: 4,
     backgroundColor: '#ce3736',
     alignItems: 'center',
     justifyContent: 'center',
@@ -337,5 +416,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     lineHeight: 11,
     letterSpacing: -0.2,
+    textAlign: 'center',
+    includeFontPadding: false,
   },
 });

@@ -8,6 +8,7 @@ import {
   AuthRequest,
 } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
+import { montarRelatorioAcessos, removerAcesso } from '../lib/pageAccessReport';
 import { createError } from '../middleware/errorHandler';
 import { getContractGestorCostCenterIds } from '../lib/contractGestorApprovalAccess';
 import {
@@ -267,6 +268,30 @@ function getPositionTemplateDelegate(): PositionTemplateDelegate | null {
 }
 
 router.use(authenticate);
+
+/** Quem abre cada página do sistema (somente administrador). */
+router.get('/page-access', requireAdministrator, async (_req, res, next) => {
+  try {
+    return res.json({ success: true, data: await montarRelatorioAcessos() });
+  } catch (e) {
+    return next(e);
+  }
+});
+
+/** «Remover» da tela Acessos por página. Com `simular`, só mostra o efeito. */
+router.post('/page-access/remove', requireAdministrator, async (req, res, next) => {
+  try {
+    const { userId, href, simular } = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof userId !== 'string' || typeof href !== 'string') {
+      throw createError('Informe a pessoa e a página', 400);
+    }
+    const data = await removerAcesso(userId, href, simular === true);
+    if (!data) throw createError('Não há permissão marcada para remover aqui. Atualize a tela.', 400);
+    return res.json({ success: true, data });
+  } catch (e) {
+    return next(e);
+  }
+});
 
 router.get('/contracts', requirePermissionManagerOrAdministrator, async (_req, res, next) => {
   try {

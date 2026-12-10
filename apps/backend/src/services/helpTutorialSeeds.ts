@@ -18,7 +18,7 @@ export const HELP_TUTORIAL_SEEDS: HelpTutorialCreateInput[] = [
       },
       {
         title: 'Atalhos do rodapé',
-        body: 'Conversas, Tasks, Agenda, Flow e Meu Drive ficam nos atalhos inferiores (quando liberados para o seu perfil).',
+        body: 'Tasks, Agenda, Flow e Meu Drive ficam nos atalhos inferiores (quando liberados para o seu perfil); o Chat fica na barra do topo.',
       },
       {
         title: 'Central de Ajuda',
@@ -347,7 +347,7 @@ export const HELP_TUTORIAL_SEEDS: HelpTutorialCreateInput[] = [
       'Como localizar conversas aguardando atendente, responder e encerrar o atendimento humano.',
     setor: 'Departamento Pessoal',
     keywords: ['whatsapp', 'atendente', 'central de atendimentos', 'conversa'],
-    href: '/ponto/conversas-whatsapp',
+    href: '/ponto/central-de-atendimentos',
     steps: [
       {
         title: 'Abra a Central de Atendimentos',

@@ -197,7 +197,7 @@ export async function approveFuelRequest(id: string, comment = ''): Promise<void
 }
 
 export async function rejectFuelRequest(id: string, comment: string): Promise<void> {
-  const res = await api.put(`/api/fuel-refuel-requests/${id}/manager-reject`, { comment });
+  const res = await api.put(`/api/fuel-refuel-requests/${id}/manager-reject`, { reason: comment, comment });
   await readApiData(res);
 }
 

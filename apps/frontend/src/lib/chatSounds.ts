@@ -4,9 +4,10 @@ const STORAGE_MUTED_KEY = 'chat-sounds-muted';
 
 let audioCtx: AudioContext | null = null;
 let incomingRingTimer: ReturnType<typeof setInterval> | null = null;
-let outgoingRingTimer: ReturnType<typeof setInterval> | null = null;
+/** Tom de "chamando": um áudio em repetição, que não depende de temporizador. */
+let ringbackAudio: HTMLAudioElement | null = null;
+let ringbackUrl: string | null = null;
 let incomingOscillators: OscillatorNode[] = [];
-let outgoingOscillators: OscillatorNode[] = [];
 
 function getCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -83,32 +84,41 @@ function playDualTone(
   return oscs;
 }
 
-/** Discagem: dois toques curtos + pausa breve, em loop contínuo. */
-function playOutgoingRingBurst() {
-  const ctx = getCtx();
-  if (!ctx || areChatSoundsMuted()) return;
-  stopOscillators(outgoingOscillators);
-
-  const master = ctx.createGain();
-  master.gain.value = 0.13;
-  master.connect(ctx.destination);
-  const freqs: [number, number] = [425, 475];
-  const t0 = ctx.currentTime;
-
-  const scheduleTone = (startAt: number) => {
-    freqs.forEach((freq) => {
-      const osc = ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      osc.connect(master);
-      osc.start(t0 + startAt);
-      osc.stop(t0 + startAt + 0.55);
-      outgoingOscillators.push(osc);
-    });
+/**
+ * Monta um ciclo de discagem (dois toques e pausa) em WAV, para tocar em repetição.
+ */
+function criarCicloDeDiscagem(): string {
+  const taxa = 16000;
+  const amostras = Math.round(taxa * 2.2);
+  const dados = new DataView(new ArrayBuffer(44 + amostras * 2));
+  const texto = (pos: number, t: string) => {
+    for (let i = 0; i < t.length; i++) dados.setUint8(pos + i, t.charCodeAt(i));
   };
+  texto(0, 'RIFF');
+  dados.setUint32(4, 36 + amostras * 2, true);
+  texto(8, 'WAVEfmt ');
+  dados.setUint32(16, 16, true);
+  dados.setUint16(20, 1, true); // PCM
+  dados.setUint16(22, 1, true); // mono
+  dados.setUint32(24, taxa, true);
+  dados.setUint32(28, taxa * 2, true);
+  dados.setUint16(32, 2, true);
+  dados.setUint16(34, 16, true);
+  texto(36, 'data');
+  dados.setUint32(40, amostras * 2, true);
 
-  scheduleTone(0);
-  scheduleTone(0.75);
+  const toques = [0, 0.75];
+  const duracao = 0.55;
+  const rampa = 0.012; // entrada e saída suaves, sem estalo
+  for (let i = 0; i < amostras; i++) {
+    const t = i / taxa;
+    const inicio = toques.find((de) => t >= de && t < de + duracao);
+    if (inicio === undefined) continue;
+    const volume = Math.min(1, (t - inicio) / rampa, (inicio + duracao - t) / rampa);
+    const onda = Math.sin(2 * Math.PI * 425 * t) + Math.sin(2 * Math.PI * 475 * t);
+    dados.setInt16(44 + i * 2, Math.round(onda * 0.13 * volume * 32767), true);
+  }
+  return URL.createObjectURL(new Blob([dados.buffer], { type: 'audio/wav' }));
 }
 
 /** Toque de chamada recebida (repete até parar). */
@@ -139,32 +149,26 @@ export function stopIncomingCallRing(): void {
 
 /** Tom de discagem enquanto aguarda atender (chamada saindo) — repete até parar. */
 export function startOutgoingCallRingback(): void {
-  if (areChatSoundsMuted()) return;
+  if (typeof window === 'undefined' || areChatSoundsMuted()) return;
   stopOutgoingCallRingback();
-
-  const run = () => {
-    const ctx = getCtx();
-    if (!ctx || areChatSoundsMuted()) return;
-    playOutgoingRingBurst();
-  };
-
-  const startLoop = () => {
-    if (outgoingRingTimer) return;
-    run();
-    outgoingRingTimer = setInterval(run, 2200);
-  };
-
-  void unlockChatAudio().then(startLoop);
-  const ctx = getCtx();
-  if (ctx?.state === 'running') startLoop();
+  ringbackUrl ??= criarCicloDeDiscagem();
+  const audio = new Audio(ringbackUrl);
+  audio.loop = true;
+  ringbackAudio = audio;
+  const tocar = () => void audio.play().catch(() => {});
+  // Abrir o microfone pode pausar o som (fones sem fio trocam de modo): volta a tocar sozinho.
+  audio.addEventListener('pause', () => {
+    window.setTimeout(() => {
+      if (ringbackAudio === audio) tocar();
+    }, 300);
+  });
+  tocar();
 }
 
 export function stopOutgoingCallRingback(): void {
-  if (outgoingRingTimer) {
-    clearInterval(outgoingRingTimer);
-    outgoingRingTimer = null;
-  }
-  stopOscillators(outgoingOscillators);
+  const audio = ringbackAudio;
+  ringbackAudio = null;
+  audio?.pause();
 }
 
 /** Notificação curta de nova mensagem. */

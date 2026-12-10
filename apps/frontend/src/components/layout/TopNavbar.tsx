@@ -11,6 +11,8 @@ import {
   ArrowLeft,
   Camera,
   ChevronRight,
+  Database,
+  Headphones,
   Loader2,
   Lock,
   LogOut,
@@ -20,6 +22,7 @@ import {
   Star,
   Sun,
   UserPlus,
+  Users,
 } from 'lucide-react';
 import api from '@/lib/api';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
@@ -30,7 +33,10 @@ import { useTheme } from '@/context/ThemeContext';
 import { usePageTitleOverride } from '@/context/PageTitleContext';
 import { CircularPhotoCropModal } from '@/components/conversas/CircularPhotoCropModal';
 import { NotificationsDropdown } from '@/components/layout/NotificationsDropdown';
+import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
+import { BotaoChatComLista } from '@/components/conversas/MiniChats';
 import { NavSearch } from '@/components/layout/NavSearch';
+import { NavTooltip } from '@/components/layout/NavTooltip';
 import { dispatchOpenMobileSidebar, dispatchCloseMobileSidebar, LAYOUT_CHROME } from '@/lib/layoutChrome';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { OrcamentoRevisaoBadge } from '@/components/orcamento/OrcamentoRevisaoBadge';
@@ -146,8 +152,17 @@ export function TopNavbar({
 }: TopNavbarProps) {
   const queryClient = useQueryClient();
   const pathname = usePathname();
-  const { user, userDepartment, userPosition, canAccessCollaborationTools, isLinkedEmpreiteiro, isAdministrator } =
-    usePermissions();
+  const {
+    user,
+    userDepartment,
+    userPosition,
+    canAccessCollaborationTools,
+    isLinkedEmpreiteiro,
+    isAdministrator,
+    isDepartmentProjetos,
+  } = usePermissions();
+  /** Central de Atendimentos: só o setor de Projetos (e administradores). */
+  const canSeeCentralAtendimentos = !isLinkedEmpreiteiro && (isAdministrator || !!isDepartmentProjetos);
   const { isDark, toggleTheme } = useTheme();
   const { breadcrumbEntities } = usePageTitleOverride();
   /** Crumb que está recebendo um item arrastado por cima (Drive). */
@@ -191,6 +206,23 @@ export function TopNavbar({
       if (typeof document === 'undefined') return 30_000;
       return document.hidden ? false : 30_000;
     },
+  });
+
+  const { data: centralPendingCount = 0 } = useQuery({
+    queryKey: ['central-atendimentos-pending-count'],
+    queryFn: async () => {
+      const res = await api.get('/whatsapp/central-pending-count');
+      const n = Number(res.data?.data?.count ?? res.data?.count);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    },
+    enabled: canSeeCentralAtendimentos && !!user?.id,
+    staleTime: 0,
+    // Quase ao vivo: a contagem é leve e só roda com a aba visível.
+    refetchInterval: () => {
+      if (typeof document === 'undefined') return 3_000;
+      return document.hidden ? false : 3_000;
+    },
+    refetchOnWindowFocus: true,
   });
 
   const uploadProfilePhotoMutation = useMutation({
@@ -409,6 +441,23 @@ export function TopNavbar({
           <div id="app-topnav-extra" className="flex items-center empty:hidden" />
           {isLinkedEmpreiteiro ? null : <NavSearch inputRef={searchInputRef} />}
 
+          {canSeeCentralAtendimentos ? (
+            <NavTooltip label="Central de Atendimentos">
+              <Link
+                href="/ponto/central-de-atendimentos"
+                aria-label={`Central de Atendimentos${centralPendingCount > 0 ? `, ${centralPendingCount} pendentes` : ''}`}
+                className="notif-bell-btn central-headset-btn relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+              >
+                <Headphones className="central-headset-btn__icon h-5 w-5" />
+                <NotificationCountBadge count={centralPendingCount} rail />
+              </Link>
+            </NavTooltip>
+          ) : null}
+
+          {canAccessCollaborationTools ? (
+            <BotaoChatComLista naoLidas={chatUnreadCount} />
+          ) : null}
+
           <NotificationsDropdown chatUnreadCount={chatUnreadCount} />
 
           <ThemeToggle isDark={isDark} onToggle={toggleTheme} />
@@ -544,8 +593,9 @@ export function TopNavbar({
                 <>
                   <div className="py-1.5">
                     {[
+                      { href: '/ponto/acessos-por-pagina', label: 'Acessos por página', Icon: Users },
                       { href: '/ponto/fluig-chamadas', label: 'Chamadas ao Fluig', Icon: Activity },
-                      { href: '/ponto/totvs-chamadas', label: 'Chamadas ao TOTVS', Icon: Activity },
+                      { href: '/ponto/totvs-chamadas', label: 'Chamadas ao TOTVS', Icon: Database },
                       { href: '/ponto/avaliacoes-sistema', label: 'Avaliações do Sistema', Icon: Star },
                     ].map(({ href, label, Icon }) => (
                       <Link

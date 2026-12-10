@@ -57,7 +57,7 @@ export type SolicitacaoPayrollEmp = {
   birthDate?: string | null;
 };
 
-/** Anexo de "Outros": o arquivo só é lido (Base64) no envio da solicitação. */
+/** Anexo da Administração: o arquivo só é lido (Base64) no envio da solicitação. */
 export type AdmAnexoDraft = { id: string; file: File | null };
 
 export const MAX_ADM_ANEXOS = 10;
@@ -81,32 +81,14 @@ function admText(details: Record<string, unknown>, key: string): string {
   return typeof v === 'string' ? v : '';
 }
 
-function AdmOutrosFields({
-  details,
-  patchDetails,
-  employees,
+/** Anexos opcionais, comuns a todos os tipos da Administração. */
+function AdmAnexosField({
   anexos,
   onAnexosChange,
 }: {
-  details: Record<string, unknown>;
-  patchDetails: (p: Record<string, unknown>) => void;
-  employees: SolicitacaoPayrollEmp[];
   anexos: AdmAnexoDraft[];
   onAnexosChange: (next: AdmAnexoDraft[]) => void;
 }) {
-  const employeeOptions = React.useMemo(
-    () =>
-      toPersonSelectOptions(
-        employees.map((em) => ({
-          value: em.id,
-          name: em.name,
-          cpf: em.cpf,
-          profilePhotoUrl: em.profilePhotoUrl,
-          extraSearchText: [em.department, em.position].filter(Boolean).join(' '),
-        }))
-      ),
-    [employees]
-  );
   const inputRef = React.useRef<HTMLInputElement>(null);
   const [arrastando, setArrastando] = React.useState(false);
 
@@ -125,6 +107,117 @@ function AdmOutrosFields({
     if (novos.length) onAnexosChange([...anexos, ...novos]);
   };
 
+  return (
+    <div className="md:col-span-2">
+      <label className={admLabelCls}>Anexar documento</label>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        className="sr-only"
+        accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.csv,.txt"
+        onChange={(e) => {
+          adicionarArquivos(Array.from(e.target.files ?? []));
+          e.target.value = '';
+        }}
+      />
+      <button
+        type="button"
+        disabled={anexos.length >= MAX_ADM_ANEXOS}
+        onClick={() => inputRef.current?.click()}
+        onDragEnter={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setArrastando(true);
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setArrastando(true);
+        }}
+        onDragLeave={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setArrastando(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setArrastando(false);
+          adicionarArquivos(Array.from(e.dataTransfer.files ?? []));
+        }}
+        className={`flex h-44 w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+          arrastando
+            ? 'border-red-500 bg-red-50/70 dark:border-red-500 dark:bg-red-950/30'
+            : 'border-gray-300 bg-gray-50/60 hover:border-red-400 hover:bg-red-50/40 dark:border-gray-600 dark:bg-gray-800/40 dark:hover:border-red-500/50 dark:hover:bg-red-950/20'
+        }`}
+      >
+        <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-gray-500 dark:bg-gray-700 dark:text-gray-300">
+          <Upload className="h-5 w-5" />
+        </span>
+        <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
+          {arrastando ? 'Solte os arquivos aqui' : 'Escolher arquivo'}
+        </span>
+        {!arrastando ? (
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            Ou arraste e solte o anexo nesta área
+          </span>
+        ) : null}
+      </button>
+      {anexos.length > 0 ? (
+        <ul className="mt-2 space-y-1.5">
+          {anexos.map((anexo, index) => (
+            <li
+              key={anexo.id}
+              className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800"
+            >
+              <Paperclip className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" />
+              <span className="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">
+                {anexo.file?.name ?? `Arquivo ${index + 1}`}
+              </span>
+              {anexo.file ? (
+                <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+                  {formatarTamanhoArquivo(anexo.file.size)}
+                </span>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => onAnexosChange(anexos.filter((a) => a.id !== anexo.id))}
+                className="rounded-md p-1 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                aria-label={`Remover ${anexo.file?.name ?? `anexo ${index + 1}`}`}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+function AdmOutrosFields({
+  details,
+  patchDetails,
+  employees,
+}: {
+  details: Record<string, unknown>;
+  patchDetails: (p: Record<string, unknown>) => void;
+  employees: SolicitacaoPayrollEmp[];
+}) {
+  const employeeOptions = React.useMemo(
+    () =>
+      toPersonSelectOptions(
+        employees.map((em) => ({
+          value: em.id,
+          name: em.name,
+          cpf: em.cpf,
+          profilePhotoUrl: em.profilePhotoUrl,
+          extraSearchText: [em.department, em.position].filter(Boolean).join(' '),
+        }))
+      ),
+    [employees]
+  );
   return (
     <>
       <div className="md:col-span-2">
@@ -158,91 +251,6 @@ function AdmOutrosFields({
           className={`${admFieldBox} min-h-[110px] resize-y`}
         />
       </div>
-      <div className="md:col-span-2">
-        <label className={admLabelCls}>Anexar documento</label>
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          className="sr-only"
-          accept=".pdf,image/*,.doc,.docx,.xls,.xlsx,.csv,.txt"
-          onChange={(e) => {
-            adicionarArquivos(Array.from(e.target.files ?? []));
-            e.target.value = '';
-          }}
-        />
-        <button
-          type="button"
-          disabled={anexos.length >= MAX_ADM_ANEXOS}
-          onClick={() => inputRef.current?.click()}
-          onDragEnter={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setArrastando(true);
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setArrastando(true);
-          }}
-          onDragLeave={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setArrastando(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setArrastando(false);
-            adicionarArquivos(Array.from(e.dataTransfer.files ?? []));
-          }}
-          className={`flex h-44 w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-            arrastando
-              ? 'border-red-500 bg-red-50/70 dark:border-red-500 dark:bg-red-950/30'
-              : 'border-gray-300 bg-gray-50/60 hover:border-red-400 hover:bg-red-50/40 dark:border-gray-600 dark:bg-gray-800/40 dark:hover:border-red-500/50 dark:hover:bg-red-950/20'
-          }`}
-        >
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white text-gray-500 dark:bg-gray-700 dark:text-gray-300">
-            <Upload className="h-5 w-5" />
-          </span>
-          <span className="text-sm font-medium text-gray-800 dark:text-gray-200">
-            {arrastando ? 'Solte os arquivos aqui' : 'Escolher arquivo'}
-          </span>
-          {!arrastando ? (
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              Ou arraste e solte o anexo nesta área
-            </span>
-          ) : null}
-        </button>
-        {anexos.length > 0 ? (
-          <ul className="mt-2 space-y-1.5">
-            {anexos.map((anexo, index) => (
-              <li
-                key={anexo.id}
-                className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800"
-              >
-                <Paperclip className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400" />
-                <span className="min-w-0 flex-1 truncate text-gray-800 dark:text-gray-200">
-                  {anexo.file?.name ?? `Arquivo ${index + 1}`}
-                </span>
-                {anexo.file ? (
-                  <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
-                    {formatarTamanhoArquivo(anexo.file.size)}
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => onAnexosChange(anexos.filter((a) => a.id !== anexo.id))}
-                  className="rounded-md p-1 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-                  aria-label={`Remover ${anexo.file?.name ?? `anexo ${index + 1}`}`}
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
     </>
   );
 }
@@ -257,13 +265,26 @@ type Props = {
 };
 
 export function AdmTstSolicitacaoTypeFields({
+  anexos = [],
+  onAnexosChange = () => undefined,
+  ...props
+}: Props) {
+  if (!props.requestType) return null;
+
+  return (
+    <>
+      <AdmTstCamposDoTipo {...props} />
+      <AdmAnexosField anexos={anexos} onAnexosChange={onAnexosChange} />
+    </>
+  );
+}
+
+function AdmTstCamposDoTipo({
   requestType,
   details,
   patchDetails,
   employees,
-  anexos = [],
-  onAnexosChange = () => undefined,
-}: Props) {
+}: Omit<Props, 'anexos' | 'onAnexosChange'>) {
   if (!requestType) return null;
 
   if (requestType === 'ADM_OUTROS') {
@@ -272,8 +293,6 @@ export function AdmTstSolicitacaoTypeFields({
         details={details}
         patchDetails={patchDetails}
         employees={employees}
-        anexos={anexos}
-        onAnexosChange={onAnexosChange}
       />
     );
   }

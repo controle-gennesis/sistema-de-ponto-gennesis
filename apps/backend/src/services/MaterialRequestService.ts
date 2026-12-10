@@ -2051,6 +2051,19 @@ export class MaterialRequestService {
     }
 
     await this.updateItemStatus(itemId, 'CANCELLED');
+    await prisma.materialRequestItem.update({
+      where: { id: itemId },
+      data: {
+        procurementNote: {
+          kind: 'CANCELLED',
+          ocNumber: null,
+          byId: userId,
+          byName: (await nomeDoUsuario(userId)) || null,
+          at: new Date().toISOString(),
+          reason: null,
+        },
+      },
+    });
 
     const materialLabel =
       item.material.description?.trim() ||

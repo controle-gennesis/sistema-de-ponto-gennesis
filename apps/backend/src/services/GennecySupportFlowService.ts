@@ -270,7 +270,7 @@ export class GennecySupportFlowService {
           `Chamado de suporte #${ticket.displayNumber} registrado.`,
           '',
           'Encaminhei para a Central de Atendimentos — a equipe vai analisar e retornar.',
-          'Se precisar de resposta imediata, use o WhatsApp (Falar com atendente) ou aguarde contato.',
+          'Se precisar de resposta imediata, use o WhatsApp (Central de Atendimentos) ou aguarde contato.',
         ].join('\n'),
       };
     }

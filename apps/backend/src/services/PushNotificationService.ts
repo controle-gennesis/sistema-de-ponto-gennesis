@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../lib/prisma';
+import { sendWebPushToUsers } from './WebPushService';
 
 /**
  * Push (Expo) pra avisar o usuário de mudança de status com o app fechado.
@@ -12,21 +13,34 @@ const CHUNK = 100;
 
 export type PushPayload = {
   title: string;
+  /**
+   * Segunda linha, entre o título e o texto (ex.: quem mandou, num grupo). O iPhone mostra numa
+   * linha própria; o Android e o navegador não têm subtítulo, então vai no começo do texto.
+   */
+  subtitle?: string;
   body: string;
   data?: Record<string, unknown>;
   /** Conjunto de botões de ação (registrado no app): ex. 'fuel-refuel', 'reservation-action'. */
   categoryId?: string;
+  /** Foto mostrada no aviso (endereço público). O Android exibe; o iPhone ignora. */
+  image?: string;
+  /** Segundos que o aviso espera um aparelho desligado (ligação não faz sentido atrasada). */
+  ttl?: number;
+  /** Só navegador: autorização para responder pelo aviso, por usuário. Não vai para o celular. */
+  replyTokens?: Map<string, string>;
 };
 
 /** Categorias de aviso que a pessoa pode ligar/desligar no Perfil do app. */
 export const PUSH_CATEGORIES = [
+  { key: 'chat', label: 'Mensagens do chat', description: 'Mensagens novas em conversas e grupos' },
+  { key: 'calls', label: 'Ligações', description: 'Quando alguém liga para você ou você perde uma ligação' },
   { key: 'approvals', label: 'Aprovações pendentes', description: 'Quando chega algo para você aprovar' },
   { key: 'fuel', label: 'Abastecimento', description: 'Andamento das suas solicitações de combustível' },
   { key: 'reservation', label: 'Frota', description: 'Andamento das suas reservas de veículo' },
   { key: 'dp', label: 'Solicitações internas', description: 'Mudanças de status das suas solicitações' },
   { key: 'dp-messages', label: 'Mensagens das solicitações', description: 'Novas mensagens nas solicitações' },
   { key: 'workorder', label: 'Chamados', description: 'Mudanças de status dos chamados' },
-  { key: 'kanban', label: 'Tasks', description: 'Quando você é atribuído a um card ou marcado num comentário' },
+  { key: 'kanban', label: 'Tasks', description: 'Quando você é atribuído a um card ou subtarefa, marcado ou recebe comentário' },
 ] as const;
 
 const CATEGORY_KEYS: ReadonlySet<string> = new Set(PUSH_CATEGORIES.map((c) => c.key));
@@ -35,6 +49,11 @@ const CATEGORY_KEYS: ReadonlySet<string> = new Set(PUSH_CATEGORIES.map((c) => c.
 function categoryOfPayload(data?: Record<string, unknown>): string | null {
   const id = String(data?.kind ?? data?.type ?? '');
   switch (id) {
+    case 'chat':
+      return 'chat';
+    case 'call':
+    case 'call-missed':
+      return 'calls';
     case 'approval-pending':
       return 'approvals';
     case 'fuel':
@@ -51,6 +70,8 @@ function categoryOfPayload(data?: Record<string, unknown>): string | null {
       return 'workorder';
     case 'kanban-assigned':
     case 'kanban-mention':
+    case 'kanban-checklist':
+    case 'kanban-comment':
       return 'kanban';
     default:
       return null;
@@ -120,26 +141,42 @@ async function deleteTokens(tokens: string[]) {
   await prisma.$executeRaw`DELETE FROM "push_tokens" WHERE "token" = ANY(${tokens}::text[])`;
 }
 
-async function tokensForUsers(userIds: string[]): Promise<string[]> {
+async function tokensForUsers(userIds: string[]): Promise<Array<{ token: string; platform: string | null }>> {
   if (!userIds.length) return [];
-  const rows = await prisma.$queryRaw<Array<{ token: string }>>`
-    SELECT "token" FROM "push_tokens" WHERE "userId" = ANY(${userIds}::text[])
+  return prisma.$queryRaw<Array<{ token: string; platform: string | null }>>`
+    SELECT "token", "platform" FROM "push_tokens" WHERE "userId" = ANY(${userIds}::text[])
   `;
-  return rows.map((r) => r.token);
+}
+
+/** Texto do aviso onde não há subtítulo: "Fulano: mensagem". */
+function textoComSubtitulo(payload: PushPayload) {
+  return payload.subtitle ? `${payload.subtitle}: ${payload.body}` : payload.body;
+}
+
+/**
+ * Canal do Android (cada um tem som e vibração próprios, ajustáveis no aparelho). Os ids são os
+ * que o app cria; num app antigo, sem o canal, o aviso cai no canal padrão e aparece igual.
+ */
+function androidChannel(data?: Record<string, unknown>): string {
+  if (data?.type === 'chat' || data?.type === 'chat-reminder') return 'chat';
+  if (data?.type === 'call') return 'calls';
+  return 'gennesis-activity';
 }
 
 type ExpoTicket = { status: 'ok' | 'error'; details?: { error?: string } };
 
-/** Envia pra todos os aparelhos dos usuários. Nunca lança: push não pode derrubar a operação. */
+/** Envia pra todos os aparelhos e navegadores dos usuários. Nunca lança: push não pode derrubar a operação. */
 export async function sendPushToUsers(userIds: Array<string | null | undefined>, payload: PushPayload) {
   try {
-    // Atendimento da Contabilidade não vai para o celular (a tela nem existe no app).
-    if (payload.data?.type === 'dp-contabilidade') return;
     const ids = await withoutMuted(
       [...new Set(userIds.filter((id): id is string => !!id))],
       categoryOfPayload(payload.data),
     );
-    const tokens = (await tokensForUsers(ids)).filter(isValidExpoPushToken);
+    // Navegador: em paralelo, sem segurar o envio para o celular.
+    void sendWebPushToUsers(ids, { ...payload, body: textoComSubtitulo(payload) });
+    // Atendimento da Contabilidade não vai para o celular (a tela nem existe no app).
+    if (payload.data?.type === 'dp-contabilidade') return;
+    const tokens = (await tokensForUsers(ids)).filter((t) => isValidExpoPushToken(t.token));
     if (!tokens.length) return;
 
     const dead: string[] = [];
@@ -149,13 +186,18 @@ export async function sendPushToUsers(userIds: Array<string | null | undefined>,
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
         body: JSON.stringify(
-          slice.map((to) => ({
+          slice.map(({ token: to, platform }) => ({
             to,
             title: payload.title,
-            body: payload.body,
+            ...(payload.subtitle && platform === 'ios'
+              ? { subtitle: payload.subtitle, body: payload.body }
+              : { body: textoComSubtitulo(payload) }),
             data: payload.data ?? {},
             sound: 'default',
-            channelId: 'default',
+            channelId: androidChannel(payload.data),
+            priority: 'high',
+            ...(payload.ttl ? { ttl: payload.ttl } : {}),
+            ...(payload.image ? { richContent: { image: payload.image } } : {}),
             ...(payload.categoryId ? { categoryId: payload.categoryId } : {}),
           })),
         ),
@@ -164,7 +206,7 @@ export async function sendPushToUsers(userIds: Array<string | null | undefined>,
       const json = (await res.json().catch(() => null)) as { data?: ExpoTicket[] } | null;
       json?.data?.forEach((ticket, idx) => {
         if (ticket.status === 'error' && ticket.details?.error === 'DeviceNotRegistered') {
-          dead.push(slice[idx]);
+          dead.push(slice[idx].token);
         }
       });
     }

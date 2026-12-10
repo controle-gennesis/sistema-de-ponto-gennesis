@@ -18,6 +18,7 @@ import {
 } from '@/lib/sidebarStorage';
 import { SHOW_CHAT_FLOAT_BUTTON } from '@/lib/chatFloatButton';
 import { Sidebar } from './Sidebar';
+import { MiniChats } from '@/components/conversas/MiniChats';
 import { TopNavbar } from './TopNavbar';
 import { ChangePasswordModal } from '@/components/ui/ChangePasswordModal';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -34,6 +35,7 @@ import { isSociosBlockedCollaborationPath } from '@/lib/sociosCollaborationAcces
 import { PageEnter } from './PageEnter';
 import { bootAuthenticatedPageReveal } from '@/lib/pageReveal';
 import { ImpersonationBanner } from './ImpersonationBanner';
+import { CompanyIdentification } from '@/components/ui/CompanyIdentification';
 import { ProfileSetupGate } from './ProfileSetupGate';
 import { ScheduledNewsGate } from './ScheduledNewsGate';
 import { GennecyFeedback } from './GennecyFeedback';
@@ -221,8 +223,21 @@ function MainLayoutShell({ children, userRole, userName, onLogout }: MainLayoutP
     pathname === '/ponto/conversas' ||
     pathname.startsWith('/ponto/conversas/') ||
     pathname === '/ponto/flow' ||
+    pathname === '/ponto/central-de-atendimentos' ||
     pathname.startsWith('/ponto/flow') ||
     isFormularioEditorRoute
+  );
+
+  // Telas que ocupam a altura exata da janela e rolam por dentro (planilha do orçamento, quadro do
+  // Tasks, agenda, drive). O rodapé com o CNPJ embaixo delas fazia a página de fora rolar também.
+  const isTelaDoOrcamento =
+    pathname != null && (pathname === '/ponto/orcamento' || /^\/ponto\/orcamentos\/[^/]+\/[^/]+/.test(pathname));
+  const isTelaDaAlturaDaJanela = pathname != null && (
+    isTelaDoOrcamento ||
+    pathname === '/ponto/kanban' ||
+    pathname.startsWith('/ponto/kanban/') ||
+    pathname === '/ponto/agenda' ||
+    pathname === '/ponto/drive'
   );
 
   return (
@@ -280,10 +295,13 @@ function MainLayoutShell({ children, userRole, userName, onLogout }: MainLayoutP
               >
                 {children}
               </PageEnter>
+              {isFullBleedRoute || isTelaDaAlturaDaJanela ? null : <CompanyIdentification className="rodape-empresa mt-8" />}
             </main>
           </div>
 
           {SHOW_CHAT_FLOAT_BUTTON && canAccessCollaborationTools ? <ChatWidgetLazy /> : null}
+
+          {canAccessCollaborationTools ? <MiniChats /> : null}
 
           <NativeCallOverlay
             call={nativeCall}

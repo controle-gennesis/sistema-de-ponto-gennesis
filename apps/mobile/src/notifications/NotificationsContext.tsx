@@ -36,11 +36,15 @@ import {
 } from './activityStorage';
 import {
   addNotificationOpenListener,
+  REPLY_ACTION,
   ensureSystemNotificationPermissions,
   presentSystemNotifications,
   syncAppIconBadge,
+  type NotificationOpen,
 } from './systemNotifications';
+import { showAppToast } from '../components/AppToast';
 import { requestOpenEntity } from './openEntityEvents';
+import { chatApi } from '../chat/api';
 const POLL_MS = 40_000;
 
 type NotificationsContextValue = {
@@ -416,15 +420,34 @@ ${i.preview}` : ''}`,
   }, []);
 
   useEffect(() => {
-    if (Platform.OS === 'web') return;
+    // Só depois do login: as telas de destino não existem antes disso.
+    if (Platform.OS === 'web' || !isAuthenticated) return;
     // Tocar num push abre direto a aba do assunto; sem dado, abre a lista de notificações.
-    return addNotificationOpenListener((data) => {
+    const open = ({ data, action, text }: NotificationOpen) => {
+      // Mensagem, ligação ou ligação perdida: abre a conversa.
       if (
-        (data?.kind === 'kanban-assigned' || data?.kind === 'kanban-mention') &&
-        typeof data.cardId === 'string' &&
-        navigationRef.isReady()
+        (data?.type === 'chat' || data?.type === 'chat-reminder' || data?.type === 'call' || data?.type === 'call-missed') &&
+        typeof data.chatId === 'string'
       ) {
+        const chatId = data.chatId;
+        const reply = action === REPLY_ACTION ? text?.trim() : '';
+        if (reply) {
+          chatApi
+            .enviar({ chatId, content: reply })
+            .then(() => chatApi.marcarLida(chatId))
+            .catch(() =>
+              showAppToast({ type: 'error', text1: 'Resposta não enviada', text2: 'Envie de novo pela conversa.' }),
+            );
+        }
+        navigationRef.navigate('ChatConversa', { chatId });
+        return;
+      }
+      if (typeof data?.kind === 'string' && data.kind.startsWith('kanban-') && typeof data.cardId === 'string') {
         navigationRef.navigate('KanbanCard', { cardId: data.cardId });
+        return;
+      }
+      if (data?.type === 'planner-task') {
+        navigationRef.navigate('Tarefas');
         return;
       }
       if (data?.kind === 'punch-reminder' && navigationRef.isReady()) {
@@ -455,8 +478,20 @@ ${i.preview}` : ''}`,
         return;
       }
       openSheet();
-    });
-  }, [openSheet]);
+    };
+
+    // Com o app abrindo pelo toque, a navegação ainda pode não estar montada.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const whenReady = (item: NotificationOpen, attempts = 50) => {
+      if (navigationRef.isReady()) open(item);
+      else if (attempts > 0) timer = setTimeout(() => whenReady(item, attempts - 1), 200);
+    };
+    const remove = addNotificationOpenListener((item) => whenReady(item));
+    return () => {
+      if (timer) clearTimeout(timer);
+      remove();
+    };
+  }, [isAuthenticated, openSheet]);
 
   // Push com o app fechado: registra este aparelho na conta logada.
   useEffect(() => {

@@ -2,12 +2,53 @@ import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { gestaoOsService } from '../services/GestaoOsService';
+import { isScheduleManager } from '../lib/gestaoOsSchedule';
 import {
+  isGestaoOsManager,
+  GestaoOsAccessContext,
   assertCanViewAllWorkOrders,
   assertCanViewWorkOrder,
   resolveGestaoOsAccess,
   resolveGestaoOsAccessAllowPersonal
 } from '../lib/gestaoOsAccess';
+
+function withAttachmentRights<T extends { attachments: unknown; deletedAttachments: unknown }>(
+  data: T,
+  access: GestaoOsAccessContext
+) {
+  const manager = isGestaoOsManager(access);
+  const extra = data as unknown as { assigneeId?: string | null; teamUserIds?: unknown };
+  const canAddProgress =
+    manager ||
+    extra.assigneeId === access.userId ||
+    (Array.isArray(extra.teamUserIds) && extra.teamUserIds.map(String).includes(access.userId));
+  const list = (value: unknown) => (Array.isArray(value) ? (value as Array<Record<string, unknown>>) : []);
+  return {
+    ...data,
+    canAddProgress,
+    canInspect: canAddProgress,
+    canSuspend: canAddProgress,
+    canRevertStep: manager,
+    canSetProvider: manager,
+    canEditSchedule: isScheduleManager(access),
+    canMeasure: canAddProgress,
+    canDecideMeasurement: isScheduleManager(access),
+    viewerId: access.userId,
+    viewerIsAdmin: access.isAdmin,
+    attachments: list(data.attachments).map((file) => ({
+      ...file,
+      canRemove: manager || file.uploadedById === access.userId,
+      canReview:
+        manager &&
+        Boolean(file.docType) &&
+        (file.uploadedById !== access.userId || access.isAdmin)
+    })),
+    // Arquivo excluído continua guardado; só o gestor consegue abrir.
+    deletedAttachments: list(data.deletedAttachments).map((file) =>
+      manager ? file : { ...file, url: '' }
+    )
+  };
+}
 
 export class GestaoOsController {
   async myAccess(req: AuthRequest, res: Response, next: NextFunction) {
@@ -81,6 +122,20 @@ export class GestaoOsController {
     }
   }
 
+  async filterOptions(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccess({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.filterOptions(access.canViewAll);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async list(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
@@ -101,6 +156,13 @@ export class GestaoOsController {
       const unitPortal = req.query.unitPortal === '1' || req.query.unitPortal === 'true';
       const overdue = req.query.overdue === '1' || req.query.overdue === 'true';
       const limit = req.query.limit ? Number(req.query.limit) : undefined;
+      const userId = typeof req.query.userId === 'string' ? req.query.userId : undefined;
+      const sectorId = typeof req.query.sectorId === 'string' ? req.query.sectorId : undefined;
+      const costCenterId =
+        typeof req.query.costCenterId === 'string' ? req.query.costCenterId : undefined;
+      const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy : undefined;
+      const sortDir = typeof req.query.sortDir === 'string' ? req.query.sortDir : undefined;
+      const page = Number(req.query.page) > 0 ? Math.floor(Number(req.query.page)) : undefined;
 
       const access =
         mine || assignedToMe || involved || unitPortal
@@ -121,8 +183,11 @@ export class GestaoOsController {
         );
       }
 
-      const data = await gestaoOsService.list(
+      const result = await gestaoOsService.list(
         {
+          sortBy,
+          sortDir,
+          page,
           search,
           status,
           priority,
@@ -134,6 +199,9 @@ export class GestaoOsController {
           dateTo,
           limit,
           overdue,
+          userId,
+          sectorId,
+          costCenterId,
           unitPortal,
           requesterId: mine && !involved && !unitPortal ? req.user.id : undefined,
           assigneeId:
@@ -142,7 +210,11 @@ export class GestaoOsController {
         },
         access
       );
-      res.json({ success: true, data });
+      res.json({
+        success: true,
+        data: result.rows,
+        ...(page ? { pagination: { page, total: result.total } } : {})
+      });
     } catch (error) {
       next(error);
     }
@@ -167,7 +239,7 @@ export class GestaoOsController {
         const unitIds = await loadUnitBuildingIds(access.userId);
         if (!data.buildingId || !unitIds.includes(data.buildingId)) throw err;
       }
-      res.json({ success: true, data });
+      res.json({ success: true, data: withAttachmentRights(data, access) });
     } catch (error) {
       next(error);
     }
@@ -229,6 +301,7 @@ export class GestaoOsController {
           maintenanceType: body.maintenanceType,
           assigneeId: body.assigneeId,
           providerName: body.providerName,
+          providerId: body.providerId,
           category: body.category,
           description: body.description,
           attachments: body.attachments,
@@ -311,6 +384,253 @@ export class GestaoOsController {
         isAdmin: !!req.user.isAdmin
       });
       const data = await gestaoOsService.listComments(req.params.id, access);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getTimeline(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccess({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.getTimeline(req.params.id, access);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addAttachments(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.addAttachments(
+        req.params.id,
+        req.user.id,
+        req.body?.attachments,
+        access
+      );
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addProgress(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.addProgress(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  private async scheduleAction(
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction,
+    run: (
+      id: string,
+      userId: string,
+      body: Record<string, unknown>,
+      access: GestaoOsAccessContext
+    ) => ReturnType<typeof gestaoOsService.getById>
+  ) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await run(req.params.id, req.user.id, req.body ?? {}, access);
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getCommitment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({ userId: req.user.id, isAdmin: !!req.user.isAdmin });
+      res.json({ success: true, data: await gestaoOsService.getCommitmentInfo(req.params.id, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async setCommitment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({ userId: req.user.id, isAdmin: !!req.user.isAdmin });
+      res.json({
+        success: true,
+        data: await gestaoOsService.setCommitment(req.params.id, req.user.id, req.body ?? {}, access)
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  saveSchedule(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, body, access) =>
+      gestaoOsService.saveSchedule(id, uid, body, access)
+    );
+  }
+
+  setScheduleBaseline(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, _body, access) =>
+      gestaoOsService.setScheduleBaseline(id, uid, access)
+    );
+  }
+
+  addStageProgress(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, body, access) =>
+      gestaoOsService.addStageProgress(id, uid, body, access)
+    );
+  }
+
+  createMeasurement(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, body, access) =>
+      gestaoOsService.createMeasurement(id, uid, body, access)
+    );
+  }
+
+  decideMeasurement(req: AuthRequest, res: Response, next: NextFunction) {
+    return this.scheduleAction(req, res, next, (id, uid, body, access) =>
+      gestaoOsService.decideMeasurement(id, uid, body, access)
+    );
+  }
+
+  async suspend(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.suspend(req.params.id, req.user.id, req.body ?? {}, access);
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async resume(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.resume(req.params.id, req.user.id, access);
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async revertStep(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.revertStep(req.params.id, req.user.id, req.body ?? {}, access);
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addInspection(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.addInspection(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async addInspectionAction(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.addInspectionAction(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
+      res.json({ success: true, data: withAttachmentRights(data, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async reviewAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.reviewAttachment(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async removeAttachment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({
+        userId: req.user.id,
+        isAdmin: !!req.user.isAdmin
+      });
+      const data = await gestaoOsService.removeAttachment(
+        req.params.id,
+        req.user.id,
+        req.body ?? {},
+        access
+      );
       res.json({ success: true, data });
     } catch (error) {
       next(error);

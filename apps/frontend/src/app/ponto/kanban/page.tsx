@@ -60,6 +60,7 @@ import {
   insertCardIntoBoardCache,
   replaceCardInBoardCache,
   removeCardFromBoardCache,
+  takePendingKanbanCardEdits,
   removeColumnFromBoardCache,
   insertColumnIntoBoardCache,
   buildOptimisticCardCopy,
@@ -3302,6 +3303,8 @@ function KanbanPage() {
         columnId: string;
         initialCard: KanbanCard;
         initialColumn?: { title: string; color: string };
+        /** Fica igual quando o id provisório do card novo vira o do servidor: a janela não é recriada. */
+        modalKey?: string;
       }
     | null
   >(null);
@@ -3917,7 +3920,14 @@ function KanbanPage() {
         if (options.removeTempId) {
           next = removeCardFromBoardCache(old, options.removeTempId);
         } else if (options.replaceTempId) {
-          const replaced = replaceCardInBoardCache(old, options.replaceTempId, card);
+          const edits = takePendingKanbanCardEdits(options.replaceTempId);
+          if (edits && Object.keys(edits).length > 0) {
+            // A janela do card novo foi fechada antes de ele ser salvo: as mudanças vão agora.
+            void updateKanbanCard(card.id, edits).catch(() =>
+              toast.error('Não foi possível salvar as alterações do card novo'),
+            );
+          }
+          const replaced = replaceCardInBoardCache(old, options.replaceTempId, edits ? { ...card, ...edits } : card);
           if (replaced) next = replaced;
         } else {
           next = insertCardIntoBoardCache(old, options.columnId, card, options.insertAt === 'top');
@@ -3957,6 +3967,7 @@ function KanbanPage() {
       columnId,
       initialCard: card,
       initialColumn,
+      modalKey: card.id,
     });
   }
 
@@ -5642,7 +5653,7 @@ function KanbanPage() {
         <KanbanCardModal
           key={
             cardModal.mode === 'detail'
-              ? cardModal.cardId
+              ? (cardModal.modalKey ?? cardModal.cardId)
               : `create-${cardModal.columnId}-${cardModal.insertAt}`
           }
           mode={cardModal.mode}

@@ -2640,6 +2640,7 @@ export function OcPurchaseOrdersPanel({
     item: NonNullable<PurchaseOrder['items']>[number];
   } | null>(null);
   const [returnItemReason, setReturnItemReason] = useState('');
+  const [returnItemCancel, setReturnItemCancel] = useState(false);
   const [returnOrderToMapTarget, setReturnOrderToMapTarget] = useState<PurchaseOrder | null>(null);
   const [totvsResendTarget, setTotvsResendTarget] = useState<PurchaseOrder | null>(null);
   const [totvsResendConfirmed, setTotvsResendConfirmed] = useState(false);
@@ -3149,13 +3150,16 @@ export function OcPurchaseOrdersPanel({
       orderId,
       itemId,
       reason,
+      cancelItem,
     }: {
       orderId: string;
       itemId: string;
       reason: string;
+      cancelItem?: boolean;
     }) => {
       const res = await api.post(`/purchase-orders/${orderId}/items/${itemId}/return-to-rm`, {
         reason,
+        cancelItem: cancelItem === true,
       });
       return res.data;
     },
@@ -3165,6 +3169,7 @@ export function OcPurchaseOrdersPanel({
         updated?.status === 'CANCELLED' || (updated?.items?.length ?? 0) === 0;
       setReturnItemTarget(null);
       setReturnItemReason('');
+setReturnItemCancel(false);
       if (cancelledLastItem) {
         setSelectedOrder(null);
         toast.success('Item devolvido à RM e OC cancelada. Pode refazer o mapa de cotação.');
@@ -4451,7 +4456,11 @@ export function OcPurchaseOrdersPanel({
 
   const openEditOcWithOrder = (order: PurchaseOrder) => {
     if (order.status !== 'IN_REVIEW' && !order.totvsResendOpenAt && !isOcTotvsNaoEnviada(order)) return;
-    if (!order.creator?.id || order.creator.id !== currentUserId) return;
+    const isCreator = !!order.creator?.id && order.creator.id === currentUserId;
+    if (!isCreator && !(order.status === 'IN_REVIEW' && canActOcCorrection)) {
+      toast.error('Só quem criou a OC pode editá-la.');
+      return;
+    }
 
     const formValues = buildOcFormValuesFromOrder(order, {
       stripCorrectionNotes: stripOcCorrectionBlocksFromNotes,
@@ -5249,8 +5258,8 @@ export function OcPurchaseOrdersPanel({
                                   </button>
                                 )}
                                 {o.status === 'IN_REVIEW' &&
-                                  o.creator?.id &&
-                                  currentUserId === o.creator.id && (
+                                  (canActOcCorrection ||
+                                    (!!o.creator?.id && currentUserId === o.creator.id)) && (
                                     <>
                                       <button
                                         type="button"
@@ -5413,6 +5422,7 @@ export function OcPurchaseOrdersPanel({
             if (returnItemToRmMutation.isPending) return;
             setReturnItemTarget(null);
             setReturnItemReason('');
+setReturnItemCancel(false);
           }}
           title="Devolver item à RM"
           size="md"
@@ -5434,6 +5444,18 @@ export function OcPurchaseOrdersPanel({
                 Qtd {Number(returnItemTarget.item.quantity)} {returnItemTarget.item.unit || ''}
               </p>
             </div>
+            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200">
+              <input
+                type="checkbox"
+                checked={returnItemCancel}
+                onChange={(e) => setReturnItemCancel(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                <strong>Cancelar o item</strong> em vez de devolver. Marque se ele será comprado por fora
+                ou não é mais necessário: ele não volta para o mapa de cotação.
+              </span>
+            </label>
             <div>
               <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
                 Motivo *
@@ -5452,6 +5474,7 @@ export function OcPurchaseOrdersPanel({
                 onClick={() => {
                   setReturnItemTarget(null);
                   setReturnItemReason('');
+setReturnItemCancel(false);
                 }}
                 disabled={returnItemToRmMutation.isPending}
                 className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
@@ -5467,11 +5490,16 @@ export function OcPurchaseOrdersPanel({
                     orderId: returnItemTarget.orderId,
                     itemId: returnItemTarget.item.id,
                     reason: returnItemReason.trim(),
+                    cancelItem: returnItemCancel,
                   });
                 }}
                 className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50"
               >
-                {returnItemToRmMutation.isPending ? 'Devolvendo…' : 'Devolver à RM'}
+                {returnItemToRmMutation.isPending
+                  ? 'Salvando…'
+                  : returnItemCancel
+                    ? 'Cancelar item'
+                    : 'Devolver à RM'}
               </button>
             </div>
           </div>
@@ -6172,6 +6200,7 @@ export function OcPurchaseOrdersPanel({
                   }
                   onReturnItem={(item) => {
                     setReturnItemReason('');
+setReturnItemCancel(false);
                     setReturnItemTarget({ orderId: selectedOrder.id, item });
                   }}
                 />

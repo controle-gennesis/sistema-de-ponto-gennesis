@@ -87,7 +87,7 @@ export const HELP_TUTORIALS: readonly HelpTutorial[] = [
       'atestado',
       'humano',
     ],
-    href: '/ponto/conversas-whatsapp',
+    href: '/ponto/central-de-atendimentos',
     steps: [
       {
         title: 'Abra a Central de Atendimentos',
@@ -123,7 +123,7 @@ export const HELP_TUTORIALS: readonly HelpTutorial[] = [
       },
       {
         title: 'Atalhos do rodapé',
-        body: 'Conversas, Tasks, Agenda, Flow e Meu Drive ficam nos atalhos inferiores (quando liberados para o seu perfil).',
+        body: 'Tasks, Agenda, Flow e Meu Drive ficam nos atalhos inferiores (quando liberados para o seu perfil); o Chat fica na barra do topo.',
       },
       {
         title: 'Central de Ajuda',

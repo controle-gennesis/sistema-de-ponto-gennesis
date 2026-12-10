@@ -13,13 +13,32 @@ import {
   assertCanViewAllWorkOrders,
   pickCompanyIdFromRequest,
   resolveGestaoOsAccess,
-  resolveGestaoOsAccessAllowPersonal
+  resolveGestaoOsAccessAllowPersonal,
+  GESTAO_OS_ANALISAR_KEY,
+  GESTAO_OS_EXECUTAR_KEY,
+  GESTAO_OS_MEUS_CHAMADOS_KEY,
+  GESTAO_OS_MODULE_KEY
 } from '../lib/gestaoOsAccess';
+import { requireModuleAccess } from '../middleware/permissionAuth';
+import { PERMISSION_ACCESS_ACTION } from '@sistema-ponto/permission-modules';
+import { prisma } from '../lib/prisma';
+import gestaoOsBudgetsRouter from './gestaoOsBudgets';
 
 const router = Router();
+const UPLOAD_MAX_MB = 100;
+/** Fotos, vídeos, documentos e projetos. Fora da lista: páginas e executáveis. */
+const UPLOAD_EXTENSIONS =
+  /\.(jpe?g|png|webp|gif|bmp|heic|heif|pdf|mp4|mov|webm|avi|mkv|3gp|m4a|mp3|docx?|xlsx?|pptx?|odt|ods|csv|txt|dwg|dxf|rvt|rfa|ifc|zip|rar|7z)$/i;
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 12 * 1024 * 1024 }
+  limits: { fileSize: UPLOAD_MAX_MB * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const name = file.originalname || '';
+    const hasExtension = /\.[a-z0-9]+$/i.test(name);
+    const photoWithoutName = !hasExtension && /^image\/(jpe?g|png|webp|heic|heif)$/i.test(file.mimetype);
+    if (UPLOAD_EXTENSIONS.test(name) || photoWithoutName) return cb(null, true);
+    cb(new Error('Tipo de arquivo não permitido'));
+  }
 });
 
 router.use(authenticate);
@@ -66,10 +85,15 @@ function parseReportFilters(req: AuthRequest) {
   };
 }
 
+// Orçamento da OS (POC 2.2, req 13 e 18) — antes das rotas /:id.
+router.use('/budgets', gestaoOsBudgetsRouter);
 router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next));
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));
 router.get('/locations', (req, res, next) => gestaoOsController.locationTree(req, res, next));
 router.get('/technicians', (req, res, next) => gestaoOsController.technicians(req, res, next));
+router.get('/filter-options', (req, res, next) =>
+  gestaoOsController.filterOptions(req, res, next)
+);
 
 router.get('/stock-materials', async (req: AuthRequest, res, next) => {
   try {
@@ -483,6 +507,9 @@ router.get('/cadastros/providers', (req, res, next) =>
 router.post('/cadastros/providers', (req, res, next) =>
   gestaoOsCadastrosController.createProvider(req, res, next)
 );
+router.post('/cadastros/providers/:id/status', (req, res, next) =>
+  gestaoOsCadastrosController.changeProviderStatus(req, res, next)
+);
 router.patch('/cadastros/providers/:id', (req, res, next) =>
   gestaoOsCadastrosController.updateProvider(req, res, next)
 );
@@ -524,7 +551,12 @@ router.get('/', (req, res, next) => gestaoOsController.list(req, res, next));
 router.post('/upload-attachment', (req: AuthRequest, res: Response, next: NextFunction) => {
   upload.single('file')(req, res, (err: unknown) => {
     if (err) {
-      const msg = err instanceof Error ? err.message : 'Erro no upload';
+      const msg =
+        err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE'
+          ? `Arquivo muito grande (máximo ${UPLOAD_MAX_MB} MB)`
+          : err instanceof Error
+            ? err.message
+            : 'Erro no upload';
       res.status(400).json({ success: false, message: msg });
       return;
     }
@@ -553,6 +585,71 @@ router.post('/upload-attachment', (req: AuthRequest, res: Response, next: NextFu
 });
 
 router.post('/', (req, res, next) => gestaoOsController.create(req, res, next));
+router.post('/:id/attachments', (req, res, next) =>
+  gestaoOsController.addAttachments(req, res, next)
+);
+router.post('/:id/suspend', (req, res, next) => gestaoOsController.suspend(req, res, next));
+router.post('/:id/resume', (req, res, next) => gestaoOsController.resume(req, res, next));
+router.post('/:id/revert-step', (req, res, next) => gestaoOsController.revertStep(req, res, next));
+// Cronograma e medições (POC 2.6, req 29). Gestor = «Analisar OS»; campo = quem tem acesso a chamados
+// (o serviço ainda confere se é o técnico, a equipe ou o gestor da OS).
+const requireScheduleManager = requireModuleAccess(GESTAO_OS_ANALISAR_KEY);
+const requireAnyChamadosModule = async (req: AuthRequest, _res: Response, next: NextFunction) => {
+  try {
+    if (!req.user) return next(createError('Usuário não autenticado', 401));
+    if (req.user.isAdmin) return next();
+    const allowed = await prisma.userPermission.findFirst({
+      where: {
+        userId: req.user.id,
+        module: { in: [GESTAO_OS_MODULE_KEY, GESTAO_OS_MEUS_CHAMADOS_KEY, GESTAO_OS_EXECUTAR_KEY, GESTAO_OS_ANALISAR_KEY] },
+        action: PERMISSION_ACCESS_ACTION,
+        allowed: true
+      },
+      select: { id: true }
+    });
+    if (!allowed) return next(createError('Você não tem permissão para esta ação', 403));
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+};
+router.get('/:id/commitment', requireAnyChamadosModule, (req, res, next) =>
+  gestaoOsController.getCommitment(req, res, next)
+);
+router.post('/:id/commitment', requireScheduleManager, (req, res, next) =>
+  gestaoOsController.setCommitment(req, res, next)
+);
+router.put('/:id/schedule', requireScheduleManager, (req, res, next) =>
+  gestaoOsController.saveSchedule(req, res, next)
+);
+router.post('/:id/schedule/baseline', requireScheduleManager, (req, res, next) =>
+  gestaoOsController.setScheduleBaseline(req, res, next)
+);
+router.post('/:id/schedule/progress', requireAnyChamadosModule, (req, res, next) =>
+  gestaoOsController.addStageProgress(req, res, next)
+);
+router.post('/:id/measurements', requireAnyChamadosModule, (req, res, next) =>
+  gestaoOsController.createMeasurement(req, res, next)
+);
+router.post('/:id/measurements/decision', requireScheduleManager, (req, res, next) =>
+  gestaoOsController.decideMeasurement(req, res, next)
+);
+router.post('/:id/progress', (req, res, next) =>
+  gestaoOsController.addProgress(req, res, next)
+);
+router.post('/:id/inspections', (req, res, next) =>
+  gestaoOsController.addInspection(req, res, next)
+);
+router.post('/:id/inspections/action', (req, res, next) =>
+  gestaoOsController.addInspectionAction(req, res, next)
+);
+router.post('/:id/attachments/review', (req, res, next) =>
+  gestaoOsController.reviewAttachment(req, res, next)
+);
+router.post('/:id/attachments/remove', (req, res, next) =>
+  gestaoOsController.removeAttachment(req, res, next)
+);
+router.get('/:id/timeline', (req, res, next) => gestaoOsController.getTimeline(req, res, next));
 router.get('/:id/comments', (req, res, next) => gestaoOsController.listComments(req, res, next));
 router.post('/:id/comments', (req, res, next) => gestaoOsController.createComment(req, res, next));
 router.delete('/comments/:commentId', (req, res, next) =>

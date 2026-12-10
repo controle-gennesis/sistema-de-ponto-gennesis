@@ -9,6 +9,8 @@ import { registerWhatsAppFeedbackAsk, shouldAskWhatsAppFeedback } from '../lib/a
 import { processWhatsAppVehicleReservationFlow } from './WhatsAppVehicleReservationFlowHandler';
 import { processWhatsAppVehicleReservationReturnFlow } from './WhatsAppVehicleReservationReturnFlowHandler';
 import { processWhatsAppDiarioObraFlow } from './WhatsAppDiarioObraFlowHandler';
+import { notifyCentralWaiting } from '../lib/approvalWhatsAppNotify';
+import { averageWaitMinutes, textoEsperaMedia } from '../lib/whatsappWaitStats';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -23,6 +25,7 @@ type FlowStatus =
   | 'ATESTADO_ASK_FILE'
   | 'ATESTADO_COMPLETE'
   | 'ATENDANT_ASK_NAME'
+  | 'ATENDANT_ASK_CPF'
   | 'FUEL_ASK_REFUEL_DATE'
   | 'FUEL_ASK_ROUTE'
   | 'FUEL_ASK_DRIVER_CPF'
@@ -347,7 +350,7 @@ const FAQ_TOPICS: FaqTopic[] = [
 const pick = <T>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
 type SendAction =
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; then?: string[] }
   | { type: 'buttons'; body: string; buttons: Array<{ id: string; title: string }> }
   | {
       type: 'list';
@@ -364,6 +367,7 @@ export type MediaInfo = { mediaId: string; mimeType?: string; filename?: string 
 const SHOW_GENNECY_ATESTADO_BUTTON = false;
 
 const GENNECY_MAIN_MENU_ROWS: Array<{ id: string; title: string }> = [
+  { id: 'ATENDENTE', title: 'Central de Atendimentos' },
   { id: 'ATESTADO', title: 'Enviar atestado' },
   { id: 'COMBUSTIVEL', title: 'Solicitar combustível' },
   { id: 'INFORMAR_ABASTECIMENTO', title: 'Informar abastecimento' },
@@ -371,7 +375,6 @@ const GENNECY_MAIN_MENU_ROWS: Array<{ id: string; title: string }> = [
   { id: 'DAR_BAIXA_VEICULO', title: 'Dar baixa do veículo' },
   { id: 'DIARIO_OBRA', title: 'Diário de obra' },
   { id: 'SUPORTE_SISTEMA', title: 'Suporte do sistema' },
-  { id: 'ATENDENTE', title: 'Falar com atendente' },
   { id: 'DUVIDAS', title: 'Dúvidas' },
   { id: 'END', title: 'Encerrar' },
 ];
@@ -450,12 +453,16 @@ export class WhatsAppBotService {
       // Verificações de segurança: se a conversa já foi encerrada/concluída, não fazemos nada.
       const conversation = await prisma.whatsAppConversation.findUnique({
         where: { id: conversationId },
-        select: { id: true, phone: true, status: true }
+        select: { id: true, phone: true, status: true, payload: true }
       });
       if (!conversation) return;
 
       const status = (conversation.status as 'PENDING' | 'COMPLETED' | 'CANCELLED' | null) ?? 'PENDING';
       if (status !== 'PENDING') return;
+
+      // Conversa na Central de Atendimentos (fila ou em atendimento): sem lembretes/encerramento automáticos.
+      const pc = (conversation.payload ?? {}) as Record<string, unknown>;
+      if (pc.attendantRequested === true || pc.attendantInProgress === true) return;
 
       const lastMessage = await prisma.whatsAppMessage.findFirst({
         where: { conversationId },
@@ -506,12 +513,16 @@ export class WhatsAppBotService {
     try {
       const conversation = await prisma.whatsAppConversation.findUnique({
         where: { id: conversationId },
-        select: { id: true, phone: true, status: true }
+        select: { id: true, phone: true, status: true, payload: true }
       });
       if (!conversation) return;
 
       const status = (conversation.status as 'PENDING' | 'COMPLETED' | 'CANCELLED' | null) ?? 'PENDING';
       if (status !== 'PENDING') return;
+
+      // Conversa na Central de Atendimentos (fila ou em atendimento): sem lembretes/encerramento automáticos.
+      const pc = (conversation.payload ?? {}) as Record<string, unknown>;
+      if (pc.attendantRequested === true || pc.attendantInProgress === true) return;
 
       const lastMessage = await prisma.whatsAppMessage.findFirst({
         where: { conversationId },
@@ -741,6 +752,11 @@ export class WhatsAppBotService {
 
     if (sendAction.type === 'text') {
       await metaWhatsApp.sendText(phone, sendAction.text);
+      for (const extra of sendAction.then ?? []) {
+        await new Promise((r) => setTimeout(r, 1200));
+        await prisma.whatsAppMessage.create({ data: { conversationId, role: 'assistant', content: extra } });
+        await metaWhatsApp.sendText(phone, extra);
+      }
     } else if (sendAction.type === 'buttons') {
       await metaWhatsApp.sendButtons(phone, sendAction.body, sendAction.buttons);
     } else {
@@ -841,7 +857,8 @@ export class WhatsAppBotService {
         content: hasMedia ? '[Arquivo enviado]' : (text || '[sem texto]'),
         mediaUrl: savedMedia?.fileUrl || undefined,
         mediaKey: savedMedia?.fileKey,
-        fileName: savedMedia?.fileName
+        fileName: savedMedia?.fileName,
+        mimeType: savedMedia && mediaInfo?.mimeType ? mediaInfo.mimeType.split(';')[0].trim() : undefined
       }
     });
 
@@ -974,7 +991,7 @@ export class WhatsAppBotService {
       body: 'Não encontrei esse tópico. Quer tentar novamente?',
       buttons: [
         { id: 'DUVIDAS', title: 'Ver tópicos' },
-        { id: 'ATENDENTE', title: 'Falar com atendente' },
+        { id: 'ATENDENTE', title: 'Central Atendimento' },
         { id: 'MENU', title: 'Menu principal' },
         { id: 'END', title: 'Encerrar' }
       ]
@@ -986,7 +1003,7 @@ export class WhatsAppBotService {
       buttons: [
         { id: 'FAQ_PERGUNTAS', title: 'Ver perguntas' },
         { id: 'DUVIDAS', title: 'Trocar tópico' },
-        { id: 'ATENDENTE', title: 'Falar com atendente' },
+        { id: 'ATENDENTE', title: 'Central Atendimento' },
         { id: 'MENU', title: 'Menu' }
       ]
     });
@@ -1111,32 +1128,59 @@ export class WhatsAppBotService {
       return menu();
     };
 
-    const talkToAttendant = (): SendAction => {
-      clearPayload();
-      skipInactivityTimeout = true;
-      // Indicador para o admin: essa conversa foi escalada para atendente humano.
-      (newPayload as any).attendantRequested = true;
-      (newPayload as any).attendantRequestedAt = new Date().toISOString();
-      (newPayload as any).attendantInProgress = false;
-      (newPayload as any).attendantInProgressAt = null;
+    /** Texto de espera média, calculado antes do fluxo quando a pessoa pede atendente. */
+    let esperaMediaTxt = '';
 
+    /** Coloca a conversa (já identificada pelo CPF) na fila da Central. */
+    const enterAttendantQueue = (): SendAction => {
+      const p = newPayload as any;
+      const jaEstavaNaFila = p.attendantRequested === true;
+      const nomeParaAviso = String(p.name || p.waProfileName || '').trim() || phone;
+      skipInactivityTimeout = true;
+      if (!jaEstavaNaFila) {
+        const cpfParaAviso = String(p.cpfMasked || '').trim();
+        void notifyCentralWaiting(cpfParaAviso ? `${nomeParaAviso} · ${cpfParaAviso}` : nomeParaAviso);
+      }
+      p.attendantRequested = true;
+      if (!p.attendantRequestedAt) p.attendantRequestedAt = new Date().toISOString();
+      p.attendantInProgress = false;
+      p.attendantInProgressAt = null;
+      newConversationStatus = 'PENDING';
+      newStatus = 'MENU';
+      const primeiroNome = String(p.name || '').trim().split(/\s+/)[0] || '';
+      return {
+        type: 'text',
+        text:
+          `Obrigado${primeiroNome ? `, ${primeiroNome}` : ''}! Confirmei seu cadastro e já te coloquei na fila de atendimento.` +
+          (esperaMediaTxt ? `\n${esperaMediaTxt}` : ''),
+        then: [
+          'Enquanto isso, já pode ir adiantando o assunto: me conte aqui o que você precisa. ' +
+            'Assim o atendente já chega sabendo e resolve mais rápido. 😊'
+        ]
+      };
+    };
+
+    const talkToAttendant = (): SendAction => {
+      const p = newPayload as any;
+      // Mantém a identificação (e a posição na fila) se a pessoa já foi conferida.
+      const KEEP = ['cpf', 'cpfMasked', 'name', 'requesterName', 'requesterUserId', 'employeeId', 'waProfileName'];
+      const naFila = p.attendantRequested === true;
+      if (naFila) KEEP.push('attendantRequested', 'attendantRequestedAt', 'attendantFlowStartedAt');
+      const kept: Record<string, unknown> = {};
+      for (const k of KEEP) if (p[k] !== undefined && p[k] !== null) kept[k] = p[k];
+      clearPayload();
+      Object.assign(p, kept);
+      // Na Central só aparece a conversa a partir daqui (a mensagem que pediu o atendente já foi salva).
+      if (!p.attendantFlowStartedAt) p.attendantFlowStartedAt = new Date(Date.now() - 2000).toISOString();
+      skipInactivityTimeout = true;
       newConversationStatus = 'PENDING';
 
-      const extractedName = tryExtractNameFromText(textRaw);
-      if (extractedName) {
-        (newPayload as any).name = extractedName;
-        newStatus = 'MENU';
-        return {
-          type: 'text',
-          text: `Claro! Obrigado, ${extractedName}.\nVou encaminhar seu atendimento para um atendente humano.\nPor favor, aguarde um instante. O atendente irá responder no sistema e continuar por aqui.`
-        };
-      }
+      if (p.cpf && p.requesterUserId) return enterAttendantQueue();
 
-      // Se a pessoa não enviou o nome no mesmo texto, pedimos para armazenar em payload.name.
-      newStatus = 'ATENDANT_ASK_NAME';
+      newStatus = 'ATENDANT_ASK_CPF';
       return {
         type: 'buttons',
-        body: 'Perfeito! Para eu encaminhar seu atendimento para um atendente humano, qual é seu nome completo?',
+        body: 'Perfeito! Para te encaminhar a um atendente, preciso confirmar seu cadastro. Me informe seu CPF.',
         buttons: [
           { id: 'MENU', title: 'Voltar' },
           { id: 'END', title: 'Encerrar' }
@@ -1326,6 +1370,10 @@ export class WhatsAppBotService {
       }
     }
 
+    if (isAttendantRequest() || normalizedFlowStatus === 'ATENDANT_ASK_CPF') {
+      esperaMediaTxt = textoEsperaMedia(await averageWaitMinutes().catch(() => null));
+    }
+
     if (!skipDefaultSwitch) switch (normalizedFlowStatus) {
       case 'MENU': {
         if (isEndRequest()) {
@@ -1369,6 +1417,56 @@ export class WhatsAppBotService {
         } else {
           sendAction = menu();
         }
+        break;
+      }
+
+      case 'ATENDANT_ASK_CPF': {
+        if (isEndRequest()) {
+          sendAction = endConversation();
+          break;
+        }
+        if (isMenuRequest()) {
+          sendAction = resetToMenu();
+          break;
+        }
+
+        const botoesCpf = [
+          { id: 'MENU', title: 'Voltar' },
+          { id: 'END', title: 'Encerrar' }
+        ];
+        const cpfDigits = this.onlyDigits(textRaw);
+        if (!cpfDigits || !this.isValidCpf(cpfDigits)) {
+          skipInactivityTimeout = true;
+          sendAction = {
+            type: 'buttons',
+            body: 'Não consegui ler esse CPF. Envie os 11 dígitos, somente números.',
+            buttons: botoesCpf
+          };
+          break;
+        }
+
+        const cpfMasked = this.maskCpf(cpfDigits);
+        const user = await prisma.user.findFirst({
+          where: { OR: [{ cpf: cpfDigits }, { cpf: cpfMasked }] },
+          include: { employee: true }
+        });
+        if (!user) {
+          skipInactivityTimeout = true;
+          sendAction = {
+            type: 'buttons',
+            body: 'Não encontrei nenhum cadastro com esse CPF. Confira os números e envie novamente.',
+            buttons: botoesCpf
+          };
+          break;
+        }
+
+        (newPayload as any).cpf = cpfDigits;
+        (newPayload as any).cpfMasked = cpfMasked;
+        (newPayload as any).requesterUserId = user.id;
+        (newPayload as any).requesterName = user.name;
+        (newPayload as any).name = user.name;
+        if (user.employee) (newPayload as any).employeeId = user.employee.id;
+        sendAction = enterAttendantQueue();
         break;
       }
 
@@ -1503,7 +1601,7 @@ export class WhatsAppBotService {
           buttons: [
             { id: 'FAQ_PERGUNTAS', title: 'Mais perguntas' },
             { id: 'DUVIDAS', title: 'Trocar tópico' },
-            { id: 'ATENDENTE', title: 'Falar com atendente' },
+            { id: 'ATENDENTE', title: 'Central Atendimento' },
             { id: 'END', title: 'Encerrar' },
             { id: 'MENU', title: 'Menu principal' }
           ]
@@ -1560,7 +1658,7 @@ export class WhatsAppBotService {
             type: 'buttons',
             body: 'Não encontrei colaborador ativo para esse CPF. Verifique o CPF ou fale com atendente.',
             buttons: [
-              { id: 'ATENDENTE', title: 'Falar atendente' },
+              { id: 'ATENDENTE', title: 'Central Atendimento' },
               { id: 'MENU', title: 'Menu' },
               { id: 'END', title: 'Encerrar' }
             ]

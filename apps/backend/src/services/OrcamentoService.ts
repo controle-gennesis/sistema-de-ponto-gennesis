@@ -49,6 +49,9 @@ export interface OrcamentoIndexEntry {
   osTemporaria?: boolean;
   /** Obra informada ao iniciar/importar o orçamento, espelhada da meta. */
   obra?: string;
+  /** Unidade e Local dos dados do orçamento, espelhados da meta (colunas da lista). */
+  unidade?: string;
+  localObra?: string;
   /** Encargos do orçamento (Dados → Encargos): espelha meta.orcafascioDados.exempt. '' = não informado. */
   encargos?: 'onerado' | 'desonerado' | '';
   /** Progresso físico do cronograma (%), espelhado de meta.cronogramaResumo. */
@@ -186,6 +189,16 @@ function extractListaFinanceiroFromMeta(meta: Record<string, unknown> | undefine
     return { ...(bdiPercentual !== undefined ? { bdiPercentual } : {}), totalComBdi: totalDirect };
   }
   return bdiPercentual !== undefined ? { bdiPercentual } : {};
+}
+
+function extractUnidadeLocalFromMeta(meta: Record<string, unknown> | undefined): {
+  unidade: string;
+  localObra: string;
+} {
+  return {
+    unidade: typeof meta?.unidade === 'string' ? meta.unidade.trim() : '',
+    localObra: typeof meta?.localObra === 'string' ? meta.localObra.trim() : ''
+  };
 }
 
 function extractOsPastaFromMeta(meta: Record<string, unknown> | undefined): {
@@ -522,8 +535,8 @@ export class OrcamentoService {
     centroCustoId: string,
     index: OrcamentoIndex
   ): Promise<OrcamentoIndex> {
-    // v5: encargos; v6: desconto %; v7: data de criação; v8: gasto com empreita — nos orçamentos já existentes.
-    const LISTA_FIN_VERSION = 8;
+    // v5: encargos; v6: desconto %; v7: data de criação; v8: gasto com empreita; v9: unidade e local — nos orçamentos já existentes.
+    const LISTA_FIN_VERSION = 9;
     const needsBdiFill = index.orcamentos.some(o => o.bdiPercentual == null);
     const needsOrcafascioScrub = (index.listaFinVersion ?? 0) < 2;
     const needsOsFill = (index.listaFinVersion ?? 0) < LISTA_FIN_VERSION;
@@ -574,6 +587,7 @@ export class OrcamentoService {
           osTemporaria: osPasta.osTemporaria,
           ...(statusArquivo ? { statusAprovacao: statusArquivo } : {}),
           obra: osPasta.obra,
+          ...extractUnidadeLocalFromMeta(metaRaw),
           encargos: extractEncargosFromMeta(metaRaw),
           descontoPercentual: parseBdiPercentualPoints(metaRaw?.descontoPercentual) ?? 0,
           createdAt: o.createdAt || extractCriadoEmFromMeta(metaRaw, o.updatedAt),
@@ -619,6 +633,8 @@ export class OrcamentoService {
           numeroPasta: atual.numeroPasta || enriched.numeroPasta,
           statusAprovacao: atual.statusAprovacao || enriched.statusAprovacao,
           encargos: atual.encargos ?? enriched.encargos,
+          unidade: atual.unidade ?? enriched.unidade,
+          localObra: atual.localObra ?? enriched.localObra,
           descontoPercentual: atual.descontoPercentual ?? enriched.descontoPercentual,
           createdAt: atual.createdAt ?? enriched.createdAt,
           gastoEmpreita: atual.gastoEmpreita ?? enriched.gastoEmpreita,
@@ -1000,6 +1016,8 @@ export class OrcamentoService {
       aoGravarArquivo?: (revisao: number) => void;
       /** Gravação da tela: respeita a trava do orçamento/FD (conteúdo protegido não muda). */
       respeitarTrava?: boolean;
+      /** Quem só acessa Cronogramas: grava o cronograma e mantém todo o resto. */
+      somenteCronograma?: boolean;
       /** Cotação Empreita finalizada: só gestor do contrato / administrador altera (false = preserva a gravada). */
       podeEditarCotacaoFinalizada?: boolean;
       /** Trancado: OS definitiva só muda por administrador / gestor do contrato. */
@@ -1029,11 +1047,18 @@ export class OrcamentoService {
           };
         }
         let patchFinal = patch;
+        if (opts.somenteCronograma) {
+          const atualSessao = (arquivo?.sessaoOrcamento ?? {}) as Record<string, unknown>;
+          const cronograma = (patch.sessaoOrcamento as Record<string, unknown> | undefined)?.cronograma;
+          patchFinal = {
+            sessaoOrcamento: cronograma === undefined ? atualSessao : { ...atualSessao, cronograma },
+          };
+        }
         if (opts.respeitarTrava) {
           const gravado = { sessaoOrcamento: arquivo?.sessaoOrcamento };
           patchFinal = orcamentoTrancado(statusDaSessao(gravado.sessaoOrcamento))
-            ? preservarConteudoTrancado(gravado, patch, { podeEditarOsDefinitiva: opts.podeEditarOsDefinitiva === true })
-            : impedirTrancarPelaTela(gravado, patch);
+            ? preservarConteudoTrancado(gravado, patchFinal, { podeEditarOsDefinitiva: opts.podeEditarOsDefinitiva === true })
+            : impedirTrancarPelaTela(gravado, patchFinal);
           patchFinal = preservarCotacaoEmpreitaFinalizada(
             gravado.sessaoOrcamento,
             patchFinal,
@@ -1150,6 +1175,9 @@ export class OrcamentoService {
               numeroPasta: osPastaFromMeta.numeroPasta,
               osTemporaria: osPastaFromMeta.osTemporaria,
               obra: osPastaFromMeta.obra,
+              ...extractUnidadeLocalFromMeta(
+                meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : undefined
+              ),
               gastoEmpreita: gastoComEmpreita(nextSessao),
               encargos: extractEncargosFromMeta(
                 meta && typeof meta === 'object' ? (meta as Record<string, unknown>) : undefined
@@ -1261,6 +1289,30 @@ export class OrcamentoService {
         imports
       });
     }
+  }
+
+  /**
+   * ID mostrado nas listas: uma sequência só para todos os centros de custo, pela ordem de criação
+   * (o mais antigo é o 1). A revisão mantém o número da família. Chave: `centroCustoId::familiaId`.
+   */
+  async numeracaoGeral(centroCustoIds: string[]): Promise<Record<string, number>> {
+    const criacao = new Map<string, number>();
+    for (let i = 0; i < centroCustoIds.length; i += 10) {
+      await Promise.all(
+        centroCustoIds.slice(i, i + 10).map(async (centroCustoId) => {
+          const index = await this.readIndexRaw(centroCustoId);
+          for (const o of index?.orcamentos ?? []) {
+            const chave = `${centroCustoId}::${(o.familiaId || '').trim() || o.id}`;
+            const lido = new Date(o.createdAt || o.updatedAt || '').getTime();
+            const time = Number.isNaN(lido) ? Number.MAX_SAFE_INTEGER : lido;
+            const atual = criacao.get(chave);
+            if (atual === undefined || time < atual) criacao.set(chave, time);
+          }
+        })
+      );
+    }
+    const ordenadas = Array.from(criacao.entries()).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    return Object.fromEntries(ordenadas.map(([chave], i) => [chave, i + 1]));
   }
 
   async createOrcamento(centroCustoId: string, nome?: string): Promise<OrcamentoIndexEntry> {
@@ -1434,6 +1486,8 @@ export class OrcamentoService {
       numeroPasta: origemNorm.numeroPasta,
       osTemporaria: origemNorm.osTemporaria,
       obra: origemNorm.obra,
+      unidade: origemNorm.unidade,
+      localObra: origemNorm.localObra,
       cronogramaProgressoFisico: origemNorm.cronogramaProgressoFisico,
       cronogramaConcluido: origemNorm.cronogramaConcluido,
       cronogramaTotalEtapas: origemNorm.cronogramaTotalEtapas,

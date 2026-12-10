@@ -19,6 +19,7 @@ import {
   OC_STATUSES_COVERING_RM_ITEMS,
 } from '../lib/rmProcurementCoverage';
 import {
+  userMayFixOcInReview,
   assertUserCanReturnOcItemToRm,
   assertUserCanReturnOrderToQuoteMap,
   getUserOcFluxos,
@@ -26,6 +27,7 @@ import {
 } from '../lib/ocApprovalAccess';
 import {
   getOcApprovalNotifyUserIds,
+  notifyMapaCotacaoItemReturned,
   notifyNewPendingApprovalWhatsApp,
   notifyRequesterApprovedWhatsApp,
 } from '../lib/approvalWhatsAppNotify';
@@ -1424,19 +1426,31 @@ export class PurchaseOrderService {
     }
   }
 
+  /** Avisa quem precisa aprovar a OC na fase em que ela está. Nunca lança. */
   private async notifyOcApprovers(
-    row: Awaited<ReturnType<PurchaseOrderService['createRowInTx']>>,
+    row: {
+      status: string;
+      orderNumber: string;
+      supplier?: { name: string | null } | null;
+      materialRequest?: { costCenter?: { id: string } | null } | null;
+    },
+    actorUserId?: string,
   ): Promise<void> {
-    const phase = ocApprovalPhaseForStatus(row.status);
-    if (!phase) return;
-    const approverIds = await getOcApprovalNotifyUserIds({
-      phase,
-      costCenterId: row.materialRequest?.costCenter?.id ?? null,
-    });
-    void notifyNewPendingApprovalWhatsApp(
-      approverIds,
-      `Ordem de compra ${row.orderNumber} · Fornecedor: ${row.supplier?.name ?? '—'}`
-    );
+    try {
+      const phase = ocApprovalPhaseForStatus(row.status);
+      if (!phase) return;
+      const approverIds = await getOcApprovalNotifyUserIds({
+        phase,
+        costCenterId: row.materialRequest?.costCenter?.id ?? null,
+      });
+      void notifyNewPendingApprovalWhatsApp(
+        // Quem acabou de movimentar a OC não precisa ser avisado.
+        approverIds.filter((id) => id !== actorUserId),
+        `Ordem de compra ${row.orderNumber} · Fornecedor: ${row.supplier?.name ?? '—'}`
+      );
+    } catch (error) {
+      console.error('[PurchaseOrder] aviso aos aprovadores', row.orderNumber, error);
+    }
   }
 
   private async notifyOcRequesterApproved(
@@ -1864,8 +1878,8 @@ export class PurchaseOrderService {
       if (!okFromCompras && !okUnbResubmit) {
         throw new Error('Apenas OC em rascunho ou na fase de compras pode seguir para aprovação do gestor');
       }
-      if (okUnbResubmit && (!userId || order.createdBy !== userId)) {
-        throw new Error('Apenas quem criou a OC pode reenviá-la após correção');
+      if (okUnbResubmit && (!userId || !(await userMayFixOcInReview(userId, order.createdBy)))) {
+        throw new Error('Apenas quem criou a OC ou tem permissão de Correção pode reenviá-la');
       }
     }
 
@@ -1906,8 +1920,8 @@ export class PurchaseOrderService {
     }
 
     if (requestedStatus === 'PENDING_COMPRAS' && st === 'IN_REVIEW') {
-      if (!userId || order.createdBy !== userId) {
-        throw new Error('Apenas quem criou a OC pode reenviá-la após correção');
+      if (!userId || !(await userMayFixOcInReview(userId, order.createdBy))) {
+        throw new Error('Apenas quem criou a OC ou tem permissão de Correção pode reenviá-la');
       }
     }
 
@@ -2217,6 +2231,11 @@ export class PurchaseOrderService {
       }
     }
 
+    // A OC mudou de etapa (avançou ou foi reenviada): avisa o próximo aprovador.
+    if (updated.status !== st && !(await this.isFluxoDiretoNaoEnviado(id))) {
+      void this.notifyOcApprovers(updated, userId);
+    }
+
     const [e] = await enrichOrdersParcelPlans([updated]);
     return e;
   }
@@ -2240,8 +2259,13 @@ export class PurchaseOrderService {
       throw new Error('Ordem de compra não encontrada');
     }
 
-    if (!userId || order.createdBy !== userId) {
-      throw new Error('Apenas o criador da OC pode editar a OC em correção');
+    // Fora da correção (reenvio ao TOTVS / fluxo direto), continua só quem criou.
+    const mayEdit =
+      !!userId &&
+      (order.createdBy === userId ||
+        (order.status === 'IN_REVIEW' && (await userMayFixOcInReview(userId, order.createdBy))));
+    if (!mayEdit) {
+      throw new Error('Apenas quem criou a OC ou tem permissão de Correção pode editar a OC em correção');
     }
 
     // Reaberta para reenvio ao TOTVS ou do fluxo direto ainda não enviada: edição liberada sem mudar o status.
@@ -4970,6 +4994,14 @@ export class PurchaseOrderService {
           data: {
             status: cancelItem ? 'CANCELLED' : 'APPROVED',
             fulfilledQuantity: null,
+            procurementNote: {
+              kind: cancelItem ? 'CANCELLED' : 'RETURNED',
+              ocNumber: order.orderNumber,
+              byId: userId,
+              byName: actorName || null,
+              at: new Date().toISOString(),
+              reason: reasonText,
+            },
             updatedAt: new Date(),
           },
         });
@@ -5011,6 +5043,12 @@ export class PurchaseOrderService {
       });
     });
 
+    void notifyMapaCotacaoItemReturned({
+      costCenterId: order.materialRequest?.costCenter?.id,
+      actorUserId: userId,
+      cancelled: cancelItem,
+      subjectLine: `RM ${order.materialRequest?.requestNumber ?? ''}: ${materialLabel} ${cancelItem ? 'cancelado' : 'devolvido'} da OC ${order.orderNumber}${actorName ? ` por ${actorName}` : ''}. Motivo: ${reasonText}`,
+    });
     const fresh = await this.getById(purchaseOrderId);
     if (!fresh) throw new Error('Ordem de compra não encontrada após a retirada');
     return fresh;
@@ -5033,7 +5071,7 @@ export class PurchaseOrderService {
           select: { materialRequestItemId: true },
         },
         materialRequest: {
-          select: { id: true, status: true },
+          select: { id: true, status: true, requestNumber: true, costCenter: { select: { id: true } } },
         },
       },
     });
@@ -5081,7 +5119,19 @@ export class PurchaseOrderService {
       if (rmItemIds.length > 0) {
         await tx.materialRequestItem.updateMany({
           where: { id: { in: rmItemIds } },
-          data: { status: 'APPROVED', fulfilledQuantity: null, updatedAt: new Date() },
+          data: {
+            status: 'APPROVED',
+            fulfilledQuantity: null,
+            procurementNote: {
+              kind: 'RETURNED',
+              ocNumber: order.orderNumber,
+              byId: userId,
+              byName: actorName || null,
+              at: new Date().toISOString(),
+              reason: reasonText,
+            },
+            updatedAt: new Date(),
+          },
         });
         await tx.quoteMapWinnerItem.deleteMany({ where: { materialRequestItemId: { in: rmItemIds } } });
         await tx.quoteMapSupplierItem.deleteMany({ where: { materialRequestItemId: { in: rmItemIds } } });
@@ -5126,6 +5176,12 @@ export class PurchaseOrderService {
       });
     });
 
+    void notifyMapaCotacaoItemReturned({
+      costCenterId: order.materialRequest?.costCenter?.id,
+      actorUserId: userId,
+      cancelled: false,
+      subjectLine: `RM ${order.materialRequest?.requestNumber ?? ''}: OC ${order.orderNumber} devolvida ao mapa de cotação${actorName ? ` por ${actorName}` : ''}. Motivo: ${reasonText}`,
+    });
     const fresh = await this.getById(purchaseOrderId);
     if (!fresh) throw new Error('Ordem de compra não encontrada após a devolução');
     return fresh;

@@ -30,21 +30,30 @@ import GestaoOsDetailScreen from './src/screens/GestaoOsDetailScreen';
 import GestaoOsQrScreen from './src/screens/GestaoOsQrScreen';
 import GestaoOsUnplannedScreen from './src/screens/GestaoOsUnplannedScreen';
 import FieldAssistantScreen from './src/screens/FieldAssistantScreen';
+import ConversasScreen from './src/screens/chat/ConversasScreen';
+import ConversaScreen from './src/screens/chat/ConversaScreen';
+import DadosMensagemScreen from './src/screens/chat/DadosMensagemScreen';
 import EmpreitaHomeScreen from './src/screens/empreiteiro/EmpreitaHomeScreen';
 import EmpreitaServicoScreen from './src/screens/empreiteiro/EmpreitaServicoScreen';
 import AuthBrandSplash, { SPLASH_BG } from './src/components/AuthBrandSplash';
 import AppUpdateGate from './src/components/AppUpdateGate';
 import ThemeBackground, { ThemePatternFill } from './src/components/ThemeBackground';
+import MenuEmpurrado from './src/components/Menu';
+import ComBarraDeAudio from './src/chat/BarraDeAudio';
 
 import BottomTabNavigator from './src/navigation/BottomTabNavigator';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { ThemeProvider, useTheme, withLightTheme } from './src/context/ThemeContext';
 import { NotificationsProvider } from './src/notifications/NotificationsContext';
+import { CallProvider } from './src/calls/CallProvider';
+import { useBatimentoDePresenca } from './src/chat/presenca';
 import { ChromeVisibilityProvider } from './src/navigation/ChromeVisibilityContext';
 import NotificationsSheet from './src/components/NotificationsSheet';
 import { AuthPromptsHost } from './src/components/AuthPrompts';
 import { useOfflineSync } from './src/hooks/useOfflineSync';
+import { controleDoTeclado } from './src/lib/teclado';
+import { usePreCarregarChat } from './src/chat/fotos';
 
 export type RootStackParamList = {
   Login: undefined;
@@ -77,6 +86,10 @@ export type RootStackParamList = {
   GestaoOsQr: { token: string };
   GestaoOsUnplanned: undefined;
   FieldAssistant: undefined;
+  Chat: undefined;
+  ChatArquivadas: undefined;
+  ChatConversa: { chatId: string };
+  ChatDadosMensagem: { chatId: string; messageId: string };
   EmpreitaHome: undefined;
   EmpreitaServico: { linkId: string };
 };
@@ -131,6 +144,7 @@ const LightLoginScreen = withLightTheme(LoginScreen);
 
 const OpaqueBottomTabNavigator = withOpaqueBackground(BottomTabNavigator, { navPad: false });
 const OpaquePunchScreen = withOpaqueBackground(PunchScreen);
+const OpaqueDadosMensagemScreen = withOpaqueBackground(DadosMensagemScreen, { navPad: false });
 const OpaqueTimeRecordsScreen = withOpaqueBackground(TimeRecordsScreen);
 const OpaqueFuelRequestsScreen = withOpaqueBackground(FuelRequestsScreen);
 const OpaqueProfileScreen = withOpaqueBackground(ProfileScreen);
@@ -150,10 +164,13 @@ const OpaqueGestaoOsDetailScreen = withOpaqueBackground(GestaoOsDetailScreen);
 const OpaqueGestaoOsQrScreen = withOpaqueBackground(GestaoOsQrScreen, { navPad: false });
 const OpaqueGestaoOsUnplannedScreen = withOpaqueBackground(GestaoOsUnplannedScreen);
 const OpaqueFieldAssistantScreen = withOpaqueBackground(FieldAssistantScreen);
+const OpaqueConversasScreen = withOpaqueBackground(ConversasScreen);
+const OpaqueConversaScreen = withOpaqueBackground(ConversaScreen);
 
 function AppNavigator() {
   const { isAuthenticated, loading, user } = useAuth();
   const isEmpreiteiro = Boolean(user?.empreiteiro?.id);
+  usePreCarregarChat(isAuthenticated && !isEmpreiteiro ? user?.id ?? null : null);
   const { isDark } = useTheme();
   const [minSplashDone, setMinSplashDone] = React.useState(false);
   const [bootFade] = React.useState(() => new Animated.Value(1));
@@ -288,6 +305,23 @@ function AppNavigator() {
               <Stack.Screen name="GestaoOsQr" component={OpaqueGestaoOsQrScreen} />
               <Stack.Screen name="GestaoOsUnplanned" component={OpaqueGestaoOsUnplannedScreen} />
               <Stack.Screen name="FieldAssistant" component={OpaqueFieldAssistantScreen} />
+              {/* Na lista, arrastar a conversa para a direita mostra Lida e Fixar: voltar pelo gesto,
+                  só puxando da borda (o iOS 26 volta arrastando de qualquer ponto e roubava o arrasto). */}
+              <Stack.Screen name="Chat" component={OpaqueConversasScreen} options={{ fullScreenGestureEnabled: false }} />
+              {/* A mesma tela, só com as arquivadas: voltar (botão ou arrastando da borda) cai nas conversas. */}
+              <Stack.Screen
+                name="ChatArquivadas"
+                component={OpaqueConversasScreen}
+                options={{ fullScreenGestureEnabled: false }}
+              />
+              {/* Aqui arrastar para a direita responde a mensagem: voltar pelo gesto, só puxando da borda.
+                  Sem isto o iOS 26 volta de tela arrastando de qualquer ponto. */}
+              <Stack.Screen
+                name="ChatConversa"
+                component={OpaqueConversaScreen}
+                options={{ fullScreenGestureEnabled: false }}
+              />
+              <Stack.Screen name="ChatDadosMensagem" component={OpaqueDadosMensagemScreen} />
             </Stack.Navigator>
             <NotificationsSheet />
           </>
@@ -311,7 +345,15 @@ function AppNavigator() {
   );
 
   if (isAuthenticated) {
-    return <ThemeBackground>{shell}</ThemeBackground>;
+    // O menu lateral fica por baixo; as telas deslizam para a direita para mostrá-lo.
+    return (
+      <MenuEmpurrado>
+        {/* Barra verde de áudio tocando: fica dentro do cartão, então desliza junto com as telas. */}
+        <ComBarraDeAudio>
+          <ThemeBackground>{shell}</ThemeBackground>
+        </ComBarraDeAudio>
+      </MenuEmpurrado>
+    );
   }
 
   return shell;
@@ -342,28 +384,53 @@ function StatusBarComponent() {
   return <StatusBar style={barStyle} />;
 }
 
+/** Deixa a pessoa aparecer como online enquanto usa o app. */
+function PresencaHost() {
+  useBatimentoDePresenca();
+  return null;
+}
+
+/**
+ * O app já desenha por trás das barras do Android (edge-to-edge). Sem avisar a biblioteca do teclado,
+ * ela põe uma margem própria no topo e embaixo e empurra todas as telas.
+ */
+function ProvedorDoTeclado({ children }: { children: React.ReactNode }) {
+  const Provedor = controleDoTeclado?.KeyboardProvider;
+  if (!Provedor) return <>{children}</>;
+  return (
+    <Provedor statusBarTranslucent navigationBarTranslucent preserveEdgeToEdge>
+      {children}
+    </Provedor>
+  );
+}
+
 export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <ProvedorDoTeclado>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <ThemeProvider>
             <AuthProvider>
               <NotificationsProvider>
                 <ChromeVisibilityProvider>
-                  <OfflineSyncHost />
-                  <AuthPromptsHost />
-                  <AppNavigator />
-                  <StatusBarComponent />
-                  <AppToastHost />
-                  <AppUpdateGate />
-                  <RootOverlayToastHost />
+                  <CallProvider>
+                    <OfflineSyncHost />
+                    <PresencaHost />
+                    <AuthPromptsHost />
+                    <AppNavigator />
+                    <StatusBarComponent />
+                    <AppToastHost />
+                    <AppUpdateGate />
+                    <RootOverlayToastHost />
+                  </CallProvider>
                 </ChromeVisibilityProvider>
               </NotificationsProvider>
             </AuthProvider>
           </ThemeProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
+      </ProvedorDoTeclado>
     </GestureHandlerRootView>
   );
 }

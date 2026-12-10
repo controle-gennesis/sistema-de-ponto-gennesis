@@ -29,6 +29,7 @@ import {
   type LucideIcon,
   MessageSquare,
 } from 'lucide-react';
+import { NavTooltip } from '@/components/layout/NavTooltip';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
@@ -37,6 +38,7 @@ import { useFdNotificationCounts } from '@/hooks/useFdNotificationCounts';
 import { usePermissions } from '@/hooks/usePermissions';
 import { visibleTabRefetchInterval } from '@/hooks/useVisibleTabRefetchInterval';
 import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
+import { useWebPush } from '@/hooks/useWebPush';
 
 type NotificationItem = {
   id: string;
@@ -126,6 +128,7 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
   const { counts, isLoading: approvalsLoading } = useApprovalNotificationCounts();
   const { counts: fdNotificationCounts } = useFdNotificationCounts();
   const queryClient = useQueryClient();
+  const webPush = useWebPush();
 
   // Cards do Kanban atribuídos à pessoa e ainda não abertos.
   const { data: kanbanAssigned } = useQuery({
@@ -195,6 +198,25 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
   // A chave do cache não é por usuário: sem acesso, ignora qualquer dado que sobrou de outro login.
   const gestaoOsInbox = canSeeGestaoOs ? gestaoOsInboxRaw : null;
 
+  // Orçamentos de OS (req 13/18): para validar, para aprovar ou devolvidos para correção.
+  const canSeeBudgetQueue =
+    isAdministrator ||
+    can(pathToModuleKey('/ponto/controle/gestao-os-validar-orcamento')) ||
+    can(pathToModuleKey('/ponto/controle/gestao-os-aprovar-orcamento')) ||
+    can(pathToModuleKey('/ponto/controle/gestao-os-analisar'));
+  const canSeeBudgetInbox = canSeeGestaoOs || canSeeBudgetQueue || can(pathToModuleKey('/ponto/controle/gestao-os-executar'));
+  const { data: budgetInbox } = useQuery({
+    queryKey: ['gestao-os-budget-inbox'],
+    queryFn: async () => {
+      const res = await api.get('/gestao-os/budgets/inbox-count');
+      return (res.data?.data ?? null) as { toValidate: number; toApprove: number; toComplement: number; total: number } | null;
+    },
+    enabled: canSeeBudgetInbox && !permissionsLoading,
+    refetchInterval: () => visibleTabRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
+    staleTime: 20_000,
+  });
+
   const { data: atendimentoContabilPendingCount = 0 } = useQuery({
     queryKey: ['dp-contabilidade-pending-count'],
     queryFn: async () => {
@@ -262,6 +284,21 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
       return Number.isFinite(n) && n > 0 ? n : 0;
     },
     enabled: canSeeMyMaterialRequests && !permissionsLoading,
+    refetchInterval: () => visibleTabRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
+    staleTime: 20_000,
+  });
+
+  // Mapa de Cotação: itens devolvidos de uma OC que voltaram para cotar de novo.
+  const canSeeMapaCotacao = isAdministrator || can(pathToModuleKey('/ponto/mapa-cotacao'));
+  const { data: mapaDevolvidosCount = 0 } = useQuery({
+    queryKey: ['mapa-cotacao-devolvidos-count'],
+    queryFn: async () => {
+      const res = await api.get('/material-requests/mapa-cotacao/devolvidos-count');
+      const n = Number(res.data?.data?.count ?? 0);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    },
+    enabled: canSeeMapaCotacao && !permissionsLoading,
     refetchInterval: () => visibleTabRefetchInterval(60_000),
     refetchOnWindowFocus: true,
     staleTime: 20_000,
@@ -554,6 +591,33 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
         Icon: ShoppingCart,
       });
     }
+    if (canSeeMapaCotacao && mapaDevolvidosCount > 0) {
+      list.push({
+        id: 'mapa-cotacao-devolvidos',
+        title: 'Mapa de Cotação',
+        description: mapaDevolvidosCount === 1 ? 'RM com item devolvido para cotar' : 'RMs com item devolvido para cotar',
+        count: mapaDevolvidosCount,
+        href: '/ponto/mapa-cotacao',
+        Icon: ShoppingCart,
+      });
+    }
+    if (canSeeBudgetInbox && budgetInbox) {
+      const parts = [
+        budgetInbox.toValidate ? `${budgetInbox.toValidate} para validar` : '',
+        budgetInbox.toApprove ? `${budgetInbox.toApprove} para aprovar` : '',
+        budgetInbox.toComplement ? `${budgetInbox.toComplement} devolvido(s) para correção` : '',
+      ].filter(Boolean);
+      if (budgetInbox.total > 0) {
+        list.push({
+          id: 'gestao-os-orcamentos',
+          title: 'Orçamentos de OS',
+          description: parts.join(' · '),
+          count: budgetInbox.total,
+          href: canSeeBudgetQueue ? '/ponto/sistema-gestao-os/orcamentos' : '/ponto/meus-chamados',
+          Icon: FileText,
+        });
+      }
+    }
     if ((kanbanAssigned?.count ?? 0) > 0) {
       // Abre o card mais recente; ao abri-lo ele sai da contagem e o próximo clique leva ao seguinte.
       const unico = kanbanAssigned!.items[0];
@@ -587,7 +651,7 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
     if (chatUnreadCount > 0) {
       list.push({
         id: 'chat',
-        title: 'Conversas',
+        title: 'Chat',
         description: 'Mensagens não lidas',
         count: chatUnreadCount,
         href: '/ponto/conversas',
@@ -708,10 +772,15 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
     dpReturnPendingCount,
     canSeeMyMaterialRequests,
     rmCorrecaoCount,
+    mapaDevolvidosCount,
+    canSeeMapaCotacao,
     dpMessagesUnread,
     chatUnreadCount,
     gestaoOsInbox,
     kanbanAssigned,
+    budgetInbox,
+    canSeeBudgetInbox,
+    canSeeBudgetQueue,
   ]);
 
   const badgeTotal = useMemo(
@@ -769,19 +838,20 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
 
   return (
     <>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={`Notificações${badgeTotal > 0 ? `, ${badgeTotal} pendentes` : ''}`}
-        title="Notificações"
-        onClick={() => setOpen((v) => !v)}
-        className="notif-bell-btn relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-      >
-        <Bell className="notif-bell-btn__icon h-5 w-5" />
-        <NotificationCountBadge count={badgeTotal} rail />
-      </button>
+      <NavTooltip label="Notificações">
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-label={`Notificações${badgeTotal > 0 ? `, ${badgeTotal} pendentes` : ''}`}
+          onClick={() => setOpen((v) => !v)}
+          className="notif-bell-btn relative flex size-10 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200/80 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+        >
+          <Bell className="notif-bell-btn__icon h-5 w-5" />
+          <NotificationCountBadge count={badgeTotal} rail />
+        </button>
+      </NavTooltip>
 
       {open &&
         pos &&
@@ -916,6 +986,33 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
                     </div>
                   )}
                 </div>
+                {webPush.estado !== 'carregando' && webPush.estado !== 'sem-servidor' ? (
+                  <div className="flex items-center justify-between gap-3 border-t border-gray-100 px-5 py-3 dark:border-gray-800">
+                    <p className="min-w-0 text-xs text-gray-500 dark:text-gray-400">
+                      {webPush.estado === 'ligado'
+                        ? 'Avisos ativados neste computador'
+                        : webPush.estado === 'bloqueado'
+                          ? 'Avisos bloqueados no navegador (libere no cadeado do endereço)'
+                          : webPush.estado === 'sem-suporte'
+                            ? 'Este navegador não aceita avisos'
+                            : 'Receber avisos neste computador'}
+                    </p>
+                    {webPush.estado === 'ligado' || webPush.estado === 'desligado' ? (
+                      <button
+                        type="button"
+                        disabled={webPush.ocupado}
+                        onClick={() => void webPush.alternar()}
+                        className={
+                          webPush.estado === 'ligado'
+                            ? 'shrink-0 text-xs font-medium text-gray-500 hover:text-red-600 disabled:opacity-50 dark:text-gray-400'
+                            : 'shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50'
+                        }
+                      >
+                        {webPush.estado === 'ligado' ? 'Desativar' : 'Ativar'}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             </div>
           </>,

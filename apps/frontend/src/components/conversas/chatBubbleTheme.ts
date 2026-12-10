@@ -1,56 +1,78 @@
-/** Bolha recebida — tom original que o usuário preferiu. */
+/**
+ * Bolhas da página Conversas: as próprias em rosa claro (vinho no tema escuro).
+ * As variáveis --chat-* vêm do tema escolhido e já vêm com contraste calculado.
+ */
 export const incomingChatBubbleClass =
-  'bg-white text-gray-900 border border-gray-200 dark:bg-gray-900 dark:text-gray-100 dark:border-gray-800';
+  'bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100';
 
-/** Bolha própria — tom sobre tom gray-800 (versão anterior à última mudança). */
 export const ownChatBubbleClass =
-  'bg-gray-200 text-gray-900 border border-gray-300/70 dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700/70';
+  'bg-[var(--chat-bolha,#fde4e4)] dark:bg-[var(--chat-bolha-escura,#4a2529)] text-[color:var(--chat-texto,#111827)] dark:text-[color:var(--chat-texto-escuro,#f3f4f6)]';
 
 export const ownChatBubbleDeletedClass =
-  'bg-gray-200/60 text-gray-500 border border-gray-300/60 dark:bg-gray-800/40 dark:text-gray-500 dark:border-gray-700/50';
+  'bg-[var(--chat-bolha,#fde4e4)] opacity-70 dark:bg-[var(--chat-bolha-escura,#4a2529)] text-[color:var(--chat-suave,#6b7280)] dark:text-[color:var(--chat-suave-escuro,#d1d5db)]';
 
-export const ownChatMetaTextClass = 'text-gray-500 dark:text-gray-400';
+export const ownChatMetaTextClass =
+  'text-[color:var(--chat-suave,#6b7280)] dark:text-[color:var(--chat-suave-escuro,#d1d5db)]';
 
-export const ownChatReadCheckClass = 'text-blue-600 dark:text-blue-400';
+export const ownChatReadCheckClass =
+  'text-[color:var(--chat-lida,#0ea5e9)] dark:text-[color:var(--chat-lida-escuro,#7dd3fc)]';
 
-export const ownChatUnreadCheckClass = 'text-gray-400 dark:text-gray-500';
+export const ownChatUnreadCheckClass =
+  'text-[color:var(--chat-suave,#6b7280)] dark:text-[color:var(--chat-suave-escuro,#d1d5db)]';
 
-export const ownChatMentionClass = 'font-semibold text-red-600 dark:text-red-400';
+export const ownChatMentionClass =
+  'font-semibold underline text-[color:var(--chat-destaque,#b91c1c)] dark:text-[color:var(--chat-destaque-escuro,#fca5a5)]';
 
-export const ownChatReplyBoxClass = 'bg-black/5 dark:bg-black/25';
+export const ownChatReplyBoxClass =
+  'bg-black/[0.05] dark:bg-black/20';
 
-export const ownChatReplyAccentClass = 'bg-gray-500 dark:bg-gray-400';
+export const ownChatReplyAccentClass =
+  'bg-[var(--chat-destaque,#ef4444)] dark:bg-[var(--chat-destaque-escuro,#f87171)]';
 
-export const ownChatReplyTitleClass = 'text-gray-900 dark:text-gray-100';
+export const ownChatReplyTitleClass =
+  'text-[color:var(--chat-destaque,#dc2626)] dark:text-[color:var(--chat-destaque-escuro,#fca5a5)]';
 
 export const ownChatAttachmentCardClass =
-  'border-gray-300/80 bg-gray-100/90 dark:border-gray-600 dark:bg-gray-900/60';
+  'border-black/10 bg-black/[0.05] dark:border-white/15 dark:bg-black/20';
 
 export const ownChatAttachmentIconClass =
-  'bg-gray-300/80 text-gray-700 dark:bg-gray-700 dark:text-gray-200';
+  'bg-white/80 text-[color:var(--chat-icone,#dc2626)] dark:bg-white/10 dark:text-[color:var(--chat-destaque-escuro,#fca5a5)]';
 
 export const ownChatBubbleMenuBtnClass =
-  'bg-black/8 text-gray-700 hover:bg-black/12 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/15';
+  'hover:opacity-70 text-[color:var(--chat-suave,#6b7280)] dark:text-[color:var(--chat-suave-escuro,#d1d5db)]';
 
-export const ownChatPinClass = 'text-blue-500 dark:text-blue-400';
+export const ownChatPinClass =
+  'text-[color:var(--chat-suave,#6b7280)] dark:text-[color:var(--chat-suave-escuro,#d1d5db)]';
+
+/** Botões "Ver" e "Salvar" do arquivo. */
+export const ownChatActionClass =
+  'hover:bg-black/[0.05] dark:hover:bg-black/20 text-[color:var(--chat-destaque,#dc2626)] dark:text-[color:var(--chat-destaque-escuro,#fca5a5)]';
 
 export const ownChatStarClass =
-  'text-amber-500 fill-amber-500 dark:text-amber-400 dark:fill-amber-400';
+  'text-amber-500 fill-amber-500 dark:text-amber-300 dark:fill-amber-300';
 
 export const ownChatAudioPlayBtnClass =
-  'border-gray-500/50 text-gray-700 hover:bg-gray-300/60 dark:border-gray-400/40 dark:text-gray-200 dark:hover:bg-gray-700/60';
+  'border-white bg-white text-red-600 hover:bg-white/90';
 
 export const ownChatAudioFocusClass =
-  'focus-visible:ring-gray-500/40 focus-visible:ring-offset-gray-200 dark:focus-visible:ring-offset-gray-800';
+  'focus-visible:ring-white/60 focus-visible:ring-offset-red-600';
 
-export const ownChatAudioTrackBgClass = 'bg-gray-300 dark:bg-gray-600';
+export const ownChatAudioTrackBgClass = 'bg-white/40';
 
-export const ownChatAudioTrackFillClass = 'bg-gray-700 dark:bg-gray-300';
+export const ownChatAudioTrackFillClass = 'bg-white';
 
 export const ownChatAudioThumbClass =
-  'border-gray-700 bg-gray-700 dark:border-gray-300 dark:bg-gray-300';
+  'border-white bg-white';
 
-export const ownChatAudioTimeClass = 'text-gray-600 dark:text-gray-400';
+export const ownChatAudioTimeClass = 'text-white/80';
 
 export const ownChatAttachmentLinkClass =
+  'bg-white/15 text-white hover:bg-white/25';
+
+/** O widget flutuante continua com o estilo anterior. */
+export const widgetIncomingChatBubbleClass =
+  'bg-white text-gray-900 border border-gray-200 dark:bg-gray-900 dark:text-gray-100 dark:border-gray-800';
+export const widgetOwnChatBubbleClass =
+  'bg-gray-200 text-gray-900 border border-gray-300/70 dark:bg-gray-800 dark:text-gray-100 dark:border-gray-700/70';
+export const widgetOwnChatAttachmentLinkClass =
   'bg-gray-300/60 text-gray-800 hover:bg-gray-300/80 dark:bg-gray-900/50 dark:text-gray-200 dark:hover:bg-gray-900/70';

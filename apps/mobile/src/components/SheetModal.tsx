@@ -35,6 +35,8 @@ type Props = {
   icon?: LucideIcon;
   /** `auto`: a altura acompanha o conteúdo (até 90% da tela). `tall`: ocupa ~92% (formulários longos). */
   size?: 'auto' | 'tall';
+  /** Desenhado antes do título (ex.: a foto da conversa). */
+  leading?: React.ReactNode;
   /** Mostra o botão de voltar no canto esquerdo (em vez de só fechar). */
   onBack?: () => void;
   /** Com `false`, o conteúdo não é envolvido num ScrollView (use quando ele já tem a própria rolagem e rodapé). */
@@ -43,6 +45,10 @@ type Props = {
   bottomPad?: number;
   /** Desenha a folha por cima da tela atual, sem abrir um Modal (para usar dentro de outro Modal/folha). */
   embedded?: boolean;
+  /** Título no meio, como nas folhas do iPhone. */
+  tituloCentro?: boolean;
+  /** Sem linha de cabeçalho: o botão de fechar fica no canto, por cima do conteúdo. */
+  fecharNoCanto?: boolean;
   /** Desenhado por cima de tudo, na tela inteira (ex.: seletor de opções, avisos). */
   overlay?: React.ReactNode;
   children: React.ReactNode;
@@ -60,10 +66,13 @@ export default function SheetModal({
   subtitle,
   icon: HeaderIcon,
   size = 'auto',
+  leading,
   onBack,
   scroll = true,
   bottomPad,
   embedded = false,
+  tituloCentro,
+  fecharNoCanto,
   overlay,
   children,
 }: Props) {
@@ -181,7 +190,7 @@ export default function SheetModal({
           <Animated.View
             style={[styles.sheet, sheetSize, { paddingBottom: Animated.add(keyboardInset, bottom) }]}
           >
-            <View style={styles.header}>
+            <View style={[styles.header, fecharNoCanto && { position: 'absolute', top: 16, right: 18, zIndex: 2, marginBottom: 0 }]}>
               {onBack ? (
                 <TouchableOpacity
                   onPress={onBack}
@@ -192,7 +201,10 @@ export default function SheetModal({
                   <ArrowLeft size={18} color={C.iconStrong} strokeWidth={2.2} />
                 </TouchableOpacity>
               ) : null}
-              <Text style={styles.title} numberOfLines={2}>
+              {leading}
+              {/* Mesmo espaço do botão de fechar, para o título ficar no meio. */}
+              {tituloCentro && !onBack ? <View style={{ width: 34 }} /> : null}
+              <Text style={[styles.title, tituloCentro ? { textAlign: 'center', fontSize: 17 } : null]} numberOfLines={2}>
                 {title}
               </Text>
               <TouchableOpacity

@@ -48,6 +48,7 @@ import {
   fetchKanbanCardMaterials,
   type KanbanCardMaterial,
   isOptimisticKanbanCardId,
+  stashPendingKanbanCardEdits,
   isOptimisticKanbanChecklistItemId,
   kanbanCardQueryKey,
   kanbanDetailToBoardCard,
@@ -559,6 +560,13 @@ export function KanbanCardModal({
     >
   >(new Map());
   const hydratedCardIdRef = useRef<string | undefined>(undefined);
+  /**
+   * Card recém-criado ainda sem id do servidor: o que a pessoa muda nele fica guardado aqui e vai para o
+   * servidor quando o id chega. Antes ficava só na tela e sumia quando o card era trocado pelo do servidor.
+   */
+  const pendingMetaRef = useRef<MetaPartial>({});
+  /** A troca do id provisório pelo do servidor não é "abrir outro card": nada é zerado nela. */
+  const swappedFromTempRef = useRef(false);
   const [commentsPanelHeight, setCommentsPanelHeight] = useState<number | undefined>(undefined);
   const isCreate = mode === 'create';
   const isDetail = mode === 'detail' && !!cardId;
@@ -600,7 +608,20 @@ export function KanbanCardModal({
     setChecklistEnabled(initialCard.checklistEnabled ?? false);
   }, [initialCard, cardId]);
 
+  // O quadro avisa o id do servidor: a mesma janela segue aberta, com o que já foi digitado.
   useEffect(() => {
+    if (!initialCardId || !cardId || initialCardId === cardId) return;
+    if (!isOptimisticKanbanCardId(cardId) || isOptimisticKanbanCardId(initialCardId)) return;
+    hydratedCardIdRef.current = initialCardId;
+    swappedFromTempRef.current = true;
+    setCardId(initialCardId);
+  }, [initialCardId, cardId]);
+
+  useEffect(() => {
+    if (swappedFromTempRef.current) {
+      swappedFromTempRef.current = false;
+      return;
+    }
     setOpenMenu(null);
     setShowAttachmentsModal(false);
     setShowCostModal(false);
@@ -623,6 +644,8 @@ export function KanbanCardModal({
 
   useEffect(() => {
     if (!card || card.id !== cardId) return;
+    // Mudanças do card provisório ainda não foram ao servidor: a versão dele não pode apagá-las.
+    if (Object.keys(pendingMetaRef.current).length > 0) return;
     setTitle((prev) => {
       // Enquanto edita, nunca sobrescreve o que o usuário digitou/apagou.
       if (titleFocusedRef.current) return prev;
@@ -1030,6 +1053,7 @@ export function KanbanCardModal({
     const touchesLabels = partial.labels !== undefined;
 
     if (isOptimisticKanbanCardId(cardId)) {
+      pendingMetaRef.current = { ...pendingMetaRef.current, ...partial };
       syncCardFromApi(optimistic, targetColumnId);
       return true;
     }
@@ -1169,6 +1193,11 @@ export function KanbanCardModal({
 
   function handleClose() {
     flushTitleSave();
+    // Fechou com a descrição aberta: salva. Antes ela ficava só como rascunho neste navegador e
+    // voltava ao reabrir o card, parecendo salva, mas nunca chegava ao servidor.
+    if (isDetail && isEditingDescription && description.trim() !== (card?.description ?? '').trim()) {
+      if (saveMeta({ description }) && cardId) removeDraft(`kanban:draft:desc:${cardId}`);
+    }
     onClose();
   }
 
@@ -1244,6 +1273,30 @@ export function KanbanCardModal({
     }
   }
 
+  // Fechou a janela antes de o id chegar: o quadro manda essas mudanças quando o card for criado.
+  const cardIdRef = useRef(cardId);
+  cardIdRef.current = cardId;
+  useEffect(
+    () => () => {
+      const id = cardIdRef.current;
+      const pending = pendingMetaRef.current;
+      if (!id || !isOptimisticKanbanCardId(id) || Object.keys(pending).length === 0) return;
+      const { columnId: _columnId, ...edits } = pending;
+      stashPendingKanbanCardEdits(id, edits);
+    },
+    [],
+  );
+
+  // Id do servidor chegou: manda o que foi mudado enquanto o card era provisório.
+  useEffect(() => {
+    if (!cardId || isOptimisticKanbanCardId(cardId)) return;
+    const pending = pendingMetaRef.current;
+    if (Object.keys(pending).length === 0) return;
+    pendingMetaRef.current = {};
+    saveMeta(pending);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardId]);
+
   function handleCreate() {
     if (!title.trim()) {
       toast.error('Título é obrigatório');
@@ -1274,7 +1327,7 @@ export function KanbanCardModal({
             title: trimmedTitle,
             insertAt: targetInsertAt,
           },
-          { timeout: 20_000 },
+          { timeout: 60_000 },
         );
 
         onBoardCardCreated?.(created, {
@@ -2271,9 +2324,9 @@ export function KanbanCardModal({
                     const next = !checklistEnabled;
                     setChecklistEnabled(next);
                     if (!isDetail || !cardId) return;
-                    // Abrir painel é só UI — o backend liga checklist ao criar a 1ª tarefa.
-                    // Fechar (desligar) precisa persistir para o quadro refletir.
-                    if (next) {
+                    // Sem tarefas, abrir o painel é só UI: o backend liga ao criar a 1ª.
+                    // Com tarefas, e ao fechar, precisa gravar; senão o painel fecha sozinho ao marcar uma.
+                    if (next && !(card?.totalTasks ?? 0)) {
                       const local = buildLocalBoardCard();
                       if (local) {
                         onBoardCardSync?.(
@@ -2283,7 +2336,7 @@ export function KanbanCardModal({
                       }
                       return;
                     }
-                    saveMeta({ checklistEnabled: false });
+                    saveMeta({ checklistEnabled: next });
                   }}
                 >
                   Tarefas

@@ -134,7 +134,17 @@ function FieldInfoIcon({ text }: { text: string }) {
   );
 }
 
-function getSituacaoContrato(startDate: string, endDate: string): { label: string; className: string } {
+function getSituacaoContrato(
+  startDate: string,
+  endDate: string,
+  status?: string | null
+): { label: string; className: string } {
+  if (status === 'SUSPENSO') {
+    return { label: 'Suspenso', className: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200' };
+  }
+  if (status === 'ENCERRADO') {
+    return { label: 'Encerrado', className: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300' };
+  }
   const toDay = (v: string) => {
     const m = String(v ?? '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
     return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime() : NaN;
@@ -1048,7 +1058,7 @@ export default function ContratosPage() {
                           </td>
                           <td className="px-3 py-3 text-center sm:px-6">
                             {(() => {
-                              const sit = getSituacaoContrato(c.startDate, c.endDate);
+                              const sit = getSituacaoContrato(c.startDate, c.endDate, (c as { status?: string | null }).status);
                               return (
                                 <span
                                   className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${sit.className}`}

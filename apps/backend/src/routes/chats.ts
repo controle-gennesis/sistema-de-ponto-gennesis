@@ -1,13 +1,50 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { lerTokenDeResposta } from '../lib/chatReply';
+import { ChatService } from '../services/ChatService';
 import { ChatController } from '../controllers/ChatController';
 import { authenticate } from '../middleware/auth';
+import chatRecursos from './chatRecursos';
 import { requireRole } from '../middleware/roleAuth';
 
 const router = Router();
 const chatController = new ChatController();
+const chatService = new ChatService();
+
+/**
+ * Resposta digitada no próprio aviso do navegador. Não usa o login (o aviso pode chegar com o
+ * Conecta fechado): vale a autorização curta que veio no aviso. Por isso fica antes do `authenticate`.
+ */
+router.post(
+  '/reply-from-notification',
+  rateLimit({ windowMs: 60_000, max: 60, standardHeaders: true, legacyHeaders: false }),
+  async (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    const content = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!content || content.length > 4000) {
+      return res.status(400).json({ success: false, message: 'Mensagem inválida' });
+    }
+    const autorizacao = await lerTokenDeResposta(token);
+    if (!autorizacao) {
+      return res.status(401).json({ success: false, message: 'Este aviso não permite mais responder' });
+    }
+    try {
+      // O serviço confere se a pessoa ainda participa da conversa.
+      await chatService.sendDirectMessage({ chatId: autorizacao.chatId, senderId: autorizacao.userId, content });
+    } catch (error) {
+      console.warn('[chat] resposta pelo aviso:', error instanceof Error ? error.message : error);
+      return res.status(403).json({ success: false, message: 'Não foi possível enviar' });
+    }
+    // Quem respondeu já leu a conversa.
+    await chatService.markMessagesAsRead(autorizacao.chatId, autorizacao.userId).catch(() => undefined);
+    return res.json({ success: true });
+  }
+);
 
 router.use(authenticate);
 router.use(requireRole(['EMPLOYEE']));
+// Antes das rotas com /:id, para "search", "preferences" etc. não virarem id de conversa.
+router.use(chatRecursos);
 
 // ===========================================================
 //  CHAT DIRETO ENTRE USUÁRIOS (estilo WhatsApp)
@@ -17,6 +54,16 @@ router.use(requireRole(['EMPLOYEE']));
 // Listar todos os usuários do sistema (para iniciar conversa)
 router.get('/direct/users', (req, res, next) =>
   chatController.listUsers(req, res, next)
+);
+
+// Quem está online agora (bolinha de presença)
+router.get('/direct/online', (req, res, next) =>
+  chatController.listOnlineUsers(req, res, next)
+);
+
+// Contato de quem está na conversa
+router.get('/direct/users/:userId/contact', (req, res, next) =>
+  chatController.getDirectUserContact(req, res, next)
 );
 
 // Contagem de não lidas em chats diretos
@@ -110,6 +157,16 @@ router.delete('/direct/messages/:messageId', (req, res, next) =>
   chatController.deleteDirectMessage(req, res, next)
 );
 
+// Voto em enquete / presença em evento
+router.post('/direct/messages/:messageId/responses', (req, res, next) =>
+  chatController.respondDirectMessage(req, res, next)
+);
+
+// Quem leu a mensagem
+router.get('/direct/messages/:messageId/reads', (req, res, next) =>
+  chatController.getMessageReaders(req, res, next)
+);
+
 // Privacidade (só para mim — estilo WhatsApp)
 router.post('/direct/messages/:messageId/hide-for-me', (req, res, next) =>
   chatController.hideMessageForMe(req, res, next)
@@ -122,7 +179,11 @@ router.post('/direct/:chatId/clear-for-me', (req, res, next) =>
 router.post('/direct/:chatId/pin/:messageId', (req, res, next) =>
   chatController.pinMessage(req, res, next)
 );
+// Sem messageId (apps antigos): desafixa a mais recente.
 router.delete('/direct/:chatId/pin', (req, res, next) =>
+  chatController.unpinMessage(req, res, next)
+);
+router.delete('/direct/:chatId/pin/:messageId', (req, res, next) =>
   chatController.unpinMessage(req, res, next)
 );
 
@@ -135,6 +196,16 @@ router.post('/direct/messages',
 // Download de anexos (proxy autenticado para forçar "attachment")
 router.get('/direct/attachments/download', (req, res, next) =>
   chatController.downloadDirectAttachment(req, res, next)
+);
+
+// Tempo de um áudio anexado
+router.get('/direct/attachments/duration', (req, res, next) =>
+  chatController.durationDirectAttachment(req, res, next)
+);
+
+// Página de um PDF anexado, como imagem (prévia e leitor do app)
+router.get('/direct/attachments/preview', (req, res, next) =>
+  chatController.previewDirectAttachment(req, res, next)
 );
 
 // Marcar mensagens de chat direto como lidas

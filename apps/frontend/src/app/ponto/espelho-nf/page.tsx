@@ -56,6 +56,7 @@ import {
   resolveEspelhoApprovalStatus,
   resubmitEspelhoApproval
 } from '@/lib/espelhoNfApproval';
+import { guardarNoNavegador, SAVED_MIRRORS_STORAGE_KEY } from '@/lib/espelhoNfCache';
 import { useCostCenters } from '@/hooks/useCostCenters';
 import {
   EspelhoNfTaxCodeContractFields,
@@ -188,7 +189,15 @@ type SavedMirror = MirrorDraft & {
   id: string;
   /** ISO — momento em que o espelho foi salvo pela primeira vez */
   createdAt?: string;
+  /** Preenchido pelo servidor. */
+  createdByName?: string;
+  /** ID sequencial, dado pelo servidor. */
+  displayNumber?: number | null;
   approvalStatus?: EspelhoApprovalStatus;
+  /** Última decisão do aprovador (o reenvio limpa estes campos). */
+  approvalComment?: string;
+  approvalDecidedAt?: string | null;
+  approvalDecidedByName?: string;
   nfAttachment?: MirrorAttachment;
   xmlAttachment?: MirrorAttachment;
   /** Preenchidos pelo Financeiro ao anexar a NF (espelho Finalizado). */
@@ -228,6 +237,7 @@ function normalizeSavedMirrorsFromStorage(raw: unknown): SavedMirror[] {
       id: normalizedId,
       createdAt:
         createdRaw != null && String(createdRaw).trim() !== '' ? String(createdRaw) : undefined,
+      createdByName: String(o.createdByName ?? ''),
       nfAttachment: normalizeMirrorAttachment(o.nfAttachment),
       xmlAttachment: normalizeMirrorAttachment(o.xmlAttachment),
       measurementRef: String(o.measurementRef ?? ''),
@@ -483,7 +493,6 @@ const BANK_ACCOUNTS_STORAGE_KEY = 'espelho-nf-bank-accounts';
 const TAX_CODES_STORAGE_KEY = 'espelho-nf-tax-codes';
 const FEDERAL_TAX_RATES_STORAGE_KEY = 'espelho-nf-federal-tax-rates';
 const FEDERAL_TAX_CONTEXT_ENABLED_STORAGE_KEY = 'espelho-nf-federal-tax-context-enabled';
-const SAVED_MIRRORS_STORAGE_KEY = 'espelho-nf-saved-mirrors';
 const MIRROR_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 const MIRROR_ACTION_MENU_WIDTH_PX = 224;
 const ESPELHO_APPROVAL_BADGE_CLASS: Record<EspelhoApprovalStatus, string> = {
@@ -764,6 +773,12 @@ export default function EspelhoNfPage() {
     fromDrafts.add(y + 1);
     return Array.from(fromDrafts).sort((a, b) => b - a);
   }, [savedDrafts]);
+
+  /** IDs devolvidos pelo último salvamento (os espelhos novos ainda não os têm na lista). */
+
+
+  const [numeros, setNumeros] = useState<Record<string, number>>({});
+
 
   const filteredSavedDrafts = useMemo(() => {
     return savedDrafts.filter((item) => {
@@ -1261,7 +1276,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(PROVIDERS_STORAGE_KEY, JSON.stringify(serviceProviders));
+    guardarNoNavegador(PROVIDERS_STORAGE_KEY, serviceProviders);
   }, [serviceProviders]);
 
   useEffect(() => {
@@ -1295,7 +1310,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(TAKERS_STORAGE_KEY, JSON.stringify(serviceTakers));
+    guardarNoNavegador(TAKERS_STORAGE_KEY, serviceTakers);
   }, [serviceTakers]);
 
   useEffect(() => {
@@ -1319,7 +1334,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(BANK_ACCOUNTS_STORAGE_KEY, JSON.stringify(bankAccounts));
+    guardarNoNavegador(BANK_ACCOUNTS_STORAGE_KEY, bankAccounts);
   }, [bankAccounts]);
 
   useEffect(() => {
@@ -1367,7 +1382,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(TAX_CODES_STORAGE_KEY, JSON.stringify(taxCodes));
+    guardarNoNavegador(TAX_CODES_STORAGE_KEY, taxCodes);
   }, [taxCodes]);
 
   useEffect(() => {
@@ -1423,7 +1438,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(FEDERAL_TAX_RATES_STORAGE_KEY, JSON.stringify(federalTaxRatesByContext));
+    guardarNoNavegador(FEDERAL_TAX_RATES_STORAGE_KEY, federalTaxRatesByContext);
   }, [federalTaxRatesByContext]);
 
   useEffect(() => {
@@ -1445,7 +1460,7 @@ export default function EspelhoNfPage() {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(FEDERAL_TAX_CONTEXT_ENABLED_STORAGE_KEY, JSON.stringify(federalTaxContextEnabled));
+    guardarNoNavegador(FEDERAL_TAX_CONTEXT_ENABLED_STORAGE_KEY, federalTaxContextEnabled);
   }, [federalTaxContextEnabled]);
 
   useEffect(() => {
@@ -1583,7 +1598,9 @@ export default function EspelhoNfPage() {
           taxCodes: payloadTaxCodes,
           mirrors: savedDrafts
         })
-        .then(() => {
+        .then((res) => {
+          // Espelho novo ganha o ID ao ser salvo.
+          setNumeros(res?.data?.data?.numeros ?? {});
           void queryClient.invalidateQueries({ queryKey: ['espelho-nf-bootstrap'] });
         })
         .catch(() => {});
@@ -2074,6 +2091,7 @@ export default function EspelhoNfPage() {
                 ...snapshot,
                 id: editingSavedMirrorId,
                 createdAt: s.createdAt ?? new Date().toISOString(),
+                createdByName: s.createdByName,
                 approvalStatus: 'PENDING_APPROVAL',
                 nfAttachment: s.nfAttachment,
                 xmlAttachment: s.xmlAttachment
@@ -2093,6 +2111,7 @@ export default function EspelhoNfPage() {
         ...snapshot,
         id: newId,
         createdAt: new Date().toISOString(),
+        createdByName: userData?.data?.name || '',
         approvalStatus: 'PENDING_APPROVAL'
       },
       ...prev
@@ -2145,6 +2164,7 @@ export default function EspelhoNfPage() {
     const {
       id,
       createdAt: _createdAt,
+      createdByName: _createdByName,
       nfAttachment: _nfAttachment,
       xmlAttachment: _xmlAttachment,
       ...rest
@@ -3371,6 +3391,9 @@ export default function EspelhoNfPage() {
                           <table className="w-full text-sm">
                             <thead className="border-b border-gray-200 dark:border-gray-700">
                               <tr>
+                                <th className="w-16 px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
+                                  ID
+                                </th>
                                 <th className="px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
                                   Espelho
                                 </th>
@@ -3425,14 +3448,23 @@ export default function EspelhoNfPage() {
                                     onClick={() => setDetailMirror(item)}
                                     className={getListTableRowClassName(true)}
                                   >
+                                    <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-4">
+                                      {numeros[item.id] ?? item.displayNumber ?? '—'}
+                                    </td>
                                     <td className="px-3 py-3 align-middle text-left sm:px-6">
-                                      <div className="min-w-0 text-left">
-                                        <ListRowNavigableLabel className="truncate font-semibold">
+                                      {/* Largura fixa: texto longo é cortado em vez de alargar a tabela. */}
+                                      <div className="w-52 min-w-0 text-left xl:w-72" title={`${takerTitle}\n${refTitle}`}>
+                                        <ListRowNavigableLabel className="block truncate text-sm font-semibold">
                                           {takerTitle}
                                         </ListRowNavigableLabel>
                                         <p className="truncate text-xs text-gray-500 dark:text-gray-400">
                                           {refTitle}
                                         </p>
+                                        {item.createdByName ? (
+                                          <p className="truncate text-xs text-gray-400 dark:text-gray-500">
+                                            Criado por {item.createdByName}
+                                          </p>
+                                        ) : null}
                                       </div>
                                     </td>
                                     <td
@@ -3660,6 +3692,51 @@ export default function EspelhoNfPage() {
                         ])}
                       />
                     </>
+                  );
+                })()}
+                <DetailInfoSection
+                  title="Registro"
+                  fields={[
+                    { label: 'Criado por', value: detailMirror.createdByName || 'Não identificado' },
+                    {
+                      label: 'Criado em',
+                      value: detailMirror.createdAt
+                        ? new Date(detailMirror.createdAt).toLocaleString('pt-BR')
+                        : '—',
+                    },
+                  ]}
+                />
+                {(() => {
+                  const status = resolveEspelhoApprovalStatus(detailMirror.id, detailMirror.approvalStatus);
+                  const decided = status !== 'PENDING_APPROVAL';
+                  const approved = status === 'APPROVED' || status === 'FINALIZED';
+                  return (
+                    <DetailInfoSection
+                      title="Aprovação"
+                      fields={[
+                        {
+                          label: 'Situação',
+                          value: approved ? 'Aprovado' : ESPELHO_APPROVAL_STATUS_LABELS[status],
+                        },
+                        ...(decided
+                          ? [
+                              {
+                                label: approved ? 'Aprovado por' : 'Decidido por',
+                                value: detailMirror.approvalDecidedByName || 'Não identificado',
+                              },
+                              {
+                                label: approved ? 'Aprovado em' : 'Decidido em',
+                                value: detailMirror.approvalDecidedAt
+                                  ? new Date(detailMirror.approvalDecidedAt).toLocaleString('pt-BR')
+                                  : '—',
+                              },
+                            ]
+                          : []),
+                        ...(decided && detailMirror.approvalComment
+                          ? [{ label: 'Comentário', value: detailMirror.approvalComment }]
+                          : []),
+                      ]}
+                    />
                   );
                 })()}
                 <DetailInfoSection

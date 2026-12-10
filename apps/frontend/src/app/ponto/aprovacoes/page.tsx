@@ -176,6 +176,7 @@ type DpRequestType =
 type DpContractSummary = { id: string; number: string; name: string };
 type EspelhoApprovalItem = {
   id: string;
+  displayNumber?: number | null;
   takerName: string;
   measurementRef: string;
   measurementAmount: string;
@@ -414,6 +415,7 @@ function AprovacoesPage() {
       );
       const parsed: EspelhoApprovalItem[] = visibleMirrors.map((m: any) => ({
         id: String(m.id ?? ''),
+        displayNumber: m.displayNumber ?? null,
         takerName: String(m.takerName || takerById.get(String(m.takerId ?? '')) || '').trim(),
         measurementRef: String(m.measurementRef ?? ''),
         measurementAmount: String(m.measurementAmount ?? ''),
@@ -596,7 +598,7 @@ function AprovacoesPage() {
           );
     if (!q) return byPhase;
     return byPhase.filter((m) => {
-      const title = `${m.takerName} ${m.measurementRef} ${m.measurementAmount} ${m.id}`.toLowerCase();
+      const title = `${m.displayNumber ?? ''} ${m.takerName} ${m.measurementRef} ${m.measurementAmount} ${m.id}`.toLowerCase();
       return title.includes(q);
     });
   }, [espelhoApprovals, espelhoPhase, searchEspelho]);
@@ -1242,15 +1244,17 @@ function AprovacoesPage() {
                   <div className="table-scroll">
                     <table className={`${cadastroListClasses.table} text-sm`}>
                       <colgroup>
-                        <col className="w-[34%]" />
-                        <col className="w-[22%]" />
-                        <col className="w-[14%]" />
-                        <col className="w-[14%]" />
+                        <col className="w-[6%]" />
+                        <col className="w-[32%]" />
+                        <col className="w-[20%]" />
+                        <col className="w-[13%]" />
+                        <col className="w-[13%]" />
                         <col className="w-[12%]" />
                         <col className="w-[4%]" />
                       </colgroup>
                       <thead className="border-b border-gray-200 dark:border-gray-700">
                         <tr>
+                          <th className={espelhoThCenterCls}>ID</th>
                           <th className={espelhoThLeftCls}>Referência</th>
                           <th className={espelhoThTextCls}>Tomador</th>
                           <th className={espelhoThCenterCls}>Medição</th>
@@ -1282,6 +1286,9 @@ function AprovacoesPage() {
                                 }
                               }}
                             >
+                              <td className={`${espelhoTdCenterCls} font-medium tabular-nums text-gray-900 dark:text-gray-100`}>
+                                {m.displayNumber ?? '—'}
+                              </td>
                               <td className={espelhoTdRefCls}>
                                 <span className="line-clamp-2" title={measurementRef}>
                                   {measurementRef}

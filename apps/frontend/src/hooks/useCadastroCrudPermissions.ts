@@ -5,6 +5,7 @@ import {
   PERMISSION_MODULE_CRUD_ACTIONS,
   isGranularCrudModuleKey,
   RELATORIOS_CONTRATO_MODULE_KEY,
+  ORCAMENTO_MODULE_KEY,
 } from '@sistema-ponto/permission-modules';
 import { usePermissions } from '@/hooks/usePermissions';
 
@@ -17,6 +18,7 @@ const FUEL_GAS_STATIONS_MODULE_KEY = pathToModuleKey('/ponto/regioes-postos-comb
  * CRUD da matriz Ver/Criar/Editar/Excluir.
  * Cadastros legado: só `acesso` → libera tudo.
  * Relatórios de Contrato: só `acesso`/`ver` → visualizar; preencher exige Criar ou Editar.
+ * Orçamentos: só `acesso`/`ver` → consultar; criar, editar e excluir exigem a ação marcada.
  * Postos de Combustível: qualquer acesso à página → CRUD completo.
  */
 export function useCadastroCrudPermissions(routeHref: string) {
@@ -48,7 +50,9 @@ export function useCadastroCrudPermissions(routeHref: string) {
 
   const hasAcesso = can(moduleKey);
   const hasGranular = PERMISSION_MODULE_CRUD_ACTIONS.some((a) => canAction(moduleKey, a));
-  const isRelatoriosContrato = moduleKey === RELATORIOS_CONTRATO_MODULE_KEY;
+  /** Nestes, «só acesso» não libera alterações. */
+  const soConsultaPorPadrao =
+    moduleKey === RELATORIOS_CONTRATO_MODULE_KEY || moduleKey === ORCAMENTO_MODULE_KEY;
   const isFuelGasStations = moduleKey === FUEL_GAS_STATIONS_MODULE_KEY;
 
   if (isFuelGasStations) {
@@ -67,9 +71,9 @@ export function useCadastroCrudPermissions(routeHref: string) {
     return {
       moduleKey,
       canView: hasAcesso,
-      canCreate: isRelatoriosContrato ? false : hasAcesso,
-      canEdit: isRelatoriosContrato ? false : hasAcesso,
-      canDelete: isRelatoriosContrato ? false : hasAcesso,
+      canCreate: soConsultaPorPadrao ? false : hasAcesso,
+      canEdit: soConsultaPorPadrao ? false : hasAcesso,
+      canDelete: soConsultaPorPadrao ? false : hasAcesso,
       isLoading,
     };
   }

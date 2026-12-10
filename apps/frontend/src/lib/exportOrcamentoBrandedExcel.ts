@@ -79,6 +79,8 @@ export type OrcamentoExcelRow = {
   formats?: Record<number, OrcamentoExcelColFormat>;
   /** Mescla colunas 0-based inclusive, ex.: [0, 7] junta A até H. */
   merge?: [number, number];
+  /** Colunas cujo texto quebra e aumenta a altura da linha, além das de descrição. */
+  quebraColunas?: number[];
   /** Várias mesclagens na mesma linha (colunas 0-based, inclusive), além de `merge`. */
   merges?: Array<[number, number]>;
   /** Mescla para baixo: coluna 0-based → quantas linhas a célula ocupa (inclui a atual). */
@@ -643,6 +645,7 @@ async function fillWorkbook(
           const col = spec.columns[c];
           const mergeTo = rowSpec.merge?.[0] === c ? rowSpec.merge[1] : c;
           const quebra =
+            Boolean(rowSpec.quebraColunas?.includes(c)) ||
             kind === 'legenda' ||
             kind === 'section' ||
             colunaEhDescricao(col?.header) ||

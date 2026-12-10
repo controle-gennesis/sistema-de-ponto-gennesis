@@ -136,6 +136,7 @@ import fuelRefuelRequestRoutes from './routes/fuelRefuelRequests';
 import fuelGasStationRoutes from './routes/fuelGasStations';
 import logisticsDeliveryRequestRoutes from './routes/logisticsDeliveryRequests';
 import gestaoOsRoutes from './routes/gestaoOs';
+import auditLogRoutes from './routes/auditLogs';
 import caixinhaRoutes from './routes/caixinha';
 import trainingRoutes from './routes/training';
 import approvalsRoutes from './routes/approvals';
@@ -173,6 +174,7 @@ import { getPrismaPoolConfig, prisma } from './lib/prisma';
 import { getPasswordHashImplementation } from './lib/passwordHash';
 import { ensureProductionSchema } from './lib/ensureProductionSchema';
 import { attachCallSignaling } from './realtime/wsCallSignaling';
+import { iniciarAgendaDoChat } from './lib/chatAgenda';
 import { realtimeChangeNotifier } from './middleware/realtimeChangeNotifier';
 import pushTokensRoutes from './routes/pushTokens';
 import appFeedbackRoutes from './routes/appFeedback';
@@ -569,6 +571,7 @@ app.use('/api/fuel-refuel-requests', fuelRefuelRequestRoutes);
 app.use('/api/fuel-gas-stations', fuelGasStationRoutes);
 app.use('/api/logistics-delivery-requests', logisticsDeliveryRequestRoutes);
 app.use('/api/gestao-os', gestaoOsRoutes);
+app.use('/api/audit-logs', auditLogRoutes);
 app.use('/api/caixinha', caixinhaRoutes);
 app.use('/api/training', trainingRoutes);
 app.use('/api/approvals', approvalsRoutes);
@@ -785,6 +788,7 @@ try {
     process.exit(1);
   });
   attachCallSignaling(server);
+  iniciarAgendaDoChat();
   server.listen(PORT, '0.0.0.0', () => {
     listenRetries = 0;
     void (async () => {

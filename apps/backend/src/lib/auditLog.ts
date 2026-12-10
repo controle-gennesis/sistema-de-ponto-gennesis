@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { getRequestContext } from './requestContext';
 
-export type AuditAction = 'CREATE' | 'DELETE' | 'APPROVE' | 'REJECT';
+export type AuditAction = 'CREATE' | 'DELETE' | 'APPROVE' | 'REJECT' | 'UPDATE';
 
 /** Models que não devem gerar eventos (ruído / recursão). */
 export const AUDIT_DENYLIST = new Set<string>([
@@ -46,6 +46,11 @@ export const AUDIT_DENYLIST = new Set<string>([
 
 /** Models de negócio relevantes para a timeline do Rastreio. */
 export const AUDIT_ALLOWLIST = new Set<string>([
+  'GestaoOsProvider',
+  'ContractCommitment',
+  'ContractCommitmentMovement',
+  'GestaoOsBudget',
+  'GestaoOsBudgetEvent',
   'User',
   'Employee',
   'TimeRecord',
@@ -124,6 +129,9 @@ export const AUDIT_ALLOWLIST = new Set<string>([
 ]);
 
 const ENTITY_LABELS: Record<string, string> = {
+  GestaoOsWorkOrder: 'Ordem de serviço',
+  PasswordResetToken: 'Redefinição de senha',
+  GestaoOsProvider: 'Empresa credenciada',
   User: 'Funcionário',
   Employee: 'Funcionário',
   TimeRecord: 'Registro de ponto',
@@ -138,6 +146,10 @@ const ENTITY_LABELS: Record<string, string> = {
   Holiday: 'Feriado',
   PayrollStatus: 'Folha',
   Contract: 'Contrato',
+  ContractCommitment: 'Empenho do contrato',
+  GestaoOsBudget: 'Orçamento da OS',
+  GestaoOsBudgetEvent: 'Tramitação do orçamento da OS',
+  ContractCommitmentMovement: 'Movimentação de empenho',
   ContractAddendum: 'Aditivo de contrato',
   ContractBilling: 'Faturamento',
   DemandSheetApproval: 'Folha de demanda',
@@ -508,6 +520,128 @@ export function recordAuditEvent(input: RecordAuditInput): void {
     });
 }
 
+/**
+ * Registro de operação da Gestão de OS: quem, quando, qual OS, e quando faz sentido
+ * o valor anterior e o posterior. Nunca derruba a operação principal.
+ */
+export function recordGestaoOsAudit(input: {
+  userId: string;
+  action: AuditAction;
+  workOrderId: string;
+  osLabel: string;
+  summary: string;
+  oldData?: Record<string, unknown> | null;
+  newData?: Record<string, unknown> | null;
+}): void {
+  try {
+    recordAuditEvent({
+      action: input.action,
+      entity: 'GestaoOsWorkOrder',
+      entityId: input.workOrderId,
+      userId: input.userId,
+      summary: input.summary,
+      oldData: (input.oldData ?? undefined) as Prisma.InputJsonValue | undefined,
+      newData: {
+        timelineRef: input.osLabel,
+        modulo: 'Gestão de OS',
+        ...(input.newData ?? {}),
+      } as Prisma.InputJsonValue,
+    });
+  } catch {
+    // auditoria não pode quebrar o fluxo
+  }
+}
+
+/** Módulos de negócio em que toda alteração é registrada com valor anterior e posterior. */
+const UPDATE_DIFF_MODELS = new Set<string>([
+  'Contract',
+  'ContractCommitment',
+  'GestaoOsBudget',
+  'ContractAddendum',
+  'ContractAnnualValue',
+  'ContractBilling',
+  'Pleito',
+  'MaterialRequest',
+  'MaterialRequestItem',
+  'PurchaseOrder',
+  'PurchaseOrderItem',
+  'Supplier',
+  'CostCenter',
+  'FinancialControlEntry',
+  'Licitacao',
+  'Project',
+  'GestaoOsProvider',
+  // Pessoal e ponto: só alterações reais (campos de acompanhamento são ignorados).
+  'User',
+  'Employee',
+  'Vacation',
+  'Overtime',
+  'TimeRecord',
+  'PointCorrectionRequest',
+  'MedicalCertificate',
+]);
+
+export function shouldAuditUpdateDiff(model: string): boolean {
+  return UPDATE_DIFF_MODELS.has(model);
+}
+
+/** Nunca entram no antes e depois: segredos e documentos pessoais. */
+const SENSITIVE_FIELD = /password|senha|token|secret|hash|salt|cpf|rg|pis|fcm|pushsub|biometr|faceid|descriptor/i;
+/** Campos que mudam sozinhos (acompanhamento de uso) e só gerariam ruído. */
+const NOISE_FIELD = /^last(login|seen|activity|access|heartbeat|page|ip|device)|^lastlogin|loginattempt|failedattempt|^online/i;
+const IGNORED_FIELDS = new Set(['updatedAt', 'updated_at']);
+
+function isAuditableKey(key: string): boolean {
+  return !IGNORED_FIELDS.has(key) && !SENSITIVE_FIELD.test(key) && !NOISE_FIELD.test(key);
+}
+
+/** Evita a leitura extra antes de gravar quando só campos de ruído estão mudando. */
+export function hasAuditableKeys(data: unknown): boolean {
+  const obj = asRecord(data);
+  return !!obj && Object.keys(obj).some(isAuditableKey);
+}
+
+function auditScalar(value: unknown): string | number | boolean | null | undefined {
+  if (value === null) return null;
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string') return value.length > 200 ? `${value.slice(0, 200)}…` : value;
+  if (typeof value === 'number' || typeof value === 'boolean') return value;
+  if (typeof value === 'bigint') return value.toString();
+  // Decimal do Prisma e similares
+  if (value && typeof value === 'object' && typeof (value as { toString?: unknown }).toString === 'function') {
+    const ctor = (value as { constructor?: { name?: string } }).constructor?.name;
+    if (ctor === 'Decimal') return String(value);
+  }
+  return undefined;
+}
+
+/** Só os campos simples que realmente mudaram: { campo: { de, para } }. */
+export function buildUpdateDiff(
+  data: unknown,
+  before: unknown
+): { oldData: Record<string, unknown>; newData: Record<string, unknown> } | null {
+  const next = asRecord(data);
+  const prev = asRecord(before);
+  if (!next || !prev) return null;
+  const oldData: Record<string, unknown> = {};
+  const newData: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(next)) {
+    if (!isAuditableKey(key)) continue;
+    const incoming =
+      raw && typeof raw === 'object' && !(raw instanceof Date) && 'set' in (raw as object)
+        ? (raw as { set?: unknown }).set
+        : raw;
+    const to = auditScalar(incoming);
+    if (to === undefined) continue;
+    const from = auditScalar(prev[key]);
+    if (from === undefined) continue;
+    if (from === to) continue;
+    oldData[key] = from;
+    newData[key] = to;
+  }
+  return Object.keys(newData).length ? { oldData, newData } : null;
+}
+
 export function auditAfterWrite(params: {
   model: string;
   operation: 'create' | 'createMany' | 'update' | 'updateMany' | 'upsert' | 'delete' | 'deleteMany';
@@ -560,7 +694,55 @@ export function auditAfterWrite(params: {
 
   if (operation === 'update' || operation === 'updateMany' || operation === 'upsert') {
     const action = detectApproveRejectAction(args.data);
-    if (!action) return;
+    if (!action && operation === 'updateMany' && shouldAuditUpdateDiff(model)) {
+      // Alteração em lote: um evento-resumo (o antes e depois de cada registro não é guardado).
+      const count =
+        result && typeof result === 'object' && 'count' in (result as object)
+          ? Number((result as { count?: number }).count || 0)
+          : 0;
+      if (!count) return;
+      const fields: Record<string, unknown> = {};
+      for (const [key, raw] of Object.entries(asRecord(args.data) ?? {})) {
+        if (!isAuditableKey(key)) continue;
+        const incoming =
+          raw && typeof raw === 'object' && !(raw instanceof Date) && 'set' in (raw as object)
+            ? (raw as { set?: unknown }).set
+            : raw;
+        const value = auditScalar(incoming);
+        if (value !== undefined) fields[key] = value;
+      }
+      if (!Object.keys(fields).length) return;
+      let filtro = '';
+      try {
+        filtro = JSON.stringify(args.where ?? {}).slice(0, 300);
+      } catch {
+        filtro = '';
+      }
+      recordAuditEvent({
+        action: 'UPDATE',
+        entity: model,
+        entityId: null,
+        summary: `Alterou ${count} registro(s) de ${entityLabel(model).toLowerCase()} em lote: ${Object.keys(fields).slice(0, 5).join(', ')}`,
+        newData: { timelineRef: `${count} registro(s) em lote`, registrosAlterados: count, ...fields, filtro } as Prisma.InputJsonValue,
+      });
+      return;
+    }
+    if (!action) {
+      if (operation !== 'update' || !shouldAuditUpdateDiff(model)) return;
+      const diff = buildUpdateDiff(args.data, before);
+      if (!diff) return;
+      const ref = extractDisplayNumber(result) || extractDisplayName(result) || extractDisplayNumber(before) || extractDisplayName(before);
+      const fields = Object.keys(diff.newData);
+      recordAuditEvent({
+        action: 'UPDATE',
+        entity: model,
+        entityId: extractId(args.where) || extractId(result) || extractId(before),
+        summary: `Alterou ${entityLabel(model).toLowerCase()}: ${fields.slice(0, 5).join(', ')}${fields.length > 5 ? '…' : ''}`,
+        oldData: diff.oldData as Prisma.InputJsonValue,
+        newData: { ...(ref ? { timelineRef: ref } : {}), ...diff.newData } as Prisma.InputJsonValue,
+      });
+      return;
+    }
     const ref =
       timelinePayload(action, result) ||
       timelinePayload(action, before) ||

@@ -7,6 +7,9 @@ import { isDfAdmLocalLabel, sanitizeDpApprovalSectors, sectorSolicitanteMatches 
 import { OC_APPROVE_COMPRAS_MODULE_KEY, OC_APPROVE_DIRETORIA_MODULE_KEY } from './ocApprovalAccess';
 import { RM_APPROVE_MODULE_KEY } from './rmApprovalAccess';
 import { CONTRACTS_MODULE_KEY } from './contractAccess';
+import { getGestorUserIdsForCostCenter } from './contractGestorApprovalAccess';
+import { MAPA_COTACAO_MODULE_KEY } from './rmApprovalAccess';
+import { assertCostCenterAllowedForOcRmUser } from './unbCostCenterScope';
 
 /** Igual ao gate de acesso da página Fila de Abastecimento (usePermissions.ts). */
 const FUEL_SUPPLIES_QUEUE_MODULE_KEY = pathToModuleKey('/ponto/solicitacoes-combustivel');
@@ -145,7 +148,13 @@ export async function notifyRequesterCancelledWhatsApp(params: {
 function pushBodyFromSubjectLine(subjectLine: string): string {
   return subjectLine
     .split(/\s+[·—–]\s+/)
-    .map((part) => part.replace(/^(Motorista|Solicitante|Obra|Fornecedor|Contrato):\s*/i, '').trim())
+    .map((part) =>
+      part
+        .replace(/^(Motorista|Solicitante|Obra|Fornecedor|Contrato):\s*/i, '')
+        // O título da notificação já diz que é uma ficha de demanda.
+        .replace(/^Ficha de demanda\s+/i, '')
+        .trim()
+    )
     .filter(Boolean)
     .join('\n');
 }
@@ -266,17 +275,10 @@ export async function getFdApprovalNotifyUserIds(contractId: string): Promise<st
 
 /** Aprovadores da fila «Requisições de Materiais» para o centro de custo. */
 export async function getRmApprovalNotifyUserIds(costCenterId: string): Promise<string[]> {
-  const [fullAccessIds, gestorContracts] = await Promise.all([
+  const [fullAccessIds, gestorIds] = await Promise.all([
     userIdsWithModule(RM_APPROVE_MODULE_KEY),
-    prisma.contract.findMany({ where: { costCenterId }, select: { id: true } }),
+    getGestorUserIdsForCostCenter(costCenterId),
   ]);
-  const contractIds = gestorContracts.map((c) => c.id);
-  const gestorIds =
-    contractIds.length === 0
-      ? []
-      : await prisma.userDpApprovalContract
-          .findMany({ where: { contractId: { in: contractIds } }, select: { userId: true } })
-          .then((rows) => rows.map((r) => r.userId));
   return [...new Set([...fullAccessIds, ...gestorIds])];
 }
 
@@ -289,17 +291,7 @@ export async function getOcApprovalNotifyUserIds(params: {
   if (params.phase === 'diretoria') return userIdsWithModule(OC_APPROVE_DIRETORIA_MODULE_KEY);
 
   if (!params.costCenterId) return [];
-  const contracts = await prisma.contract.findMany({
-    where: { costCenterId: params.costCenterId },
-    select: { id: true },
-  });
-  const contractIds = contracts.map((c) => c.id);
-  if (contractIds.length === 0) return [];
-  const rows = await prisma.userDpApprovalContract.findMany({
-    where: { contractId: { in: contractIds } },
-    select: { userId: true },
-  });
-  return [...new Set(rows.map((r) => r.userId))];
+  return getGestorUserIdsForCostCenter(params.costCenterId);
 }
 
 /** Aprovadores da fila «Abastecimento» (fase gestor) para o contrato. */
@@ -334,6 +326,21 @@ async function notifyQueueManagers(moduleKey: string, title: string, subjectLine
   }
 }
 
+/** Pessoa pediu atendimento humano no WhatsApp: avisa quem tem acesso à Central de Atendimentos. */
+export async function notifyCentralWaiting(subjectLine: string): Promise<void> {
+  try {
+    const rows = await prisma.employee.findMany({
+      where: { department: { contains: 'projetos', mode: 'insensitive' } },
+      select: { userId: true },
+    });
+    const ids = [...new Set(rows.map((r) => r.userId))];
+    if (ids.length === 0) return;
+    await notifyNewPendingApprovalWhatsApp(ids, subjectLine, { title: 'Atendimento pendente' });
+  } catch (err) {
+    console.error('[ApprovalWhatsAppNotify] Falha ao avisar a Central de Atendimentos:', err);
+  }
+}
+
 /** Ficha de demanda aprovada, esperando o Suprimentos gerenciar (página Fichas de Demanda). */
 export function notifyFdWaitingSupplies(subjectLine: string): Promise<void> {
   return notifyQueueManagers(
@@ -347,7 +354,7 @@ export function notifyFdWaitingSupplies(subjectLine: string): Promise<void> {
 export function notifyToolRentalWaitingSupplies(subjectLine: string): Promise<void> {
   return notifyQueueManagers(
     pathToModuleKey('/ponto/solicitacoes-ferramentas'),
-    'Novo pedido de ferramentas pendente',
+    'Pedido de ferramentas pendente',
     subjectLine
   );
 }
@@ -371,4 +378,48 @@ export async function getFuelSuppliesQueueAccessUserIds(): Promise<string[]> {
     }),
   ]);
   return [...new Set([...permitted, ...admins.map((a) => a.userId)])];
+}
+
+/**
+ * Avisa (app e navegador, sem WhatsApp) quem trabalha no Mapa de Cotação do contrato da RM
+ * que um item foi devolvido ou cancelado. Quem fez a ação não é avisado. Nunca lança.
+ */
+export async function notifyMapaCotacaoItemReturned(params: {
+  costCenterId: string | null | undefined;
+  actorUserId: string;
+  cancelled: boolean;
+  subjectLine: string;
+}): Promise<void> {
+  try {
+    if (!params.costCenterId) return;
+    const [permitted, compradores] = await Promise.all([
+      userIdsWithModule(MAPA_COTACAO_MODULE_KEY),
+      prisma.userContractPermission.findMany({
+        where: { accessComprador: true },
+        select: { userId: true },
+      }),
+    ]);
+    const candidates = [...new Set([...permitted, ...compradores.map((c) => c.userId)])].filter(
+      (id) => id !== params.actorUserId,
+    );
+    const recipients: string[] = [];
+    for (const id of candidates) {
+      try {
+        await assertCostCenterAllowedForOcRmUser(id, false, params.costCenterId, {
+          paraMapaCotacao: true,
+        });
+        recipients.push(id);
+      } catch {
+        // fora do contrato: não avisa
+      }
+    }
+    if (recipients.length === 0) return;
+    void sendPushToUsers(recipients, {
+      title: params.cancelled ? 'Mapa de Cotação: item cancelado' : 'Mapa de Cotação: item devolvido',
+      body: pushBodyFromSubjectLine(params.subjectLine),
+      data: { kind: 'mapa-cotacao-devolucao' },
+    });
+  } catch (err) {
+    console.error('[ApprovalWhatsAppNotify] Falha ao avisar o Mapa de Cotação:', err);
+  }
 }

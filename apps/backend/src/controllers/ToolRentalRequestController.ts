@@ -944,6 +944,43 @@ export class ToolRentalRequestController {
     }
   }
 
+  /** Pagamento → Cotação, para o Suprimentos trocar a OC (ex.: a anterior foi cancelada). */
+  async backToQuotation(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      await assertUserHasToolRentalSuppliesAccess(req.user.id, req.user.isAdmin);
+
+      const row = await prisma.toolRentalRequest.findUnique({ where: { id: req.params.id } });
+      if (!row) throw createError('Solicitação não encontrada', 404);
+      if (row.status !== ToolRentalRequestStatus.AWAITING_PAYMENT) {
+        throw createError('Somente solicitações em Pagamento podem voltar para Cotação', 400);
+      }
+      const reason = requireString(req.body?.reason, 'Motivo');
+
+      // A OC e os anexos ficam como estão: em Cotação dá para remover e anexar a nova.
+      const updated = await prisma.$transaction(async (tx) => {
+        await tx.toolRentalRequest.update({
+          where: { id: row.id, status: row.status },
+          data: { status: ToolRentalRequestStatus.QUOTATION },
+        });
+        await appendStatusEvent(tx, {
+          requestId: row.id,
+          fromStatus: ToolRentalRequestStatus.AWAITING_PAYMENT,
+          toStatus: ToolRentalRequestStatus.QUOTATION,
+          actorId: req.user!.id,
+          note: `Voltou para Cotação: ${reason}`,
+        });
+        return tx.toolRentalRequest.findUniqueOrThrow({
+          where: { id: row.id },
+          include,
+        });
+      });
+      res.json({ success: true, data: updated });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async complete(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);

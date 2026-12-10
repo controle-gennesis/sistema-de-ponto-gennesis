@@ -1,3 +1,5 @@
+import { fixMulterOriginalName } from '../lib/fixUploadFileName';
+import { averageWaitMinutes } from '../lib/whatsappWaitStats';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Request, Response, NextFunction } from 'express';
@@ -7,6 +9,7 @@ import { prisma } from '../lib/prisma';
 import { whatsAppBot } from '../services/WhatsAppBotService';
 import { metaWhatsApp } from '../services/MetaWhatsAppService';
 import { verifyMetaWebhookSignature } from '../lib/verifyMetaWebhookSignature';
+import { resolveActorName } from '../lib/approvalWhatsAppNotify';
 
 /** Token que a Meta envia no GET do webhook; deve ser igual ao configurado no App. */
 const META_VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || 'gennesis_whatsapp_verify';
@@ -73,6 +76,28 @@ export class WhatsAppController {
         const changes = Array.isArray(entry.changes) ? entry.changes : [];
         for (const change of changes) {
           const value = change.value || {};
+
+          // Confirmações da Meta: entregue / lida / falhou (mensagens enviadas pela Central).
+          const statuses = Array.isArray(value.statuses) ? value.statuses : [];
+          for (const st of statuses as { id?: string; status?: string }[]) {
+            const status = String(st.status || '');
+            if (!st.id || !['sent', 'delivered', 'read', 'failed'].includes(status)) continue;
+            try {
+              await prisma.whatsAppMessage.updateMany({
+                where: {
+                  waMessageId: st.id,
+                  ...(status === 'sent'
+                    ? { deliveryStatus: null }
+                    : status === 'delivered'
+                      ? { OR: [{ deliveryStatus: null }, { deliveryStatus: 'sent' }] }
+                      : {})
+                },
+                data: { deliveryStatus: status }
+              });
+            } catch (e) {
+              console.error('[WhatsApp Webhook] Falha ao atualizar status da mensagem:', e);
+            }
+          }
           const contacts = Array.isArray(value.contacts) ? value.contacts : [];
           const profileByWaDigits = new Map<string, string>();
           for (const c of contacts) {
@@ -184,8 +209,25 @@ export class WhatsAppController {
         }
       });
 
+      const requesterIds = [
+        ...new Set(
+          conversations
+            .map((c) => (c.payload as any)?.requesterUserId as string | undefined)
+            .filter((v): v is string => !!v)
+        )
+      ];
+      const requesters = requesterIds.length
+        ? await prisma.user.findMany({
+            where: { id: { in: requesterIds } },
+            select: { id: true, profilePhotoUrl: true }
+          })
+        : [];
+      const photoByUser = new Map(requesters.map((u) => [u.id, u.profilePhotoUrl]));
+
       const data = conversations.map((c) => ({
         id: c.id,
+        requesterCpf: ((c.payload as any)?.cpfMasked as string | undefined) ?? null,
+        requesterPhotoUrl: photoByUser.get(((c.payload as any)?.requesterUserId as string) ?? '') ?? null,
         phone: c.phone,
         name:
           ((c.payload as any)?.name ??
@@ -198,6 +240,13 @@ export class WhatsAppController {
         attendantRequested: !!(c.payload as any)?.attendantRequested,
         attendantInProgress: !!(c.payload as any)?.attendantInProgress,
         attendantHandoffEver: !!(c.payload as any)?.attendantHandoffEver,
+        attendantUserId: ((c.payload as any)?.attendantUserId as string | undefined) ?? null,
+        attendantName: ((c.payload as any)?.attendantName as string | undefined) ?? null,
+        attendantRequestedAt: ((c.payload as any)?.attendantRequestedAt as string | undefined) ?? null,
+        attendantInProgressAt: ((c.payload as any)?.attendantInProgressAt as string | undefined) ?? null,
+        attendantEndedAt: ((c.payload as any)?.attendantEndedAt as string | undefined) ?? null,
+        supportTicketNumber: ((c.payload as any)?.supportTicketNumber as number | undefined) ?? null,
+        lastMessageRole: c.messages[0]?.role ?? null,
         updatedAt: c.updatedAt,
         createdAt: c.createdAt,
         messageCount: c._count.messages,
@@ -217,11 +266,22 @@ export class WhatsAppController {
    * Contagem da fila humana da Central: Aguardando atendente + Em atendimento
    * (WhatsApp escalonado + chamados Gennecy abertos/em andamento, sem duplicar WA).
    */
+  async centralStats(_req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const minutes = await averageWaitMinutes();
+      res.json({ success: true, data: { averageWaitMinutes: minutes } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async centralPendingCount(req: AuthRequest, res: Response, next: NextFunction) {
     try {
+      // Leve de propósito: o painel consulta isto a cada poucos segundos.
       const [waRows, supportRows] = await Promise.all([
         prisma.whatsAppConversation.findMany({
-          select: { id: true, status: true, payload: true },
+          where: { status: 'PENDING' },
+          select: { payload: true },
         }),
         prisma.supportTicket.findMany({
           where: { status: { in: ['OPEN', 'IN_PROGRESS'] } },
@@ -229,13 +289,18 @@ export class WhatsAppController {
         }),
       ]);
 
-      const waIds = new Set(waRows.map((c) => c.id));
       const waHumanCount = waRows.filter((c) => {
-        if (c.status !== 'PENDING') return false;
         const payload = (c.payload as Record<string, unknown> | null) || {};
         return !!payload.attendantRequested || !!payload.attendantInProgress;
       }).length;
 
+      const linkedIds = [
+        ...new Set(supportRows.map((r) => r.whatsAppConversationId).filter((v): v is string => !!v)),
+      ];
+      const existing = linkedIds.length
+        ? await prisma.whatsAppConversation.findMany({ where: { id: { in: linkedIds } }, select: { id: true } })
+        : [];
+      const waIds = new Set(existing.map((c) => c.id));
       const supportCount = supportRows.filter(
         (t) => !t.whatsAppConversationId || !waIds.has(t.whatsAppConversationId),
       ).length;
@@ -338,6 +403,7 @@ export class WhatsAppController {
             mediaUrl,
             fileName: m.fileName,
             mimeType: m.mimeType,
+            deliveryStatus: m.deliveryStatus,
             createdAt: m.createdAt
           };
         })
@@ -432,36 +498,64 @@ export class WhatsAppController {
         throw createError('Conversa não encontrada', 404);
       }
 
-      // Envia via Meta
-      await metaWhatsApp.sendText(conversation.phone, content.trim());
-
-      // Salva a mensagem no histórico do sistema
-      await prisma.whatsAppMessage.create({
-        data: {
-          conversationId: conversation.id,
-          role: 'assistant',
-          content: content.trim()
-        }
-      });
-
-      // Marca como pendente se for uma conversa já concluída/cancelada (evita “travamento” visual)
       const currentPayload = (conversation.payload as any) ?? {};
+      const actorId = req.user?.id ?? null;
+
+      // Quem não assumiu a conversa não responde: outra pessoa já está atendendo.
+      if (
+        currentPayload?.attendantInProgress &&
+        currentPayload?.attendantUserId &&
+        currentPayload.attendantUserId !== actorId
+      ) {
+        throw createError(
+          `Esta conversa está sendo atendida por ${currentPayload.attendantName || 'outra pessoa'}. Assuma o atendimento para responder.`,
+          409
+        );
+      }
+
+      // Responder uma conversa que ainda estava na fila equivale a assumi-la (compatibilidade).
       const shouldTransitionToInProgress = !!currentPayload?.attendantRequested;
-      await prisma.whatsAppConversation.update({
-        where: { id: conversation.id },
-        data: {
-          status: 'PENDING' as any,
-          payload: {
-            ...currentPayload,
-            attendantRequested: shouldTransitionToInProgress ? false : currentPayload?.attendantRequested,
-            attendantInProgress: shouldTransitionToInProgress ? true : currentPayload?.attendantInProgress,
-            attendantInProgressAt: shouldTransitionToInProgress
-              ? new Date().toISOString()
-              : currentPayload?.attendantInProgressAt ?? null
-          } as any,
-          updatedAt: new Date()
-        } as any
-      });
+      // O nome de quem responde é buscado enquanto a Meta recebe a mensagem (em paralelo).
+      const actorNamePromise =
+        shouldTransitionToInProgress && actorId ? resolveActorName(actorId) : Promise.resolve(null);
+
+      // Envia via Meta
+      const out: { id?: string } = {};
+      const [, actorName] = await Promise.all([
+        metaWhatsApp.sendText(conversation.phone, content.trim(), out),
+        actorNamePromise
+      ]);
+
+      // Salva a mensagem e atualiza a conversa ao mesmo tempo.
+      await Promise.all([
+        prisma.whatsAppMessage.create({
+          data: {
+            conversationId: conversation.id,
+            role: 'assistant',
+            content: content.trim(),
+            waMessageId: out.id ?? null,
+            deliveryStatus: out.id ? 'sent' : null
+          }
+        }),
+        prisma.whatsAppConversation.update({
+          where: { id: conversation.id },
+          data: {
+            status: 'PENDING' as any,
+            payload: {
+              ...currentPayload,
+              attendantRequested: shouldTransitionToInProgress ? false : currentPayload?.attendantRequested,
+              attendantInProgress: shouldTransitionToInProgress ? true : currentPayload?.attendantInProgress,
+              attendantInProgressAt: shouldTransitionToInProgress
+                ? new Date().toISOString()
+                : currentPayload?.attendantInProgressAt ?? null,
+              ...(shouldTransitionToInProgress && actorId
+                ? { attendantUserId: actorId, attendantName: actorName }
+                : {})
+            } as any,
+            updatedAt: new Date()
+          } as any
+        })
+      ]);
 
       // Garante encerramento automático caso a pessoa não responda.
       whatsAppBot.scheduleInactivityTimeoutForConversation(conversation.id, conversation.phone);
@@ -470,6 +564,229 @@ export class WhatsAppController {
         success: true,
         message: 'Mensagem enviada com sucesso'
       });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** Enviar um áudio gravado pela equipe (MP3) para a conversa. */
+  async sendAudioToConversation(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const file = (req as any).file as { buffer: Buffer; mimetype: string; size: number } | undefined;
+      if (!file?.buffer?.length) throw createError('Áudio é obrigatório', 400);
+      const mime = file.mimetype === 'audio/mp3' ? 'audio/mpeg' : file.mimetype;
+      if (!['audio/mpeg', 'audio/ogg', 'audio/aac', 'audio/mp4', 'audio/amr'].includes(mime)) {
+        throw createError('Formato de áudio não suportado pelo WhatsApp', 400);
+      }
+
+      const conversation = await prisma.whatsAppConversation.findUnique({ where: { id } });
+      if (!conversation) throw createError('Conversa não encontrada', 404);
+      if (conversation.status !== 'PENDING') throw createError('Esta conversa já foi encerrada.', 409);
+
+      const currentPayload = (conversation.payload as any) ?? {};
+      const actorId = req.user?.id ?? null;
+      if (!currentPayload?.attendantInProgress || currentPayload?.attendantUserId !== actorId) {
+        throw createError('Assuma o atendimento para responder.', 409);
+      }
+
+      const out: { id?: string } = {};
+      const ok = await metaWhatsApp.sendAudio(conversation.phone, file.buffer, mime, out);
+      if (!ok) throw createError('Não foi possível enviar o áudio pelo WhatsApp.', 502);
+
+      const saved = await metaWhatsApp.saveOutgoingMedia(file.buffer, mime, conversation.id, 'audio.mp3');
+      await prisma.whatsAppMessage.create({
+        data: {
+          conversationId: conversation.id,
+          role: 'assistant',
+          content: '[Áudio]',
+          mediaUrl: saved.fileUrl || null,
+          mediaKey: saved.fileKey ?? null,
+          fileName: saved.fileName,
+          mimeType: mime,
+          waMessageId: out.id ?? null,
+          deliveryStatus: out.id ? 'sent' : null
+        }
+      });
+      await prisma.whatsAppConversation.update({
+        where: { id: conversation.id },
+        data: { updatedAt: new Date() }
+      });
+
+      res.json({ success: true, message: 'Áudio enviado com sucesso' });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** Enviar imagem, print ou arquivo para a conversa (com legenda opcional). */
+  async sendAttachmentToConversation(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const file = (req as any).file as
+        | { buffer: Buffer; mimetype: string; size: number; originalname: string }
+        | undefined;
+      if (!file?.buffer?.length) throw createError('Arquivo é obrigatório', 400);
+      const caption = typeof req.body?.caption === 'string' ? req.body.caption.trim() : '';
+      const nome = fixMulterOriginalName(file.originalname) || 'arquivo';
+
+      const conversation = await prisma.whatsAppConversation.findUnique({ where: { id } });
+      if (!conversation) throw createError('Conversa não encontrada', 404);
+      if (conversation.status !== 'PENDING') throw createError('Esta conversa já foi encerrada.', 409);
+
+      const currentPayload = (conversation.payload as any) ?? {};
+      const actorId = req.user?.id ?? null;
+      if (!currentPayload?.attendantInProgress || currentPayload?.attendantUserId !== actorId) {
+        throw createError('Assuma o atendimento para responder.', 409);
+      }
+
+      const mime = file.mimetype || 'application/octet-stream';
+      const out: { id?: string } = {};
+      // Enviar para a Meta e guardar a cópia do arquivo acontecem ao mesmo tempo.
+      const [ok, saved] = await Promise.all([
+        metaWhatsApp.sendMediaFile(conversation.phone, file.buffer, mime, nome, caption, out),
+        metaWhatsApp.saveOutgoingMedia(file.buffer, mime, conversation.id, nome)
+      ]);
+      if (!ok) throw createError('Não foi possível enviar o arquivo pelo WhatsApp (tipo ou tamanho não aceito).', 502);
+
+      await Promise.all([
+        prisma.whatsAppMessage.create({
+          data: {
+            conversationId: conversation.id,
+            role: 'assistant',
+            content: caption,
+            mediaUrl: saved.fileUrl || null,
+            mediaKey: saved.fileKey ?? null,
+            fileName: nome,
+            mimeType: mime,
+            waMessageId: out.id ?? null,
+            deliveryStatus: out.id ? 'sent' : null
+          }
+        }),
+        prisma.whatsAppConversation.update({
+          where: { id: conversation.id },
+          data: { updatedAt: new Date() }
+        })
+      ]);
+
+      res.json({ success: true, message: 'Arquivo enviado com sucesso' });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Atender: a pessoa clica em "Atender" e a conversa sai da fila e passa a ser dela.
+   * Se outra pessoa já atende, responde 409 — a menos que `force` (assumir de quem estava atendendo).
+   */
+  async claimConversation(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const force = req.body?.force === true;
+      const actorId = req.user?.id;
+      if (!actorId) throw createError('Não autenticado', 401);
+
+      const conversation = await prisma.whatsAppConversation.findUnique({ where: { id } });
+      if (!conversation) throw createError('Conversa não encontrada', 404);
+      if (conversation.status !== 'PENDING') {
+        throw createError('Esta conversa já foi encerrada.', 409);
+      }
+
+      const payload = (conversation.payload as any) ?? {};
+      const currentOwner: string | null = payload.attendantInProgress ? payload.attendantUserId ?? null : null;
+      if (currentOwner && currentOwner !== actorId && !force) {
+        throw createError(
+          `${payload.attendantName || 'Outra pessoa'} já está atendendo esta conversa.`,
+          409
+        );
+      }
+
+      const actorName = await resolveActorName(actorId);
+      const jaEra = currentOwner === actorId;
+
+      await prisma.whatsAppConversation.update({
+        where: { id: conversation.id },
+        data: {
+          payload: {
+            ...payload,
+            attendantRequested: false,
+            attendantInProgress: true,
+            attendantInProgressAt: jaEra ? payload.attendantInProgressAt ?? new Date().toISOString() : new Date().toISOString(),
+            attendantHandoffEver: true,
+            attendantUserId: actorId,
+            attendantName: actorName
+          } as any,
+          updatedAt: new Date()
+        } as any
+      });
+
+      // Avisa a pessoa no WhatsApp que alguém assumiu (não derruba o atendimento se falhar).
+      if (!jaEra) {
+        const nomePessoa = String((payload as any)?.name || (payload as any)?.requesterName || '')
+          .trim()
+          .split(/\s+/)[0];
+        const aviso = nomePessoa
+          ? `Olá, ${nomePessoa}! Já estou com a sua conversa aqui e vou te ajudar agora 😊`
+          : 'Olá! Já estou com a sua conversa aqui e vou te ajudar agora 😊';
+        // Em segundo plano: quem clicou em Atender não precisa esperar a Meta.
+        void (async () => {
+          try {
+            const out: { id?: string } = {};
+            await metaWhatsApp.sendText(conversation.phone, aviso, out);
+            await prisma.whatsAppMessage.create({
+              data: {
+                conversationId: conversation.id,
+                role: 'assistant',
+                content: aviso,
+                waMessageId: out.id ?? null,
+                deliveryStatus: out.id ? 'sent' : null
+              }
+            });
+          } catch (err) {
+            console.error('[WhatsApp] Falha ao avisar que o atendimento começou:', err);
+          }
+        })();
+      }
+
+      whatsAppBot.scheduleInactivityTimeoutForConversation(conversation.id, conversation.phone);
+
+      res.json({ success: true, message: 'Atendimento assumido' });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Devolver à fila: quem atendia solta a conversa para outra pessoa assumir.
+   */
+  async releaseConversation(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const { id } = req.params;
+      const conversation = await prisma.whatsAppConversation.findUnique({ where: { id } });
+      if (!conversation) throw createError('Conversa não encontrada', 404);
+      if (conversation.status !== 'PENDING') {
+        throw createError('Esta conversa já foi encerrada.', 409);
+      }
+
+      const payload = { ...((conversation.payload as any) ?? {}) };
+      delete payload.attendantUserId;
+      delete payload.attendantName;
+      delete payload.attendantInProgressAt;
+
+      await prisma.whatsAppConversation.update({
+        where: { id: conversation.id },
+        data: {
+          payload: {
+            ...payload,
+            attendantRequested: true,
+            attendantInProgress: false,
+            attendantRequestedAt: new Date().toISOString()
+          } as any,
+          updatedAt: new Date()
+        } as any
+      });
+
+      res.json({ success: true, message: 'Conversa devolvida à fila' });
     } catch (error) {
       next(error);
     }
@@ -515,6 +832,27 @@ export class WhatsAppController {
       if (hadHumanHandoff) {
         keptContact.attendantHandoffEver = true;
       }
+      // Quem atendeu / encerrou continua aparecendo na aba "Encerradas".
+      const encerrouId = req.user?.id;
+      const quemAtendeu =
+        typeof prevPayload.attendantName === 'string' && prevPayload.attendantName.trim()
+          ? prevPayload.attendantName.trim()
+          : encerrouId
+            ? await resolveActorName(encerrouId)
+            : null;
+      if (quemAtendeu) keptContact.attendantName = quemAtendeu;
+      keptContact.attendantEndedAt = new Date().toISOString();
+      // Guarda os horários para o resumo do dia (espera média).
+      if (typeof prevPayload.attendantRequestedAt === 'string') {
+        keptContact.attendantRequestedAt = prevPayload.attendantRequestedAt;
+      }
+      if (typeof prevPayload.attendantInProgressAt === 'string') {
+        keptContact.attendantInProgressAt = prevPayload.attendantInProgressAt;
+      }
+      // Identificação e início do atendimento continuam visíveis na aba "Encerradas".
+      for (const k of ['attendantFlowStartedAt', 'cpfMasked', 'requesterUserId'] as const) {
+        if (typeof prevPayload[k] === 'string') keptContact[k] = prevPayload[k];
+      }
 
       await prisma.whatsAppConversation.update({
         where: { id: conversation.id },
@@ -536,8 +874,8 @@ export class WhatsAppController {
         }
       });
 
-      // Envia aviso ao usuário no WhatsApp.
-      await metaWhatsApp.sendText(conversation.phone, endText);
+      // Aviso ao usuário no WhatsApp, em segundo plano (quem encerrou não precisa esperar a Meta).
+      void metaWhatsApp.sendText(conversation.phone, endText);
 
       res.json({
         success: true,

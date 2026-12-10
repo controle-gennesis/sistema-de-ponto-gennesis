@@ -872,6 +872,7 @@ export function useRoutePermission(route: string) {
       can(pk('/ponto/sistema-gestao-os/relatorios')) ||
       canAccessModule(pk('/ponto/sistema-gestao-os/locais')) ||
       canAccessModule(pk('/ponto/sistema-gestao-os/equipes')),
+    '/ponto/auditoria': isAdministrator || can(pk('/ponto/auditoria')),
     '/ponto/sistema-gestao-os': isAdministrator || can(pk('/ponto/sistema-gestao-os')),
     '/ponto/sistema-gestao-os/planos':
       isAdministrator || can(pk('/ponto/sistema-gestao-os/planos')),
@@ -885,14 +886,24 @@ export function useRoutePermission(route: string) {
       isAdministrator || canAccessModule(pk('/ponto/sistema-gestao-os/tipos-servico')),
     '/ponto/sistema-gestao-os/equipes':
       isAdministrator || canAccessModule(pk('/ponto/sistema-gestao-os/equipes')),
+    '/ponto/sistema-gestao-os/orcamentos':
+      isAdministrator ||
+      canAccessModule(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
+      canAccessModule(pk('/ponto/controle/gestao-os-aprovar-orcamento')) ||
+      canAccessModule(pk('/ponto/controle/gestao-os-analisar')),
+    '/ponto/sistema-gestao-os/credenciadas':
+      isAdministrator || canAccessModule(pk('/ponto/sistema-gestao-os/credenciadas')),
     /** Cursos publicados ficam abertos a todo funcionário autenticado. */
     '/ponto/treinamentos': !isLinkedEmpreiteiro,
     '/ponto/treinamentos/administracao':
       isAdministrator || canAccessModule(pk('/ponto/treinamentos/administracao')),
     /** Parâmetros globais do ponto (cerca virtual) — apenas administradores. */
     '/ponto/configuracoes-ponto': isAdministrator,
+    /** Relatório de quem abre cada página — apenas administradores. */
+    '/ponto/acessos-por-pagina': isAdministrator,
     '/ponto/permissoes': true,
-    '/ponto/conversas-whatsapp': isAdministrator || can(pk('/ponto/conversas-whatsapp')),
+    '/ponto/conversas-whatsapp': isAdministrator || !!isDepartmentProjetos,
+    '/ponto/central-de-atendimentos': isAdministrator || !!isDepartmentProjetos,
     '/ponto/financeiro': isAdministrator || can(pk('/ponto/financeiro')),
     '/ponto/financeiro/analise-extrato':
       isAdministrator || can(pk('/ponto/financeiro/analise-extrato')),

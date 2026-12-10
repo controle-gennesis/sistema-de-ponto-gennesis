@@ -24,9 +24,9 @@ import {
 } from 'lucide-react';
 import api from '@/lib/api';
 import {
-  incomingChatBubbleClass,
-  ownChatAttachmentLinkClass,
-  ownChatBubbleClass,
+  widgetIncomingChatBubbleClass as incomingChatBubbleClass,
+  widgetOwnChatAttachmentLinkClass as ownChatAttachmentLinkClass,
+  widgetOwnChatBubbleClass as ownChatBubbleClass,
 } from '@/components/conversas/chatBubbleTheme';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
 import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';

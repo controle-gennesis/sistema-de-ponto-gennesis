@@ -7,7 +7,6 @@ import {
   FlatList,
   Pressable,
   ActivityIndicator,
-  Alert,
   TextInput,
   KeyboardAvoidingView,
   Platform,
@@ -28,6 +27,7 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
+import { useAlturaDoTecladoAndroid } from '../lib/teclado';
 import { usePermissions } from '../hooks/usePermissions';
 import { showAppToast } from './AppToast';
 import {
@@ -35,6 +35,7 @@ import {
   approveDpRequest,
   approveFdRequest,
   approveFuelRequest,
+  approveMedicao,
   approveOcRequest,
   approveRmRequest,
   fetchApprovalNotificationCounts,
@@ -54,6 +55,7 @@ import {
   approvalApiId,
   fetchAllPendingApprovals,
   formatApprovalDate,
+  formatApprovalMoney,
   type ApprovalListItemWithTab,
   type ApprovalTabId,
 } from '../lib/approvalsHome';
@@ -84,6 +86,22 @@ function itemRefCode(item: ApprovalListItemWithTab): string {
   const fromMeta = item.meta.match(/#\s*([^\s·]+)/);
   if (fromMeta?.[1]) return `#${fromMeta[1]}`;
   return `#${approvalApiId(item).slice(0, 8)}`;
+}
+
+/** Valor em reais enquanto digita: os números entram pelos centavos ("522222" → "R$ 5.222,22"). */
+function maskMoney(raw: string, previous: string): string {
+  let digits = raw.replace(/\D/g, '').replace(/^0+/, '').slice(0, 13);
+  const before = previous.replace(/\D/g, '').replace(/^0+/, '');
+  // Apagou só a vírgula, o ponto ou o "R$": tira o último número, como o usuário esperava.
+  if (raw.length < previous.length && digits === before) digits = digits.slice(0, -1);
+  if (!digits) return '';
+  // Espaço comum no lugar do espaço fixo que o formatador põe depois do "R$".
+  return formatApprovalMoney(parseInt(digits, 10) / 100).replace(/\s/g, ' ');
+}
+
+function parseMaskedMoney(value: string): number | null {
+  const digits = value.replace(/\D/g, '');
+  return digits ? parseInt(digits, 10) / 100 : null;
 }
 
 const APPROVAL_TYPE_ICONS: Record<ApprovalTabId, LucideIcon> = {
@@ -130,7 +148,12 @@ export default function ApprovalsSheet({ visible, onClose }: Props) {
   );
   const [selected, setSelected] = useState<ApprovalListItemWithTab | null>(null);
   const [rejectTarget, setRejectTarget] = useState<ApprovalListItemWithTab | null>(null);
+  // Android: as janelas de Aprovar e Recusar sobem acima do teclado.
+  const tecladoAndroid = useAlturaDoTecladoAndroid();
   const [rejectReason, setRejectReason] = useState('');
+  // Confirmação do "Aprovar". Medição também pede o valor aprovado.
+  const [approveTarget, setApproveTarget] = useState<ApprovalListItemWithTab | null>(null);
+  const [approveAmount, setApproveAmount] = useState('');
   const {
     canAccessDpApproverPages,
     canApproveFuel,
@@ -173,6 +196,7 @@ export default function ApprovalsSheet({ visible, onClose }: Props) {
       setSelected(null);
       setRejectTarget(null);
       setRejectReason('');
+      setApproveTarget(null);
       return;
     }
     canDismissRef.current = false;
@@ -216,6 +240,7 @@ export default function ApprovalsSheet({ visible, onClose }: Props) {
       item: ApprovalListItemWithTab;
       action: 'approve' | 'reject';
       comment?: string;
+      amount?: number;
     }) => {
       const { item, action } = opts;
       const comment = (opts.comment || '').trim();
@@ -256,7 +281,10 @@ export default function ApprovalsSheet({ visible, onClose }: Props) {
         const row = item.raw as MedicaoApprovalRow;
         const empreiteiroId = row.empreiteiroId || row.empreiteiro?.id;
         if (!empreiteiroId) throw new Error('Empreiteiro não encontrado');
-        if (action === 'reject') {
+        if (action === 'approve') {
+          if (!(opts.amount && opts.amount > 0)) throw new Error('Informe o valor aprovado');
+          await approveMedicao(empreiteiroId, id, opts.amount);
+        } else {
           if (!comment) throw new Error('Informe o motivo da devolução');
           await returnMedicao(empreiteiroId, id, comment);
         }
@@ -281,10 +309,16 @@ export default function ApprovalsSheet({ visible, onClose }: Props) {
     onSuccess: async (_data, vars) => {
       showAppToast({
         type: 'success',
-        text1: vars.action === 'approve' ? 'Aprovado com sucesso' : 'Recusado com sucesso',
+        text1:
+          vars.action === 'approve'
+            ? 'Aprovado com sucesso'
+            : vars.item.tab === 'medicao' || vars.item.tab === 'aditivo'
+              ? 'Devolvido com sucesso'
+              : 'Recusado com sucesso',
       });
       setRejectTarget(null);
       setRejectReason('');
+      setApproveTarget(null);
       await queryClient.invalidateQueries({ queryKey: ['approvals'] });
     },
     onError: (err: Error) => {
@@ -318,18 +352,32 @@ export default function ApprovalsSheet({ visible, onClose }: Props) {
   };
 
   const onApprove = (item: ApprovalListItemWithTab) => {
-    // Medição precisa do valor aprovado — abre o detalhe.
-    if (item.tab === 'medicao') {
-      setSelected(item);
+    const executed = item.tab === 'medicao' ? (item.raw as MedicaoApprovalRow).executedAmount : null;
+    setApproveAmount(
+      executed != null && Number.isFinite(Number(executed))
+        ? maskMoney(Number(executed).toFixed(2), '')
+        : '',
+    );
+    setApproveTarget(item);
+  };
+
+  const closeApprove = () => {
+    if (quickAction.isPending) return;
+    setApproveTarget(null);
+  };
+
+  const submitApprove = () => {
+    if (!approveTarget) return;
+    if (approveTarget.tab === 'medicao') {
+      const amount = parseMaskedMoney(approveAmount);
+      if (!(amount && amount > 0)) {
+        showAppToast({ type: 'error', text1: 'Informe o valor aprovado' });
+        return;
+      }
+      quickAction.mutate({ item: approveTarget, action: 'approve', amount });
       return;
     }
-    Alert.alert('Aprovar', `Confirma a aprovação de “${item.title}”?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Aprovar',
-        onPress: () => quickAction.mutate({ item, action: 'approve' }),
-      },
-    ]);
+    quickAction.mutate({ item: approveTarget, action: 'approve' });
   };
 
   const selectedForSheet = selected
@@ -356,7 +404,7 @@ export default function ApprovalsSheet({ visible, onClose }: Props) {
           <Pressable style={layout.layerBackdrop} onPress={closeReject} />
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={layout.layerCenter}
+            style={[layout.layerCenter, { paddingBottom: tecladoAndroid }]}
             pointerEvents="box-none"
           >
             <View style={[styles.rejectSheet, { backgroundColor: colors.card }]}>
@@ -418,6 +466,85 @@ export default function ApprovalsSheet({ visible, onClose }: Props) {
         </View>
       ) : null}
 
+      {approveTarget ? (
+        <View style={layout.layerOverlay}>
+          <Pressable style={layout.layerBackdrop} onPress={closeApprove} />
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={[layout.layerCenter, { paddingBottom: tecladoAndroid }]}
+            pointerEvents="box-none"
+          >
+            <View style={[styles.rejectSheet, { backgroundColor: colors.card }]}>
+              <View style={styles.rejectHeader}>
+                <Text style={[styles.rejectTitle, { color: colors.text }]}>Aprovar</Text>
+                <Text style={[styles.rejectId, { color: colors.text }]}>
+                  {itemRefCode(approveTarget)}
+                </Text>
+              </View>
+              <Text style={[styles.rejectHint, { color: colors.textSecondary }]} numberOfLines={2}>
+                {approveTarget.tab === 'medicao'
+                  ? `Confira o valor e confirme a aprovação de “${approveTarget.title}”.`
+                  : `Confirma a aprovação de “${approveTarget.title}”?`}
+              </Text>
+              {approveTarget.tab === 'medicao' ? (
+                <>
+                  <Text style={[styles.approveLabel, { color: colors.text }]}>Valor aprovado</Text>
+                  <TextInput
+                    value={approveAmount}
+                    onChangeText={(t) => setApproveAmount((atual) => maskMoney(t, atual))}
+                    // O cursor fica sempre no fim: os números entram pelos centavos.
+                    selection={{ start: approveAmount.length, end: approveAmount.length }}
+                    contextMenuHidden
+                    autoFocus
+                    keyboardType="number-pad"
+                    placeholder="R$ 0,00"
+                    placeholderTextColor={colors.textSecondary}
+                    style={[
+                      styles.approveInput,
+                      {
+                        color: colors.text,
+                        borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.1)',
+                        backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(15,23,42,0.03)',
+                      },
+                    ]}
+                  />
+                  {(approveTarget.raw as MedicaoApprovalRow).executedAmount != null ? (
+                    <Text style={[styles.approveHelp, { color: colors.textSecondary }]}>
+                      Executado: {formatApprovalMoney((approveTarget.raw as MedicaoApprovalRow).executedAmount)}
+                    </Text>
+                  ) : null}
+                </>
+              ) : null}
+              <View style={styles.rejectActions}>
+                <TouchableOpacity
+                  style={[
+                    styles.rejectCancelBtn,
+                    { borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.1)' },
+                  ]}
+                  onPress={closeApprove}
+                  disabled={quickAction.isPending}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.rejectCancelText, { color: colors.text }]}>Cancelar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.rejectConfirmBtn, styles.approveConfirmBtn]}
+                  onPress={submitApprove}
+                  disabled={quickAction.isPending}
+                  activeOpacity={0.8}
+                >
+                  {quickAction.isPending ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.rejectConfirmText}>Aprovar</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </View>
+      ) : null}
+
       <ApprovalActionSheet
         visible={!!selected}
         tab={selected?.tab ?? null}
@@ -431,7 +558,8 @@ export default function ApprovalsSheet({ visible, onClose }: Props) {
     <KanbanSheet
       visible={visible}
       onClose={() => {
-        if (rejectTarget) closeReject();
+        if (approveTarget) closeApprove();
+        else if (rejectTarget) closeReject();
         else if (selected) setSelected(null);
         else requestClose();
       }}
@@ -894,6 +1022,27 @@ const getStyles = (colors: any, isDark: boolean) =>
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: 12,
+    },
+    approveConfirmBtn: {
+      backgroundColor: isDark ? '#15803d' : '#16a34a',
+    },
+    approveLabel: {
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    approveInput: {
+      minHeight: 48,
+      borderRadius: 14,
+      borderWidth: StyleSheet.hairlineWidth * 1.5,
+      paddingHorizontal: 14,
+      fontSize: 17,
+      fontWeight: '600',
+      fontVariant: ['tabular-nums'],
+    },
+    approveHelp: {
+      fontSize: 12,
+      fontWeight: '500',
+      marginTop: -4,
     },
     rejectConfirmText: {
       fontSize: 14,

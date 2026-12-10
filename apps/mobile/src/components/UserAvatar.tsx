@@ -44,7 +44,11 @@ export default function UserAvatar({
     >
       {showPhoto ? (
         <Image
-          source={{ uri: resolved }}
+          // iPhone: usa a foto já baixada sem perguntar de novo ao servidor. Android: sem o
+          // esmaecer de entrada e decodificando no tamanho do círculo, não no da foto original.
+          source={{ uri: resolved, cache: 'force-cache' }}
+          fadeDuration={0}
+          resizeMethod="resize"
           style={{ width: size, height: size, borderRadius: size / 2 }}
           onError={() => setFailed(true)}
         />

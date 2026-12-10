@@ -70,6 +70,17 @@ export class OrcamentoController {
     }
   }
 
+  async getNumeracao(_req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      // Todos os centros com contrato, para o número ser o mesmo para qualquer usuário.
+      const contratos = await prisma.contract.findMany({ select: { costCenterId: true } });
+      const ids = Array.from(new Set(contratos.map((c) => c.costCenterId).filter((id): id is string => !!id)));
+      return res.json({ numeros: await orcamentoService.numeracaoGeral(ids) });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
   async createOrcamento(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const centroCustoId = req.params.centroCustoId;
@@ -139,7 +150,8 @@ export class OrcamentoController {
       }
       const persistTasks: Promise<unknown>[] = [];
       // Histórico de imports no catálogo do contrato (sem sobrescrever a árvore do orçamento perfeito).
-      if (imports !== undefined) {
+      const somenteCronograma = res.locals.somenteCronograma === true;
+      if (imports !== undefined && !somenteCronograma) {
         persistTasks.push(
           (async () => {
             const current = await orcamentoService.getServicosPadrao(centroCustoId);
@@ -169,6 +181,7 @@ export class OrcamentoController {
             baseRevisao: typeof baseRevisao === 'number' ? baseRevisao : undefined,
             force: force === true,
             respeitarTrava: true,
+            somenteCronograma,
             podeEditarCotacaoFinalizada: req.user
               ? await podeEditarCotacaoEmpreitaFinalizada(req.user.id, !!req.user.isAdmin, centroCustoId)
               : false,

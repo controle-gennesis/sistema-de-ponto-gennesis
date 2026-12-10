@@ -245,3 +245,28 @@ export function canReturnOcItemToRm(
   if (status === 'APPROVED' && opts?.hasFinancialEntry) return false;
   return true;
 }
+
+/** Registro da última devolução de OC ou cancelamento do item da RM. */
+export type RmItemProcurementNote = {
+  kind?: 'RETURNED' | 'CANCELLED' | null;
+  ocNumber?: string | null;
+  byName?: string | null;
+  at?: string | null;
+  reason?: string | null;
+};
+
+/** Texto curto para etiquetar o item (devolvido de uma OC ou cancelado). */
+export function describeRmItemProcurementNote(
+  note: RmItemProcurementNote | null | undefined
+): string | null {
+  if (!note || (note.kind !== 'RETURNED' && note.kind !== 'CANCELLED')) return null;
+  const oc = note.ocNumber ? ` da OC ${note.ocNumber}` : '';
+  const who = note.byName ? ` por ${note.byName}` : '';
+  const when = note.at
+    ? ` em ${new Date(note.at).toLocaleDateString('pt-BR')}`
+    : '';
+  const why = note.reason ? `. Motivo: ${note.reason}` : '';
+  return note.kind === 'RETURNED'
+    ? `Devolvido${oc}${who}${when}${why}`
+    : `Cancelado${oc ? oc.replace(' da OC', ' na OC') : ''}${who}${when}${why}`;
+}

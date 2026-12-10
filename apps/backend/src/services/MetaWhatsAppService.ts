@@ -58,7 +58,11 @@ export class MetaWhatsAppService {
   /**
    * Faz POST genérico para o endpoint /messages.
    */
-  private async sendMessage(phone: string, payload: Record<string, unknown>): Promise<boolean> {
+  private async sendMessage(
+    phone: string,
+    payload: Record<string, unknown>,
+    out?: { id?: string }
+  ): Promise<boolean> {
     if (!this.isConfigured()) {
       console.warn(
         '[MetaWhatsApp] Não configurado. Configure WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN.'
@@ -86,6 +90,7 @@ export class MetaWhatsAppService {
         }
       );
 
+      if (out) out.id = (response.data as { messages?: { id?: string }[] })?.messages?.[0]?.id;
       return response.status >= 200 && response.status < 300;
     } catch (err: unknown) {
       const ax = err as {
@@ -108,11 +113,15 @@ export class MetaWhatsAppService {
   /**
    * Envia mensagem de texto via WhatsApp Cloud API.
    */
-  async sendText(phone: string, text: string): Promise<boolean> {
-    return this.sendMessage(phone, {
-      type: 'text',
-      text: { body: text }
-    });
+  async sendText(phone: string, text: string, out?: { id?: string }): Promise<boolean> {
+    return this.sendMessage(
+      phone,
+      {
+        type: 'text',
+        text: { body: text }
+      },
+      out
+    );
   }
 
   /**
@@ -245,6 +254,120 @@ export class MetaWhatsAppService {
     }
   }
 
+  /** Guarda um arquivo enviado pela equipe (bucket ou disco local), no mesmo padrão das mídias recebidas. */
+  async saveOutgoingMedia(
+    buffer: Buffer,
+    mimeType: string,
+    conversationId: string,
+    fileName: string
+  ): Promise<{ fileUrl: string; fileName: string; fileKey?: string }> {
+    const ext = this.getExtensionFromMime(mimeType) || path.extname(fileName) || '.bin';
+    const safeExt = ext.startsWith('.') ? ext : `.${ext}`;
+    const uniqueName = `${conversationId}-${Date.now()}-${uuidv4().slice(0, 8)}${safeExt}`;
+
+    if (this.useS3 && this.s3) {
+      const key = `whatsapp-media/${uniqueName}`;
+      await this.s3.send(
+        new PutObjectCommand({
+          Bucket: this.bucketName,
+          Key: key,
+          Body: buffer,
+          ContentType: mimeType,
+          ACL: 'private' as const,
+          Metadata: { conversationId, source: 'system' }
+        })
+      );
+      return { fileUrl: '', fileName, fileKey: key };
+    }
+
+    const fs = await import('fs');
+    const uploadsDir = path.join(process.cwd(), 'apps', 'backend', 'uploads', 'whatsapp-media');
+    if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+    fs.writeFileSync(path.join(uploadsDir, uniqueName), buffer);
+    const baseUrl = (process.env.API_BASE_URL || process.env.API_URL?.replace(/\/api\/?$/, '') || '').trim();
+    const fileUrl = baseUrl
+      ? `${baseUrl.replace(/\/$/, '')}/uploads/whatsapp-media/${uniqueName}`
+      : `/uploads/whatsapp-media/${uniqueName}`;
+    return { fileUrl, fileName };
+  }
+
+  /** Envia imagem, vídeo, áudio ou documento: sobe o arquivo para a Meta e manda a mensagem. */
+  async sendMediaFile(
+    phone: string,
+    buffer: Buffer,
+    mimeType: string,
+    fileName: string,
+    caption?: string,
+    out?: { id?: string }
+  ): Promise<boolean> {
+    if (!this.isConfigured()) {
+      console.warn('[MetaWhatsApp] Não configurado. Configure WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN.');
+      return false;
+    }
+    try {
+      const mime = mimeType.toLowerCase();
+      const kind: 'image' | 'video' | 'audio' | 'document' =
+        mime === 'image/jpeg' || mime === 'image/png'
+          ? 'image'
+          : mime === 'video/mp4' || mime === 'video/3gpp'
+            ? 'video'
+            : mime.startsWith('audio/')
+              ? 'audio'
+              : 'document';
+
+      const form = new FormData();
+      form.append('messaging_product', 'whatsapp');
+      form.append('type', mime);
+      form.append('file', new Blob([new Uint8Array(buffer)], { type: mime }), fileName || 'arquivo');
+      const up = await fetch(`${GRAPH_API_BASE}/${this.phoneNumberId}/media`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.accessToken}` },
+        body: form
+      });
+      const upJson = (await up.json().catch(() => ({}))) as { id?: string };
+      if (!up.ok || !upJson.id) {
+        console.error('[MetaWhatsApp] Falha ao subir arquivo:', up.status, JSON.stringify(upJson).slice(0, 300));
+        return false;
+      }
+
+      const media: Record<string, unknown> = { id: upJson.id };
+      if (caption && kind !== 'audio') media.caption = caption.slice(0, 1000);
+      if (kind === 'document') media.filename = fileName || 'arquivo';
+      return this.sendMessage(phone, { type: kind, [kind]: media }, out);
+    } catch (err) {
+      console.error('[MetaWhatsApp] Erro ao enviar arquivo:', err);
+      return false;
+    }
+  }
+
+  /** Envia um áudio (MP3/OGG/AAC...) enviando antes o arquivo para a Meta. */
+  async sendAudio(phone: string, buffer: Buffer, mimeType: string, out?: { id?: string }): Promise<boolean> {
+    if (!this.isConfigured()) {
+      console.warn('[MetaWhatsApp] Não configurado. Configure WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN.');
+      return false;
+    }
+    try {
+      const form = new FormData();
+      form.append('messaging_product', 'whatsapp');
+      form.append('type', mimeType);
+      form.append('file', new Blob([new Uint8Array(buffer)], { type: mimeType }), `audio${this.getExtensionFromMime(mimeType) || '.mp3'}`);
+      const up = await fetch(`${GRAPH_API_BASE}/${this.phoneNumberId}/media`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.accessToken}` },
+        body: form
+      });
+      const upJson = (await up.json().catch(() => ({}))) as { id?: string };
+      if (!up.ok || !upJson.id) {
+        console.error('[MetaWhatsApp] Falha ao subir áudio:', up.status, JSON.stringify(upJson).slice(0, 300));
+        return false;
+      }
+      return this.sendMessage(phone, { type: 'audio', audio: { id: upJson.id } }, out);
+    } catch (err) {
+      console.error('[MetaWhatsApp] Erro ao enviar áudio:', err);
+      return false;
+    }
+  }
+
   /**
    * Baixa o objeto do bucket (anexos WhatsApp). Usado para download via API com Content-Disposition.
    */
@@ -284,9 +407,16 @@ export class MetaWhatsAppService {
       'image/png': '.png',
       'image/webp': '.webp',
       'image/gif': '.gif',
-      'application/pdf': '.pdf'
+      'application/pdf': '.pdf',
+      'audio/mpeg': '.mp3',
+      'audio/ogg': '.ogg',
+      'audio/aac': '.aac',
+      'audio/mp4': '.m4a',
+      'audio/amr': '.amr',
+      'audio/opus': '.ogg',
+      'video/mp4': '.mp4'
     };
-    return map[mime.toLowerCase()] ?? null;
+    return map[mime.split(';')[0].trim().toLowerCase()] ?? null;
   }
 
   /**

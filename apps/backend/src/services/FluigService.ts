@@ -7,6 +7,7 @@ dotenv.config({ path: path.join(__dirname, '../../.env') });
 import axios, { AxiosError, type AxiosResponse } from 'axios';
 import OAuth from 'oauth-1.0a';
 import crypto from 'crypto';
+import { AsyncLocalStorage } from 'async_hooks';
 import {
   comOrigemFluig,
   registrarChamadaFluig,
@@ -91,6 +92,23 @@ function classificarChamadaFluig(
  * Para voltar ao normal: `false`.
  */
 export const FLUIG_CONSULTAS_SUSPENSAS = true;
+
+/**
+ * Exceção à suspensão (desde 10/12/2026): só os datasets da página «Fluig - Processos» (G3, G4 e G5)
+ * voltam a ser copiados do Fluig. Todo o resto (outros datasets, ver/baixar anexo) segue suspenso.
+ */
+export const FLUIG_DATASETS_LIBERADOS_NA_SUSPENSAO: readonly string[] = [
+  'DataSet_G3FollowUp',
+  'DataSet_G4FollowUp',
+  'G5-Relatorio-DF-GO-TODOS-SETORES',
+];
+const fluigLiberacao = new AsyncLocalStorage<boolean>();
+/** Roda a consulta de um dataset liberado mesmo com a suspensão geral ligada. */
+export function comFluigLiberado<T>(datasetId: string, fn: () => Promise<T>): Promise<T> {
+  if (!FLUIG_DATASETS_LIBERADOS_NA_SUSPENSAO.includes(datasetId)) return fn();
+  return fluigLiberacao.run(true, fn);
+}
+const fluigSuspensoAgora = () => FLUIG_CONSULTAS_SUSPENSAS && !fluigLiberacao.getStore();
 const FLUIG_SUSPENSO_MENSAGEM = 'As consultas ao Fluig estão suspensas temporariamente.';
 
 /**
@@ -98,14 +116,14 @@ const FLUIG_SUSPENSO_MENSAGEM = 'As consultas ao Fluig estão suspensas temporar
  * quem roda o sistema no computador usa os dados já espelhados no banco local.
  */
 export function fluigPermitidoNesteAmbiente(): boolean {
-  if (FLUIG_CONSULTAS_SUSPENSAS) return false;
+  if (fluigSuspensoAgora()) return false;
   if (process.env.NODE_ENV !== 'production') return false;
   return !/localhost|127\.0\.0\.1/i.test(process.env.DATABASE_URL || '');
 }
 
 let avisouFluigBloqueado = false;
 function assertFluigPermitido(): void {
-  if (FLUIG_CONSULTAS_SUSPENSAS) {
+  if (fluigSuspensoAgora()) {
     throw Object.assign(new Error(FLUIG_SUSPENSO_MENSAGEM), { status: 503 });
   }
   if (fluigPermitidoNesteAmbiente()) return;

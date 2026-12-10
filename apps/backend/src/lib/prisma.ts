@@ -9,6 +9,8 @@ import {
   prismaDelegateKey,
   setAuditBaseClient,
   shouldAuditModel,
+  shouldAuditUpdateDiff,
+  hasAuditableKeys,
 } from './auditLog';
 
 // Garante .env antes de montar o client (imports do index são hoisted e rodam antes do dotenv.config).
@@ -72,10 +74,13 @@ function withAuditExtension(base: PrismaClient): PrismaClient {
           return result;
         },
         async update({ model, args, query }) {
+          if (model === 'AuditLog') throw new Error('O registro de auditoria não pode ser alterado');
           const isApproval =
             shouldAuditModel(model) && Boolean(detectApproveRejectAction(args.data));
+          const wantsDiff =
+            shouldAuditModel(model) && shouldAuditUpdateDiff(model) && hasAuditableKeys(args.data);
           let before: unknown = null;
-          if (isApproval) {
+          if (isApproval || wantsDiff) {
             before = await loadRecordBeforeWrite(model, args.where);
           }
           const result = await query(args);
@@ -96,11 +101,13 @@ function withAuditExtension(base: PrismaClient): PrismaClient {
           return result;
         },
         async updateMany({ model, args, query }) {
+          if (model === 'AuditLog') throw new Error('O registro de auditoria não pode ser alterado');
           const result = await query(args);
           auditAfterWrite({ model, operation: 'updateMany', args, result });
           return result;
         },
         async upsert({ model, args, query }) {
+          if (model === 'AuditLog') throw new Error('O registro de auditoria não pode ser alterado');
           const result = await query(args);
           auditAfterWrite({
             model,
@@ -111,6 +118,7 @@ function withAuditExtension(base: PrismaClient): PrismaClient {
           return result;
         },
         async delete({ model, args, query }) {
+          if (model === 'AuditLog') throw new Error('O registro de auditoria não pode ser excluído');
           const before = shouldAuditModel(model)
             ? await loadRecordBeforeWrite(model, args.where)
             : null;
@@ -119,6 +127,7 @@ function withAuditExtension(base: PrismaClient): PrismaClient {
           return result;
         },
         async deleteMany({ model, args, query }) {
+          if (model === 'AuditLog') throw new Error('O registro de auditoria não pode ser excluído');
           let before: unknown = null;
           if (shouldAuditModel(model) && args.where) {
             try {

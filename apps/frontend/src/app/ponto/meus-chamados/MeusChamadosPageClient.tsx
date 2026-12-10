@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { GestaoOsScheduleTab } from '@/components/gestao-os/GestaoOsScheduleTab';
+import { GestaoOsBudgetTab } from '@/components/gestao-os/GestaoOsBudgetTab';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ClipboardList, Eye, Plus, Search, Star, Wrench, X, Building2, AlertTriangle, CheckCircle2, FolderKanban } from 'lucide-react';
@@ -37,6 +39,11 @@ import {
   GestaoOsChecklistScrollPane,
   GestaoOsDetailModalChrome,
   GestaoOsDocumentsTab,
+  GestaoOsActivityLog,
+  GestaoOsLifecycleBar,
+  GestaoOsProviderField,
+  GestaoOsInspectionTab,
+  GestaoOsProgressTab,
   GestaoOsEmptyTab,
   GestaoOsHistoryList,
   GestaoOsModalFooter,
@@ -44,7 +51,7 @@ import {
   GestaoOsRequiredMark,
   type GestaoOsAssetHistory
 } from '@/components/gestao-os/GestaoOsModalUi';
-import api from '@/lib/api';
+import api, { LARGE_FILE_UPLOAD_TIMEOUT_MS } from '@/lib/api';
 import { FORM_FIELD_INPUT_CLS, FORM_FIELD_TEXTAREA_CLS } from '@/lib/formFieldUi';
 import {
   GestaoOsAttachment,
@@ -93,6 +100,10 @@ type MeusChamadosDetailTab =
   | 'ativo'
   | 'seguranca'
   | 'execucao'
+  | 'andamento'
+  | 'cronograma'
+  | 'orcamento'
+  | 'fiscalizacao'
   | 'documentos'
   | 'historico'
   | 'comentarios';
@@ -102,6 +113,10 @@ const MEUS_CHAMADOS_DETAIL_TABS: ReadonlyArray<{ id: MeusChamadosDetailTab; labe
   { id: 'ativo', label: 'Ativo' },
   { id: 'seguranca', label: 'Segurança' },
   { id: 'execucao', label: 'Execução' },
+  { id: 'andamento', label: 'Andamento' },
+  { id: 'orcamento', label: 'Orçamento' },
+  { id: 'cronograma', label: 'Cronograma' },
+  { id: 'fiscalizacao', label: 'Fiscalização' },
   { id: 'documentos', label: 'Documentos' },
   { id: 'historico', label: 'Timeline' },
   { id: 'comentarios', label: 'Comentários' }
@@ -450,7 +465,8 @@ export default function MeusChamadosPageClient() {
         const form = new FormData();
         form.append('file', file);
         const res = await api.post('/gestao-os/upload-attachment', form, {
-          headers: { 'Content-Type': 'multipart/form-data' }
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: LARGE_FILE_UPLOAD_TIMEOUT_MS
         });
         const data = res.data?.data;
         if (data?.url) {
@@ -961,6 +977,7 @@ export default function MeusChamadosPageClient() {
                     : 'space-y-5 text-sm'
                 }
               >
+                {detailTab !== 'comentarios' ? <GestaoOsLifecycleBar detail={detail} /> : null}
                 {detailTab === 'resumo' ? (
                   <div className="space-y-5">
                     <GestaoOsChamadoResumo
@@ -968,6 +985,7 @@ export default function MeusChamadosPageClient() {
                       formatDateTime={formatDateTime}
                       showRequester={false}
                     />
+                    <GestaoOsProviderField detail={detail} />
 
                     {detail.status === 'COMPLETED' && detail.rating == null ? (
                       <div className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
@@ -1094,18 +1112,26 @@ export default function MeusChamadosPageClient() {
                   )
                 ) : null}
 
+                {detailTab === 'andamento' ? <GestaoOsProgressTab detail={detail} /> : null}
+                {detailTab === 'orcamento' ? <GestaoOsBudgetTab workOrderId={detail.id} /> : null}
+                {detailTab === 'cronograma' ? <GestaoOsScheduleTab detail={detail} /> : null}
+                {detailTab === 'fiscalizacao' ? <GestaoOsInspectionTab detail={detail} /> : null}
+
                 {detailTab === 'documentos' ? <GestaoOsDocumentsTab detail={detail} /> : null}
 
                 {detailTab === 'historico' ? (
-                  detail.events && detail.events.length > 0 ? (
-                    <GestaoOsHistoryList
-                      events={detail.events}
-                      status={detail.status}
-                      formatDateTime={formatDateTime}
-                    />
-                  ) : (
-                    <GestaoOsEmptyTab>Nenhum evento na timeline.</GestaoOsEmptyTab>
-                  )
+                  <>
+                    {detail.events && detail.events.length > 0 ? (
+                      <GestaoOsHistoryList
+                        events={detail.events}
+                        status={detail.status}
+                        formatDateTime={formatDateTime}
+                      />
+                    ) : (
+                      <GestaoOsEmptyTab>Nenhum evento na timeline.</GestaoOsEmptyTab>
+                    )}
+                    <GestaoOsActivityLog workOrderId={detail.id} />
+                  </>
                 ) : null}
 
                 {detailTab === 'comentarios' ? (

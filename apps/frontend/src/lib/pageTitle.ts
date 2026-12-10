@@ -8,6 +8,8 @@ const EXTRA_PAGE_TITLES: Record<
   { title: string; category?: string; href?: string; parent?: { label: string; href: string } }
 > = {
   '/ponto/home': { title: 'Início' },
+  '/ponto/central-de-atendimentos': { title: 'Central de Atendimentos' },
+  '/ponto/conversas-whatsapp': { title: 'Central de Atendimentos' },
   '/ponto/agenda': { title: 'Agenda', category: 'Principal' },
   '/ponto/cronogramas': { title: 'Cronogramas', category: 'Engenharia', href: '/ponto/cronogramas' },
   '/ponto/diario-obra': { title: 'Diários de Obra', category: 'Engenharia', href: '/ponto/diario-obra' },
@@ -30,7 +32,7 @@ const EXTRA_PAGE_TITLES: Record<
     title: 'Gerenciar Solicitações',
     category: 'Departamento Pessoal',
   },
-  '/ponto/conversas': { title: 'Conversas', category: 'Principal' },
+  '/ponto/conversas': { title: 'Chat', category: 'Principal' },
   '/ponto/fluig-chamadas': { title: 'Chamadas ao Fluig', category: 'Principal' },
   '/ponto/totvs-chamadas': { title: 'Chamadas ao TOTVS', category: 'Principal' },
   '/ponto/gestao-solicitacoes': { title: 'Gestão de Solicitações', category: 'Principal' },
@@ -64,6 +66,10 @@ const EXTRA_PAGE_TITLES: Record<
   '/ponto/configuracoes-ponto': {
     title: 'Configurações do Ponto',
     category: 'Departamento Pessoal',
+  },
+  '/ponto/acessos-por-pagina': {
+    title: 'Acessos por página',
+    category: 'Principal',
   },
   '/auth/login': { title: 'Login' },
 };

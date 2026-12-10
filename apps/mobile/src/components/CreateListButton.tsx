@@ -19,11 +19,14 @@ export default function CreateListButton({
   tab,
   onPress,
   accessibilityLabel = 'Novo',
+  children,
 }: {
   tab?: FabBarTabName;
   /** Quando a tela abre o próprio formulário (em vez do evento da barra de abas). */
   onPress?: () => void;
   accessibilityLabel?: string;
+  /** Outro ícone no lugar do "+". */
+  children?: React.ReactNode;
 }) {
   const { colors } = useTheme();
   return (
@@ -45,7 +48,7 @@ export default function CreateListButton({
           />
         </View>
       ) : null}
-      <Plus size={24} color="#ffffff" strokeWidth={2.5} />
+      {children ?? <Plus size={24} color="#ffffff" strokeWidth={2.5} />}
     </TouchableOpacity>
   );
 }
