@@ -198,6 +198,25 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
   // A chave do cache não é por usuário: sem acesso, ignora qualquer dado que sobrou de outro login.
   const gestaoOsInbox = canSeeGestaoOs ? gestaoOsInboxRaw : null;
 
+  // Orçamentos de OS (req 13/18): para validar, para aprovar ou devolvidos para correção.
+  const canSeeBudgetQueue =
+    isAdministrator ||
+    can(pathToModuleKey('/ponto/controle/gestao-os-validar-orcamento')) ||
+    can(pathToModuleKey('/ponto/controle/gestao-os-aprovar-orcamento')) ||
+    can(pathToModuleKey('/ponto/controle/gestao-os-analisar'));
+  const canSeeBudgetInbox = canSeeGestaoOs || canSeeBudgetQueue || can(pathToModuleKey('/ponto/controle/gestao-os-executar'));
+  const { data: budgetInbox } = useQuery({
+    queryKey: ['gestao-os-budget-inbox'],
+    queryFn: async () => {
+      const res = await api.get('/gestao-os/budgets/inbox-count');
+      return (res.data?.data ?? null) as { toValidate: number; toApprove: number; toComplement: number; total: number } | null;
+    },
+    enabled: canSeeBudgetInbox && !permissionsLoading,
+    refetchInterval: () => visibleTabRefetchInterval(60_000),
+    refetchOnWindowFocus: true,
+    staleTime: 20_000,
+  });
+
   const { data: atendimentoContabilPendingCount = 0 } = useQuery({
     queryKey: ['dp-contabilidade-pending-count'],
     queryFn: async () => {
@@ -582,6 +601,23 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
         Icon: ShoppingCart,
       });
     }
+    if (canSeeBudgetInbox && budgetInbox) {
+      const parts = [
+        budgetInbox.toValidate ? `${budgetInbox.toValidate} para validar` : '',
+        budgetInbox.toApprove ? `${budgetInbox.toApprove} para aprovar` : '',
+        budgetInbox.toComplement ? `${budgetInbox.toComplement} devolvido(s) para correção` : '',
+      ].filter(Boolean);
+      if (budgetInbox.total > 0) {
+        list.push({
+          id: 'gestao-os-orcamentos',
+          title: 'Orçamentos de OS',
+          description: parts.join(' · '),
+          count: budgetInbox.total,
+          href: canSeeBudgetQueue ? '/ponto/sistema-gestao-os/orcamentos' : '/ponto/meus-chamados',
+          Icon: FileText,
+        });
+      }
+    }
     if ((kanbanAssigned?.count ?? 0) > 0) {
       // Abre o card mais recente; ao abri-lo ele sai da contagem e o próximo clique leva ao seguinte.
       const unico = kanbanAssigned!.items[0];
@@ -742,6 +778,9 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
     chatUnreadCount,
     gestaoOsInbox,
     kanbanAssigned,
+    budgetInbox,
+    canSeeBudgetInbox,
+    canSeeBudgetQueue,
   ]);
 
   const badgeTotal = useMemo(

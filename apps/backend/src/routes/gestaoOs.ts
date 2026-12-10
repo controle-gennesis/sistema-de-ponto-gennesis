@@ -22,6 +22,7 @@ import {
 import { requireModuleAccess } from '../middleware/permissionAuth';
 import { PERMISSION_ACCESS_ACTION } from '@sistema-ponto/permission-modules';
 import { prisma } from '../lib/prisma';
+import gestaoOsBudgetsRouter from './gestaoOsBudgets';
 
 const router = Router();
 const UPLOAD_MAX_MB = 100;
@@ -84,6 +85,8 @@ function parseReportFilters(req: AuthRequest) {
   };
 }
 
+// Orçamento da OS (POC 2.2, req 13 e 18) — antes das rotas /:id.
+router.use('/budgets', gestaoOsBudgetsRouter);
 router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next));
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));
 router.get('/locations', (req, res, next) => gestaoOsController.locationTree(req, res, next));

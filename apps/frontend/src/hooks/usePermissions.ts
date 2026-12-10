@@ -886,6 +886,11 @@ export function useRoutePermission(route: string) {
       isAdministrator || canAccessModule(pk('/ponto/sistema-gestao-os/tipos-servico')),
     '/ponto/sistema-gestao-os/equipes':
       isAdministrator || canAccessModule(pk('/ponto/sistema-gestao-os/equipes')),
+    '/ponto/sistema-gestao-os/orcamentos':
+      isAdministrator ||
+      canAccessModule(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
+      canAccessModule(pk('/ponto/controle/gestao-os-aprovar-orcamento')) ||
+      canAccessModule(pk('/ponto/controle/gestao-os-analisar')),
     '/ponto/sistema-gestao-os/credenciadas':
       isAdministrator || canAccessModule(pk('/ponto/sistema-gestao-os/credenciadas')),
     /** Cursos publicados ficam abertos a todo funcionário autenticado. */
