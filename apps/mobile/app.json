@@ -3,7 +3,7 @@
     "name": "Gennesis Conecta",
     "slug": "sistema-ponto-engenharia",
     "scheme": "gennesis",
-    "version": "1.0.18",
+    "version": "1.0.19",
     "orientation": "portrait",
     "icon": "./assets/logo-ios.png",
     "userInterfaceStyle": "automatic",
@@ -31,7 +31,7 @@
       "buildNumber": "6"
     },
     "android": {
-      "versionCode": 30,
+      "versionCode": 31,
       "icon": "./assets/logo-android.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/logo-android.png",
