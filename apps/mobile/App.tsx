@@ -38,6 +38,8 @@ import EmpreitaServicoScreen from './src/screens/empreiteiro/EmpreitaServicoScre
 import AuthBrandSplash, { SPLASH_BG } from './src/components/AuthBrandSplash';
 import AppUpdateGate from './src/components/AppUpdateGate';
 import ThemeBackground, { ThemePatternFill } from './src/components/ThemeBackground';
+import MenuEmpurrado from './src/components/Menu';
+import ComBarraDeAudio from './src/chat/BarraDeAudio';
 
 import BottomTabNavigator from './src/navigation/BottomTabNavigator';
 
@@ -341,7 +343,15 @@ function AppNavigator() {
   );
 
   if (isAuthenticated) {
-    return <ThemeBackground>{shell}</ThemeBackground>;
+    // O menu lateral fica por baixo; as telas deslizam para a direita para mostrá-lo.
+    return (
+      <MenuEmpurrado>
+        {/* Barra verde de áudio tocando: fica dentro do cartão, então desliza junto com as telas. */}
+        <ComBarraDeAudio>
+          <ThemeBackground>{shell}</ThemeBackground>
+        </ComBarraDeAudio>
+      </MenuEmpurrado>
+    );
   }
 
   return shell;

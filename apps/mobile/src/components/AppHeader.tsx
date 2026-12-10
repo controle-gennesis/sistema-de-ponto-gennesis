@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -12,14 +12,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
-import { Menu as MenuIcon, ArrowLeft, Bell, MessageCircle } from 'lucide-react-native';
+import { ArrowLeft, Bell, MessageCircle } from 'lucide-react-native';
+import Svg, { Line } from 'react-native-svg';
 import { chatApi, chaves } from '../chat/api';
 import CreateListButton from './CreateListButton';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../context/ThemeContext';
 import { useNotifications } from '../notifications/NotificationsContext';
 import { useChromeVisibility } from '../navigation/ChromeVisibilityContext';
-import Menu from './Menu';
 import { GlassBlur } from './GlassBg';
 
 /** Folga abaixo da status bar — no Android evitar padding duplo (insets + StatusBar). */
@@ -40,6 +40,16 @@ type AppHeaderProps = {
   /** Botão do chat à direita do sino (páginas da barra de baixo). */
   showChat?: boolean;
 };
+
+/** Ícone do menu: duas linhas, a de baixo mais curta (como no app do Claude). */
+function MenuIcon({ size = 22, color }: { size?: number; color: string }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Line x1={4} y1={9} x2={20} y2={9} stroke={color} strokeWidth={1.9} strokeLinecap="round" />
+      <Line x1={4} y1={15} x2={14} y2={15} stroke={color} strokeWidth={1.9} strokeLinecap="round" />
+    </Svg>
+  );
+}
 
 export function HeaderIconButton({
   onPress,
@@ -127,10 +137,8 @@ export default function AppHeader({
   const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const chrome = useChromeVisibility();
-  const [localMenu, setLocalMenu] = useState(false);
-  const showMenu = chrome?.menuOpen ?? localMenu;
-  const openMenu = chrome?.openMenu ?? (() => setLocalMenu(true));
-  const closeMenu = chrome?.closeMenu ?? (() => setLocalMenu(false));
+  // O menu fica na raiz do app (MenuEmpurrado), por baixo das telas.
+  const openMenu = chrome?.openMenu ?? (() => {});
 
   const iconColor = colors.text;
   const handleBack = onBack ?? (() => navigation.goBack());
@@ -184,7 +192,7 @@ export default function AppHeader({
             onPress={openMenu}
             accessibilityLabel="Menu"
           >
-            <MenuIcon size={22} color={iconColor} strokeWidth={2.2} />
+            <MenuIcon size={22} color={iconColor} />
           </HeaderIconButton>
         </View>
 
@@ -213,7 +221,6 @@ export default function AppHeader({
     return (
       <>
         {headerInner}
-        <Menu visible={showMenu} onClose={closeMenu} />
       </>
     );
   }
@@ -263,8 +270,6 @@ export default function AppHeader({
           {headerInner}
         </View>
       </Animated.View>
-
-      <Menu visible={showMenu} onClose={closeMenu} />
     </>
   );
 }
