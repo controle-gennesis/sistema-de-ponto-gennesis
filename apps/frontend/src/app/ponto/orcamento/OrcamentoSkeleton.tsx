@@ -103,11 +103,6 @@ function Cronograma() {
   );
 }
 
-/** Osso claro, para as faixas escuras (grupo vermelho, subgrupo cinza, bloco preto). */
-function OssoClaro({ className }: { className?: string }) {
-  return <div className={clsx('animate-pulse rounded-md bg-white/25', className)} aria-hidden />;
-}
-
 // Colunas de valores da planilha do orçamento: mão de obra, material, unitários e subtotais.
 const VALORES = ['w-[7.5rem]', 'w-[7.5rem]', 'w-[10rem]', 'w-[10rem]', 'w-[8rem]'];
 
@@ -147,26 +142,26 @@ function LinhaDeItem({ linha }: { linha: number }) {
   );
 }
 
-/** Faixa de grupo (vermelha) ou subgrupo (cinza): caixa, número e título. */
+/** Faixa de grupo ou subgrupo: caixa, número e título. */
 function FaixaDeGrupo({ subgrupo, titulo }: { subgrupo?: boolean; titulo: string }) {
   return (
-    <div className={clsx('flex h-10 items-center', subgrupo ? 'bg-gray-500 dark:bg-gray-600' : 'bg-red-800 dark:bg-red-900')}>
+    <div className={clsx('flex h-10 items-center', subgrupo ? 'bg-gray-50 dark:bg-gray-800/40' : 'bg-gray-100 dark:bg-gray-800/80')}>
       <div className="flex w-12 shrink-0 justify-center">
-        <OssoClaro className="h-5 w-5 !rounded" />
+        <SkeletonBone className="h-5 w-5 !rounded" />
       </div>
       <div className="flex w-[9.5%] shrink-0 justify-center px-3">
-        <OssoClaro className={clsx('h-3.5', subgrupo ? 'w-7' : 'w-4')} />
+        <SkeletonBone className={clsx('h-3.5', subgrupo ? 'w-7' : 'w-4')} />
       </div>
       <div className="hidden w-[13%] shrink-0 md:block" />
       <div className="flex min-w-0 flex-1 items-center gap-2 px-3">
-        <OssoClaro className="h-3 w-3" />
-        <OssoClaro className={clsx('h-3.5', titulo)} />
+        <SkeletonBone className="h-3 w-3" />
+        <SkeletonBone className={clsx('h-3.5', titulo)} />
       </div>
     </div>
   );
 }
 
-/** Aba Orçamento: a planilha com cabeçalho, grupos vermelhos, subgrupos cinza e itens. */
+/** Aba Orçamento: a planilha com cabeçalho, faixas de grupo e subgrupo e itens. */
 function PlanilhaDoOrcamento() {
   const grupos = [
     { titulo: 'w-40', itens: 2 },
@@ -217,15 +212,15 @@ function PlanilhaDoOrcamento() {
   );
 }
 
-/** Cartão de um item da memória: cabeçalho com código vermelho, rótulos das medidas e linhas. */
+/** Cartão de um item da memória: cabeçalho com o código, rótulos das medidas e linhas. */
 function ItemDaMemoria({ linhas, titulo }: { linhas: number; titulo: string }) {
   const medidas = Array.from({ length: 6 }, (_, i) => i);
   return (
-    <div className="overflow-hidden rounded-lg bg-white dark:bg-gray-900">
+    <div className="overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
       {/* Cabeçalho: código, descrição, unidade, quantidade, unitário, total e observação. */}
       <div className="flex min-h-[3.25rem] items-stretch">
-        <div className="flex w-24 shrink-0 items-center justify-center bg-red-800 dark:bg-red-900">
-          <OssoClaro className="h-4 w-10" />
+        <div className="flex w-24 shrink-0 items-center justify-center bg-gray-100 dark:bg-gray-800">
+          <SkeletonBone className="h-4 w-10" />
         </div>
         <div className="flex min-w-0 flex-1 items-center px-4">
           <SkeletonBone className={clsx('h-4', titulo)} />
@@ -244,26 +239,26 @@ function ItemDaMemoria({ linhas, titulo }: { linhas: number; titulo: string }) {
         </div>
       </div>
       {/* Rótulos: detalhes, descrição, C, L, H, %, N, A, V, subtotal e total. */}
-      <div className="flex h-11 items-center bg-slate-200/80 dark:bg-gray-800">
+      <div className="flex h-11 items-center border-y border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-800/60">
         <div className="flex w-24 shrink-0 justify-center">
-          <SkeletonBone className="h-3 w-14 !bg-slate-300 dark:!bg-gray-700" />
+          <SkeletonBone className="h-3 w-14" />
         </div>
         <div className="min-w-0 flex-1 px-4">
-          <SkeletonBone className="h-3 w-20 !bg-slate-300 dark:!bg-gray-700" />
+          <SkeletonBone className="h-3 w-20" />
         </div>
         {medidas.map((i) => (
           <div key={i} className="hidden w-[6.5%] shrink-0 justify-center lg:flex">
-            <SkeletonBone className="h-3 w-4 !bg-slate-300 dark:!bg-gray-700" />
+            <SkeletonBone className="h-3 w-4" />
           </div>
         ))}
         <div className="hidden w-[6.5%] shrink-0 justify-center md:flex">
-          <SkeletonBone className="h-3 w-16 !bg-slate-300 dark:!bg-gray-700" />
+          <SkeletonBone className="h-3 w-16" />
         </div>
         <div className="flex w-[6.5%] min-w-[4.5rem] shrink-0 justify-center">
-          <SkeletonBone className="h-3 w-12 !bg-slate-300 dark:!bg-gray-700" />
+          <SkeletonBone className="h-3 w-12" />
         </div>
       </div>
-      {/* Linhas da memória e o total vermelho ocupando a altura toda à direita. */}
+      {/* Linhas da memória e o total ocupando a altura toda à direita. */}
       <div className="flex items-stretch">
         <div className="min-w-0 flex-1 divide-y divide-gray-200 dark:divide-gray-800">
           {Array.from({ length: linhas }, (_, l) => (
@@ -284,15 +279,15 @@ function ItemDaMemoria({ linhas, titulo }: { linhas: number; titulo: string }) {
             </div>
           ))}
         </div>
-        <div className="flex w-[6.5%] min-w-[4.5rem] shrink-0 items-center justify-center bg-red-800 dark:bg-red-900">
-          <OssoClaro className="h-4 w-12" />
+        <div className="flex w-[6.5%] min-w-[4.5rem] shrink-0 items-center justify-center bg-gray-100 dark:bg-gray-800">
+          <SkeletonBone className="h-4 w-12" />
         </div>
       </div>
     </div>
   );
 }
 
-/** Aba Memória de Cálculo: blocos pretos por grupo, com o título centralizado e os itens dentro. */
+/** Aba Memória de Cálculo: blocos por grupo, com o título centralizado e os itens dentro. */
 function MemoriaDeCalculo() {
   const blocos = [
     { titulos: ['w-40', 'w-40'], itens: [{ linhas: 3, titulo: 'w-2/3' }, { linhas: 1, titulo: 'w-1/2' }] },
@@ -301,10 +296,10 @@ function MemoriaDeCalculo() {
   return (
     <div className="min-h-0 flex-1 space-y-5 overflow-hidden">
       {blocos.map((b, i) => (
-        <div key={i} className="space-y-2.5 rounded-lg bg-black px-7 pb-7 pt-4">
+        <div key={i} className="space-y-2.5 rounded-xl border border-gray-200 bg-gray-50 px-7 pb-7 pt-4 dark:border-gray-700 dark:bg-gray-900/60">
           <div className="flex flex-col items-center gap-5 pb-2 pt-1">
             {b.titulos.map((t, j) => (
-              <OssoClaro key={j} className={clsx('h-3.5', t)} />
+              <SkeletonBone key={j} className={clsx('h-3.5', t)} />
             ))}
           </div>
           {b.itens.map((it, j) => (
