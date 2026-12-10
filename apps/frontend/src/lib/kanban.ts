@@ -856,6 +856,36 @@ export async function removeKanbanCardMaterial(cardId: string, materialId: strin
   await api.delete(`/kanban/cards/${cardId}/materials/${materialId}`);
 }
 
+/**
+ * Mudanças feitas num card novo que ainda não tinha id do servidor, quando a janela dele foi fechada
+ * antes de o id chegar. O quadro manda para o servidor assim que o card é criado.
+ */
+export type KanbanPendingCardEdits = Partial<
+  Pick<
+    KanbanCard,
+    | 'title'
+    | 'description'
+    | 'priority'
+    | 'startDate'
+    | 'endDate'
+    | 'labels'
+    | 'checklistEnabled'
+    | 'coverColor'
+    | 'coverSize'
+  >
+>;
+const pendingEditsByTempId = new Map<string, KanbanPendingCardEdits>();
+
+export function stashPendingKanbanCardEdits(tempId: string, edits: KanbanPendingCardEdits) {
+  pendingEditsByTempId.set(tempId, { ...pendingEditsByTempId.get(tempId), ...edits });
+}
+
+export function takePendingKanbanCardEdits(tempId: string): KanbanPendingCardEdits | undefined {
+  const edits = pendingEditsByTempId.get(tempId);
+  pendingEditsByTempId.delete(tempId);
+  return edits;
+}
+
 export async function deleteKanbanCard(id: string) {
   await api.delete(`/kanban/cards/${id}`);
 }
