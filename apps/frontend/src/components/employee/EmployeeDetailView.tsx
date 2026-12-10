@@ -14,6 +14,7 @@ import {
 import * as XLSX from 'xlsx';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { CadastroListLoading } from '@/components/ui/CadastroListSummary';
+import { EmployeeDetailSkeleton } from './EmployeeDetailSkeleton';
 import { AppUnderlineTabButton, AppUnderlineTabList } from '@/components/ui/AppTabButton';
 import { useBreadcrumbEntity } from '@/hooks/useBreadcrumbEntity';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
@@ -1385,11 +1386,7 @@ export function EmployeeDetailView({
   };
 
   if (isLoading && !selectedEmployee) {
-    return (
-      <div className="flex items-center justify-center py-24">
-        <Loader2 className="w-8 h-8 animate-spin text-red-600" />
-      </div>
-    );
+    return <EmployeeDetailSkeleton />;
   }
 
   if (error || !selectedEmployee) {
