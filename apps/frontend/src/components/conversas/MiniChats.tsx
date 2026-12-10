@@ -39,6 +39,7 @@ import { CriarExtraModal, MenuAnexar } from './AnexarExtra';
 import { AgendarModal } from './RecursosDoChat';
 import type { NovoExtra, TipoExtra } from './chatExtras';
 import { isGennecyBotUser } from '@/lib/gennecyBot';
+import AvisoDeSistema from './AvisoDeSistema';
 
 /** Janelinhas de conversa no canto da tela (estilo MSN), para responder sem sair da página. */
 
@@ -304,7 +305,11 @@ function Bolha({
     );
   }
   if (m.isSystem) {
-    return <p className="mx-4 py-2 text-center text-[12px] leading-snug text-gray-500 dark:text-gray-400">{m.content}</p>;
+    return (
+      <div className="flex justify-center px-2 py-1.5">
+        <AvisoDeSistema texto={m.content ?? ''} criadoEm={m.createdAt} />
+      </div>
+    );
   }
 
   const apagada = Boolean(m.deletedAt);

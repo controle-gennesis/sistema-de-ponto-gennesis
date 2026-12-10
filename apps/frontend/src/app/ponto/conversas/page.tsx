@@ -152,6 +152,7 @@ import { ListaLigacoes } from '@/components/conversas/ListaLigacoes';
 import { SeletorEmojis } from '@/components/conversas/SeletorEmojis';
 import { CadastroListEmpty } from '@/components/ui/CadastroListSummary';
 import { textMatchesSearch } from '@/lib/normalizeSearchText';
+import AvisoDeSistema from '@/components/conversas/AvisoDeSistema';
 
 const SELECTED_CHAT_STORAGE_KEY = 'conversas-selected-chat-id';
 
@@ -4203,23 +4204,26 @@ function ConversasContent() {
               {/* ── Banner mensagem fixada ── */}
               {fixadaAtual && (
                 <div className="flex-shrink-0 flex items-center gap-2 px-3 py-2 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 group relative overflow-hidden">
-                  {/* Com 2 ou 3 fixadas: trilho na esquerda, um pedaço por fixada; o forte é a que está aparecendo. */}
+                  {/* Com 2 ou 3 fixadas: trilho fino na borda esquerda, um pedaço por fixada; o forte é a que está aparecendo. */}
                   {mensagensFixadas.length > 1 && (
                     <div className="absolute inset-y-1.5 left-1 flex w-[3px] flex-col gap-0.5" aria-hidden>
                       {mensagensFixadas.map((m) => (
                         <span
                           key={m.id}
-                          className={clsx('flex-1 rounded-full', m.id === fixadaAtual.id ? 'bg-blue-500' : 'bg-blue-500/30')}
+                          className={clsx(
+                            'flex-1 rounded-full',
+                            m.id === fixadaAtual.id ? 'bg-red-600 dark:bg-red-500' : 'bg-red-600/25 dark:bg-red-500/30'
+                          )}
                         />
                       ))}
                     </div>
                   )}
-                  <Pin
-                    size={14}
-                    strokeWidth={2}
-                    className="flex-shrink-0 ml-3 rotate-45 text-blue-500"
+                  <span
+                    className="ml-2 inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-red-50 dark:bg-red-500/15"
                     aria-hidden
-                  />
+                  >
+                    <Pin size={15} strokeWidth={2.2} className="text-red-600 dark:text-red-400" />
+                  </span>
                   <button
                     type="button"
                     title="Ir para a fixada"
@@ -4231,10 +4235,10 @@ function ConversasContent() {
                     }}
                     className="flex-1 min-w-0 text-left"
                   >
-                    <p className="text-[10px] font-semibold text-blue-500 uppercase tracking-wide leading-none mb-0.5">
-                      {mensagensFixadas.length > 1 ? `Fixada ${mensagensFixadas.indexOf(fixadaAtual) + 1} de ${mensagensFixadas.length}` : 'Fixada'}
-                    </p>
-                    <p className="text-xs text-gray-700 dark:text-gray-300 truncate leading-snug">
+                    <p className="text-sm text-gray-900 dark:text-gray-100 truncate leading-snug">
+                      {fixadaAtual.sender?.name?.trim() ? (
+                        <span className="font-semibold">{fixadaAtual.sender.name.trim()}: </span>
+                      ) : null}
                       {previewComIcone(getMessageSearchPreview(fixadaAtual))}
                     </p>
                   </button>
@@ -4447,11 +4451,9 @@ function ConversasContent() {
                               if (el) msgRefs.current.set(msg.id, el);
                               else msgRefs.current.delete(msg.id);
                             }}
-                            className="flex justify-center px-2 py-2"
+                            className="flex justify-center px-2 py-1.5"
                           >
-                            <p className="max-w-[min(100%,28rem)] text-center text-[12px] leading-snug text-gray-500 dark:text-gray-400 px-3">
-                              {formatSystemChatContent(msg.content || '')}
-                            </p>
+                            <AvisoDeSistema texto={formatSystemChatContent(msg.content || '')} criadoEm={msg.createdAt} />
                           </div>
                         ) : (
                         <div
