@@ -8,10 +8,13 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  MoreVertical,
   Phone,
   PhoneOff,
   SmilePlus,
   SwitchCamera,
+  UserPlus,
+  Users,
   Video,
   VideoOff,
   Volume2,
@@ -21,6 +24,8 @@ import { navigationRef } from '../navigation/navigationRef';
 import { ChatAvatar } from '../chat/ui';
 import { webrtc } from './webrtc';
 import { useLigacoes, type Pessoa, type Reacao } from './CallProvider';
+import { PainelAdicionar, PainelPessoas } from './PaineisDaLigacao';
+import { useAuth } from '../context/AuthContext';
 
 const FUNDO = '#0b141a';
 const VERMELHO = '#dc2626';
@@ -61,6 +66,16 @@ function Quadrado({
       style={[styles.quadrado, { backgroundColor: cor ?? (ligado ? '#a8c7fa' : '#333537') }]}
     >
       <Icone size={22} color={ligado && !cor ? '#062e6f' : '#ffffff'} strokeWidth={2.1} />
+    </TouchableOpacity>
+  );
+}
+
+/** Linha do menu «Mais opções», igual ao do site. */
+function ItemDoMenu({ icon: Icone, texto, onPress }: { icon: LucideIcon; texto: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={styles.itemMenu} onPress={onPress} activeOpacity={0.7}>
+      <Icone size={18} color="#ffffff" />
+      <Text style={styles.itemMenuTexto}>{texto}</Text>
     </TouchableOpacity>
   );
 }
@@ -191,6 +206,11 @@ export default function TelaDeLigacao() {
   const chamada = useLigacoes();
   const { ligacao, local, pessoas, reacoes, minhaMao, mudo, semCamera, cameraFrontal, altoFalante, minimizada } = chamada;
   const [reagindo, setReagindo] = useState(false);
+  /** Menu «Mais» e os painéis laterais do site (Pessoas e Adicionar pessoas). */
+  const [mais, setMais] = useState(false);
+  const [painel, setPainel] = useState<'pessoas' | 'adicionar' | null>(null);
+  const [convite, setConvite] = useState<string | null>(null);
+  const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const [segundos, setSegundos] = useState(0);
   /** Controles escondidos com um toque no vídeo. */
@@ -211,7 +231,15 @@ export default function TelaDeLigacao() {
     setLimpa(false);
     setTrocado(false);
     setReagindo(false);
+    setMais(false);
+    setPainel(null);
   }, [ligacao?.callId]);
+
+  useEffect(() => {
+    if (!convite) return;
+    const t = setTimeout(() => setConvite(null), 2500);
+    return () => clearTimeout(t);
+  }, [convite]);
 
   if (!ligacao) return null;
 
@@ -252,9 +280,11 @@ export default function TelaDeLigacao() {
   const outro = grupo ? undefined : pessoas[ligacao.peerId];
   const remoto = outro?.stream ?? null;
   const temRemoto = emCurso && !grupo && mostraVideo(outro);
-  // Numa ligação de voz a tela vira de vídeo quando o outro liga a câmera ou apresenta.
-  const emVideo = emCurso && !grupo && (video || temRemoto);
-  const temLocal = emCurso && video && !!local && !semCamera;
+  // A câmera pode ter vindo ligada (vídeo) ou ter sido ligada no meio de uma ligação de voz.
+  const cameraAberta = !!local && local.getVideoTracks().length > 0;
+  const temLocal = emCurso && cameraAberta && !semCamera;
+  // Numa ligação de voz a tela vira de vídeo quando alguém liga a câmera ou apresenta.
+  const emVideo = emCurso && !grupo && (video || temRemoto || temLocal);
   const lista = Object.entries(pessoas);
   const quadros = lista.length + 1;
   const colunas = quadros <= 2 ? 1 : 2;
@@ -318,7 +348,7 @@ export default function TelaDeLigacao() {
         <View style={styles.grade}>
           <Quadro
             nome="Você"
-            video={video && local && !semCamera ? local.toURL() : null}
+            video={cameraAberta && local && !semCamera ? local.toURL() : null}
             mudo={mudo}
             mao={minhaMao}
             espelhar={cameraFrontal}
@@ -372,16 +402,54 @@ export default function TelaDeLigacao() {
               <Text style={styles.emojiTexto}>{emoji}</Text>
             </TouchableOpacity>
           ))}
-          <TouchableOpacity
-            style={[styles.emoji, minhaMao && styles.maoAcesa]}
+        </View>
+      ) : null}
+
+      {mais && emCurso && controles ? (
+        <View style={styles.menuMais}>
+          <ItemDoMenu
+            icon={Minimize2}
+            texto="Minimizar chamada"
             onPress={() => {
-              chamada.alternarMao();
-              setReagindo(false);
+              setMais(false);
+              chamada.minimizar(true);
             }}
-            accessibilityLabel={minhaMao ? 'Baixar a mão' : 'Levantar a mão'}
-          >
-            <Hand size={22} color={minhaMao ? '#062e6f' : '#ffffff'} />
-          </TouchableOpacity>
+          />
+          <ItemDoMenu
+            icon={MessageCircle}
+            texto="Conversa"
+            onPress={() => {
+              setMais(false);
+              abrirConversa();
+            }}
+          />
+          <ItemDoMenu
+            icon={Users}
+            texto="Pessoas"
+            onPress={() => {
+              setMais(false);
+              setPainel('pessoas');
+            }}
+          />
+          {temLocal ? (
+            <ItemDoMenu
+              icon={SwitchCamera}
+              texto="Virar câmera"
+              onPress={() => {
+                setMais(false);
+                chamada.virarCamera();
+              }}
+            />
+          ) : null}
+        </View>
+      ) : null}
+
+      {convite ? (
+        <View style={[styles.aviso, { top: insets.top + 74 }]} pointerEvents="none">
+          <UserPlus size={15} color="#422006" />
+          <Text style={styles.avisoTexto} numberOfLines={1}>
+            {convite}
+          </Text>
         </View>
       ) : null}
 
@@ -426,20 +494,59 @@ export default function TelaDeLigacao() {
         <View style={{ height: insets.bottom }} />
       ) : (
         <View style={[styles.barra, { marginBottom: insets.bottom + 18 }]}>
+          {/* Mesmos botões da barra do site (+ alto-falante, que só existe no celular). */}
           <Quadrado icon={Volume2} rotulo="Alto-falante" ligado={altoFalante} onPress={chamada.alternarAltoFalante} />
           <Chave ligada={!mudo} icon={mudo ? MicOff : Mic} rotulo="Microfone" onPress={chamada.alternarMudo} />
-          {video ? (
-            <Chave
-              ligada={!semCamera}
-              icon={semCamera ? VideoOff : Video}
-              rotulo="Câmera"
-              onPress={chamada.alternarCamera}
-            />
-          ) : null}
-          <Quadrado icon={SmilePlus} rotulo="Reagir" ligado={reagindo} onPress={() => setReagindo((v) => !v)} />
+          <Chave
+            ligada={cameraAberta && !semCamera}
+            icon={cameraAberta && !semCamera ? Video : VideoOff}
+            rotulo="Câmera"
+            onPress={chamada.alternarCamera}
+          />
+          <Quadrado
+            icon={SmilePlus}
+            rotulo="Enviar reação"
+            ligado={reagindo}
+            onPress={() => {
+              setMais(false);
+              setReagindo((v) => !v);
+            }}
+          />
+          <Quadrado icon={Hand} rotulo={minhaMao ? 'Baixar a mão' : 'Levantar a mão'} ligado={minhaMao} onPress={chamada.alternarMao} />
+          <Quadrado
+            icon={MoreVertical}
+            rotulo="Mais opções"
+            ligado={mais}
+            onPress={() => {
+              setReagindo(false);
+              setMais((v) => !v);
+            }}
+          />
           <Quadrado icon={PhoneOff} rotulo="Encerrar" cor={VERMELHO} onPress={chamada.desligar} />
         </View>
       )}
+
+      {painel === 'pessoas' && emCurso ? (
+        <PainelPessoas
+          pessoas={[
+            { id: user?.id ?? 'eu', nome: user?.name?.trim() || 'Você', foto: user?.profilePhotoUrl, mudo, mao: minhaMao, eu: true },
+            ...lista.map(([id, p]) => ({ id, nome: p.nome, foto: p.foto, mudo: p.mudo, mao: p.mao })),
+          ]}
+          onAdicionar={fase === 'emCurso' ? () => setPainel('adicionar') : undefined}
+          onFechar={() => setPainel(null)}
+        />
+      ) : null}
+      {painel === 'adicionar' && emCurso ? (
+        <PainelAdicionar
+          naChamada={[user?.id ?? '', ...lista.map(([id]) => id)]}
+          onFechar={() => setPainel('pessoas')}
+          onConvidar={(ids) => {
+            chamada.convidar(ids);
+            setPainel(null);
+            setConvite(ids.length === 1 ? 'Convite enviado' : `${ids.length} convites enviados`);
+          }}
+        />
+      ) : null}
     </View>
   );
 
@@ -487,6 +594,9 @@ const styles = StyleSheet.create({
   responderTexto: { color: '#ffffff', fontSize: 16, fontWeight: '700' },
   barra: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    maxWidth: 316,
     alignSelf: 'center',
     gap: 8,
     padding: 6,
@@ -544,7 +654,17 @@ const styles = StyleSheet.create({
   },
   emoji: { width: 46, height: 46, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   emojiTexto: { fontSize: 26 },
-  maoAcesa: { backgroundColor: '#a8c7fa' },
+  menuMais: {
+    alignSelf: 'center',
+    width: 240,
+    marginBottom: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    backgroundColor: '#2b2d2f',
+    overflow: 'hidden',
+  },
+  itemMenu: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, height: 44 },
+  itemMenuTexto: { color: '#ffffff', fontSize: 15 },
   minimizada: {
     position: 'absolute',
     alignSelf: 'center',

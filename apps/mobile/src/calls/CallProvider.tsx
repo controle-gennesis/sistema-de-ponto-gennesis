@@ -82,6 +82,8 @@ type Contexto = {
   alternarMudo: () => void;
   alternarCamera: () => void;
   virarCamera: () => void;
+  /** Chama mais gente: na ligação a dois, ela vira em grupo (igual ao site). */
+  convidar: (ids: string[]) => void;
   alternarAltoFalante: () => void;
   enviarReacao: (emoji: string) => void;
   alternarMao: () => void;
@@ -161,6 +163,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     else fila.current.push(texto);
   }, []);
 
+  /** A câmera foi aberta nesta ligação (desde o início, na de vídeo, ou ligada depois, na de voz)? */
+  const temCameraLocal = () => (localRef.current?.getVideoTracks().length ?? 0) > 0;
+
   /** Conta aos outros se meu microfone e minha câmera estão ligados. */
   const avisarMidia = useCallback(() => {
     const c = atual.current;
@@ -169,7 +174,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       type: 'call:group-media-state',
       callId: c.callId,
       micMuted: mudoRef.current,
-      camOff: !c.video || semCameraRef.current,
+      camOff: !temCameraLocal() || semCameraRef.current,
       screen: false,
     });
   }, [enviar]);
@@ -312,8 +317,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       const conexao: any = new webrtc!.RTCPeerConnection({ iceServers: SERVIDORES_ICE });
       conexoes.current.set(peerId, conexao);
       stream.getTracks().forEach((t) => conexao.addTrack(t, stream));
-      // Ligação de voz: pede o canal de vídeo para ver a câmera ou a tela do outro.
-      if (ofertando && stream.getVideoTracks().length === 0) conexao.addTransceiver('video', { direction: 'recvonly' });
+      // Ligação de voz: abre o canal de vídeo nos dois sentidos (como o site), para ver a câmera ou a
+      // tela do outro e para ligar a própria câmera depois sem refazer a conexão.
+      if (ofertando && stream.getVideoTracks().length === 0) conexao.addTransceiver('video', { direction: 'sendrecv' });
       conexao.addEventListener('track', (ev: any) => {
         const [recebido] = ev.streams;
         if (!recebido) return;
@@ -543,7 +549,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           });
           // O servidor começa com o padrão da chamada; se o meu estado for outro, aviso.
           const eu = membros.find((m) => m.id === user?.id);
-          if (eu && (Boolean(eu.micMuted) !== mudoRef.current || Boolean(eu.camOff) !== (!c.video || semCameraRef.current))) {
+          if (eu && (Boolean(eu.micMuted) !== mudoRef.current || Boolean(eu.camOff) !== (!temCameraLocal() || semCameraRef.current))) {
             avisarMidia();
           }
           break;
@@ -573,6 +579,19 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           const conexao = conexoes.current.get(de) ?? criarConexao(c, de, localRef.current, false);
           await conexao.setRemoteDescription(new webrtc!.RTCSessionDescription(msg.sdp));
           await aplicarCandidatos(de);
+          // Sem câmera, o canal de vídeo chega só para receber: abre também para enviar, para dar
+          // para ligar a câmera no meio da ligação de voz.
+          if (!temCameraLocal()) {
+            for (const t of conexao.getTransceivers?.() ?? []) {
+              if (t.receiver?.track?.kind === 'video' && t.direction === 'recvonly') {
+                try {
+                  t.direction = 'sendrecv';
+                } catch {
+                  /* versão sem troca de direção: fica só recebendo */
+                }
+              }
+            }
+          }
           const resposta = await conexao.createAnswer();
           await conexao.setLocalDescription(resposta);
           enviar({ type: 'rtc:answer', callId: c.callId, to: de, sdp: conexao.localDescription ?? resposta });
@@ -736,7 +755,48 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     avisarMidia();
   }, [avisarMidia]);
 
+  const abrindoCamera = useRef(false);
+  /** Ligação de voz: abre a câmera e manda o vídeo pelo canal que já existe, sem refazer a conexão. */
+  const ligarCamera = useCallback(async () => {
+    const stream = localRef.current;
+    if (!stream || abrindoCamera.current) return;
+    abrindoCamera.current = true;
+    try {
+      const novo = await webrtc!.mediaDevices.getUserMedia({ video: { facingMode: 'user' } } as any);
+      const [trilha] = novo.getVideoTracks();
+      if (!trilha) return;
+      // A ligação pode ter acabado enquanto o aparelho pedia a permissão.
+      if (localRef.current !== stream) {
+        trilha.stop();
+        return;
+      }
+      stream.addTrack(trilha);
+      await Promise.all(
+        Array.from(conexoes.current.values()).map(async (conexao: any) => {
+          const canal = (conexao.getTransceivers?.() ?? []).find(
+            (t: any) => t.receiver?.track?.kind === 'video' && !t.stopped,
+          );
+          await canal?.sender?.replaceTrack(trilha).catch(() => {});
+        }),
+      );
+      semCameraRef.current = false;
+      setSemCamera(false);
+      setCameraFrontal(true);
+      // Objeto novo para a tela redesenhar com o vídeo.
+      setLocal(new webrtc!.MediaStream(stream.getTracks()));
+      avisarMidia();
+    } catch {
+      Alert.alert('Câmera', 'Não foi possível abrir a câmera.');
+    } finally {
+      abrindoCamera.current = false;
+    }
+  }, [avisarMidia]);
+
   const alternarCamera = useCallback(() => {
+    if (!temCameraLocal()) {
+      void ligarCamera();
+      return;
+    }
     const novo = !semCameraRef.current;
     semCameraRef.current = novo;
     localRef.current?.getVideoTracks().forEach((t) => {
@@ -777,6 +837,17 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     setMinhaMao(!minhaMao);
   }, [enviar, minhaMao]);
 
+  const convidar = useCallback(
+    (ids: string[]) => {
+      const c = atual.current;
+      const unicos = Array.from(new Set(ids.filter(Boolean)));
+      if (!c || unicos.length === 0) return;
+      if (c.grupo) enviar({ type: 'call:group-add-invite', callId: c.callId, targetUserIds: unicos });
+      else enviar({ type: 'call:upgrade-to-group', callId: c.callId, targetUserIds: unicos });
+    },
+    [enviar],
+  );
+
   const valor = useMemo<Contexto>(
     () => ({
       ligacao,
@@ -796,6 +867,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       alternarMudo,
       alternarCamera,
       virarCamera,
+      convidar,
       alternarAltoFalante,
       enviarReacao,
       alternarMao,
@@ -819,6 +891,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       alternarMudo,
       alternarCamera,
       virarCamera,
+      convidar,
       alternarAltoFalante,
       enviarReacao,
       alternarMao,
