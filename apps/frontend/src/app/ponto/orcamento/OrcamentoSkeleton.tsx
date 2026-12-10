@@ -376,31 +376,43 @@ export function OrcamentoAbaSkeleton({ aba }: { aba: string }) {
   );
 }
 
-/** Tela inteira do orçamento na abertura: título, abas e conteúdo. */
+/** Barra fixa de baixo do orçamento: totais à esquerda, abas e botões à direita (como a de verdade). */
+function BarraDeBaixo() {
+  return (
+    <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 lg:left-[var(--orc-footer-left,5rem)]">
+      <div className="flex items-center gap-3 overflow-hidden p-2 sm:gap-4">
+        <div className="flex min-w-0 shrink-0 items-end gap-x-5 sm:gap-x-8">
+          {['w-32', 'w-36', 'w-28', 'w-24', 'w-32'].map((largura, i) => (
+            <div key={i} className={clsx('shrink-0 space-y-1.5', i > 1 && 'hidden md:block')}>
+              <SkeletonBone className="h-2.5 w-24" />
+              <SkeletonBone className={clsx('h-5', largura)} />
+            </div>
+          ))}
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <SkeletonBone className="hidden h-11 w-[34rem] max-w-[50vw] !rounded-lg lg:block" />
+          <SkeletonBone className="h-11 w-11 !rounded-lg" />
+          <SkeletonBone className="h-11 w-11 !rounded-lg" />
+          <SkeletonBone className="h-11 w-11 !rounded-lg" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Tela inteira do orçamento na abertura: a planilha e a barra de baixo (o orçamento não tem cabeçalho em cima). */
 export function OrcamentoPaginaSkeleton({ aba = 'montagem' }: { aba?: string }) {
   return (
     <div
-      className="flex h-[calc(100dvh-6rem)] flex-col gap-4 overflow-hidden lg:h-[calc(100dvh-8rem)]"
+      className="flex h-[calc(100dvh-6rem)] flex-col overflow-hidden lg:h-[calc(100dvh-8rem)]"
       role="status"
       aria-busy="true"
       aria-label="Carregando orçamento"
     >
-      <div className="flex shrink-0 items-center justify-between gap-3">
-        <div className="min-w-0 space-y-2">
-          <SkeletonBone className="h-6 w-72 max-w-full" />
-          <SkeletonBone className="h-3.5 w-48" />
-        </div>
-        <div className="flex shrink-0 gap-2">
-          <SkeletonBone className="h-10 w-28 !rounded-lg" />
-          <SkeletonBone className="h-10 w-10 !rounded-lg" />
-        </div>
-      </div>
-      <div className="flex shrink-0 gap-2 overflow-hidden">
-        {['w-28', 'w-40', 'w-24', 'w-36', 'w-28'].map((largura, i) => (
-          <SkeletonBone key={i} className={clsx('h-9 shrink-0 !rounded-lg', largura)} />
-        ))}
-      </div>
       <OrcamentoAbaSkeleton aba={aba} />
+      {/* Do tamanho da barra de baixo, como na tela pronta. */}
+      <div className="h-16 shrink-0" aria-hidden />
+      <BarraDeBaixo />
     </div>
   );
 }

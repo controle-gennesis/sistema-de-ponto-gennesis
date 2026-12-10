@@ -3498,7 +3498,8 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
         className={`sticky top-0 z-30 ${MEMORIAL_TITLE_ROW_MIN_H} px-2 py-0 text-center align-middle sm:px-3 !border-t-0 !border-b !border-r !border-gray-200 bg-white dark:!border-gray-600 dark:bg-gray-900 !shadow-none ${colMed}`}
         title="Unidade de medida"
       >
-        <span className="text-[11px] font-bold uppercase tracking-wide leading-none text-gray-700 dark:text-gray-200">
+        {/* Maior que os rótulos ao lado: em 11px o ² e o ³ quase não se distinguem. */}
+        <span className="text-sm font-bold uppercase leading-none text-gray-800 dark:text-gray-100">
           {unidadeMedida.trim() || '—'}
         </span>
       </th>
