@@ -19802,7 +19802,8 @@ export function OrcamentoPageView({
               ? !cronogramaOnly &&
                 (orcamentoViewTab === 'memorial' || orcamentoViewTab === 'mapaCotacao' || orcamentoViewTab === 'cronograma')
                 ? 'flex w-full min-w-0 flex-col'
-                : 'flex h-[calc(100dvh-6rem)] flex-col overflow-hidden lg:h-[calc(100dvh-8rem)]'
+                : // orc-tela-fixa: a página de fora não rola (globals.css); só a planilha rola por dentro.
+                  'orc-tela-fixa flex h-[calc(100dvh-6rem)] flex-col overflow-hidden lg:h-[calc(100dvh-8rem)]'
               : 'space-y-6'
           }
         >
@@ -23922,7 +23923,8 @@ export function OrcamentoPageView({
               </CardContent>
             </Card>
             {orcamentoAtivoId && (
-              <div className="h-14 shrink-0" aria-hidden />
+              // Do tamanho da barra de baixo: a planilha termina à mesma distância dela que fica da barra de cima.
+              <div className="h-16 shrink-0" aria-hidden />
             )}
             </div>
           )}

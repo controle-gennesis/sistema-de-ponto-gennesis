@@ -228,6 +228,18 @@ function MainLayoutShell({ children, userRole, userName, onLogout }: MainLayoutP
     isFormularioEditorRoute
   );
 
+  // Telas que ocupam a altura exata da janela e rolam por dentro (planilha do orçamento, quadro do
+  // Tasks, agenda, drive). O rodapé com o CNPJ embaixo delas fazia a página de fora rolar também.
+  const isTelaDoOrcamento =
+    pathname != null && (pathname === '/ponto/orcamento' || /^\/ponto\/orcamentos\/[^/]+\/[^/]+/.test(pathname));
+  const isTelaDaAlturaDaJanela = pathname != null && (
+    isTelaDoOrcamento ||
+    pathname === '/ponto/kanban' ||
+    pathname.startsWith('/ponto/kanban/') ||
+    pathname === '/ponto/agenda' ||
+    pathname === '/ponto/drive'
+  );
+
   return (
     <MainLayoutShellContext.Provider value={true}>
       <NativeCallProvider value={nativeCall}>
@@ -283,7 +295,7 @@ function MainLayoutShell({ children, userRole, userName, onLogout }: MainLayoutP
               >
                 {children}
               </PageEnter>
-              {isFullBleedRoute ? null : <CompanyIdentification className="mt-8" />}
+              {isFullBleedRoute || isTelaDaAlturaDaJanela ? null : <CompanyIdentification className="rodape-empresa mt-8" />}
             </main>
           </div>
 

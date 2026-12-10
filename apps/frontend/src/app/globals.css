@@ -2777,3 +2777,13 @@ html.dark [data-chat-imagem] .app-theme-bg {
 @media (prefers-reduced-motion: reduce) {
   .ligacao-voz { animation: none; box-shadow: 0 0 0 4px rgba(168, 199, 250, 0.8); }
 }
+
+/* Orçamento nas abas que cabem na janela: só a planilha rola, a página de fora fica parada. */
+.app-page-scroll:has(.orc-tela-fixa) {
+  overflow-y: hidden;
+}
+
+/* Rodapé com o CNPJ: some enquanto a tela mostra o esqueleto de carregamento (aria-busy). */
+.app-page-scroll:has([aria-busy='true']) .rodape-empresa {
+  display: none;
+}
