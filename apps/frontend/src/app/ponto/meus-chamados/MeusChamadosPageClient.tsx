@@ -39,6 +39,7 @@ import {
   GestaoOsDocumentsTab,
   GestaoOsActivityLog,
   GestaoOsLifecycleBar,
+  GestaoOsProviderField,
   GestaoOsInspectionTab,
   GestaoOsProgressTab,
   GestaoOsEmptyTab,
@@ -978,6 +979,7 @@ export default function MeusChamadosPageClient() {
                       formatDateTime={formatDateTime}
                       showRequester={false}
                     />
+                    <GestaoOsProviderField detail={detail} />
 
                     {detail.status === 'COMPLETED' && detail.rating == null ? (
                       <div className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">

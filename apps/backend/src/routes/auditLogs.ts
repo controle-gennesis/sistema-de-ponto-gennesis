@@ -17,7 +17,7 @@ router.use(authenticate);
 router.use(requireModuleAccess(AUDIT_MODULE_KEY));
 
 const MODULES: Record<string, string[]> = {
-  'Gestão de OS': ['GestaoOsWorkOrder'],
+  'Gestão de OS': ['GestaoOsWorkOrder', 'GestaoOsProvider'],
   Contratos: ['Contract', 'ContractAddendum', 'ContractAnnualValue', 'ContractBilling', 'ContractWeeklyProduction', 'Pleito', 'DemandSheetApproval'],
   Suprimentos: [
     'MaterialRequest', 'MaterialRequestItem', 'MaterialRequestComment', 'PurchaseOrder', 'PurchaseOrderItem',

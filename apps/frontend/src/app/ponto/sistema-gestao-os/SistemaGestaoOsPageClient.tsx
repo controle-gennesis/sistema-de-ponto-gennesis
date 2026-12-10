@@ -58,6 +58,7 @@ import {
   GestaoOsDocumentsTab,
   GestaoOsActivityLog,
   GestaoOsLifecycleBar,
+  GestaoOsProviderField,
   GestaoOsInspectionTab,
   GestaoOsProgressTab,
   GestaoOsEmptyTab,
@@ -1958,6 +1959,7 @@ export default function SistemaGestaoOsPageClient() {
                       </div>
                     ) : null}
                     <GestaoOsChamadoResumo detail={detail} formatDateTime={formatDateTime} />
+                    <GestaoOsProviderField detail={detail} />
                   </div>
                 ) : null}
 

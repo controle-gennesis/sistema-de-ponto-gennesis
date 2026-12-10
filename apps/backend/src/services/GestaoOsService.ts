@@ -258,6 +258,7 @@ const workOrderInclude = {
   place: { select: { id: true, name: true } },
   asset: { select: { id: true, name: true, category: true, qrToken: true } },
   team: { select: { id: true, name: true, code: true } },
+  provider: { select: { id: true, name: true, document: true, status: true } },
   events: {
     orderBy: { createdAt: 'asc' as const },
     include: { actor: { select: { id: true, name: true } } }
@@ -1276,6 +1277,7 @@ export class GestaoOsService {
       maintenanceType?: unknown;
       assigneeId?: string | null;
       providerName?: string | null;
+      providerId?: string | null;
       category?: string;
       description?: string;
       attachments?: unknown;
@@ -1362,6 +1364,31 @@ export class GestaoOsService {
     }
     if (input.providerName !== undefined) {
       data.providerName = input.providerName ? String(input.providerName).trim() : null;
+    }
+    if (input.providerId !== undefined) {
+      // Empresa executora (rede credenciada): só o gestor define, e só empresa ativa.
+      if (!isGestaoOsManager(access)) {
+        throw createError('Só o gestor define a empresa executora da OS', 403);
+      }
+      if (input.providerId) {
+        const provider = await prisma.gestaoOsProvider.findUnique({
+          where: { id: String(input.providerId) },
+          select: { id: true, name: true, status: true }
+        });
+        if (!provider) throw createError('Empresa credenciada não encontrada', 404);
+        const currentProviderId = (current as { providerId?: string | null }).providerId ?? null;
+        if (provider.status !== 'ACTIVE' && provider.id !== currentProviderId) {
+          throw createError(
+            `A empresa ${provider.name} não está ativa na rede credenciada e não pode receber OS`,
+            400
+          );
+        }
+        data.provider = { connect: { id: provider.id } };
+        data.providerName = provider.name;
+      } else {
+        data.provider = { disconnect: true };
+        data.providerName = null;
+      }
     }
     if (input.teamId !== undefined) {
       data.team = input.teamId ? { connect: { id: String(input.teamId) } } : { disconnect: true };

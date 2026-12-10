@@ -497,6 +497,9 @@ router.get('/cadastros/providers', (req, res, next) =>
 router.post('/cadastros/providers', (req, res, next) =>
   gestaoOsCadastrosController.createProvider(req, res, next)
 );
+router.post('/cadastros/providers/:id/status', (req, res, next) =>
+  gestaoOsCadastrosController.changeProviderStatus(req, res, next)
+);
 router.patch('/cadastros/providers/:id', (req, res, next) =>
   gestaoOsCadastrosController.updateProvider(req, res, next)
 );

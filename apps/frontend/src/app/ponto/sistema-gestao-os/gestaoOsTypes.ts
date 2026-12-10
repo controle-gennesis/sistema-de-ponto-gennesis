@@ -201,6 +201,9 @@ export type GestaoOsWorkOrder = {
   /** Centro de custo do prédio (só no detalhe do chamado). */
   responsibleUnit?: string | null;
   providerName: string | null;
+  providerId?: string | null;
+  provider?: { id: string; name: string; document: string | null; status: string } | null;
+  canSetProvider?: boolean;
   attachments: GestaoOsAttachment[] | null;
   deletedAttachments?: GestaoOsAttachment[] | null;
   progressLogs?: GestaoOsProgressEntry[] | null;

@@ -330,6 +330,12 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
     category: 'Cadastros',
   },
   {
+    key: pathToModuleKey('/ponto/sistema-gestao-os/credenciadas'),
+    name: 'Rede Credenciada',
+    href: '/ponto/sistema-gestao-os/credenciadas',
+    category: 'Cadastros',
+  },
+  {
     key: pathToModuleKey('/ponto/treinamentos/administracao'),
     name: 'Treinamentos',
     href: '/ponto/treinamentos/administracao',

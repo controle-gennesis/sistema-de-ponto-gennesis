@@ -2,6 +2,20 @@ import { Response, NextFunction } from 'express';
 import { AuthRequest } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { gestaoOsCadastrosService } from '../services/GestaoOsCadastrosService';
+import { PERMISSION_ACCESS_ACTION } from '@sistema-ponto/permission-modules';
+import { prisma } from '../lib/prisma';
+import { GESTAO_OS_CREDENCIADAS_KEY } from '../lib/gestaoOsAccess';
+
+/** Incluir, alterar e mudar a situação da credenciada: administrador ou quem tem a página Rede Credenciada. */
+async function assertCanManageProviders(req: AuthRequest) {
+  if (!req.user) throw createError('Usuário não autenticado', 401);
+  if (req.user.isAdmin) return;
+  const allowed = await prisma.userPermission.findFirst({
+    where: { userId: req.user.id, module: GESTAO_OS_CREDENCIADAS_KEY, action: PERMISSION_ACCESS_ACTION, allowed: true },
+    select: { id: true }
+  });
+  if (!allowed) throw createError('Sem permissão para administrar a rede credenciada', 403);
+}
 
 export class GestaoOsCadastrosController {
   // Empresas
@@ -373,7 +387,11 @@ export class GestaoOsCadastrosController {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
       const companyId = typeof req.query.companyId === 'string' ? req.query.companyId : undefined;
-      const data = await gestaoOsCadastrosService.listProviders(companyId);
+      const data = await gestaoOsCadastrosService.listProviders(companyId, {
+        status: typeof req.query.status === 'string' ? req.query.status : undefined,
+        available: req.query.available === '1' || req.query.available === 'true',
+        search: typeof req.query.search === 'string' ? req.query.search : undefined
+      });
       res.json({ success: true, data });
     } catch (error) {
       next(error);
@@ -382,7 +400,7 @@ export class GestaoOsCadastrosController {
 
   async createProvider(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      if (!req.user) throw createError('Usuário não autenticado', 401);
+      await assertCanManageProviders(req);
       const data = await gestaoOsCadastrosService.createProvider(req.body ?? {});
       res.status(201).json({ success: true, data });
     } catch (error) {
@@ -392,8 +410,22 @@ export class GestaoOsCadastrosController {
 
   async updateProvider(req: AuthRequest, res: Response, next: NextFunction) {
     try {
-      if (!req.user) throw createError('Usuário não autenticado', 401);
+      await assertCanManageProviders(req);
       const data = await gestaoOsCadastrosService.updateProvider(req.params.id, req.body ?? {});
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async changeProviderStatus(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      await assertCanManageProviders(req);
+      const data = await gestaoOsCadastrosService.changeProviderStatus(
+        req.params.id,
+        req.user!.id,
+        req.body ?? {}
+      );
       res.json({ success: true, data });
     } catch (error) {
       next(error);

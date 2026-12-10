@@ -118,6 +118,21 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
     );
   `);
 
+  // Rede credenciada (requisito 23): dados completos e situação cadastral.
+  for (const [col, type] of [["tradeName","TEXT"],["street","TEXT"],["streetNumber","TEXT"],["district","TEXT"],["city","TEXT"],["state","TEXT"],["zipCode","TEXT"],["responsibleName","TEXT"],["specialtyIds","JSONB"],["statusLog","JSONB"]]) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "gestao_os_providers" ADD COLUMN IF NOT EXISTS "${col}" ${type};`
+    );
+  }
+  if (!(await columnExists(prisma, 'gestao_os_providers', 'status'))) {
+    await prisma.$executeRawUnsafe(
+      `ALTER TABLE "gestao_os_providers" ADD COLUMN "status" TEXT NOT NULL DEFAULT 'ACTIVE';`
+    );
+    await prisma.$executeRawUnsafe(
+      `UPDATE "gestao_os_providers" SET "status" = 'INACTIVE' WHERE "isActive" = false;`
+    );
+  }
+
   await prisma.$executeRawUnsafe(`
     CREATE TABLE IF NOT EXISTS "gestao_os_service_categories" (
       "id" TEXT PRIMARY KEY,

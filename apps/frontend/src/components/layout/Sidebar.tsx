@@ -1641,6 +1641,16 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
+            name: 'Rede Credenciada',
+            href: '/ponto/sistema-gestao-os/credenciadas',
+            icon: Building2,
+            description: 'Empresas credenciadas, especialidades e situação',
+            permission:
+              isAdministrator ||
+              canAccessModule(pk('/ponto/sistema-gestao-os/credenciadas')),
+            section: 'Central de Chamados'
+          },
+          {
             name: 'Treinamentos',
             href: '/ponto/treinamentos/administracao',
             icon: GraduationCap,

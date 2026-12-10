@@ -5288,6 +5288,20 @@ model GestaoOsProvider {
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  /// Rede credenciada: nome fantasia, endereço, responsável e especialidades (ids de Tipos de Serviço).
+  tradeName       String?
+  street          String?
+  streetNumber    String?
+  district        String?
+  city            String?
+  state           String?
+  zipCode         String?
+  responsibleName String?
+  specialtyIds    Json?
+  /// ACTIVE, SUSPENDED, INACTIVE ou DESCREDENCIADA. Só ACTIVE pode receber OS.
+  status          String   @default("ACTIVE")
+  /// Mudanças de situação: quem, quando, de/para e motivo (só acrescenta).
+  statusLog       Json?
 
   company    GestaoOsCompany?    @relation(fields: [companyId], references: [id], onDelete: SetNull)
   workOrders GestaoOsWorkOrder[]

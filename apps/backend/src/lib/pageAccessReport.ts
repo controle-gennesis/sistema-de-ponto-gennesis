@@ -287,6 +287,7 @@ const PAGINAS: Pagina[] = [
   pagina('Cadastros', 'Equipamentos', '/ponto/sistema-gestao-os/equipamentos', modulo('/ponto/sistema-gestao-os/equipamentos')),
   pagina('Cadastros', 'Tipos de Serviço', '/ponto/sistema-gestao-os/tipos-servico', modulo('/ponto/sistema-gestao-os/tipos-servico')),
   pagina('Cadastros', 'Equipes de Serviço', '/ponto/sistema-gestao-os/equipes', modulo('/ponto/sistema-gestao-os/equipes')),
+  pagina('Cadastros', 'Rede Credenciada', '/ponto/sistema-gestao-os/credenciadas', modulo('/ponto/sistema-gestao-os/credenciadas')),
   pagina('Cadastros', 'Treinamentos', '/ponto/treinamentos/administracao', modulo('/ponto/treinamentos/administracao')),
   pagina('Cadastros', 'Fornecedores', '/ponto/fornecedores', modulo('/ponto/fornecedores')),
   pagina('Cadastros', 'Materiais e Serviços', '/ponto/materiais-construcao', modulo('/ponto/materiais-construcao')),

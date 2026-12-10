@@ -11,6 +11,7 @@ export const GESTAO_OS_MEUS_CHAMADOS_KEY = pathToModuleKey('/ponto/meus-chamados
 export const GESTAO_OS_LOCAIS_KEY = pathToModuleKey('/ponto/sistema-gestao-os/locais');
 export const GESTAO_OS_EQUIPAMENTOS_KEY = pathToModuleKey('/ponto/sistema-gestao-os/equipamentos');
 export const GESTAO_OS_TIPOS_SERVICO_KEY = pathToModuleKey('/ponto/sistema-gestao-os/tipos-servico');
+export const GESTAO_OS_CREDENCIADAS_KEY = pathToModuleKey('/ponto/sistema-gestao-os/credenciadas');
 /** Analisar / aprovar / cancelar / atribuir. */
 export const GESTAO_OS_ANALISAR_KEY = pathToModuleKey('/ponto/controle/gestao-os-analisar');
 /** Executar OS em campo. */

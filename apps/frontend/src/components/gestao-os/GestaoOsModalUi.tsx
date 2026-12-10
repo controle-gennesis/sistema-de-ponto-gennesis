@@ -1656,6 +1656,142 @@ function GestaoOsTimelineField({
   );
 }
 
+const PROVIDER_STATUS_LABEL: Record<string, string> = {
+  ACTIVE: 'Ativa',
+  SUSPENDED: 'Suspensa',
+  INACTIVE: 'Inativa',
+  DESCREDENCIADA: 'Descredenciada',
+};
+
+const formatCnpj = (value: string | null | undefined) => {
+  const d = String(value ?? '').replace(/\D/g, '');
+  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : d;
+};
+
+/** Empresa executora da OS (rede credenciada): só empresas ativas podem ser escolhidas. */
+export function GestaoOsProviderField({ detail }: { detail: GestaoOsWorkOrder }) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(detail.providerId ?? '');
+  const [saving, setSaving] = useState(false);
+  const closed = detail.status === 'CLOSED' || detail.status === 'CANCELLED';
+  const { data: providers = [], isLoading } = useQuery({
+    queryKey: ['gestao-os-providers-available'],
+    enabled: editing,
+    queryFn: async () => {
+      const res = await api.get('/gestao-os/cadastros/providers', { params: { available: 1 } });
+      return (res.data?.data ?? []) as Array<{
+        id: string;
+        name: string;
+        document: string | null;
+        specialties?: Array<{ id: string; name: string }>;
+      }>;
+    },
+  });
+  const category = String(detail.category ?? '').toLowerCase();
+  const sorted = [...providers]
+    .map((p) => ({
+      ...p,
+      matches: (p.specialties ?? []).some((s) => s.name.toLowerCase() === category),
+    }))
+    .sort((a, b) => Number(b.matches) - Number(a.matches) || a.name.localeCompare(b.name));
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await api.patch(`/gestao-os/${detail.id}`, { providerId: value || null });
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', detail.id] });
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os-timeline', detail.id] });
+      toast.success(value ? 'Empresa executora definida' : 'Empresa executora removida');
+      setEditing(false);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível salvar a empresa executora');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const provider = detail.provider ?? null;
+  return (
+    <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">Empresa executora</p>
+        {detail.canSetProvider && !closed && !editing ? (
+          <button
+            type="button"
+            onClick={() => {
+              setValue(detail.providerId ?? '');
+              setEditing(true);
+            }}
+            className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+          >
+            {provider ? 'Trocar' : 'Definir'}
+          </button>
+        ) : null}
+      </div>
+      {provider ? (
+        <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">
+          {provider.name}
+          {provider.document ? ` · CNPJ ${formatCnpj(provider.document)}` : ''}
+          {provider.status !== 'ACTIVE' ? (
+            <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+              {PROVIDER_STATUS_LABEL[provider.status] ?? provider.status}
+            </span>
+          ) : null}
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Nenhuma empresa definida.</p>
+      )}
+      {editing ? (
+        <div className="mt-3 space-y-2">
+          <select
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+          >
+            <option value="">Sem empresa (execução própria)</option>
+            {detail.provider && !sorted.some((p) => p.id === detail.provider?.id) ? (
+              <option value={detail.provider.id}>
+                {detail.provider.name} · atual (
+                {PROVIDER_STATUS_LABEL[detail.provider.status] ?? detail.provider.status})
+              </option>
+            ) : null}
+            {sorted.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · CNPJ {formatCnpj(p.document)}
+                {p.matches ? ` · atende ${detail.category}` : ''}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            {isLoading
+              ? 'Carregando empresas...'
+              : 'Só aparecem empresas ativas na rede credenciada. As que atendem a categoria da OS vêm primeiro.'}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={save}
+              className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+            >
+              {saving ? 'Salvando...' : 'Salvar'}
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setEditing(false)}
+              className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 const LIFECYCLE_STEPS = [
   { id: 'OPEN', label: 'Aberta' },
   { id: 'UNDER_REVIEW', label: 'Em Análise' },

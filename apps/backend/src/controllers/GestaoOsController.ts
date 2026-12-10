@@ -28,6 +28,7 @@ function withAttachmentRights<T extends { attachments: unknown; deletedAttachmen
     canInspect: canAddProgress,
     canSuspend: canAddProgress,
     canRevertStep: manager,
+    canSetProvider: manager,
     attachments: list(data.attachments).map((file) => ({
       ...file,
       canRemove: manager || file.uploadedById === access.userId,
@@ -294,6 +295,7 @@ export class GestaoOsController {
           maintenanceType: body.maintenanceType,
           assigneeId: body.assigneeId,
           providerName: body.providerName,
+          providerId: body.providerId,
           category: body.category,
           description: body.description,
           attachments: body.attachments,

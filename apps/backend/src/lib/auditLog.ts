@@ -46,6 +46,7 @@ export const AUDIT_DENYLIST = new Set<string>([
 
 /** Models de negócio relevantes para a timeline do Rastreio. */
 export const AUDIT_ALLOWLIST = new Set<string>([
+  'GestaoOsProvider',
   'User',
   'Employee',
   'TimeRecord',
@@ -126,6 +127,7 @@ export const AUDIT_ALLOWLIST = new Set<string>([
 const ENTITY_LABELS: Record<string, string> = {
   GestaoOsWorkOrder: 'Ordem de serviço',
   PasswordResetToken: 'Redefinição de senha',
+  GestaoOsProvider: 'Empresa credenciada',
   User: 'Funcionário',
   Employee: 'Funcionário',
   TimeRecord: 'Registro de ponto',
@@ -558,6 +560,7 @@ const UPDATE_DIFF_MODELS = new Set<string>([
   'FinancialControlEntry',
   'Licitacao',
   'Project',
+  'GestaoOsProvider',
   // Pessoal e ponto: só alterações reais (campos de acompanhamento são ignorados).
   'User',
   'Employee',
