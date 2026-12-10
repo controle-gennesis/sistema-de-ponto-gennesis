@@ -80,7 +80,7 @@ import { showAppToast } from '../../components/AppToast';
 import { dismissChatNotifications, setOpenChat } from '../../notifications/systemNotifications';
 import { useAuth } from '../../context/AuthContext';
 import { resolveMediaUrl } from '../../utils/resolveMediaUrl';
-import { chatApi, chaves } from '../../chat/api';
+import { buscarConversa, chatApi, chaves } from '../../chat/api';
 import { textoDeEscrevendo, useChatAoVivo } from '../../chat/aoVivo';
 import { pararAudio } from '../../chat/tocador';
 import { AgendarSheet, estaSilenciada, LembrarSheet, SilenciarSheet, TarefaSheet } from '../../chat/folhasRecursos';
@@ -184,7 +184,7 @@ export default function ConversaScreen() {
 
   const consulta = useQuery({
     queryKey: chaves.conversa(chatId),
-    queryFn: () => chatApi.conversa(chatId),
+    queryFn: buscarConversa,
     refetchInterval: focada ? 5_000 : false,
   });
   const conversa = consulta.data;
