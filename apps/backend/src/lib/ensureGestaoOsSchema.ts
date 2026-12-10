@@ -119,6 +119,9 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
   `);
 
   // Cronograma, evolução física e medições da OS (requisito 29).
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "gestao_os_work_orders" ADD COLUMN IF NOT EXISTS "commitmentId" TEXT;`
+  );
   for (const col of ['schedule', 'scheduleLog', 'measurements']) {
     await prisma.$executeRawUnsafe(
       `ALTER TABLE "gestao_os_work_orders" ADD COLUMN IF NOT EXISTS "${col}" JSONB;`

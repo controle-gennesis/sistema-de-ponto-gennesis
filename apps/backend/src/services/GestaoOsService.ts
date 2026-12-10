@@ -22,6 +22,8 @@ import { parseParts, parsePartsLoose } from '../lib/gestaoOsParts';
 import { deductGestaoOsPartsFromStock } from '../lib/gestaoOsStockLink';
 import { applyExecutionClock, clampExecutionMs } from '../lib/gestaoOsExecution';
 import { recordGestaoOsAudit, type AuditAction } from '../lib/auditLog';
+import { consumeCommitmentInTx, assertContractOperational } from '../lib/contractCommitments';
+import { contractCommitmentService } from './ContractCommitmentService';
 import {
   GestaoOsMeasurement,
   GestaoOsMeasurementItem,
@@ -2005,7 +2007,7 @@ export class GestaoOsService {
       await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
       const row = await tx.gestaoOsWorkOrder.findUnique({
         where: { id },
-        select: { measurements: true, scheduleLog: true }
+        select: { measurements: true, scheduleLog: true, commitmentId: true, displayNumber: true, osNumber: true }
       });
       if (!row) throw createError('Chamado não encontrado', 404);
       const measurements = parseMeasurements(row.measurements);
@@ -2021,6 +2023,24 @@ export class GestaoOsService {
       m.decidedById = actorId;
       m.decidedByName = actor?.name;
       if (decision === 'REJECT') m.rejectReason = reason.slice(0, 500);
+      // Req 10: com empenho vinculado, a aprovação consome o saldo e é bloqueada se não houver saldo.
+      let commitmentNote = '';
+      if (decision === 'APPROVE' && row.commitmentId) {
+        const osLabel = `OS ${row.osNumber ?? row.displayNumber}`;
+        const used = await consumeCommitmentInTx(tx, {
+          commitmentId: row.commitmentId,
+          amount: m.total,
+          reason: `Medição nº ${m.number} aprovada (${fmtDate(m.periodStart)} a ${fmtDate(m.periodEnd)})`,
+          sourceType: 'GESTAO_OS_MEASUREMENT',
+          sourceId: m.id,
+          sourceLabel: `Medição nº ${m.number} da ${osLabel}`,
+          workOrderId: id,
+          byId: actorId,
+          byName: actor?.name
+        });
+        m.commitmentNumber = used.number;
+        commitmentNote = `. Empenho ${used.number}: saldo após a medição ${fmtMoney(used.balanceAfter)}`;
+      }
       const entry: GestaoOsScheduleLogEntry = {
         id: randomBytes(8).toString('hex'),
         at: now,
@@ -2028,7 +2048,7 @@ export class GestaoOsService {
         byName: actor?.name,
         kind: decision === 'APPROVE' ? 'MEASUREMENT_APPROVED' : 'MEASUREMENT_REJECTED',
         title: `Medição nº ${m.number} ${decision === 'APPROVE' ? 'aprovada' : 'rejeitada'}`,
-        detail: `Total ${fmtMoney(m.total)}${decision === 'REJECT' ? `. Motivo: ${m.rejectReason}` : ''}`
+        detail: `Total ${fmtMoney(m.total)}${decision === 'REJECT' ? `. Motivo: ${m.rejectReason}` : ''}${commitmentNote}`
       };
       await tx.gestaoOsWorkOrder.update({
         where: { id },
@@ -2039,6 +2059,75 @@ export class GestaoOsService {
       });
     });
     return this.getById(id, access);
+  }
+
+  /** Empenho da OS: atual e os que podem ser escolhidos (contratos do centro de custo do prédio). */
+  async getCommitmentInfo(id: string, access: GestaoOsAccessContext) {
+    const current = await this.getById(id, access);
+    const row = await prisma.gestaoOsWorkOrder.findUnique({
+      where: { id },
+      select: { commitmentId: true, building: { select: { costCenterId: true } } }
+    });
+    const costCenterId = row?.building?.costCenterId ?? null;
+    const manager = isScheduleManager(access);
+    const selected = row?.commitmentId
+      ? await contractCommitmentService.summaryForCommitment(row.commitmentId)
+      : null;
+    // Primeiro os empenhos dos contratos do centro de custo do prédio; sem nenhum, mostra todos.
+    let options = manager ? await contractCommitmentService.optionsForCostCenter(costCenterId) : [];
+    let filteredByCostCenter = !!costCenterId;
+    if (manager && costCenterId && options.length === 0) {
+      options = await contractCommitmentService.optionsForCostCenter(null);
+      filteredByCostCenter = false;
+    }
+    return {
+      workOrderId: current.id,
+      selected,
+      options,
+      filteredByCostCenter,
+      canSet: isScheduleManager(access) && current.status !== 'CLOSED' && current.status !== 'CANCELLED'
+    };
+  }
+
+  /** Vincula (ou retira) o empenho que paga as medições da OS. Só o gestor (Analisar OS). */
+  async setCommitment(id: string, actorId: string, input: { commitmentId?: unknown }, access: GestaoOsAccessContext) {
+    if (!isScheduleManager(access)) throw createError('Só o gestor (Analisar OS) define o empenho da OS', 403);
+    const current = await this.getById(id, access);
+    this.assertScheduleOpen(current, 'troca de empenho');
+    const commitmentId = input.commitmentId ? String(input.commitmentId) : null;
+    let label = 'Empenho retirado da OS';
+    if (commitmentId) {
+      const c = await prisma.contractCommitment.findUnique({ where: { id: commitmentId }, select: { number: true, contractId: true } });
+      if (!c) throw createError('Empenho não encontrado', 404);
+      const contract = await prisma.contract.findUnique({
+        where: { id: c.contractId },
+        select: { number: true, status: true, endDate: true }
+      });
+      if (!contract) throw createError('Contrato do empenho não encontrado', 404);
+      assertContractOperational(contract, 'vincular este empenho');
+      label = `Empenho ${c.number} (contrato ${contract.number}) vinculado à OS`;
+    }
+    const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+      const row = await tx.gestaoOsWorkOrder.findUnique({ where: { id }, select: { scheduleLog: true } });
+      const entry: GestaoOsScheduleLogEntry = {
+        id: randomBytes(8).toString('hex'),
+        at: new Date().toISOString(),
+        byId: actorId,
+        byName: actor?.name,
+        kind: 'STAGES_SAVED',
+        title: label
+      };
+      await tx.gestaoOsWorkOrder.update({
+        where: { id },
+        data: {
+          commitmentId,
+          scheduleLog: [...parseScheduleLog(row?.scheduleLog), entry] as unknown as Prisma.InputJsonValue
+        }
+      });
+    });
+    return this.getCommitmentInfo(id, access);
   }
 
   /** Registro de andamento da execução; só acrescenta, nunca edita nem apaga. */
@@ -3553,6 +3642,13 @@ const AUDITED_METHODS: Record<string, AuditedSpec> = {
     actor: (a) => asText(a[1]),
     osId: (a) => asText(a[0]),
     detail: (a) => ({ decisao: pick(a[2], 'decision'), motivo: pick(a[2], 'reason') })
+  },
+  setCommitment: {
+    action: 'UPDATE',
+    summary: 'Definiu o empenho da OS',
+    actor: (a) => asText(a[1]),
+    osId: (a) => asText(a[0]),
+    detail: (a) => ({ empenho: pick(a[2], 'commitmentId') })
   },
   createComment: {
     action: 'CREATE',

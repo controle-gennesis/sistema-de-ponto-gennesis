@@ -7,6 +7,9 @@ import { ContractPleitoController } from '../controllers/ContractPleitoControlle
 import { ContratoSocioSubitemController } from '../controllers/ContratoSocioSubitemController';
 import { ContractWeeklyProductionController } from '../controllers/ContractWeeklyProductionController';
 import { authenticate } from '../middleware/auth';
+import { requireModuleAccess } from '../middleware/permissionAuth';
+import { pathToModuleKey } from '@sistema-ponto/permission-modules';
+import { contractCommitmentController } from '../controllers/ContractCommitmentController';
 
 const router = Router();
 const contractController = new ContractController();
@@ -57,6 +60,13 @@ router.post('/', (req, res, next) =>
 );
 
 // Rotas de faturamento e andamento da OS (devem vir antes de /:id para não conflitar)
+// Empenhos e situação do contrato (POC 2.1, req 09/10).
+const requireContractsModule = requireModuleAccess(pathToModuleKey('/ponto/contratos'));
+router.get('/:contractId/commitments', requireContractsModule, contractCommitmentController.overview);
+router.post('/:contractId/commitments', requireContractsModule, contractCommitmentController.create);
+router.post('/:contractId/commitments/:commitmentId/movements', requireContractsModule, contractCommitmentController.adjust);
+router.post('/:contractId/status', requireContractsModule, contractCommitmentController.changeStatus);
+
 router.get('/:contractId/overview-summary', (req, res, next) =>
   contractController.getOverviewSummary(req, res, next)
 );

@@ -466,6 +466,29 @@ export class GestaoOsController {
     }
   }
 
+  async getCommitment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({ userId: req.user.id, isAdmin: !!req.user.isAdmin });
+      res.json({ success: true, data: await gestaoOsService.getCommitmentInfo(req.params.id, access) });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async setCommitment(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccessAllowPersonal({ userId: req.user.id, isAdmin: !!req.user.isAdmin });
+      res.json({
+        success: true,
+        data: await gestaoOsService.setCommitment(req.params.id, req.user.id, req.body ?? {}, access)
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   saveSchedule(req: AuthRequest, res: Response, next: NextFunction) {
     return this.scheduleAction(req, res, next, (id, uid, body, access) =>
       gestaoOsService.saveSchedule(id, uid, body, access)

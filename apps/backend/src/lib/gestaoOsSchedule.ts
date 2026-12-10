@@ -87,6 +87,8 @@ export type GestaoOsMeasurement = {
   decidedById?: string;
   decidedByName?: string;
   rejectReason?: string;
+  /** Empenho que pagou a medição aprovada (req 09/10). */
+  commitmentNumber?: string;
 };
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;

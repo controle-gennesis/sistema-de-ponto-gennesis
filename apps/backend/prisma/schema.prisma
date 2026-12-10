@@ -1626,6 +1626,10 @@ model Contract {
   defaultReajustes Json?
   /// Cor de fundo do título (#RRGGBB) dos orçamentos novos do contrato, em todas as abas.
   defaultTituloFundo String?
+  /// Situação do contrato (req 09): VIGENTE, SUSPENSO ou ENCERRADO. Só condiciona os empenhos.
+  status           String   @default("VIGENTE")
+  /// Histórico das trocas de situação: [{ at, byId, byName, from, to, reason }].
+  statusLog        Json?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -5639,6 +5643,8 @@ model GestaoOsWorkOrder {
   scheduleLog  Json?
   /// Medições (boletins): quantidade executada x preço unitário aprovado; PENDING, APPROVED ou REJECTED.
   measurements Json?
+  /// Empenho do contrato que paga as medições desta OS (req 09/10). Só o id, sem relação.
+  commitmentId String?
 
   cancelReason        String?   @db.Text
   completionNote      String?   @db.Text
@@ -6670,4 +6676,50 @@ model ScheduledMessage {
   @@index([sentAt, sendAt])
   @@index([senderId, chatId])
   @@map("scheduled_messages")
+}
+
+// ===== Trilha 2 =====
+
+/// Empenho (nota de empenho) do contrato (POC 2.1, req 09). Saldo = original + reforços − anulações − consumos.
+model ContractCommitment {
+  id            String   @id @default(cuid())
+  contractId    String
+  /// Número da nota de empenho (ex.: 2026NE000123).
+  number        String
+  issueDate     DateTime @db.Date
+  originalValue Decimal  @db.Decimal(15, 2)
+  description   String?
+  createdById   String
+  createdByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  movements ContractCommitmentMovement[]
+
+  @@unique([contractId, number])
+  @@index([contractId])
+  @@map("contract_commitments")
+}
+
+/// Movimentação do empenho: REFORCO, ANULACAO ou CONSUMO (ex.: medição aprovada da OS).
+model ContractCommitmentMovement {
+  id           String   @id @default(cuid())
+  commitmentId String
+  kind         String
+  amount       Decimal  @db.Decimal(15, 2)
+  reason       String?
+  /// Origem do consumo (ex.: GESTAO_OS_MEASUREMENT) e o id da medição.
+  sourceType   String?
+  sourceId     String?
+  sourceLabel  String?
+  workOrderId  String?
+  byId         String
+  byName       String?
+  createdAt    DateTime @default(now())
+
+  commitment ContractCommitment @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+
+  @@index([commitmentId])
+  @@index([workOrderId])
+  @@map("contract_commitment_movements")
 }

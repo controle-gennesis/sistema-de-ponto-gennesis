@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import type { GestaoOsWorkOrder } from '@/app/ponto/sistema-gestao-os/gestaoOsTypes';
@@ -44,6 +44,7 @@ type Measurement = {
   decidedAt?: string;
   decidedByName?: string;
   rejectReason?: string;
+  commitmentNumber?: string;
 };
 type LogEntry = {
   id: string;
@@ -151,6 +152,7 @@ export function GestaoOsScheduleTab({ detail: rawDetail }: { detail: GestaoOsWor
   const [openMeasurement, setOpenMeasurement] = useState<string | null>(null);
 
   const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['gestao-os-commitment', detail.id] });
     await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', detail.id] });
     await queryClient.invalidateQueries({ queryKey: ['gestao-os-timeline', detail.id] });
   };
@@ -528,6 +530,9 @@ export function GestaoOsScheduleTab({ detail: rawDetail }: { detail: GestaoOsWor
         </div>
       ) : null}
 
+      {/* Empenho que paga as medições (req 09/10) */}
+      <GestaoOsCommitmentCard workOrderId={detail.id} pendingTotal={totals.pending} />
+
       {/* Medições */}
       {hasBaseline ? (
         <div className={card}>
@@ -644,6 +649,7 @@ export function GestaoOsScheduleTab({ detail: rawDetail }: { detail: GestaoOsWor
                       Lançada por {m.createdByName ?? 'usuário'} em {when(m.createdAt)}
                       {m.decidedAt ? ` · ${m.status === 'APPROVED' ? 'Aprovada' : 'Rejeitada'} por ${m.decidedByName ?? 'usuário'} em ${when(m.decidedAt)}` : ''}
                       {m.rejectReason ? ` · Motivo: ${m.rejectReason}` : ''}
+                      {m.commitmentNumber ? ` · Paga pelo empenho ${m.commitmentNumber}` : ''}
                     </p>
                     {openMeasurement === m.id ? (
                       <table className="mt-2 w-full">
@@ -708,6 +714,113 @@ export function GestaoOsScheduleTab({ detail: rawDetail }: { detail: GestaoOsWor
           </ul>
         )}
       </div>
+    </div>
+  );
+}
+
+type CommitmentSummary = {
+  id: string;
+  number: string;
+  contractId: string;
+  contractNumber: string;
+  contractName: string;
+  contractStatus: string;
+  termExpired: boolean;
+  current: number;
+  used: number;
+  balance: number;
+};
+type CommitmentInfo = {
+  selected: CommitmentSummary | null;
+  options: CommitmentSummary[];
+  filteredByCostCenter: boolean;
+  canSet: boolean;
+};
+
+/** Empenho da OS: de onde sai o dinheiro das medições aprovadas; sem saldo, a aprovação é bloqueada. */
+function GestaoOsCommitmentCard({ workOrderId, pendingTotal }: { workOrderId: string; pendingTotal: number }) {
+  const queryClient = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ['gestao-os-commitment', workOrderId],
+    queryFn: async () => (await api.get(`/gestao-os/${workOrderId}/commitment`)).data.data as CommitmentInfo,
+  });
+  const [editing, setEditing] = useState(false);
+  const [choice, setChoice] = useState('');
+  const [saving, setSaving] = useState(false);
+  if (!data) return null;
+  const sel = data.selected;
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await api.post(`/gestao-os/${workOrderId}/commitment`, { commitmentId: choice || null });
+      queryClient.setQueryData(['gestao-os-commitment', workOrderId], res.data.data);
+      await queryClient.invalidateQueries({ queryKey: ['gestao-os-detail', workOrderId] });
+      toast.success(choice ? 'Empenho vinculado à OS' : 'Empenho retirado da OS');
+      setEditing(false);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'Não foi possível salvar');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const short = sel && pendingTotal > sel.balance;
+  return (
+    <div className={card}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">Empenho da OS</p>
+          {sel ? (
+            <>
+              <p className="text-sm text-gray-800 dark:text-gray-200">
+                <a className="font-semibold text-red-700 hover:underline dark:text-red-400" href={`/ponto/contratos/${sel.contractId}`}>{sel.number}</a>
+                {' · '}contrato {sel.contractNumber} ({sel.contractName})
+              </p>
+              <p className="text-xs text-gray-600 dark:text-gray-300">
+                Empenhado {money(sel.current)} · usado {money(sel.used)} ·{' '}
+                <strong className={sel.balance <= 0 ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'}>saldo {money(sel.balance)}</strong>
+              </p>
+              {short ? (
+                <p className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
+                  Medições pendentes somam {money(pendingTotal)}, acima do saldo: a aprovação será bloqueada até o reforço do empenho.
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Nenhum empenho vinculado: as medições são aprovadas sem controle de saldo.
+            </p>
+          )}
+        </div>
+        {data.canSet && !editing ? (
+          <button type="button" className={btnSecondary} onClick={() => { setChoice(sel?.id ?? ''); setEditing(true); }}>
+            {sel ? 'Trocar empenho' : 'Vincular empenho'}
+          </button>
+        ) : null}
+      </div>
+      {editing ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <select className={`${inputCls} max-w-xl`} value={choice} onChange={(e) => setChoice(e.target.value)}>
+            <option value="">Sem empenho</option>
+            {data.options.map((o) => {
+              const blocked = o.contractStatus !== 'VIGENTE' || o.termExpired;
+              return (
+                <option key={o.id} value={o.id} disabled={blocked && o.id !== sel?.id}>
+                  {o.number} · contrato {o.contractNumber} · saldo {money(o.balance)}{blocked ? ' (contrato não vigente)' : ''}
+                </option>
+              );
+            })}
+          </select>
+          <button type="button" className={btnPrimary} disabled={saving} onClick={save}>Salvar</button>
+          <button type="button" className={btnSecondary} onClick={() => setEditing(false)}>Cancelar</button>
+          {data.options.length === 0 ? (
+            <p className="w-full text-xs text-gray-500">
+              {data.filteredByCostCenter
+                ? 'Nenhum empenho nos contratos do centro de custo do prédio desta OS.'
+                : 'Nenhum empenho cadastrado.'}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

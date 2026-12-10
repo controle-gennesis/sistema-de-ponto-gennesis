@@ -46,6 +46,7 @@ import { FilterStatCard } from '@/components/ui/FilterStatCard';
 import { Modal } from '@/components/ui/Modal';
 import { ContratoObrasTab } from './ContratoObrasTab';
 import { ContratoEmpreiteirosTab } from './ContratoEmpreiteirosTab';
+import { ContratoEmpenhosTab } from './ContratoEmpenhosTab';
 import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
 import { ContratoAcompanhamentoListPage } from '@/components/contract/ContratoAcompanhamentoListPage';
 import type { ContratoVisaoGeral } from '@/components/contract/ContratoResumoVisaoGeral';
@@ -1146,7 +1147,7 @@ export default function ContractDetailPage() {
     setPeriodTo(to);
   }, []);
   const [mainTab, setMainTab] = useState<
-    'resumo' | 'obras' | 'controle' | 'producao' | 'os' | 'pleitos' | 'faturamento' | 'empreiteiros' | 'fluig' | 'reunioes' | 'dados'
+    'resumo' | 'obras' | 'controle' | 'producao' | 'os' | 'pleitos' | 'faturamento' | 'empenhos' | 'empreiteiros' | 'fluig' | 'reunioes' | 'dados'
   >('resumo');
   const [showBillingModal, setShowBillingModal] = useState(false);
   const [showPleitoModal, setShowPleitoModal] = useState(false);
@@ -2059,6 +2060,7 @@ export default function ContractDetailPage() {
     if (canAccessOrdemServicoModulo) tabs.push('os');
     if (canAccessPleitosModulo) tabs.push('pleitos');
     if (canAccessFaturamentoModulo) tabs.push('faturamento');
+    if (hasThisContractAccess) tabs.push('empenhos');
     if (canAccessEmpreiteirosModulo) tabs.push('empreiteiros');
     if (canAccessFluigModulo) tabs.push('fluig');
     // Reuniões: só para o gestor do contrato (junto com Controle Geral e Dados).
@@ -2066,6 +2068,7 @@ export default function ContractDetailPage() {
     if (canAccessGestorTabs) tabs.push('dados');
     return tabs;
   }, [
+    hasThisContractAccess,
     canAccessResumoModulo,
     canAccessObrasModulo,
     canAccessGestorTabs,
@@ -5028,6 +5031,15 @@ export default function ContractDetailPage() {
                 Fluig
               </AppUnderlineTabButton>
             ) : null}
+            {hasThisContractAccess ? (
+              <AppUnderlineTabButton
+                active={mainTab === 'empenhos'}
+                onClick={() => setMainTab('empenhos')}
+                className="whitespace-nowrap px-3 py-2.5 text-sm"
+              >
+                Empenhos
+              </AppUnderlineTabButton>
+            ) : null}
             {canAccessGestorTabs ? (
               <AppUnderlineTabButton
                 active={mainTab === 'reunioes'}
@@ -5050,6 +5062,12 @@ export default function ContractDetailPage() {
               </AppUnderlineTabButton>
             ) : null}
           </AppUnderlineTabList>
+
+          {mainTab === 'empenhos' && hasThisContractAccess && contractId ? (
+            <div className="mt-4">
+              <ContratoEmpenhosTab contractId={contractId} />
+            </div>
+          ) : null}
 
           {mainTab === 'reunioes' && canAccessGestorTabs ? (
             <ContratoAcompanhamentoListPage

@@ -47,6 +47,8 @@ export const AUDIT_DENYLIST = new Set<string>([
 /** Models de negócio relevantes para a timeline do Rastreio. */
 export const AUDIT_ALLOWLIST = new Set<string>([
   'GestaoOsProvider',
+  'ContractCommitment',
+  'ContractCommitmentMovement',
   'User',
   'Employee',
   'TimeRecord',
@@ -142,6 +144,8 @@ const ENTITY_LABELS: Record<string, string> = {
   Holiday: 'Feriado',
   PayrollStatus: 'Folha',
   Contract: 'Contrato',
+  ContractCommitment: 'Empenho do contrato',
+  ContractCommitmentMovement: 'Movimentação de empenho',
   ContractAddendum: 'Aditivo de contrato',
   ContractBilling: 'Faturamento',
   DemandSheetApproval: 'Folha de demanda',
@@ -547,6 +551,7 @@ export function recordGestaoOsAudit(input: {
 /** Módulos de negócio em que toda alteração é registrada com valor anterior e posterior. */
 const UPDATE_DIFF_MODELS = new Set<string>([
   'Contract',
+  'ContractCommitment',
   'ContractAddendum',
   'ContractAnnualValue',
   'ContractBilling',

@@ -610,6 +610,12 @@ const requireAnyChamadosModule = async (req: AuthRequest, _res: Response, next: 
     return next(error);
   }
 };
+router.get('/:id/commitment', requireAnyChamadosModule, (req, res, next) =>
+  gestaoOsController.getCommitment(req, res, next)
+);
+router.post('/:id/commitment', requireScheduleManager, (req, res, next) =>
+  gestaoOsController.setCommitment(req, res, next)
+);
 router.put('/:id/schedule', requireScheduleManager, (req, res, next) =>
   gestaoOsController.saveSchedule(req, res, next)
 );
