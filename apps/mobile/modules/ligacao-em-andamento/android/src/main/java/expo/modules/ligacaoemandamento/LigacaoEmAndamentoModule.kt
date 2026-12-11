@@ -40,8 +40,10 @@ class LigacaoEmAndamentoModule : Module() {
     }
 
     Function("parar") {
+      // stopService devolve Boolean: o bloco termina em Unit para bater com o `return@Function` acima.
       val contexto = appContext.reactContext ?: return@Function
       contexto.stopService(Intent(contexto, LigacaoService::class.java))
+      Unit
     }
   }
 
