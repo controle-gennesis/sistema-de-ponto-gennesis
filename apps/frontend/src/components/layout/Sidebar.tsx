@@ -986,6 +986,17 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || permissions.canManageEmployees
           },
           {
+            name: 'Perfis de acesso',
+            section: 'Pessoas',
+            href: '/ponto/perfis-acesso',
+            icon: Users,
+            description: 'Perfis com nome (Fiscal, Aprovador...) e as permissões de cada um',
+            permission:
+              isAdministrator ||
+              canAccessModule(pk('/ponto/permissoes')) ||
+              canAccessModule(pk('/ponto/controle/alterar-permissoes'))
+          },
+          {
             name: 'Folha de Pagamento',
             section: 'Folha e Contabilidade',
             href: '/ponto/folha-pagamento',

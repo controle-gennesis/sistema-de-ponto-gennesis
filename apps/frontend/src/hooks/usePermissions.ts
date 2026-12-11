@@ -902,6 +902,8 @@ export function useRoutePermission(route: string) {
     /** Relatório de quem abre cada página — apenas administradores. */
     '/ponto/acessos-por-pagina': isAdministrator,
     '/ponto/permissoes': true,
+    '/ponto/perfis-acesso':
+      isAdministrator || can(pk('/ponto/permissoes')) || can(pk('/ponto/controle/alterar-permissoes')),
     '/ponto/conversas-whatsapp': isAdministrator || !!isDepartmentProjetos,
     '/ponto/central-de-atendimentos': isAdministrator || !!isDepartmentProjetos,
     '/ponto/financeiro': isAdministrator || can(pk('/ponto/financeiro')),

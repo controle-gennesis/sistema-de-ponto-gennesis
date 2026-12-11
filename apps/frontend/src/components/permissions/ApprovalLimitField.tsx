@@ -19,6 +19,7 @@ type LimitInfo = { configured: boolean; maxAmount: number | null };
 type Resp = {
   limits: Record<Scope, LimitInfo>;
   positionLimits: { position: string; limits: Record<Scope, LimitInfo> } | null;
+  profileLimits?: { profileName: string; limits: Record<Scope, LimitInfo> } | null;
 };
 
 const money = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -26,21 +27,26 @@ const money = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', curr
 export function ApprovalLimitField({
   scope,
   userId,
-  position
+  position,
+  profileId
 }: {
   scope: Scope;
   userId?: string;
   position?: string;
+  /** Perfil de acesso (req 05). */
+  profileId?: string;
 }) {
   const queryClient = useQueryClient();
-  const key = ['approval-limits', userId ?? '', position ?? ''];
+  const key = ['approval-limits', userId ?? '', position ?? '', profileId ?? ''];
   const { data } = useQuery({
     queryKey: key,
     queryFn: async () =>
-      (await api.get('/permissions/approval-limits', { params: userId ? { userId } : { position } })).data?.data as Resp,
-    enabled: !!(userId || position)
+      (await api.get('/permissions/approval-limits', { params: userId ? { userId } : profileId ? { profileId } : { position } })).data
+        ?.data as Resp,
+    enabled: !!(userId || position || profileId)
   });
   const own = data?.limits?.[scope];
+  const fromProfile = data?.profileLimits?.limits?.[scope];
   const inherited = data?.positionLimits?.limits?.[scope];
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
@@ -52,7 +58,7 @@ export function ApprovalLimitField({
   const save = async (maxAmount: number | null | 'INHERIT') => {
     setSaving(true);
     try {
-      await api.put('/permissions/approval-limits', { userId, position, scope, maxAmount });
+      await api.put('/permissions/approval-limits', { userId, position, profileId, scope, maxAmount });
       await queryClient.invalidateQueries({ queryKey: key });
       toast.success('Alçada salva');
     } catch (e) {
@@ -78,9 +84,11 @@ export function ApprovalLimitField({
   };
 
   const inheritedText =
-    userId && !own?.configured && inherited?.configured
-      ? `Herdada do cargo ${data?.positionLimits?.position}: ${inherited.maxAmount == null ? 'sem limite' : `até ${money(inherited.maxAmount)}`}`
-      : null;
+    userId && !own?.configured && fromProfile?.configured
+      ? `Herdada do perfil ${data?.profileLimits?.profileName}: ${fromProfile.maxAmount == null ? 'sem limite' : `até ${money(fromProfile.maxAmount)}`}`
+      : userId && !own?.configured && inherited?.configured
+        ? `Herdada do cargo ${data?.positionLimits?.position}: ${inherited.maxAmount == null ? 'sem limite' : `até ${money(inherited.maxAmount)}`}`
+        : null;
   const status = own?.configured
     ? own.maxAmount == null
       ? 'Sem limite'
@@ -90,8 +98,8 @@ export function ApprovalLimitField({
   return (
     <div className="mt-2 max-w-xl">
       <p className="mb-1.5 text-xs text-gray-500 dark:text-gray-400">
-        Alçada{scope === 'MEASUREMENT' ? ' para aprovar medição' : ''}: valor máximo que {userId ? 'esta pessoa' : 'este cargo'} pode aprovar. Acima disso a aprovação não conclui e
-        segue para quem tem alçada maior. Vazio = sem limite{userId ? ' (ou a alçada do cargo)' : ''}.
+        Alçada{scope === 'MEASUREMENT' ? ' para aprovar medição' : ''}: valor máximo que {userId ? 'esta pessoa' : profileId ? 'quem tem este perfil' : 'este cargo'} pode aprovar. Acima disso a aprovação não conclui e
+        segue para quem tem alçada maior. Vazio = sem limite{userId ? ' (ou a alçada do perfil ou do cargo)' : ''}.
       </p>
       <div className="flex items-center gap-2">
         <span className="text-sm text-gray-600 dark:text-gray-300">até R$</span>
