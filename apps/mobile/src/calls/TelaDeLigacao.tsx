@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
-  ImageBackground,
   Modal,
   PanResponder,
   Platform,
@@ -40,9 +39,8 @@ import { useLigacoes, type Pessoa, type Reacao } from './CallProvider';
 import { PainelAdicionar, PainelPessoas } from './PaineisDaLigacao';
 import { useAuth } from '../context/AuthContext';
 
-/** Mesmo fundo das conversas no tema escuro: cor lisa com os desenhos de engenharia por cima. */
-const FUNDO = '#111827';
-const DESENHOS = require('../../assets/backgrounds/padrao-engenharia-escuro.png');
+/** Fundo liso e bem escuro, como o do WhatsApp (sem o papel de parede das conversas). */
+const FUNDO = '#0b0c0e';
 const PAINEL = '#1c1d21';
 const BOTAO = '#2c2e33';
 const VERMELHO = '#e11d48';
@@ -92,6 +90,33 @@ function BotaoRedondo({
       <Text style={styles.botaoTexto} numberOfLines={1}>
         {rotulo}
       </Text>
+    </TouchableOpacity>
+  );
+}
+
+/** Botão da barra do iPhone (padrão do iOS): só o ícone, dentro de uma pílula. */
+function BotaoDaPilula({
+  icon: Icone,
+  rotulo,
+  onPress,
+  ligado,
+  cor,
+}: {
+  icon: LucideIcon;
+  rotulo: string;
+  onPress: () => void;
+  ligado?: boolean;
+  cor?: string;
+}) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.7}
+      accessibilityLabel={rotulo}
+      accessibilityState={{ selected: ligado }}
+      style={[styles.botaoPilula, { backgroundColor: cor ?? (ligado ? '#ffffff' : 'rgba(255,255,255,0.16)') }]}
+    >
+      <Icone size={24} color={ligado && !cor ? '#111827' : '#ffffff'} strokeWidth={2} />
     </TouchableOpacity>
   );
 }
@@ -414,6 +439,8 @@ export default function TelaDeLigacao() {
   // Enquanto o outro não aparece, a própria câmera ocupa a tela; depois ela vira a miniatura.
   const grande = temRemoto ? (trocado && temLocal ? local : remoto) : temLocal ? local : null;
   const pequeno = temRemoto && temLocal ? (trocado ? remoto : local) : null;
+  // No iPhone, a chamada de vídeo usa a barra do padrão do iOS: uma pílula só com os ícones.
+  const pilula = Platform.OS === 'ios' && (video || cameraAberta);
   const semBotoesNoTopo = fase === 'recebendo' || fase === 'encerrada';
   const topoDosAvisos = insets.top + 128;
 
@@ -423,16 +450,13 @@ export default function TelaDeLigacao() {
   };
 
   const fecharMenu = () => setMais(false);
+  const compartilharTela = () => {
+    fecharMenu();
+    setAviso('Compartilhar a tela pelo celular ainda não está disponível');
+  };
 
   const tela = (
     <View style={styles.tela}>
-      <ImageBackground
-        source={DESENHOS}
-        style={StyleSheet.absoluteFill}
-        imageStyle={{ opacity: 0.55 }}
-        resizeMode="repeat"
-        pointerEvents="none"
-      />
       {RTCView && grande ? (
         <RTCView
           streamURL={grande.toURL()}
@@ -471,6 +495,7 @@ export default function TelaDeLigacao() {
               }}
             />
             <BotaoTopo icon={MessageCircle} rotulo="Abrir conversa" onPress={abrirConversa} />
+            {pilula && temLocal ? <BotaoTopo icon={SwitchCamera} rotulo="Virar câmera" onPress={chamada.virarCamera} /> : null}
           </View>
         )}
       </View>
@@ -551,6 +576,17 @@ export default function TelaDeLigacao() {
         </View>
       ) : fase === 'encerrada' ? (
         <View style={{ height: insets.bottom }} />
+      ) : pilula ? (
+        <View
+          style={[styles.pilula, { marginBottom: insets.bottom + 8 }]}
+          onLayout={(e) => setAlturaPainel(e.nativeEvent.layout.height + insets.bottom + 8)}
+        >
+          <BotaoDaPilula icon={MoreHorizontal} rotulo="Mais" ligado={mais} onPress={() => setMais((v) => !v)} />
+          <BotaoDaPilula icon={Volume2} rotulo="Alto-falante" ligado={altoFalante} onPress={chamada.alternarAltoFalante} />
+          <BotaoDaPilula icon={temLocal ? Video : VideoOff} rotulo="Vídeo" ligado={temLocal} onPress={chamada.alternarCamera} />
+          <BotaoDaPilula icon={mudo ? MicOff : Mic} rotulo={mudo ? 'Ativar som' : 'Silenciar'} ligado={mudo} onPress={chamada.alternarMudo} />
+          <BotaoDaPilula icon={PhoneOff} rotulo="Encerrar" cor={VERMELHO} onPress={chamada.desligar} />
+        </View>
       ) : (
         <View
           style={[styles.painel, { marginBottom: insets.bottom + 12 }]}
@@ -577,10 +613,7 @@ export default function TelaDeLigacao() {
             <BotaoRedondo
               icon={ScreenShare}
               rotulo="Compartilhar"
-              onPress={() => {
-                fecharMenu();
-                setAviso('Compartilhar a tela pelo celular ainda não está disponível');
-              }}
+              onPress={compartilharTela}
             />
           </View>
         </View>
@@ -629,7 +662,8 @@ export default function TelaDeLigacao() {
                 setPainel('pessoas');
               }}
             />
-            {temLocal ? (
+            {pilula ? <ItemDoMenu icon={ScreenShare} texto="Compartilhar a tela" onPress={compartilharTela} /> : null}
+            {temLocal && !pilula ? (
               <ItemDoMenu
                 icon={SwitchCamera}
                 texto="Virar câmera"
@@ -726,6 +760,19 @@ const styles = StyleSheet.create({
     borderRadius: 32,
     backgroundColor: PAINEL,
   },
+  pilula: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    alignSelf: 'center',
+    marginHorizontal: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 10,
+    borderRadius: 40,
+    backgroundColor: 'rgba(38,38,42,0.82)',
+  },
+  botaoPilula: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center' },
   fileira: { flexDirection: 'row', justifyContent: 'space-around' },
   botaoCaixa: { width: 96, alignItems: 'center', gap: 8 },
   botao: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
