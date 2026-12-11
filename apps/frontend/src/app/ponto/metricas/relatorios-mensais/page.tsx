@@ -42,7 +42,7 @@ import api from '@/lib/api';
 
 const ROUTE = '/ponto/metricas/relatorios-mensais';
 const PAGE_SIZE = 100;
-const STORAGE_COLUNAS = 'relatorios-mensais:colunas-ocultas';
+const STORAGE_COLUNAS = 'relatorios-mensais:colunas-ocultas-v2';
 
 type Status = 'nao_preenchido' | 'preenchendo' | 'preenchido';
 
@@ -134,9 +134,9 @@ const COLUNAS: Coluna[] = [
   { key: 'formulario', label: 'Formulário', texto: (l) => l.formularioName, largura: 26, ocultaPadrao: true },
   { key: 'responsavel', label: 'Responsável', texto: (l) => l.responsavel, largura: 24 },
   { key: 'data', label: 'Data', texto: (l) => fmtData(l.dataPreenchimento), ordem: (l) => l.dataPreenchimento, largura: 12, ocultaPadrao: true },
-  { key: 'status', label: 'Status', texto: (l) => STATUS_LABEL[l.status] ?? l.status, largura: 15 },
+  { key: 'status', label: 'Status', texto: (l) => STATUS_LABEL[l.status] ?? l.status, largura: 15, ocultaPadrao: true },
   { key: 'etapa', label: 'Etapa', texto: (l) => l.etapa, largura: 20, ocultaPadrao: true },
-  { key: 'secao', label: 'Seção', texto: (l) => l.secao, largura: 28 },
+  { key: 'secao', label: 'Seção', texto: (l) => l.secao, largura: 28, ocultaPadrao: true },
   { key: 'ordem', label: 'Nº', texto: (l) => String(l.ordem), ordem: (l) => l.ordem, largura: 6, ocultaPadrao: true },
   { key: 'pergunta', label: 'Pergunta', texto: (l) => l.pergunta, larga: true, largura: 50 },
   { key: 'tipo', label: 'Tipo', texto: (l) => TIPO_LABEL[l.tipo] ?? l.tipo, largura: 14, ocultaPadrao: true },
@@ -146,11 +146,10 @@ const COLUNAS: Coluna[] = [
   { key: 'atualizado', label: 'Atualizado em', texto: (l) => fmtData(l.atualizadoEm), ordem: (l) => l.atualizadoEm, largura: 16, ocultaPadrao: true },
 ];
 
-type FiltroKey = 'contrato' | 'mes' | 'status' | 'responsavel' | 'secao' | 'pergunta';
+type FiltroKey = 'contrato' | 'mes' | 'responsavel' | 'secao' | 'pergunta';
 const FILTROS: { key: FiltroKey; label: string; todos: string; valor: (l: Linha) => string }[] = [
   { key: 'contrato', label: 'Contrato', todos: 'Todos os contratos', valor: (l) => l.contractName },
   { key: 'mes', label: 'Mês', todos: 'Todos os meses', valor: (l) => l.mes },
-  { key: 'status', label: 'Status', todos: 'Todos os status', valor: (l) => STATUS_LABEL[l.status] ?? l.status },
   { key: 'responsavel', label: 'Responsável', todos: 'Todos os responsáveis', valor: (l) => l.responsavel },
   { key: 'secao', label: 'Seção', todos: 'Todas as seções', valor: (l) => l.secao },
   { key: 'pergunta', label: 'Pergunta', todos: 'Todas as perguntas', valor: (l) => l.pergunta },
@@ -158,7 +157,6 @@ const FILTROS: { key: FiltroKey; label: string; todos: string; valor: (l: Linha)
 const FILTROS_VAZIOS: Record<FiltroKey, string[]> = {
   contrato: [],
   mes: [],
-  status: [],
   responsavel: [],
   secao: [],
   pergunta: [],
@@ -344,7 +342,7 @@ export default function RelatoriosMensaisPage() {
               Relatórios mensais
             </h1>
             <p className="mt-2 w-full text-center text-sm text-gray-600 dark:text-gray-400 sm:text-base">
-              Respostas dos relatórios mensais preenchidos nas reuniões dos contratos
+              Respostas dos relatórios mensais com status Preenchido
             </p>
           </div>
 
@@ -490,7 +488,7 @@ export default function RelatoriosMensaisPage() {
                       ) : null}
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                  <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                     {FILTROS.map((f) => (
                       <div key={f.key} className="min-w-0">
                         <span className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300">{f.label}</span>

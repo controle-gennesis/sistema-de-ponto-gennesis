@@ -10,6 +10,7 @@ import {
 import { prisma } from '../lib/prisma';
 import { montarRelatorioAcessos, removerAcesso } from '../lib/pageAccessReport';
 import { createError } from '../middleware/errorHandler';
+import { parseScope } from '../lib/approvalLimits';
 import { getContractGestorCostCenterIds } from '../lib/contractGestorApprovalAccess';
 import {
   getUserUnbCostCenterScope,
@@ -1766,6 +1767,74 @@ router.put('/position-template', requireAdministrator, async (req: AuthRequest, 
     });
   } catch (e) {
     return next(e);
+  }
+});
+
+// ===== Alçadas de aprovação (POC 2.4, req 07) =====
+// Limite de valor por usuário (?userId=) ou por cargo (?position=). Vazio = sem limite.
+
+async function readApprovalLimits(where: { userId?: string; position?: string }) {
+  const rows = await prisma.gestaoOsApprovalLimit.findMany({ where });
+  const out: Record<string, { configured: boolean; maxAmount: number | null }> = {
+    BUDGET: { configured: false, maxAmount: null },
+    MEASUREMENT: { configured: false, maxAmount: null }
+  };
+  for (const r of rows) out[r.scope] = { configured: true, maxAmount: r.maxAmount == null ? null : Number(r.maxAmount) };
+  return out;
+}
+
+router.get('/approval-limits', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const userId = String(req.query.userId ?? '').trim();
+    const position = String(req.query.position ?? '').trim();
+    if (!userId && !position) throw createError('Informe o usuário ou o cargo', 400);
+    const data = await readApprovalLimits(userId ? { userId } : { position });
+    let positionLimits = null;
+    if (userId) {
+      const u = await prisma.user.findUnique({ where: { id: userId }, select: { employee: { select: { position: true } } } });
+      const pos = u?.employee?.position?.trim();
+      if (pos) positionLimits = { position: pos, limits: await readApprovalLimits({ position: pos }) };
+    }
+    res.json({ success: true, data: { limits: data, positionLimits } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/approval-limits', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const userId = String(req.body?.userId ?? '').trim() || null;
+    const position = String(req.body?.position ?? '').trim() || null;
+    if (!userId === !position) throw createError('Informe o usuário ou o cargo', 400);
+    if (position && !req.user?.isAdmin) throw createError('Só administradores alteram a alçada do cargo', 403);
+    const scope = parseScope(req.body?.scope);
+    const raw = req.body?.maxAmount;
+    const clear = raw === undefined || raw === 'INHERIT';
+    let maxAmount: number | null = null;
+    if (!clear && raw !== null && raw !== '') {
+      maxAmount = Math.round(Number(raw) * 100) / 100;
+      if (!Number.isFinite(maxAmount) || maxAmount <= 0) throw createError('Valor da alçada inválido', 400);
+    }
+    const actor = req.user?.id
+      ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { id: true, name: true } })
+      : null;
+    const where = userId ? { userId, scope } : { position: position!, scope };
+    const existing = await prisma.gestaoOsApprovalLimit.findFirst({ where });
+    if (clear) {
+      if (existing) await prisma.gestaoOsApprovalLimit.delete({ where: { id: existing.id } });
+    } else if (existing) {
+      await prisma.gestaoOsApprovalLimit.update({
+        where: { id: existing.id },
+        data: { maxAmount, updatedById: actor?.id ?? null, updatedByName: actor?.name ?? null }
+      });
+    } else {
+      await prisma.gestaoOsApprovalLimit.create({
+        data: { ...where, maxAmount, updatedById: actor?.id ?? null, updatedByName: actor?.name ?? null }
+      });
+    }
+    res.json({ success: true, data: await readApprovalLimits(userId ? { userId } : { position: position! }) });
+  } catch (error) {
+    next(error);
   }
 });
 

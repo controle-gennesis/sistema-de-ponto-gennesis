@@ -23,6 +23,7 @@ import { deductGestaoOsPartsFromStock } from '../lib/gestaoOsStockLink';
 import { applyExecutionClock, clampExecutionMs } from '../lib/gestaoOsExecution';
 import { recordGestaoOsAudit, type AuditAction } from '../lib/auditLog';
 import { consumeCommitmentInTx, assertContractOperational } from '../lib/contractCommitments';
+import { aboveLimitMessage, effectiveApprovalLimit, limitCovers, limitLabel } from '../lib/approvalLimits';
 import { contractCommitmentService } from './ContractCommitmentService';
 import {
   GestaoOsMeasurement,
@@ -2002,6 +2003,36 @@ export class GestaoOsService {
     const reason = String(input.reason ?? '').trim();
     if (decision === 'REJECT' && reason.length < 5) throw createError('Informe o motivo da rejeição', 400);
     const actor = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } });
+
+    // Req 07: alçada de valor para aprovar medição. Acima dela não conclui; registra e segue para quem tem alçada.
+    if (decision === 'APPROVE') {
+      const pending = parseMeasurements(
+        (await prisma.gestaoOsWorkOrder.findUnique({ where: { id }, select: { measurements: true } }))?.measurements
+      ).find((x) => x.id === String(input.measurementId ?? ''));
+      if (pending && pending.status === 'PENDING') {
+        const limit = await effectiveApprovalLimit(actorId, 'MEASUREMENT');
+        if (!limitCovers(limit, pending.total)) {
+          await prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;
+            const row = await tx.gestaoOsWorkOrder.findUnique({ where: { id }, select: { scheduleLog: true } });
+            const entry: GestaoOsScheduleLogEntry = {
+              id: randomBytes(8).toString('hex'),
+              at: new Date().toISOString(),
+              byId: actorId,
+              byName: actor?.name,
+              kind: 'MEASUREMENT_FORWARDED',
+              title: `Medição nº ${pending.number} acima da alçada: encaminhada à alçada superior`,
+              detail: `Alçada de ${actor?.name ?? 'quem tentou aprovar'}: ${limitLabel(limit)}; medição de ${fmtMoney(pending.total)}. Aguarda aprovador com alçada suficiente.`
+            };
+            await tx.gestaoOsWorkOrder.update({
+              where: { id },
+              data: { scheduleLog: [...parseScheduleLog(row?.scheduleLog), entry] as unknown as Prisma.InputJsonValue }
+            });
+          });
+          throw createError(aboveLimitMessage('MEASUREMENT', limit, pending.total), 403);
+        }
+      }
+    }
 
     await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "gestao_os_work_orders" WHERE "id" = ${id} FOR UPDATE`;

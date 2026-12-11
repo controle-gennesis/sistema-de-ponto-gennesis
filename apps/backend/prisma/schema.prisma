@@ -6723,3 +6723,101 @@ model ContractCommitmentMovement {
   @@index([workOrderId])
   @@map("contract_commitment_movements")
 }
+
+/// Orçamento da OS (POC 2.2, req 13): itens de serviço e material, situação e vínculos (só ids, sem relação).
+model GestaoOsBudget {
+  id                  String    @id @default(cuid())
+  number              Int       @unique
+  workOrderId         String
+  /// DRAFT, IN_ANALYSIS, NEEDS_COMPLEMENT, CONTESTED, VALIDATED, APPROVED, REJECTED, CANCELLED
+  status              String    @default("DRAFT")
+  scope               String?
+  total               Decimal   @default(0) @db.Decimal(15, 2)
+  buildingId          String?
+  buildingName        String?
+  costCenterId        String?
+  /// Unidade demandante (centro de custo do prédio), como texto.
+  unitLabel           String?
+  contractId          String?
+  commitmentId        String?
+  attachments         Json?
+  createdById         String
+  createdByName       String?
+  validatedById       String?
+  validatedByName     String?
+  validatedAt         DateTime?
+  approvedById        String?
+  approvedByName      String?
+  approvedAt          DateTime?
+  scheduleGeneratedAt DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  items  GestaoOsBudgetItem[]
+  events GestaoOsBudgetEvent[]
+
+  @@index([workOrderId])
+  @@index([status])
+  @@map("gestao_os_budgets")
+}
+
+/// Item do orçamento: SERVICO ou MATERIAL, quantidade x preço unitário.
+model GestaoOsBudgetItem {
+  id            String  @id @default(cuid())
+  budgetId      String
+  position      Int
+  kind          String
+  description   String
+  unit          String
+  quantity      Decimal @db.Decimal(15, 4)
+  unitPrice     Decimal @db.Decimal(15, 4)
+  total         Decimal @db.Decimal(15, 2)
+  /// Código de referência (ex.: SINAPI), para o req 16.
+  referenceCode String?
+
+  budget GestaoOsBudget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@index([budgetId])
+  @@map("gestao_os_budget_items")
+}
+
+/// Histórico do orçamento (req 18): quem (nome, CPF, matrícula), papel, quando, decisão e justificativa.
+model GestaoOsBudgetEvent {
+  id             String   @id @default(cuid())
+  budgetId       String
+  action         String
+  fromStatus     String?
+  toStatus       String?
+  reason         String?
+  detail         String?
+  byId           String
+  byName         String?
+  byCpf          String?
+  byRegistration String?
+  byRole         String?
+  createdAt      DateTime @default(now())
+
+  budget GestaoOsBudget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@index([budgetId])
+  @@map("gestao_os_budget_events")
+}
+
+/// Alçada de aprovação (POC 2.4, req 07): limite de valor por usuário OU por cargo (perfil).
+/// maxAmount vazio = sem limite. O limite do usuário vale sobre o do cargo.
+model GestaoOsApprovalLimit {
+  id            String   @id @default(cuid())
+  /// BUDGET (aprovar orçamento da OS) ou MEASUREMENT (aprovar medição da OS)
+  scope         String
+  userId        String?
+  position      String?
+  maxAmount     Decimal? @db.Decimal(15, 2)
+  updatedById   String?
+  updatedByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([scope, userId])
+  @@unique([scope, position])
+  @@map("gestao_os_approval_limits")
+}

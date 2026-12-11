@@ -494,10 +494,45 @@ function parseJsonSeTexto(v: unknown): unknown {
   }
 }
 
+/** 480000 / "480000" / "R$ 1.234,56" / "3571.42" → número; senão null. */
+function numeroDaResposta(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  let s = String(v ?? '').trim().replace(/^R\$\s*/i, '').replace(/%$/, '').replace(/\s/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
 /** Resposta em texto legível para a planilha. */
 function formatarResposta(question: ReuniaoQuestion, value: unknown): string {
   if (value === null || value === undefined || value === '') return '';
   const tipo = question.type;
+  // Valor → moeda com 2 casas; campos com fórmula → 2 casas.
+  const temFormula = !!(question as { formula?: { sourceIds?: unknown[] } }).formula?.sourceIds?.length;
+  if (tipo === 'valor' || temFormula) {
+    const n = numeroDaResposta(value);
+    if (n !== null) {
+      const txt = n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return tipo === 'valor' ? `R$ ${txt}` : txt;
+    }
+  }
+  // Datas: 2026-12-10 → 10/12/2026; 2026-12-10T14:30 → 10/12/2026 14:30.
+  if (typeof value === 'string') {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(value.trim());
+    if (m && (tipo === 'date' || tipo === 'datetime' || /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/.test(value.trim()))) {
+      const data = `${m[3]}/${m[2]}/${m[1]}`;
+      return tipo === 'datetime' && m[4] ? `${data} ${m[4]}:${m[5]}` : data;
+    }
+  }
+  // Número/percentual sem fórmula: no máximo 2 casas (28 → 28; 0,3333 → 0,33).
+  if (tipo === 'number' || tipo === 'percent') {
+    const n = numeroDaResposta(value);
+    if (n !== null) {
+      const txt = n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+      return tipo === 'percent' ? `${txt}%` : txt;
+    }
+  }
   if (tipo === 'signature') return typeof value === 'string' && value.trim().length > 40 ? 'Assinado' : '';
   if (tipo === 'checkbox') return value === 'true' || value === 'SIM' || value === 1 ? 'Sim' : '';
   if (tipo === 'attachment' || tipo === 'image') {
@@ -1109,9 +1144,11 @@ export class ReuniaoService {
       const idx = await this.getIndex(contract.id, 'mensal');
       const linhas: MensalRespostaRow[] = [];
       for (const entry of idx.reunioes) {
+        // Só relatórios com status Preenchido.
+        const status = await this.resolveFillStatus(contract.id, 'mensal', entry);
+        if (status !== 'preenchido') continue;
         const data = await this.getReuniao(contract.id, 'mensal', entry.id).catch(() => null);
         if (!data) continue;
-        const status = await this.resolveFillStatus(contract.id, 'mensal', entry);
         const base = {
           contractId: contract.id,
           contractName: contract.name,
