@@ -2,17 +2,20 @@ import React, { memo, useEffect, useRef } from 'react';
 import { Alert, Animated, Easing, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ban, Check, CheckCheck, Clock, Pin, Star } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
+import { useAuth } from '../context/AuthContext';
 import { resolveMediaUrl } from '../utils/resolveMediaUrl';
 import {
   corDoNome,
   coresDaCitacao,
   ehAudio,
   ehImagem,
+  ehMinhaMencao,
   ehSistema,
   hora,
   lerLigacao,
   resumoDaMensagem,
   rotuloDoDia,
+  separarMencoes,
   textoDeSistema,
   textoVisivel,
 } from './format';
@@ -59,12 +62,26 @@ type Props = {
 };
 
 /** Destaca as menções (@Nome) dentro do texto. */
-function ComMencoes({ texto, cor, destaque }: { texto: string; cor: string; destaque: string }) {
+/**
+ * Menções na cor do tema. A que é para mim ganha um fundinho, como no WhatsApp.
+ */
+function ComMencoes({ texto, cor }: { texto: string; cor: string }) {
+  const { colors, isDark } = useTheme();
+  const { user } = useAuth();
+  // No escuro o vermelho do tema some no balão; um tom mais claro dele.
+  const tema = isDark ? '#f87171' : colors.primary;
   return (
     <Text style={[styles.texto, { color: cor }]}>
-      {texto.split(/(@[a-zA-Z0-9À-ɏ_-]+)/g).map((parte, i) =>
-        parte.startsWith('@') && parte.length > 1 ? (
-          <Text key={i} style={{ color: destaque, fontWeight: '700' }}>
+      {separarMencoes(texto).map((parte, i) =>
+        i % 2 === 1 ? (
+          <Text
+            key={i}
+            style={[
+              styles.mencao,
+              { color: tema },
+              ehMinhaMencao(parte, user?.name) ? { backgroundColor: `${tema}2e` } : null,
+            ]}
+          >
             {parte}
           </Text>
         ) : (
@@ -209,6 +226,9 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
     !apagada &&
     (Boolean(ligacao) || Boolean(citada) || comBloco || m.attachments.some((a) => !ehAudio(a.mimeType)));
   const recuo = bordaFina ? styles.recuo : null;
+  // Foto ou arquivo com legenda: o balão fica da largura do cartão e o texto quebra dentro dele,
+  // em vez de o balão crescer com a legenda e sobrar um vão ao lado do cartão.
+  const larguraDoCartao = !apagada && !ligacao && m.attachments.some((a) => !ehAudio(a.mimeType));
 
   return (
     <View>
@@ -231,6 +251,7 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
             { backgroundColor: cores.fundo },
             comPonta ? (minha ? styles.balaoMeu : styles.balaoDeles) : null,
             bordaFina ? styles.balaoFino : null,
+            larguraDoCartao ? styles.balaoDoCartao : null,
           ]}
         >
           {mostrarNome ? (
@@ -345,7 +366,7 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
               {/* Legenda de foto ou arquivo: respiro para não colar no que está em cima. */}
               {texto && !m.extra ? (
                 <View style={[recuo, m.attachments.length ? styles.legenda : null]}>
-                  <ComMencoes texto={texto} cor={cores.texto} destaque={cores.destaque} />
+                  <ComMencoes texto={texto} cor={cores.texto} />
                 </View>
               ) : null}
             </>
@@ -394,6 +415,7 @@ const styles = StyleSheet.create({
   nome: { fontSize: Platform.OS === 'ios' ? 14 : 15,fontWeight: '700', marginTop: Platform.OS === 'ios' ? 4 : 0, marginBottom: 5 },
   texto: { fontSize: 15.5, lineHeight: 21 },
   legenda: { marginTop: 7 },
+  mencao: { fontWeight: '700' },
   apagada: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   apagadaTexto: { fontSize: 14, fontStyle: 'italic' },
   // Mesmo canto dos cartões. A faixa vai de ponta a ponta e é recortada pelo canto, com o lado de dentro reto.
@@ -402,6 +424,8 @@ const styles = StyleSheet.create({
   citacaoCorpo: { flexGrow: 1, flexShrink: 1, paddingLeft: 9, paddingRight: 12, paddingVertical: 10, gap: 6 },
   citacaoNome: { fontSize: 12, fontWeight: '700' },
   balaoFino: { paddingHorizontal: 3, paddingVertical: 3 },
+  // Cartões de foto e arquivo têm 252 de largura, mais a bordinha de 3 de cada lado.
+  balaoDoCartao: { width: 258 },
   recuo: { paddingHorizontal: 6 },
   metaFim: { alignSelf: 'flex-end' },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },

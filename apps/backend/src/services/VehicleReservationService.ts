@@ -200,7 +200,7 @@ export class VehicleReservationService {
 
     // Avisa no celular quem gerencia a frota.
     const quem = [input.motorista, input.solicitante].find((s) => typeof s === 'string' && s.trim());
-    void notifyFleetReservationWaiting(`Reserva de veículo #${created.code} · ${quem ?? '—'}`);
+    void notifyFleetReservationWaiting(`Reserva de veículo #${created.code} · Motorista: ${quem ?? '—'} · Contrato: ${created.contrato?.trim() || '—'}`);
 
     return created;
   }

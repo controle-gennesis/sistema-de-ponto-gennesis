@@ -13,7 +13,16 @@ import { resolveActorName } from '../lib/approvalWhatsAppNotify';
 
 /** Token que a Meta envia no GET do webhook; deve ser igual ao configurado no App. */
 const META_VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || 'gennesis_whatsapp_verify';
+
 
+/** Explica, pelo código de erro da Meta, por que o arquivo não foi enviado. */
+function motivoFalhaEnvioArquivo(code?: number): string {
+  if (code === 190) return 'Não foi possível enviar: o acesso ao WhatsApp (token da Meta) está inválido ou vencido.';
+  if (code === 131047) return 'Não foi possível enviar: passaram mais de 24h desde a última mensagem do cliente. O WhatsApp só libera mensagem livre dentro dessa janela.';
+  if (code === 131026 || code === 131030) return 'Não foi possível enviar: este número não recebe mensagens pelo WhatsApp.';
+  if (code === 131053 || code === 100) return 'Não foi possível enviar o arquivo pelo WhatsApp (tipo ou tamanho não aceito).';
+  return 'Não foi possível enviar o arquivo pelo WhatsApp. Tente de novo em instantes.';
+}
 export class WhatsAppController {
   /**
    * Verificação do webhook pela Meta (GET).
@@ -641,13 +650,13 @@ export class WhatsAppController {
       }
 
       const mime = file.mimetype || 'application/octet-stream';
-      const out: { id?: string } = {};
+      const out: { id?: string; errorCode?: number } = {};
       // Enviar para a Meta e guardar a cópia do arquivo acontecem ao mesmo tempo.
       const [ok, saved] = await Promise.all([
         metaWhatsApp.sendMediaFile(conversation.phone, file.buffer, mime, nome, caption, out),
         metaWhatsApp.saveOutgoingMedia(file.buffer, mime, conversation.id, nome)
       ]);
-      if (!ok) throw createError('Não foi possível enviar o arquivo pelo WhatsApp (tipo ou tamanho não aceito).', 502);
+      if (!ok) throw createError(motivoFalhaEnvioArquivo(out.errorCode), 502);
 
       await Promise.all([
         prisma.whatsAppMessage.create({

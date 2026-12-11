@@ -8,10 +8,13 @@ export function MentionHighlightedText({
   className = '',
   mentionClassName = 'font-medium text-red-600 dark:text-red-400',
   onMentionClick,
+  myHandle,
 }: {
   text: string;
   className?: string;
   mentionClassName?: string;
+  /** Meu @apelido (sem o @): a menção a mim ganha um fundinho, como no WhatsApp. */
+  myHandle?: string;
   onMentionClick?: (mention: string) => void;
 }) {
   const segments = splitTextWithMentions(text);
@@ -23,7 +26,13 @@ export function MentionHighlightedText({
         seg.type === 'mention' ? (
           <span
             key={i}
-            className={onMentionClick ? `${mentionClassName} cursor-pointer hover:underline` : mentionClassName}
+            className={[
+              mentionClassName,
+              onMentionClick ? 'cursor-pointer' : '',
+              myHandle && seg.value.slice(1).toLowerCase() === myHandle.toLowerCase()
+                ? 'rounded px-0.5 [background-color:color-mix(in_srgb,currentColor_16%,transparent)]'
+                : '',
+            ].join(' ')}
             {...(onMentionClick
               ? {
                   role: 'button',

@@ -61,7 +61,7 @@ export class MetaWhatsAppService {
   private async sendMessage(
     phone: string,
     payload: Record<string, unknown>,
-    out?: { id?: string }
+    out?: { id?: string; errorCode?: number }
   ): Promise<boolean> {
     if (!this.isConfigured()) {
       console.warn(
@@ -100,6 +100,7 @@ export class MetaWhatsAppService {
       const msg = ax?.message || String(err);
       const status = ax?.response?.status;
       const data = ax?.response?.data;
+      if (out) out.errorCode = (data as { error?: { code?: number } } | undefined)?.error?.code;
       console.error(
         '[MetaWhatsApp] Erro ao enviar:',
         msg,
@@ -298,7 +299,7 @@ export class MetaWhatsAppService {
     mimeType: string,
     fileName: string,
     caption?: string,
-    out?: { id?: string }
+    out?: { id?: string; errorCode?: number }
   ): Promise<boolean> {
     if (!this.isConfigured()) {
       console.warn('[MetaWhatsApp] Não configurado. Configure WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN.');
@@ -324,8 +325,9 @@ export class MetaWhatsAppService {
         headers: { Authorization: `Bearer ${this.accessToken}` },
         body: form
       });
-      const upJson = (await up.json().catch(() => ({}))) as { id?: string };
+      const upJson = (await up.json().catch(() => ({}))) as { id?: string; error?: { code?: number } };
       if (!up.ok || !upJson.id) {
+        if (out) out.errorCode = upJson.error?.code;
         console.error('[MetaWhatsApp] Falha ao subir arquivo:', up.status, JSON.stringify(upJson).slice(0, 300));
         return false;
       }

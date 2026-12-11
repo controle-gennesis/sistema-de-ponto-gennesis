@@ -924,9 +924,18 @@ export class DpRequestController {
           isSensitive: isSensitiveDpRequestType(validated.requestType),
           sectorSolicitante,
         });
+        // Mesmo padrão do abastecimento: «Solicitação DP #12 (Férias) · Fulano · Contrato: X».
+        const contractRow = contract?.id
+          ? await prisma.contract.findUnique({
+              where: { id: contract.id },
+              select: { name: true, number: true },
+            })
+          : null;
+        const contractLabel = contractRow?.name?.trim() || contractRow?.number?.trim() || '—';
+        const typeName = typeLabel[validated.requestType] ?? validated.requestType.replace(/_/g, ' ');
         void notifyNewPendingApprovalWhatsApp(
           approverIds,
-          `${title} · Solicitante: ${employee.user?.name ?? 'Funcionário'}`
+          `${titlePrefix} #${created.displayNumber} (${typeName}) · Solicitante: ${employee.user?.name ?? 'Funcionário'} · Contrato: ${contractLabel}`
         );
       }
 

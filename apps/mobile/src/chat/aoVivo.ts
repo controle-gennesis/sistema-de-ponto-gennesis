@@ -20,6 +20,8 @@ let escrevendo: Escrevendo = {};
 const validade = new Map<string, ReturnType<typeof setTimeout>>();
 const ouvintes = new Set<(e: Escrevendo) => void>();
 const aoMudar = new Set<(chatId: string) => void>();
+/** Alguém entrou ou saiu (bolinha de online). */
+const aoPresenca = new Set<(userId: string, online: boolean) => void>();
 
 function publicar(novo: Escrevendo) {
   escrevendo = novo;
@@ -34,13 +36,17 @@ function tirar(chatId: string, userId: string) {
 }
 
 function receber(texto: string) {
-  let msg: { type?: string; chatId?: string; userId?: string; kind?: string };
+  let msg: { type?: string; chatId?: string; userId?: string; kind?: string; online?: boolean };
   try {
     msg = JSON.parse(texto);
   } catch {
     return;
   }
   const { chatId, userId, kind } = msg;
+  if (msg.type === 'chat:presence' && userId) {
+    aoPresenca.forEach((f) => f(userId, Boolean(msg.online)));
+    return;
+  }
   if (!chatId) return;
   if (msg.type === 'chat:changed') {
     aoMudar.forEach((f) => f(chatId));
@@ -96,9 +102,20 @@ export function useChatAoVivo() {
   const ultimoAviso = useRef({ chave: '', em: 0 });
 
   useEffect(() => {
-    const mudou = (chatId: string) => void queryClient.invalidateQueries({ queryKey: chaves.conversa(chatId) });
+    // Mensagem nova, lida ou reação: a conversa e a lista (✓✓ azul, prévia) atualizam na hora.
+    const mudou = (chatId: string) => {
+      void queryClient.invalidateQueries({ queryKey: chaves.conversa(chatId) });
+      void queryClient.invalidateQueries({ queryKey: chaves.lista });
+    };
+    const presenca = (userId: string, online: boolean) =>
+      queryClient.setQueryData<string[]>(chaves.online, (antes) => {
+        if (!antes) return antes;
+        const sem = antes.filter((id) => id !== userId);
+        return online ? [...sem, userId] : sem;
+      });
     ouvintes.add(setEstado);
     aoMudar.add(mudou);
+    aoPresenca.add(presenca);
     void conectar();
     // Voltando para o app, reconecta sem esperar o intervalo.
     const voltou = AppState.addEventListener('change', (s) => {
@@ -108,6 +125,7 @@ export function useChatAoVivo() {
       voltou.remove();
       ouvintes.delete(setEstado);
       aoMudar.delete(mudou);
+      aoPresenca.delete(presenca);
       if (!ouvintes.size) desligar();
     };
   }, [queryClient]);

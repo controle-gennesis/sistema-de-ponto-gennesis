@@ -13,7 +13,7 @@ import { toast } from 'react-hot-toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTheme } from '@/context/ThemeContext';
 import { Loading } from '@/components/ui/Loading';
-import { CompanyIdentification } from '@/components/ui/CompanyIdentification';
+import { AppFooter } from '@/components/ui/CompanyIdentification';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { persistUnbBranding } from '@/lib/unbBranding';
 import { postLoginPath } from '@/lib/postLoginPath';
@@ -233,7 +233,7 @@ export default function LoginPage() {
       )}
 
       {/* Formulário de Login - Centralizado */}
-      <div className="login-page-enter login-page-enter--body flex-1 flex items-center justify-center px-4 py-12">
+      <div className="login-page-enter login-page-enter--body flex-1 flex items-center justify-center px-4 py-6">
         <div className="w-full max-w-md">
           <div className="login-page-enter login-page-enter--title">
             <h2 className="text-3xl font-bold text-gray-900 dark:text-gray-100 mb-2 text-center">
@@ -341,26 +341,26 @@ export default function LoginPage() {
       </div>
 
       {/* Footer */}
-      <footer className="w-full py-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <p className="text-center text-base text-gray-600 dark:text-gray-400">
+      <footer className="w-full pb-5 pt-4">
+        <div className="mx-auto max-w-3xl px-4 sm:px-6">
+          <p className="mx-auto max-w-xl text-center text-xs leading-5 text-gray-500 dark:text-gray-400">
             Ao acessar sua conta, você reconhece que leu, entendeu e concorda integralmente com os{' '}
             <a 
               href="https://gennesisattendance.blogspot.com/p/termos-e-condicoes-gennesis-attendance.html" 
-              className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-500 underline"
+              className="font-medium text-red-600 underline-offset-2 hover:underline dark:text-red-400"
             >
               Termos e Condições
             </a>
             {' '}e{' '}
             <a 
               href="https://gennesisattendance.blogspot.com/p/politica-de-privacidade-gennesis.html" 
-              className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-500 underline"
+              className="font-medium text-red-600 underline-offset-2 hover:underline dark:text-red-400"
             >
               Política de Privacidade
             </a>
             {' '}da Gennesis Engenharia.
           </p>
-          <CompanyIdentification className="mt-4" />
+          <AppFooter className="mt-4" />
         </div>
       </footer>
     </div>

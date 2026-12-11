@@ -45,14 +45,43 @@ export default function Resumo({
   style,
   numberOfLines,
   prefixo = '',
+  antes,
 }: {
   texto: string;
+  /**
+   * Ícones antes do texto (ex.: o check de lida). Com eles, tudo vai numa frase só, e a segunda
+   * linha começa embaixo do ícone, como no WhatsApp.
+   */
+  antes?: React.ReactNode;
   /** Quem enviou ("Ana: "), antes do ícone. */
   prefixo?: string;
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
 }) {
   const tipo = TIPOS.find(([comeco]) => texto.startsWith(comeco));
+  if (antes !== undefined || (numberOfLines ?? 1) > 1) {
+    const { color } = StyleSheet.flatten(style) ?? {};
+    const Icone = tipo?.[1];
+    return (
+      <Text style={style} numberOfLines={numberOfLines}>
+        {antes ? (
+          <>
+            <EmLinha>{antes}</EmLinha>{' '}
+          </>
+        ) : null}
+        {prefixo}
+        {Icone ? (
+          <>
+            <EmLinha>
+              <Icone size={14} color={color as string} strokeWidth={2} />
+            </EmLinha>{' '}
+          </>
+        ) : null}
+        {/* Tira o emoji e o espaço do começo. */}
+        {tipo ? texto.slice(texto.indexOf(' ') + 1) : texto}
+      </Text>
+    );
+  }
   if (!tipo) {
     return (
       <Text style={style} numberOfLines={numberOfLines}>
@@ -64,13 +93,13 @@ export default function Resumo({
   const { color, flex } = StyleSheet.flatten(style) ?? {};
   const Icone = tipo[1];
   return (
-    <View style={[styles.linha, flex ? styles.cresce : null]}>
+    <View style={[styles.linha, flex ? styles.cresce : null, (numberOfLines ?? 1) > 1 ? styles.emCima : null]}>
       {prefixo ? (
         <Text style={[style, styles.prefixo]} numberOfLines={1}>
           {prefixo.trimEnd()}
         </Text>
       ) : null}
-      <Icone size={14} color={color as string} strokeWidth={2} />
+      <Icone size={14} color={color as string} strokeWidth={2} style={(numberOfLines ?? 1) > 1 ? styles.iconeEmCima : undefined} />
       <Text style={[style, styles.texto]} numberOfLines={numberOfLines}>
         {/* Tira o emoji e o espaço do começo. */}
         {texto.slice(texto.indexOf(' ') + 1)}
@@ -79,9 +108,18 @@ export default function Resumo({
   );
 }
 
+/** Ícone dentro do texto, na altura das letras. */
+function EmLinha({ children }: { children: React.ReactNode }) {
+  return <View style={styles.emLinha}>{children}</View>;
+}
+
 const styles = StyleSheet.create({
+  emLinha: { flexDirection: 'row', alignItems: 'center', gap: 4, transform: [{ translateY: 2 }] },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   cresce: { flex: 1, minWidth: 0 },
+  // Mais de uma linha: o ícone acompanha a primeira, e não o meio do texto.
+  emCima: { alignItems: 'flex-start' },
+  iconeEmCima: { marginTop: 3 },
   texto: { flexShrink: 1 },
   // O nome não encolhe: quem corta com "…" é o texto.
   prefixo: { flex: 0, flexShrink: 0 },

@@ -1068,6 +1068,27 @@ export function attachCallSignaling(server: Server): void {
           void encerrarSemResposta(callId).catch((e) => console.error('[ws/calls]', e));
         }
       }, 10_000);
+      // Ligação já atendida e a pessoa fechou o app (ou perdeu a conexão de vez): encerra para o
+      // outro lado também, em vez de ele ficar em "Reconectando..." e os dois contarem como ocupados.
+      setTimeout(() => {
+        if (userSockets.has(saiu)) return;
+        for (const [callId, rec] of activeCalls) {
+          if (!rec.answeredAt || (rec.callerId !== saiu && rec.calleeId !== saiu)) continue;
+          activeCalls.delete(callId);
+          const other = otherInCall(rec, saiu);
+          if (other) sendToUser(other, { type: 'call:ended', callId });
+          void persistCallHistory({
+            chatId: rec.chatId,
+            callId,
+            mode: 'direct',
+            callType: rec.video ? 'video' : 'voice',
+            startedAt: rec.startedAt,
+            endedAt: new Date(),
+            participants: [rec.callerId, rec.calleeId],
+            status: 'answered',
+          }).catch((e) => console.error('[ws/calls]', e));
+        }
+      }, 20_000);
     });
   });
 
