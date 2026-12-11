@@ -1271,6 +1271,74 @@ export class OrcamentoService {
     });
   }
 
+  /**
+   * OS vinculada ao orçamento pela tela da OS: grava OS e pasta na revisão mais recente do orçamento.
+   * Só quando o orçamento ainda não tem OS ou tem a temporária — OS definitiva nunca é trocada daqui.
+   * Devolve o que fez, para log.
+   */
+  async gravarOsVinculada(
+    centroCustoId: string,
+    orcamentoId: string,
+    os: { osCodigo: string; numeroPasta: string; pleitoId: string; contractId: string }
+  ): Promise<'gravada' | 'ja-tinha' | 'sem-os' | 'nao-encontrado'> {
+    const osCodigo = os.osCodigo.trim();
+    const numeroPasta = os.numeroPasta.trim();
+    if (!osCodigo) return 'sem-os';
+    if (!isUuid(orcamentoId)) return 'nao-encontrado';
+    const index = await this.getIndex(centroCustoId);
+    const escolhido = index.orcamentos.find((o) => o.id === orcamentoId);
+    if (!escolhido) return 'nao-encontrado';
+    // Revisão mais recente da mesma família (as anteriores ficam congeladas).
+    const familia = normalizeOrcamentoVersionFields(escolhido).familiaId;
+    const alvo = index.orcamentos
+      .map((o) => normalizeOrcamentoVersionFields(o))
+      .filter((o) => o.familiaId === familia && !o.congelado)
+      .sort((a, b) => (b.versao ?? 1) - (a.versao ?? 1))[0];
+    if (!alvo) return 'nao-encontrado';
+
+    const chave = `${centroCustoId}:${alvo.id}`;
+    const anterior = this.gravacaoFila.get(chave) ?? Promise.resolve();
+    const atual = anterior
+      .catch(() => undefined)
+      .then(async (): Promise<'gravada' | 'ja-tinha'> => {
+        const existing: Partial<OrcamentoData> = (await this.readOrcamentoFile(centroCustoId, alvo.id)) ?? {};
+        if (this.isOrcamentoCongelado(alvo, existing)) return 'ja-tinha';
+        const sessaoRaw =
+          existing.sessaoOrcamento && typeof existing.sessaoOrcamento === 'object'
+            ? (existing.sessaoOrcamento as Record<string, unknown>)
+            : {};
+        const metaRaw =
+          sessaoRaw.meta && typeof sessaoRaw.meta === 'object' && !Array.isArray(sessaoRaw.meta)
+            ? (sessaoRaw.meta as Record<string, unknown>)
+            : {};
+        const atualOs = extractOsPastaFromMeta(metaRaw);
+        const temDefinitiva = !!atualOs.osCodigo && !atualOs.osTemporaria;
+        if (temDefinitiva) return 'ja-tinha';
+        await this.mergeOrcamentoArquivo(centroCustoId, alvo.id, {
+          sessaoOrcamento: {
+            ...sessaoRaw,
+            meta: {
+              ...metaRaw,
+              osCodigo,
+              numeroPasta,
+              // Mesmo formato da tela do orçamento (composeOsNumeroPasta).
+              osNumeroPasta: osCodigo && numeroPasta ? `${osCodigo} - Nº${numeroPasta}` : osCodigo,
+              osTemporaria: false,
+              linkedPleitoId: os.pleitoId,
+              linkedContractId: os.contractId,
+            },
+          },
+        });
+        return 'gravada';
+      });
+    this.gravacaoFila.set(chave, atual);
+    try {
+      return await atual;
+    } finally {
+      if (this.gravacaoFila.get(chave) === atual) this.gravacaoFila.delete(chave);
+    }
+  }
+
   /** Grava serviços do contrato + sessão do orçamento (compat com clientes que enviam o payload completo). */
   async saveOrcamento(centroCustoId: string, orcamentoId: string, data: OrcamentoData): Promise<void> {
     if (!isUuid(orcamentoId)) throw new Error('ID de orçamento inválido');
