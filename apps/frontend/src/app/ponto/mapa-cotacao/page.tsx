@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, ClipboardList, Download, FileSpreadsheet, FileText, RotateCcw, Save, Truck, Wrench, X } from 'lucide-react';
+import { AlertTriangle, ClipboardList, Download, ExternalLink, FileSpreadsheet, FileText, RotateCcw, Save, Truck, Wrench, X } from 'lucide-react';
 import {
   exportarMapaCotacao,
   type MapaCotacaoExportFd,
@@ -848,6 +848,32 @@ export default function MapaCotacaoPage() {
       ),
     [rawApprovedRequests, materialRequestIdsFullyCovered, selectedRequestId]
   );
+
+  /**
+   * Vindo de Requisições de Materiais ("Abrir no mapa de cotação"): `?rm=<id>` já escolhe a RM.
+   * Espera RMs e OCs carregarem, senão uma RM toda coberta por OC pareceria disponível.
+   */
+  const rmDaUrlAplicadaRef = useRef(false);
+  useEffect(() => {
+    if (rmDaUrlAplicadaRef.current) return;
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const rmId = params.get('rm');
+    if (!rmId) {
+      rmDaUrlAplicadaRef.current = true;
+      return;
+    }
+    if (!requestsData || !ordersData) return;
+    rmDaUrlAplicadaRef.current = true;
+    params.delete('rm');
+    const qs = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+    if (approvedRequests.some((r) => r.id === rmId)) {
+      setSelectedRequestId(rmId);
+    } else {
+      toast.error('Essa requisição não está disponível no mapa de cotação (já tem OC em todos os itens ou não está aprovada).');
+    }
+  }, [requestsData, ordersData, approvedRequests]);
 
   const materialRequestOptions = useMemo(() => {
     const ordersByRm = new Map<string, PurchaseOrderLite[]>();
@@ -2248,6 +2274,18 @@ export default function MapaCotacaoPage() {
                               ) : null}
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
+                              {fdAssociation?.orcamentoId && fdAssociation?.contratoId ? (
+                                <a
+                                  href={`/ponto/orcamentos/${fdAssociation.contratoId}/${fdAssociation.orcamentoId}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-600 dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50"
+                                  title="Abrir o orçamento da FD em outra aba"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                  Orçamento
+                                </a>
+                              ) : null}
                               {fdAssociation?.fdArquivo?.url ? (
                                 <button
                                   type="button"

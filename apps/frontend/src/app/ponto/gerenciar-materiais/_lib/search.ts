@@ -13,7 +13,7 @@ export const normalizeFluxSearch = (value?: string | null) =>
     .trim();
 
 export const FLUX_TAB_LABELS: Record<FluxTab, string> = {
-  rm_PENDING: 'Pendentes',
+  rm_PENDING: 'Pendente aprovação RM',
   rm_IN_REVIEW: 'Correção RM',
   rm_APPROVED: 'RMs Aprovadas',
   rm_CANCELLED: 'Canceladas',

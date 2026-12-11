@@ -57,7 +57,7 @@ export function FluxTabsNav({
         <nav className="-mb-px flex flex-wrap justify-center gap-x-1 gap-y-2 overflow-visible py-3 sm:gap-x-2">
           {(
             [
-              { id: 'rm_PENDING' as const, label: 'Pendentes', count: rmPending },
+              { id: 'rm_PENDING' as const, label: 'Pendente aprovação RM', count: rmPending },
               { id: 'rm_IN_REVIEW' as const, label: 'Correção RM', count: rmInReview },
               { id: 'rm_APPROVED' as const, label: 'RMs Aprovadas', count: rmApproved }
             ] as const

@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Pencil, X, CheckCircle, ClipboardList, Clock, RotateCcw, ShoppingCart, XCircle, Paperclip, Loader2 } from 'lucide-react';
+import { Pencil, X, FileSpreadsheet, CheckCircle, ClipboardList, Clock, RotateCcw, ShoppingCart, XCircle, Paperclip, Loader2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -44,7 +44,13 @@ import {
   rmSolicitante,
   rmSolicitanteId
 } from './_lib/display';
-import { getCoveredRmItemIds, canUserCancelRmItem, isRmItemCancelled } from '@/lib/rmProcurementCoverage';
+import {
+  getCoveredRmItemIds,
+  canUserCancelRmItem,
+  isRmItemCancelled,
+  rmHasOpenItemsForProcurement,
+} from '@/lib/rmProcurementCoverage';
+import { pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { RmItemSituationCell } from '@/components/material-requests/RmItemSituationCell';
 import { RmLinkedOcDocuments } from '@/components/material-requests/RmLinkedOcDocuments';
 import { Modal } from '@/components/ui/Modal';
@@ -234,7 +240,7 @@ const RM_STAT_CARDS: {
   },
   {
     filter: 'pending',
-    label: 'Pendentes',
+    label: 'Pendente aprovação RM',
     iconBg: 'bg-yellow-100 dark:bg-yellow-900/30',
     iconColor: 'text-yellow-600 dark:text-yellow-400',
     Icon: Clock,
@@ -457,7 +463,9 @@ export default function GerenciarMateriaisPage() {
     canApproveMaterialRequests,
     ocFluxoConecta,
     ocFluxoTotvs,
+    canAccessModule,
   } = usePermissions();
+  const canAccessMapaCotacao = isAdministrator || canAccessModule(pathToModuleKey('/ponto/mapa-cotacao'));
   const ocDestinoLivre = ocFluxoConecta && ocFluxoTotvs;
   // Com os dois fluxos, escolha obrigatória; com um, fixo nele.
   const ocDestinoEfetivo: 'CONECTA' | 'TOTVS' | null = ocDestinoLivre
@@ -990,6 +998,8 @@ export default function GerenciarMateriaisPage() {
             canApproveMaterialRequests,
           });
           const displayStatus = getMaterialRequestDisplayStatus(selectedRequest, detailOrders);
+          const showAbrirMapaCotacao =
+            canAccessMapaCotacao && rmHasOpenItemsForProcurement(selectedRequest, detailOrders);
           const statusInfo = getStatusInfo(displayStatus);
           const priorityInfo = getPriorityInfo(selectedRequest.priority);
           const cancellationReason = getMaterialRequestCancellationReason(selectedRequest, detailOrders);
@@ -1456,6 +1466,19 @@ export default function GerenciarMateriaisPage() {
                   >
                     <Pencil className="h-4 w-4" />
                     Editar RM
+                  </Link>
+                </div>
+              ) : null}
+
+              {showAbrirMapaCotacao ? (
+                <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-gray-200 px-5 py-3 dark:border-gray-700">
+                  <Link
+                    href={`/ponto/mapa-cotacao?rm=${encodeURIComponent(selectedRequest.id)}`}
+                    onClick={closeDetailsModal}
+                    className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-700"
+                  >
+                    <FileSpreadsheet className="h-4 w-4" />
+                    Abrir no mapa de cotação
                   </Link>
                 </div>
               ) : null}
