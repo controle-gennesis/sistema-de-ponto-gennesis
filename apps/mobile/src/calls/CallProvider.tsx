@@ -8,6 +8,11 @@ import { chatApi } from '../chat/api';
 import { showAppToast } from '../components/AppToast';
 import { audioDaChamada, chamadasDisponiveis, webrtc } from './webrtc';
 import TelaDeLigacao from './TelaDeLigacao';
+import {
+  aoDesligarPelaNotificacao,
+  esconderLigacaoEmAndamento,
+  mostrarLigacaoEmAndamento,
+} from '../../modules/ligacao-em-andamento';
 
 // Mesma sinalização do site (`/ws/calls`), para um ligar para o outro.
 const SERVIDORES_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
@@ -247,6 +252,25 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     encerrar();
   }, [encerrar, enviar]);
 
+  // Android: notificação fixa da ligação, que também mantém o microfone (e a câmera) funcionando
+  // quando o app vai para o segundo plano. Some quando a ligação acaba ou ainda está tocando.
+  const cameraAberta = Boolean(local && local.getVideoTracks().length > 0 && !semCamera);
+  useEffect(() => {
+    const c = ligacao;
+    if (!c || c.fase === 'recebendo' || c.fase === 'encerrada') {
+      esconderLigacaoEmAndamento();
+      return;
+    }
+    const estado =
+      c.fase === 'chamando' ? 'Chamando...' : c.fase === 'conectando' ? 'Conectando...' : c.video ? 'Chamada de vídeo' : 'Ligação de voz';
+    mostrarLigacaoEmAndamento(c.nome, estado, c.fase === 'emCurso' ? (c.desde ?? 0) : 0, c.video || cameraAberta);
+  }, [ligacao?.callId, ligacao?.fase, ligacao?.nome, ligacao?.desde, ligacao?.video, cameraAberta]);
+  useEffect(() => () => esconderLigacaoEmAndamento(), []);
+  // "Desligar" na notificação.
+  const desligarRef = useRef(desligar);
+  desligarRef.current = desligar;
+  useEffect(() => aoDesligarPelaNotificacao(() => desligarRef.current()), []);
+
   const falhar = useCallback(
     (motivo: string) => {
       const c = atual.current;
@@ -319,13 +343,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       stream.getTracks().forEach((t) => conexao.addTrack(t, stream));
       // Ligação de voz: abre o canal de vídeo nos dois sentidos (como o site), para ver a câmera ou a
       // tela do outro e para ligar a própria câmera depois sem refazer a conexão.
-      if (ofertando && stream.getVideoTracks().length === 0) conexao.addTransceiver('video', { direction: 'sendrecv' });
+      // O canal leva a mesma transmissão do áudio: sem isso o site recebe o vídeo "solto" e não mostra.
+      if (ofertando && stream.getVideoTracks().length === 0) {
+        conexao.addTransceiver('video', { direction: 'sendrecv', streams: [stream] });
+      }
       conexao.addEventListener('track', (ev: any) => {
-        const [recebido] = ev.streams;
-        if (!recebido) return;
+        const [recebido] = ev.streams ?? [];
         setPessoas((antes) => {
           const p = antes[peerId] ?? novaPessoa('Participante', c.video, fotos.current.get(peerId));
-          return { ...antes, [peerId]: { ...p, stream: recebido, faixas: p.faixas + 1 } };
+          // Faixa que chegou sem transmissão (o outro celular não diz a qual pertence) entra junto com
+          // as que já existem. Precisa ser uma transmissão nova: acrescentar numa recebida só muda a
+          // lista aqui no JS, e o vídeo nativo continuaria só com o áudio (tela preta).
+          const antigas = p.stream?.getTracks() ?? [];
+          const base = recebido ? recebido.getTracks() : antigas;
+          const soltas = recebido ? antigas.filter((t) => !base.includes(t) && t.readyState !== 'ended') : [];
+          const todas = [...base, ...soltas];
+          if (!todas.includes(ev.track)) todas.push(ev.track);
+          const alvo = recebido && todas.length === base.length ? recebido : new webrtc!.MediaStream(todas);
+          return { ...antes, [peerId]: { ...p, stream: alvo, faixas: p.faixas + 1 } };
         });
       });
       conexao.addEventListener('icecandidate', (ev: any) => {
@@ -464,10 +499,14 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       Alert.alert('Ligação', 'Libere o microfone e a câmera nos ajustes do aparelho.');
       return;
     }
-    if (atual.current?.callId !== c.callId) {
+    // Desligaram enquanto o aparelho abria o microfone/câmera: solta tudo e não atende.
+    if (atual.current?.callId !== c.callId || atual.current.fase === 'encerrada') {
+      localRef.current?.getTracks().forEach((t) => t.stop());
       soltarMidia();
       return;
     }
+    // Voltar no Android durante o toque não deixa a ligação começar minimizada.
+    setMinimizada(false);
     iniciarAudio(c.video, false);
     enviar({ type: 'call:accept', callId: c.callId });
     esperarConexao();
@@ -579,9 +618,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           const conexao = conexoes.current.get(de) ?? criarConexao(c, de, localRef.current, false);
           await conexao.setRemoteDescription(new webrtc!.RTCSessionDescription(msg.sdp));
           await aplicarCandidatos(de);
-          // Sem câmera, o canal de vídeo chega só para receber: abre também para enviar, para dar
-          // para ligar a câmera no meio da ligação de voz.
-          if (!temCameraLocal()) {
+          // O canal de vídeo chega só para receber: abre também para enviar, para dar para ligar a
+          // câmera no meio da ligação de voz. Sempre, mesmo com a câmera abrindo agora: senão ela
+          // ficaria sem sair para o outro lado.
+          {
             for (const t of conexao.getTransceivers?.() ?? []) {
               if (t.receiver?.track?.kind === 'video' && t.direction === 'recvonly') {
                 try {
