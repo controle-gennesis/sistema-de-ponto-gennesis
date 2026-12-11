@@ -48,6 +48,8 @@ export const AUDIT_DENYLIST = new Set<string>([
 export const AUDIT_ALLOWLIST = new Set<string>([
   'GestaoOsProvider',
   'GestaoOsUserScope',
+  'GestaoOsUserAgent',
+  'GestaoOsAuthorization',
   'GestaoOsCompany',
   'GestaoOsBranch',
   'ContractCommitment',
@@ -157,6 +159,8 @@ const ENTITY_LABELS: Record<string, string> = {
   GestaoOsApprovalLimit: 'Alçada de aprovação',
   AccessProfile: 'Perfil de acesso',
   GestaoOsUserScope: 'Abrangência do usuário',
+  GestaoOsUserAgent: 'Tipo de agente (Administração / Credenciada)',
+  GestaoOsAuthorization: 'Autorização de execução (credenciada)',
   GestaoOsCompany: 'Órgão (estrutura)',
   GestaoOsBranch: 'Unidade (estrutura)',
   AccessProfileMember: 'Usuário no perfil de acesso',
@@ -568,6 +572,8 @@ export function recordGestaoOsAudit(input: {
 const UPDATE_DIFF_MODELS = new Set<string>([
   'GestaoOsApprovalLimit',
   'GestaoOsUserScope',
+  'GestaoOsUserAgent',
+  'GestaoOsAuthorization',
   'GestaoOsCompany',
   'GestaoOsBranch',
   'AccessProfile',

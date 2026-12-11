@@ -24,6 +24,8 @@ import { PERMISSION_ACCESS_ACTION } from '@sistema-ponto/permission-modules';
 import { prisma } from '../lib/prisma';
 import gestaoOsBudgetsRouter from './gestaoOsBudgets';
 import gestaoOsEstruturaRouter from './gestaoOsEstrutura';
+import gestaoOsAgentsRouter from './gestaoOsAgents';
+import gestaoOsAuthorizationsRouter from './gestaoOsAuthorizations';
 import { loadUserScopeBuildingIds, OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
 
 const router = Router();
@@ -110,6 +112,10 @@ function parseReportFilters(req: AuthRequest) {
 // Orçamento da OS (POC 2.2, req 13 e 18) — antes das rotas /:id.
 router.use('/budgets', gestaoOsBudgetsRouter);
 router.use('/estrutura', gestaoOsEstruturaRouter);
+// Agentes da contratação (POC 1.2, req 02): acessos da credenciada e tipo de agente.
+router.use('/agentes', gestaoOsAgentsRouter);
+// Autorização eletrônica de execução (POC 1.4, req 25).
+router.use('/autorizacoes', gestaoOsAuthorizationsRouter);
 router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next));
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));
 router.get('/locations', (req, res, next) => gestaoOsController.locationTree(req, res, next));

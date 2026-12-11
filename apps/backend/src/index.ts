@@ -138,6 +138,7 @@ import fuelRefuelRequestRoutes from './routes/fuelRefuelRequests';
 import fuelGasStationRoutes from './routes/fuelGasStations';
 import logisticsDeliveryRequestRoutes from './routes/logisticsDeliveryRequests';
 import gestaoOsRoutes from './routes/gestaoOs';
+import gestaoOsPortalRoutes from './routes/gestaoOsPortal';
 import auditLogRoutes from './routes/auditLogs';
 import caixinhaRoutes from './routes/caixinha';
 import trainingRoutes from './routes/training';
@@ -575,6 +576,8 @@ app.use('/api/fuel-refuel-requests', fuelRefuelRequestRoutes);
 app.use('/api/fuel-gas-stations', fuelGasStationRoutes);
 app.use('/api/logistics-delivery-requests', logisticsDeliveryRequestRoutes);
 app.use('/api/gestao-os', gestaoOsRoutes);
+// Portal da Credenciada (POC 1.2, req 02)
+app.use('/api/gestao-os-portal', gestaoOsPortalRoutes);
 app.use('/api/audit-logs', auditLogRoutes);
 app.use('/api/caixinha', caixinhaRoutes);
 app.use('/api/training', trainingRoutes);
