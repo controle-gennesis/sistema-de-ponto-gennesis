@@ -6698,6 +6698,24 @@ model GestaoOsUserScope {
   @@map("gestao_os_user_scopes")
 }
 
+/// Tipo de agente do usuário (POC 1.2, req 02): ADMINISTRACAO ou CREDENCIADA (com providerId). Sem registro = Gerenciadora.
+model GestaoOsUserAgent {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  agentType     String
+  /// Empresa da Rede Credenciada (GestaoOsProvider.id), quando CREDENCIADA.
+  providerId    String?
+  isActive      Boolean  @default(true)
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  @@index([providerId])
+  @@index([agentType])
+  @@map("gestao_os_user_agents")
+}
+
 // ===== Trilha 2 =====
 
 /// Empenho (nota de empenho) do contrato (POC 2.1, req 09). Saldo = original + reforços − anulações − consumos.
