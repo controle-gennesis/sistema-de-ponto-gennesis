@@ -1135,10 +1135,13 @@ function SolicitarMateriaisPage() {
   // Buscar requisições do usuário
   const userId = userData?.data?.id as string | undefined;
   const { data: requestsData, isLoading: loadingRequests, isError: hasRequestsError, error: requestsError } = useQuery({
-    queryKey: ['material-requests', userId],
+    // Administrador vê as solicitações de todos; os demais, só as que fizeram.
+    queryKey: ['material-requests', userId, isAdministrator ? 'todas' : 'minhas'],
     queryFn: async () => {
       const res = await api.get('/material-requests', {
-        params: { requestedBy: userId, limit: 200, summary: '1' }
+        params: isAdministrator
+          ? { limit: 500, summary: '1' }
+          : { requestedBy: userId, limit: 200, summary: '1' }
       });
       return res.data;
     },
@@ -2326,9 +2329,11 @@ function SolicitarMateriaisPage() {
                     <ShoppingCart className="w-5 h-5 sm:w-6 sm:h-6 text-red-600 dark:text-red-400" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Minhas Solicitações</h3>
+                    <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{isAdministrator ? 'Todas as Solicitações' : 'Minhas Solicitações'}</h3>
                     <p className="text-sm text-gray-600 dark:text-gray-400">
-                      Visualize suas solicitações de materiais
+                      {isAdministrator
+                        ? 'Solicitações de materiais de todos os usuários'
+                        : 'Visualize suas solicitações de materiais'}
                     </p>
                   </div>
                 </div>
