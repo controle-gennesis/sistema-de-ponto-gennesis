@@ -449,6 +449,7 @@ export class GestaoOsPlansService {
           canMeusChamados: true,
           canViewAll: true,
           memberships: [],
+          scopeBuildingIds: null,
           companyId: plan.companyId,
           profile: null
         }

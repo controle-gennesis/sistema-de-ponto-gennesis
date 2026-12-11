@@ -97,11 +97,13 @@ export class GestaoOsController {
   async locationTree(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
-      await resolveGestaoOsAccess({
+      const access = await resolveGestaoOsAccess({
         userId: req.user.id,
         isAdmin: !!req.user.isAdmin
       });
-      const data = await gestaoOsService.getLocationTree(null);
+      const tree = await gestaoOsService.getLocationTree(null);
+      const scope = access.isAdmin ? null : access.scopeBuildingIds;
+      const data = scope ? (tree as Array<{ id: string }>).filter((b) => scope.includes(b.id)) : tree;
       res.json({ success: true, data });
     } catch (error) {
       next(error);

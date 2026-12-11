@@ -3,7 +3,13 @@ import { randomBytes } from 'crypto';
 import { PERMISSION_ACCESS_ACTION, pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { prisma } from '../lib/prisma';
 import { createError } from '../middleware/errorHandler';
-import { GestaoOsAccessContext, isGestaoOsManager, isWorkOrderFieldExecutor } from '../lib/gestaoOsAccess';
+import {
+  GestaoOsAccessContext,
+  isGestaoOsManager,
+  isWorkOrderFieldExecutor,
+  workOrderVisibilityWhere
+} from '../lib/gestaoOsAccess';
+import { OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
 import { computeBalance, fmtMoney, normalizeContractStatus } from '../lib/contractCommitments';
 import { parseSchedule, type GestaoOsStage } from '../lib/gestaoOsSchedule';
 import { aboveLimitMessage, effectiveApprovalLimit, limitCovers, limitLabel } from '../lib/approvalLimits';
@@ -132,6 +138,7 @@ function normalizeAttachments(raw: unknown) {
 
 const osSelect = {
   id: true,
+  requesterId: true,
   displayNumber: true,
   osNumber: true,
   status: true,
@@ -175,6 +182,9 @@ class GestaoOsBudgetService {
   }
 
   private async assertCanView(access: GestaoOsAccessContext, os: OsRow) {
+    if (!access.isAdmin && !scopeAllowsWorkOrder(access.scopeBuildingIds, access.userId, os)) {
+      throw createError(OUT_OF_SCOPE_MESSAGE, 403);
+    }
     const r = await this.rights(access, os);
     if (r.canElaborate || r.canValidate || r.canApprove || access.canViewAll || access.isAdmin) return r;
     throw createError('Você não tem acesso aos orçamentos desta OS', 403);
@@ -711,6 +721,8 @@ class GestaoOsBudgetService {
         ...(Number.isFinite(n) && n > 0 ? [{ number: n }] : [])
       ];
     }
+    const scopeWhere = workOrderVisibilityWhere(access);
+    if (Object.keys(scopeWhere).length) where.workOrderId = { in: (await prisma.gestaoOsWorkOrder.findMany({ where: scopeWhere, select: { id: true } })).map((o) => o.id) };
     const rows = await prisma.gestaoOsBudget.findMany({ where, orderBy: { updatedAt: 'desc' }, take: 200 });
     const osRows = await prisma.gestaoOsWorkOrder.findMany({
       where: { id: { in: rows.map((r) => r.workOrderId) } },
@@ -753,15 +765,20 @@ class GestaoOsBudgetService {
   /** Sino: quantos orçamentos esperam este usuário. */
   async inboxCount(access: GestaoOsAccessContext) {
     const rights = await this.rights(access);
+    const scopeWhere = workOrderVisibilityWhere(access);
+    const inScope: Prisma.GestaoOsBudgetWhereInput = Object.keys(scopeWhere).length
+      ? { workOrderId: { in: (await prisma.gestaoOsWorkOrder.findMany({ where: scopeWhere, select: { id: true } })).map((o) => o.id) } }
+      : {};
     const [toValidate, toApprove, toComplement] = await Promise.all([
       rights.canValidate
         ? prisma.gestaoOsBudget.count({
-            where: { status: { in: ['IN_ANALYSIS', 'CONTESTED'] }, createdById: { not: access.userId } }
+            where: { ...inScope, status: { in: ['IN_ANALYSIS', 'CONTESTED'] }, createdById: { not: access.userId } }
           })
         : 0,
       rights.canApprove
         ? prisma.gestaoOsBudget.count({
             where: {
+              ...inScope,
               status: 'VALIDATED',
               ...(rights.approvalLimit?.limit != null ? { total: { lte: rights.approvalLimit.limit } } : {}),
               createdById: { not: access.userId },

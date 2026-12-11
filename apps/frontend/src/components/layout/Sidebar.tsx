@@ -1622,6 +1622,16 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
+            name: 'Estrutura organizacional',
+            href: '/ponto/sistema-gestao-os/estrutura',
+            icon: MapPin,
+            description: 'Órgãos, unidades e prédios em níveis',
+            permission:
+              isAdministrator ||
+              canAccessModule(pk('/ponto/sistema-gestao-os/estrutura')),
+            section: 'Central de Chamados'
+          },
+          {
             name: 'Equipamentos',
             href: '/ponto/sistema-gestao-os/equipamentos',
             icon: Boxes,

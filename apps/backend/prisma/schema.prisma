@@ -6678,6 +6678,26 @@ model ScheduledMessage {
   @@map("scheduled_messages")
 }
 
+// ===== Trilha 1 =====
+
+/// Abrangência do usuário na estrutura organizacional (POC 1.8, req 06).
+/// level: ORGAO (gestao_os_companies) | UNIDADE (gestao_os_branches) | PREDIO (gestao_os_buildings).
+/// Sem linhas = sem restrição.
+model GestaoOsUserScope {
+  id            String   @id @default(cuid())
+  userId        String
+  level         String
+  targetId      String
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, level, targetId])
+  @@index([userId])
+  @@index([level, targetId])
+  @@map("gestao_os_user_scopes")
+}
+
 // ===== Trilha 2 =====
 
 /// Empenho (nota de empenho) do contrato (POC 2.1, req 09). Saldo = original + reforços − anulações − consumos.

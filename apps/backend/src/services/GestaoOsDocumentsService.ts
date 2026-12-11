@@ -24,11 +24,14 @@ function parseKind(value: unknown): GestaoOsDocumentKind {
 
 export class GestaoOsDocumentsService {
   async list(
-    _access: GestaoOsAccessContext,
+    access: GestaoOsAccessContext,
     opts?: { buildingId?: string; assetId?: string; kind?: string }
   ) {
+    // Abrangência (req 06): documentos de prédio fora dela não aparecem; os gerais (sem prédio) sim.
+    const scope = access.isAdmin ? null : access.scopeBuildingIds;
     return prisma.gestaoOsDocument.findMany({
       where: {
+        ...(scope ? { OR: [{ buildingId: null }, { buildingId: { in: scope } }] } : {}),
         ...(opts?.buildingId ? { buildingId: opts.buildingId } : {}),
         ...(opts?.assetId ? { assetId: opts.assetId } : {}),
         ...(opts?.kind ? { kind: parseKind(opts.kind) } : {})

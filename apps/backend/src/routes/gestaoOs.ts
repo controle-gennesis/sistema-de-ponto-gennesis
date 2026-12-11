@@ -23,6 +23,8 @@ import { requireModuleAccess } from '../middleware/permissionAuth';
 import { PERMISSION_ACCESS_ACTION } from '@sistema-ponto/permission-modules';
 import { prisma } from '../lib/prisma';
 import gestaoOsBudgetsRouter from './gestaoOsBudgets';
+import gestaoOsEstruturaRouter from './gestaoOsEstrutura';
+import { loadUserScopeBuildingIds, OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
 
 const router = Router();
 const UPLOAD_MAX_MB = 100;
@@ -42,6 +44,26 @@ const upload = multer({
 });
 
 router.use(authenticate);
+
+/**
+ * Abrangência (req 06): toda rota /:id de chamado confere se a OS está na abrangência do usuário.
+ * Ids que não são de OS (planos, documentos) passam direto.
+ */
+router.param('id', async (req: AuthRequest, _res: Response, next: NextFunction, id: string) => {
+  try {
+    if (!req.user || req.user.isAdmin) return next();
+    const wo = await prisma.gestaoOsWorkOrder.findUnique({
+      where: { id },
+      select: { buildingId: true, requesterId: true, assigneeId: true, teamUserIds: true }
+    });
+    if (!wo) return next();
+    const scope = await loadUserScopeBuildingIds(req.user.id);
+    if (!scopeAllowsWorkOrder(scope, req.user.id, wo)) return next(createError(OUT_OF_SCOPE_MESSAGE, 403));
+    return next();
+  } catch (error) {
+    return next(error);
+  }
+});
 
 async function withAccess(req: AuthRequest) {
   if (!req.user) throw createError('Usuário não autenticado', 401);
@@ -87,6 +109,7 @@ function parseReportFilters(req: AuthRequest) {
 
 // Orçamento da OS (POC 2.2, req 13 e 18) — antes das rotas /:id.
 router.use('/budgets', gestaoOsBudgetsRouter);
+router.use('/estrutura', gestaoOsEstruturaRouter);
 router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next));
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));
 router.get('/locations', (req, res, next) => gestaoOsController.locationTree(req, res, next));

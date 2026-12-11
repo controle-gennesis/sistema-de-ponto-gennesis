@@ -1,4 +1,5 @@
-import { GestaoOsStatus } from '@prisma/client';
+import { GestaoOsStatus, Prisma } from '@prisma/client';
+import { loadUserScopeBuildingIds, scopeWorkOrderWhere } from './gestaoOsScope';
 import { pathToModuleKey, PERMISSION_ACCESS_ACTION } from '@sistema-ponto/permission-modules';
 import { prisma } from './prisma';
 import { createError } from '../middleware/errorHandler';
@@ -35,6 +36,8 @@ export type GestaoOsAccessContext = {
   /** @deprecated */
   profile: null;
   memberships: [];
+  /** Prédios da abrangência do usuário (req 06); null = sem restrição. */
+  scopeBuildingIds: string[] | null;
 };
 
 async function userHasModule(userId: string, module: string): Promise<boolean> {
@@ -62,7 +65,8 @@ export async function resolveGestaoOsAccess(input: {
       canViewAll: true,
       companyId: null,
       profile: null,
-      memberships: []
+      memberships: [],
+      scopeBuildingIds: null
     };
   }
 
@@ -108,7 +112,8 @@ export async function resolveGestaoOsAccess(input: {
     canViewAll,
     companyId: null,
     profile: null,
-    memberships: []
+    memberships: [],
+    scopeBuildingIds: await loadUserScopeBuildingIds(input.userId)
   };
 }
 
@@ -125,7 +130,8 @@ export function personalGestaoOsAccess(userId: string): GestaoOsAccessContext {
     canViewAll: false,
     companyId: null,
     profile: null,
-    memberships: []
+    memberships: [],
+    scopeBuildingIds: null
   };
 }
 
@@ -253,9 +259,10 @@ export function assertCanTransition(
   throw createError('Transição não permitida para as suas permissões', 403);
 }
 
-/** Single-tenant: sem filtro por empresa/perfil. */
-export function workOrderVisibilityWhere(_ctx: GestaoOsAccessContext): Record<string, never> {
-  return {};
+/** Filtro das OS pela abrangência do usuário (req 06). Sem abrangência = sem filtro. */
+export function workOrderVisibilityWhere(ctx: GestaoOsAccessContext): Prisma.GestaoOsWorkOrderWhereInput {
+  const scope = ctx.isAdmin ? null : scopeWorkOrderWhere(ctx.scopeBuildingIds, ctx.userId);
+  return scope ? { AND: [scope] } : {};
 }
 
 export function pickCompanyIdFromRequest(_req: {

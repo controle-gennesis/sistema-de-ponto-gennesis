@@ -844,7 +844,7 @@ export class GestaoOsService {
     }
     if (params.sectorId) extra.push({ sectorId: params.sectorId });
     if (params.costCenterId) extra.push({ building: { is: { costCenterId: params.costCenterId } } });
-    if (extra.length) where.AND = extra;
+    if (extra.length) where.AND = [...(Array.isArray(visibility.AND) ? visibility.AND : []), ...extra];
     if (params.priority) where.priority = parsePriority(params.priority);
     if (params.involvedUserId) {
       where.AND = [
