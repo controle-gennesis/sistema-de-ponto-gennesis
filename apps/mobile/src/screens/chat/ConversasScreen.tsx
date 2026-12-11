@@ -73,6 +73,7 @@ import {
   naoLidas,
   nomeDaConversa,
   outraPessoa,
+  mencionaMim,
   resumoDaMensagem,
 } from '../../chat/format';
 import { useOnline } from '../../chat/presenca';
@@ -195,8 +196,16 @@ export default function ConversasScreen() {
     return combina(nomeDaConversa(c, userId), busca);
   });
 
-  // As fixadas sobem; o resto continua na ordem da última mensagem.
-  const ordenadas = [...visiveis].sort((a, b) => Number(fixadas.includes(b.id)) - Number(fixadas.includes(a.id)));
+  // As fixadas sobem; o resto vai da mensagem mais nova para a mais antiga. A data vem da última
+  // mensagem quando a conversa não tem a dela (ligações não a preenchiam e a conversa ia para o topo).
+  const quando = (c: Conversa) => {
+    const ultima = c.messages[c.messages.length - 1]?.createdAt;
+    const datas = [c.lastMessageAt, ultima].filter(Boolean).map((d) => new Date(d!).getTime());
+    return datas.length ? Math.max(...datas) : 0;
+  };
+  const ordenadas = [...visiveis].sort(
+    (a, b) => Number(fixadas.includes(b.id)) - Number(fixadas.includes(a.id)) || quando(b) - quando(a),
+  );
 
   const fixar = (chatId: string) => {
     if (!alternarFixada(chatId, conversas.map((c) => c.id))) {
@@ -678,14 +687,36 @@ export default function ConversasScreen() {
                     </Text>
                     {favoritas.includes(c.id) ? <Star size={13} color="#f59e0b" fill="#f59e0b" /> : null}
                     {c.lastMessageAt ? (
-                      <Text style={[styles.data, { color: novas ? colors.primary : colors.textSecondary }]}>
+                      <Text style={[styles.data, { color: pendente ? colors.primary : colors.textSecondary }]}>
                         {dataDaLista(c.lastMessageAt)}
                       </Text>
                     ) : null}
                   </View>
                   <View style={styles.baixo}>
-                    {minha && !digitando ? <CheckCheck size={15} color={ultima.isRead ? '#0ea5e9' : colors.textSecondary} /> : null}
-                    {ultima?.deletedAt && !digitando ? <Ban size={13} color={colors.textSecondary} /> : null}
+                    {emLigacao?.chatId === c.id || digitando ? null : (
+                      // Check e "apagada" vão dentro do texto: a segunda linha começa embaixo deles.
+                      <Resumo
+                        antes={
+                          minha || ultima?.deletedAt ? (
+                            <>
+                              {minha ? <CheckCheck size={15} color={ultima.isRead ? '#0ea5e9' : colors.textSecondary} /> : null}
+                              {ultima?.deletedAt ? <Ban size={13} color={colors.textSecondary} /> : null}
+                            </>
+                          ) : null
+                        }
+                        // Em grupo, diz quem mandou.
+                        prefixo={
+                          ehGrupo(c) && ultima && !ultima.isSystem && !ultima.deletedAt
+                            ? `${minha ? 'Você' : (ultima.sender?.name?.trim().split(' ')[0] ?? 'Alguém')}: `
+                            : ''
+                        }
+                        // Sem mensagem fica vazio (o setor ali parecia algo que a pessoa escreveu).
+                        texto={ultima ? resumoDaMensagem(ultima) : ''}
+                        style={[styles.previa, { color: novas ? colors.text : colors.textSecondary }, novas ? styles.negrito : null]}
+                        // Como no WhatsApp: a última mensagem aparece em até duas linhas.
+                        numberOfLines={2}
+                      />
+                    )}
                     {emLigacao?.chatId === c.id ? (
                       <View style={styles.aoVivo}>
                         {emLigacao.video ? <Video size={15} color="#10b981" /> : <Phone size={15} color="#10b981" />}
@@ -704,22 +735,18 @@ export default function ConversasScreen() {
                       <Text style={[styles.previa, { color: colors.primary, fontWeight: '600' }]} numberOfLines={1}>
                         {digitando}
                       </Text>
-                    ) : (
-                      <Resumo
-                        // Em grupo, diz quem mandou.
-                        prefixo={
-                          ehGrupo(c) && ultima && !ultima.isSystem && !ultima.deletedAt
-                            ? `${minha ? 'Você' : (ultima.sender?.name?.trim().split(' ')[0] ?? 'Alguém')}: `
-                            : ''
-                        }
-                        // Sem mensagem fica vazio (o setor ali parecia algo que a pessoa escreveu).
-                        texto={ultima ? resumoDaMensagem(ultima) : ''}
-                        style={[styles.previa, { color: novas ? colors.text : colors.textSecondary }, novas ? styles.negrito : null]}
-                        numberOfLines={1}
-                      />
-                    )}
-                    {estaSilenciada(c) ? <BellOff size={14} color={colors.textSecondary} /> : null}
-                    {fixadas.includes(c.id) ? <Pin size={14} color={colors.textSecondary} fill={colors.textSecondary} /> : null}
+                    ) : null}
+                    {estaSilenciada(c) ? <BellOff size={14} color={colors.textSecondary} style={styles.iconeDaPrevia} /> : null}
+                    {fixadas.includes(c.id) ? <Pin size={14} color={colors.textSecondary} fill={colors.textSecondary} style={styles.iconeDaPrevia} /> : null}
+                    {/* Como no WhatsApp: "@" ao lado do contador quando a mensagem nova me marca. */}
+                    {novas && !minha && !ultima?.deletedAt && mencionaMim(ultima?.content, user?.name) ? (
+                      <View
+                        style={[styles.arroba, { backgroundColor: colors.primary }]}
+                        accessibilityLabel="Você foi mencionado"
+                      >
+                        <Text style={styles.arrobaTexto}>@</Text>
+                      </View>
+                    ) : null}
                     <Contador total={novas} />
                     {pendente && !novas ? <View style={[styles.bolinha, { backgroundColor: colors.primary }]} /> : null}
                   </View>
@@ -881,7 +908,10 @@ export default function ConversasScreen() {
 }
 
 const styles = StyleSheet.create({
-  bolinha: { width: 12, height: 12, borderRadius: 6 },
+  // Marcada como não lida: o mesmo círculo do contador, só que sem número.
+  bolinha: { width: 20, height: 20, borderRadius: 10 },
+  arroba: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  arrobaTexto: { color: '#ffffff', fontSize: 12, fontWeight: '800', marginTop: -1 },
   tela: { flex: 1 },
   cabecalho: { paddingHorizontal: 16, paddingTop: 4 },
   busca: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderRadius: 22, paddingHorizontal: 14 },
@@ -931,8 +961,10 @@ const styles = StyleSheet.create({
   topo: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   nome: { flex: 1, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
   data: { fontSize: 12, fontWeight: '500' },
-  baixo: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3, minHeight: 20 },
-  previa: { flex: 1, fontSize: 14 },
+  // Em cima: com a prévia em duas linhas, os ícones e o contador ficam na altura da primeira.
+  baixo: { flexDirection: 'row', alignItems: 'flex-start', gap: 5, marginTop: 3, minHeight: 20 },
+  previa: { flex: 1, fontSize: 14, lineHeight: 20 },
+  iconeDaPrevia: { marginTop: 3 },
   aoVivo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
   aoVivoTexto: { color: '#10b981', fontWeight: '600' },
   negrito: { fontWeight: '600' },

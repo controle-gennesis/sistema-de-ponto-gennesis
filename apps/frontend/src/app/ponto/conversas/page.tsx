@@ -128,6 +128,7 @@ import {
   detectMentionQuery,
   type ChatMentionOption,
   mentionHandleFromName,
+  splitTextWithMentions,
 } from '@/lib/chatMentions';
 import { dedupeFiles, getFilesFromClipboard } from '@/lib/chatComposerFiles';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
@@ -147,7 +148,6 @@ import {
 import { FiltrosConversas, useListasConversas, type FiltroConversas } from '@/components/conversas/FiltrosConversas';
 import { Button } from '@/components/ui/Button';
 import { DadosMensagemModal } from '@/components/conversas/DadosMensagemModal';
-import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
 import { ListaLigacoes } from '@/components/conversas/ListaLigacoes';
 import { SeletorEmojis } from '@/components/conversas/SeletorEmojis';
 import { CadastroListEmpty } from '@/components/ui/CadastroListSummary';
@@ -1300,6 +1300,39 @@ function ConversasContent() {
   // Ao abrir, a conversa já aparece no fim; mensagens novas descem com animação.
   const chatRoladoRef = useRef<string | null>(null);
   const grudadoNoFimRef = useRef(true);
+  /** Longe do fim da conversa (lendo mensagens antigas): mostra o botão de descer. */
+  const [longeDoFim, setLongeDoFim] = useState(false);
+  /** Mensagens que chegaram enquanto a pessoa lia mais para cima. */
+  const [novasAbaixo, setNovasAbaixo] = useState<string[]>([]);
+  /** A mais nova delas que me marca, para o botão "@" levar até ela. */
+  const [mencaoAbaixo, setMencaoAbaixo] = useState<string | null>(null);
+  const maisNovaRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const lista = activeChat?.id === selectedChatId ? activeChat?.messages ?? [] : [];
+    const anterior = maisNovaRef.current;
+    maisNovaRef.current = lista[lista.length - 1]?.id;
+    if (!anterior || grudadoNoFimRef.current) return;
+    const i = lista.findIndex((m) => m.id === anterior);
+    if (i < 0) return;
+    const chegaram = lista
+      .slice(i + 1)
+      .filter((m) => m.senderId !== currentUser?.id && !messageIsSystemLike(m));
+    if (!chegaram.length) return;
+    setNovasAbaixo((antes) => Array.from(new Set([...antes, ...chegaram.map((m) => m.id)])));
+    const meuApelido = currentUser?.name ? mentionHandleFromName(currentUser.name).toLowerCase() : '';
+    const marcou = chegaram
+      .slice()
+      .reverse()
+      .find(
+        (m) =>
+          !m.deletedAt &&
+          Boolean(meuApelido) &&
+          splitTextWithMentions(m.content || '').some(
+            (s) => s.type === 'mention' && s.value.slice(1).toLowerCase() === meuApelido,
+          ),
+      );
+    if (marcou) setMencaoAbaixo(marcou.id);
+  }, [activeChat?.messages, activeChat?.id, selectedChatId, currentUser?.id, currentUser?.name]);
   useLayoutEffect(() => {
     if (!selectedChatId) {
       chatRoladoRef.current = null;
@@ -1309,11 +1342,19 @@ function ConversasContent() {
     const caixa = fim?.closest('.overflow-y-auto');
     if (!fim || !caixa || activeChat?.id !== selectedChatId) return;
     if (chatRoladoRef.current === selectedChatId) {
-      fim.scrollIntoView({ behavior: 'smooth' });
+      // Lendo mais para cima: não puxa para o fim (o botão de descer avisa das novas).
+      // Mensagem minha sempre desce.
+      const ultima = activeChat.messages[activeChat.messages.length - 1];
+      const minha = Boolean(currentUser?.id && ultima?.senderId === currentUser.id);
+      if (grudadoNoFimRef.current || minha || pendentes.length) fim.scrollIntoView({ behavior: 'smooth' });
       return;
     }
     chatRoladoRef.current = selectedChatId;
     grudadoNoFimRef.current = true;
+    setLongeDoFim(false);
+    setNovasAbaixo([]);
+    setMencaoAbaixo(null);
+    maisNovaRef.current = activeChat.messages[activeChat.messages.length - 1]?.id;
     caixa.scrollTo({ top: caixa.scrollHeight, behavior: 'instant' });
   }, [selectedChatId, activeChat?.id, activeChat?.messages, pendentes.length]);
 
@@ -2903,6 +2944,33 @@ function ConversasContent() {
     }
   }, [chaveFixadas]);
 
+  // "Marcar como não lida": fica salvo neste navegador e sai quando a conversa é aberta, como no app.
+  const [marcadasNaoLidas, setMarcadasNaoLidas] = useState<string[]>([]);
+  const chaveNaoLidas = currentUser?.id ? 'chat-nao-lidas:' + currentUser.id : null;
+  useEffect(() => {
+    if (!chaveNaoLidas) return;
+    try {
+      const salvas = JSON.parse(localStorage.getItem(chaveNaoLidas) || '[]');
+      setMarcadasNaoLidas(Array.isArray(salvas) ? salvas : []);
+    } catch {
+      setMarcadasNaoLidas([]);
+    }
+  }, [chaveNaoLidas]);
+  const gravarNaoLidas = (novas: string[]) => {
+    setMarcadasNaoLidas(novas);
+    try {
+      if (chaveNaoLidas) localStorage.setItem(chaveNaoLidas, JSON.stringify(novas));
+    } catch {
+      // Sem armazenamento disponível, vale só até recarregar.
+    }
+  };
+  useEffect(() => {
+    if (selectedChatId && marcadasNaoLidas.includes(selectedChatId)) {
+      gravarNaoLidas(marcadasNaoLidas.filter((id) => id !== selectedChatId));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedChatId, marcadasNaoLidas]);
+
   // Iguais no site e no celular.
   const guardarNoNavegador = (chave: string | null, valor: unknown) => {
     try {
@@ -2965,6 +3033,7 @@ function ConversasContent() {
   };
 
   const marcarComoLidas = async (ids: string[]) => {
+    if (marcadasNaoLidas.some((id) => ids.includes(id))) gravarNaoLidas(marcadasNaoLidas.filter((id) => !ids.includes(id)));
     const alvo = chats.filter((c) => ids.includes(c.id) && getUnreadCount(c) > 0);
     try {
       await Promise.all(alvo.map((c) => markAsRead(c.id)));
@@ -2978,7 +3047,7 @@ function ConversasContent() {
     setMenuConversa({
       id,
       x: Math.max(8, Math.min(x, window.innerWidth - 240)),
-      y: Math.max(8, Math.min(y, window.innerHeight - 160)),
+      y: Math.max(8, Math.min(y, window.innerHeight - 220)),
     });
 
   // Conversa com a IA não aparece nesta página.
@@ -2990,7 +3059,7 @@ function ConversasContent() {
   // Quantas conversas cada filtro mostra, como no app.
   const totaisDosFiltros: Record<string, number> = {
     tudo: naLista.length,
-    naoLidas: naLista.filter((chat) => getUnreadCount(chat) > 0).length,
+    naoLidas: naLista.filter((chat) => getUnreadCount(chat) > 0 || marcadasNaoLidas.includes(chat.id)).length,
     favoritas: naLista.filter((chat) => favoritas.includes(chat.id)).length,
     grupos: naLista.filter((chat) => chat.chatType === 'GROUP').length,
     ...Object.fromEntries(
@@ -2999,7 +3068,7 @@ function ConversasContent() {
   };
   const filteredChats = (verArquivadas ? guardadas : naLista).filter(chat => {
     if (verArquivadas) return textMatchesSearch(getChatDisplayName(chat), searchTerm);
-    if (filtroLista === 'naoLidas' && getUnreadCount(chat) === 0) return false;
+    if (filtroLista === 'naoLidas' && getUnreadCount(chat) === 0 && !marcadasNaoLidas.includes(chat.id)) return false;
     if (filtroLista === 'favoritas' && !favoritas.includes(chat.id)) return false;
     if (filtroLista === 'grupos' && chat.chatType !== 'GROUP') return false;
     if (filtroLista.startsWith('lista:') && !listas.find((l) => 'lista:' + l.id === filtroLista)?.chatIds.includes(chat.id)) {
@@ -3404,6 +3473,8 @@ function ConversasContent() {
                     const lastMsg = getLastMessage(chat);
                     const unread = getUnreadCount(chat);
                     const isSelected = chat.id === selectedChatId;
+                    /** Tem novas ou foi marcada como não lida: hora vermelha e bolinha embaixo dela. */
+                    const pendente = unread > 0 || marcadasNaoLidas.includes(chat.id);
                     const other = getOtherUser(chat);
                     const isChatInCall =
                       nativeCall.activeChatId === chat.id &&
@@ -3451,22 +3522,21 @@ function ConversasContent() {
                           ) : (
                             other && <Avatar user={other} size="list" online={estaOnline(other)} />
                           )}
-                          <NotificationCountBadge count={unread} rail />
                         </div>
                         {/* A linha começa no texto, como no app. */}
-                        <div className="flex-1 min-w-0 flex flex-col gap-1.5 border-b border-gray-200 py-4 pr-3 dark:border-gray-800">
+                        <div className="flex-1 min-w-0 flex flex-col gap-0.5 border-b border-gray-200 py-4 pr-3 dark:border-gray-800">
                           <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0 flex items-center gap-2">
                               <p className={clsx('text-sm truncate', unread > 0 ? 'font-semibold text-gray-900 dark:text-gray-100' : 'font-medium text-gray-900 dark:text-gray-100')}>
                                 {getChatDisplayName(chat)}
                               </p>
                             </div>
-                            <span className="ml-1 flex-shrink-0 text-xs leading-5 text-gray-400">
+                            <span className={clsx('ml-1 flex-shrink-0 text-xs leading-5', pendente ? 'font-semibold text-red-600 dark:text-red-400' : 'text-gray-400')}>
                               {chat.lastMessageAt ? formatListTime(chat.lastMessageAt) : ''}
                             </span>
                           </div>
                           {isChatInCall ? (
-                            <p className="flex items-center gap-1.5 text-xs">
+                            <p className="flex h-5 items-center gap-1.5 text-xs">
                               {nativeCall.callIsVideo ? (
                                 <Video size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
                               ) : (
@@ -3484,7 +3554,8 @@ function ConversasContent() {
                               </span>
                             </p>
                           ) : (
-                          <div className="flex items-center gap-1">
+                          // Altura fixa da bolinha: aparecer o contador não muda o tamanho da linha.
+                          <div className="flex h-5 items-center gap-1">
                             {lastMsg && lastMsg.senderId === currentUser?.id && (
                               <CheckCheck size={14} strokeWidth={2.4} className={clsx('flex-shrink-0', lastMsg.isRead ? 'text-blue-600 dark:text-blue-400' : 'text-gray-500 dark:text-gray-300')} />
                             )}
@@ -3504,12 +3575,21 @@ function ConversasContent() {
                               </p>
                             )}
                             {chat.mute && <BellOff size={13} className="flex-shrink-0 text-gray-400" aria-label="Silenciada" />}
-                            {fixada && (
-                              <Pin
-                                size={14}
-                                className="ml-auto flex-shrink-0 fill-gray-400 text-gray-400 group-hover/conversa:invisible"
-                                aria-label="Conversa fixada"
-                              />
+                            {/* Fixada e o contador ficam à direita, embaixo da hora (a seta do menu ocupa o lugar ao passar o mouse). */}
+                            {(fixada || pendente) && (
+                              <span className="ml-auto flex flex-shrink-0 items-center gap-1.5 group-hover/conversa:invisible">
+                                {fixada && (
+                                  <Pin size={14} className="fill-gray-400 text-gray-400" aria-label="Conversa fixada" />
+                                )}
+                                {pendente && (
+                                  <span
+                                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold leading-none text-white"
+                                    aria-label={unread > 0 ? `${unread} não lidas` : 'Marcada como não lida'}
+                                  >
+                                    {unread > 0 ? (unread > 99 ? '99+' : unread) : ''}
+                                  </span>
+                                )}
+                              </span>
                             )}
                           </div>
                           )}
@@ -4258,12 +4338,19 @@ function ConversasContent() {
               )}
 
               {/* Mensagens ou pré-visualização de imagem (abaixo do header) */}
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
               <div
                 className="flex-1 overflow-y-auto px-4 py-4 space-y-1"
                 onScroll={(e) => {
                   const c = e.currentTarget;
-                  grudadoNoFimRef.current = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
+                  const distancia = c.scrollHeight - c.scrollTop - c.clientHeight;
+                  grudadoNoFimRef.current = distancia < 80;
+                  setLongeDoFim(distancia > 400);
+                  // Voltou para o fim: as novas já foram vistas.
+                  if (distancia < 80 && (novasAbaixo.length || mencaoAbaixo)) {
+                    setNovasAbaixo([]);
+                    setMencaoAbaixo(null);
+                  }
                 }}
                 // Fotos carregam depois e empurram o fim para baixo.
                 onLoadCapture={(e) => {
@@ -4778,8 +4865,9 @@ function ConversasContent() {
                                         mentionClassName={
                                           isOwn
                                             ? ownChatMentionClass
-                                            : 'font-medium text-red-600 dark:text-red-400'
+                                            : 'font-semibold text-red-600 dark:text-red-400'
                                         }
+                                        myHandle={currentUser?.name ? mentionHandleFromName(currentUser.name) : undefined}
                                       />
                                       <span className={clsx('float-right ml-3 mt-2 inline-flex items-center gap-1 text-[11px] leading-none', metaClass)}>
                                         {metaItems}
@@ -4923,6 +5011,48 @@ function ConversasContent() {
                 )}
                 <div ref={messagesEndRef} />
               </div>
+              {/* Descer até o fim: com o número de mensagens novas e o "@" quando me marcaram, como no WhatsApp. */}
+              {longeDoFim || mencaoAbaixo ? (
+                <div className="pointer-events-none absolute bottom-4 right-5 z-10 flex flex-col items-center gap-2.5">
+                  {mencaoAbaixo ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const id = mencaoAbaixo;
+                        setMencaoAbaixo(null);
+                        scrollToMessage(id);
+                      }}
+                      className="pointer-events-auto inline-flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-lg font-extrabold text-red-600 shadow-md transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-red-400 dark:hover:bg-gray-700"
+                      aria-label="Ir para a mensagem em que você foi mencionado"
+                      title="Você foi mencionado"
+                    >
+                      @
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNovasAbaixo([]);
+                      setMencaoAbaixo(null);
+                      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    className="pointer-events-auto relative inline-flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-700 shadow-md transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                    aria-label={
+                      novasAbaixo.length
+                        ? `${novasAbaixo.length} ${novasAbaixo.length === 1 ? 'mensagem nova' : 'mensagens novas'}. Ir para o fim`
+                        : 'Ir para o fim da conversa'
+                    }
+                    title={novasAbaixo.length ? 'Mensagens novas' : 'Ir para o fim'}
+                  >
+                    <ChevronDown size={22} />
+                    {novasAbaixo.length ? (
+                      <span className="absolute -right-1 -top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-bold text-white">
+                        {novasAbaixo.length > 99 ? '99+' : novasAbaixo.length}
+                      </span>
+                    ) : null}
+                  </button>
+                </div>
+              ) : null}
               </div>
 
               {typeof document !== 'undefined' && messageContextMenu
@@ -6529,6 +6659,32 @@ function ConversasContent() {
               )}
               <span>{fixadas.includes(menuConversa.id) ? 'Desafixar conversa' : 'Fixar conversa'}</span>
             </button>
+            {(() => {
+              const conversa = chats.find((c) => c.id === menuConversa.id);
+              const naoLida = Boolean(conversa && (getUnreadCount(conversa) > 0 || marcadasNaoLidas.includes(conversa.id)));
+              return (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700/70"
+                  onClick={() => {
+                    if (naoLida) void marcarComoLidas([menuConversa.id]);
+                    else {
+                      gravarNaoLidas([...marcadasNaoLidas.filter((id) => id !== menuConversa.id), menuConversa.id]);
+                      // Marcar a aberta como não lida fecha a conversa, senão ela já sairia de não lida.
+                      if (selectedChatId === menuConversa.id) setSelectedChatId(null);
+                    }
+                  }}
+                >
+                  {naoLida ? (
+                    <CheckCheck size={16} className="shrink-0 text-slate-400" aria-hidden />
+                  ) : (
+                    <Mail size={16} className="shrink-0 text-slate-400" aria-hidden />
+                  )}
+                  <span>{naoLida ? 'Marcar como lida' : 'Marcar como não lida'}</span>
+                </button>
+              );
+            })()}
             <button
               type="button"
               role="menuitem"

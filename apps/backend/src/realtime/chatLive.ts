@@ -3,8 +3,9 @@ import { ChatType } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 
 /**
- * Canal `/ws/calls?channel=chat&token=..`: "digitando…" / "gravando áudio…" e avisos de que uma
- * conversa mudou (reação), para a tela aberta recarregar na hora.
+ * Canal `/ws/calls?channel=chat&token=..`: "digitando…" / "gravando áudio…", avisos de que uma
+ * conversa mudou (mensagem nova, lida, reação), para a tela aberta recarregar na hora, e quem
+ * entrou ou saiu (online).
  */
 const sockets = new Map<string, Set<WebSocket>>();
 const membros = new Map<string, { ids: string[]; ate: number }>();
@@ -25,6 +26,31 @@ async function participantes(chatId: string): Promise<string[]> {
   return ids;
 }
 
+/** Quando cada pessoa fechou a última conexão: sai de online na hora, sem esperar a janela de 60 s. */
+const saidas = new Map<string, number>();
+
+/** Avisa todo mundo conectado que alguém entrou ou saiu (bolinha de online). */
+function avisarPresenca(userId: string, online: boolean) {
+  const raw = JSON.stringify({ type: 'chat:presence', userId, online });
+  for (const [id] of sockets) if (id !== userId) enviar(id, raw);
+}
+
+/**
+ * Online agora: com o chat aberto (conexão ao vivo) ou com batimento recente.
+ * Quem fechou depois do último batimento já conta como fora.
+ */
+export function estaOnlineAoVivo(userId: string, lastSeenAt: Date | null): boolean {
+  if (sockets.has(userId)) return true;
+  if (!lastSeenAt || Date.now() - lastSeenAt.getTime() > 60_000) return false;
+  const saiu = saidas.get(userId);
+  return !(saiu && saiu >= lastSeenAt.getTime());
+}
+
+/** Quem está com o chat aberto agora. */
+export function idsConectados(): string[] {
+  return [...sockets.keys()];
+}
+
 function enviar(userId: string, raw: string) {
   for (const s of sockets.get(userId) ?? []) {
     if (s.readyState === WebSocket.OPEN) s.send(raw);
@@ -42,11 +68,17 @@ export async function avisarConversaMudou(chatId: string) {
 
 export function registerChatSocket(ws: WebSocket, userId: string): void {
   let set = sockets.get(userId);
+  const chegou = !set;
   if (!set) {
     set = new Set();
     sockets.set(userId, set);
   }
   set.add(ws);
+  if (chegou) {
+    saidas.delete(userId);
+    avisarPresenca(userId, true);
+    void prisma.user.update({ where: { id: userId }, data: { lastSeenAt: new Date() } }).catch(() => {});
+  }
 
   ws.on('message', async (bruto) => {
     const texto = bruto.toString();
@@ -70,6 +102,13 @@ export function registerChatSocket(ws: WebSocket, userId: string): void {
     const atual = sockets.get(userId);
     if (!atual) return;
     atual.delete(ws);
-    if (atual.size === 0) sockets.delete(userId);
+    if (atual.size > 0) return;
+    sockets.delete(userId);
+    // Um tempinho para reconectar (troca de rede, recarregar a página) antes de sair de online.
+    setTimeout(() => {
+      if (sockets.has(userId)) return;
+      saidas.set(userId, Date.now());
+      avisarPresenca(userId, false);
+    }, 5_000);
   });
 }
