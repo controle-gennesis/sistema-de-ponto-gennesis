@@ -1578,7 +1578,8 @@ export class GestaoOsService {
       isGestaoOsManager(access) ||
       current.requesterId === actorId ||
       current.assigneeId === actorId ||
-      (Array.isArray(team) && team.map(String).includes(actorId));
+      (Array.isArray(team) && team.map(String).includes(actorId)) ||
+      (!!access.executorProviderId && current.providerId === access.executorProviderId);
     if (!allowed) throw createError('Sem permissão para anexar arquivos nesta OS', 403);
 
     const incoming = (parseAttachments(value) ?? []).filter((file) =>
@@ -2176,7 +2177,8 @@ export class GestaoOsService {
     const allowed =
       isGestaoOsManager(access) ||
       current.assigneeId === actorId ||
-      (Array.isArray(team) && team.map(String).includes(actorId));
+      (Array.isArray(team) && team.map(String).includes(actorId)) ||
+      (!!access.executorProviderId && current.providerId === access.executorProviderId);
     if (!allowed) {
       throw createError('Só o técnico, a equipe ou o gestor registram andamento', 403);
     }

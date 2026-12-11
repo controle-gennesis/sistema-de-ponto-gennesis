@@ -38,6 +38,8 @@ export type GestaoOsAccessContext = {
   memberships: [];
   /** Prédios da abrangência do usuário (req 06); null = sem restrição. */
   scopeBuildingIds: string[] | null;
+  /** Portal da credenciada (req 02): empresa executora do login; registra andamento e anexos nas OS dela. */
+  executorProviderId?: string | null;
 };
 
 async function userHasModule(userId: string, module: string): Promise<boolean> {

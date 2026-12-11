@@ -220,9 +220,10 @@ export function usePermissions() {
   );
 
   const empreiteirosKey = pk(EMPREITEIROS_PATH);
+  const isCredenciada = (user as { agent?: { agentType?: string } } | undefined)?.agent?.agentType === 'CREDENCIADA';
   const isLinkedEmpreiteiro =
     Boolean(user?.empreiteiro?.id) ||
-    Boolean(user?.id && !user?.employee && !isAdministrator);
+    Boolean(user?.id && !user?.employee && !isAdministrator && !isCredenciada);
 
   const can = (moduleKey: string) => {
     if (isLinkedEmpreiteiro) {
