@@ -55,7 +55,8 @@ export type GestaoOsScheduleLogEntry = {
     | 'PROGRESS'
     | 'MEASUREMENT'
     | 'MEASUREMENT_APPROVED'
-    | 'MEASUREMENT_REJECTED';
+    | 'MEASUREMENT_REJECTED'
+    | 'MEASUREMENT_FORWARDED';
   title: string;
   detail?: string;
   reason?: string;
