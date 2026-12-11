@@ -99,6 +99,9 @@ interface RequestOptions extends RequestInit {
   _retry?: boolean;
 }
 
+const SERVIDOR_FORA = [502, 503, 504];
+const MENSAGEM_SERVIDOR_FORA = 'O servidor está sendo atualizado. Tente de novo em instantes.';
+
 /**
  * Faz uma requisição HTTP com refresh automático de token
  */
@@ -120,7 +123,26 @@ export const apiRequest = async (
   }
 
   try {
-    const response = await fetch(url, fetchOptions);
+    let response = await fetch(url, fetchOptions);
+
+    // 502/503/504: o servidor está reiniciando (ex.: atualização no Railway). Leitura tenta de novo sozinha;
+    // se continuar fora, troca a mensagem em inglês do Railway ("Application failed to respond") por uma em português.
+    if (SERVIDOR_FORA.includes(response.status)) {
+      const metodo = String(fetchOptions.method || 'GET').toUpperCase();
+      if (metodo === 'GET') {
+        for (const espera of [1500, 3500]) {
+          await new Promise((r) => setTimeout(r, espera));
+          response = await fetch(url, fetchOptions);
+          if (!SERVIDOR_FORA.includes(response.status)) break;
+        }
+      }
+      if (SERVIDOR_FORA.includes(response.status)) {
+        return new Response(JSON.stringify({ success: false, message: MENSAGEM_SERVIDOR_FORA }), {
+          status: response.status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+    }
 
     // Se for erro 401 e não for a rota de refresh e ainda não tentou refresh
     if (response.status === 401 && !skipAuth && !_retry) {
