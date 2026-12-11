@@ -119,12 +119,15 @@ const Vazio = () => <span className="font-normal text-gray-400 dark:text-gray-50
 
 function PainelTotais({
   titulo,
+  competencia,
   subtitulo,
   perguntas,
   relatorios,
   destaque = false,
 }: {
   titulo: string;
+  /** Mês de competência dos totais (ex.: Novembro/2026). */
+  competencia: string;
   subtitulo?: string;
   perguntas: Pergunta[];
   relatorios: Relatorio[];
@@ -141,6 +144,10 @@ function PainelTotais({
       <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <Sigma className="h-5 w-5 shrink-0 self-center text-red-600 dark:text-red-400" aria-hidden />
         <h4 className="text-base font-semibold text-gray-900 dark:text-gray-100">{titulo}</h4>
+        <span className="inline-flex items-center gap-1.5 self-center rounded-full border border-red-200 bg-white px-2.5 py-0.5 text-sm font-semibold text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
+          <CalendarDays className="h-3.5 w-3.5" aria-hidden />
+          Competência {competencia}
+        </span>
         {subtitulo ? <span className="text-sm text-gray-500 dark:text-gray-400">{subtitulo}</span> : null}
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
@@ -261,7 +268,6 @@ export default function PrevisaoCustoObraPage() {
   const relatoriosFiltrados = useMemo(() => {
     const termo = busca.trim();
     return (data?.relatorios ?? []).filter((r) => {
-      if (mesFiltro && r.monthKey !== mesFiltro) return false;
       if (!termo) return true;
       return (
         textMatchesSearch(rotuloCc(r), termo) ||
@@ -269,7 +275,14 @@ export default function PrevisaoCustoObraPage() {
         textMatchesSearch(r.contractName, termo)
       );
     });
-  }, [data, busca, mesFiltro]);
+  }, [data, busca]);
+
+  /** Os totais são sempre de um mês: o escolhido, ou o mais recente. As respostas mostram todos os meses. */
+  const mesSelecionado = opcoesMes.some((o) => o.value === mesFiltro) ? mesFiltro : opcoesMes[0]?.value ?? '';
+  const relatoriosDoMes = useMemo(
+    () => relatoriosFiltrados.filter((r) => r.monthKey === mesSelecionado),
+    [relatoriosFiltrados, mesSelecionado]
+  );
 
   const grupos = useMemo(() => agrupar(relatoriosFiltrados), [relatoriosFiltrados]);
 
@@ -296,8 +309,9 @@ export default function PrevisaoCustoObraPage() {
     (error as { response?: { data?: { message?: string } } } | null)?.response?.data?.message ||
     (error instanceof Error ? error.message : 'Erro ao carregar a previsão de custo.');
   const totalMeses = new Set(relatoriosFiltrados.map((r) => r.monthKey)).size;
-  const mesLabel = opcoesMes.find((o) => o.value === mesFiltro)?.label;
-  const subtituloPeriodo = mesLabel ? `Competência ${mesLabel}` : 'Todos os meses de competência';
+  const mesLabel = opcoesMes.find((o) => o.value === mesSelecionado)?.label || '—';
+  const qtdRelatorios = (n: number) =>
+    n === 0 ? 'sem relatório nesta competência' : `${n} ${n === 1 ? 'relatório' : 'relatórios'}`;
 
   return (
     <ProtectedRoute route={ROUTE}>
@@ -364,12 +378,11 @@ export default function PrevisaoCustoObraPage() {
                 </div>
                 <div className={`${cadastroListClasses.cardToolbar} flex-wrap`}>
                   <StringSingleSelectDropdown
-                    value={mesFiltro}
+                    value={mesSelecionado}
                     onChange={setMesFiltro}
                     options={opcoesMes}
-                    allowEmpty
-                    emptyOptionLabel="Todos os meses"
-                    placeholder="Todos os meses"
+                    allowEmpty={false}
+                    placeholder="Competência"
                     searchPlaceholder="Pesquisar mês..."
                     emptyOptionsMessage="Nenhum mês."
                     className="w-full sm:w-48"
@@ -397,9 +410,10 @@ export default function PrevisaoCustoObraPage() {
                 <div className="space-y-4">
                   <PainelTotais
                     titulo="Total de todos os contratos"
-                    subtitulo={subtituloPeriodo}
+                    competencia={mesLabel}
+                    subtitulo={qtdRelatorios(relatoriosDoMes.length)}
                     perguntas={perguntas}
-                    relatorios={relatoriosFiltrados}
+                    relatorios={relatoriosDoMes}
                     destaque
                   />
 
@@ -426,7 +440,9 @@ export default function PrevisaoCustoObraPage() {
                         {abertos.has(cc.key) && (
                           <div className="space-y-3 border-t border-gray-200 py-4 pl-3 pr-0 dark:border-gray-700 sm:pl-8">
                             <div className="space-y-3 pr-4">
-                              {cc.contratos.map((ct) => (
+                              {cc.contratos.map((ct) => {
+                                const doMes = ct.relatorios.filter((r) => r.monthKey === mesSelecionado);
+                                return (
                                 <PainelTotais
                                   key={ct.contractId}
                                   titulo={
@@ -434,13 +450,13 @@ export default function PrevisaoCustoObraPage() {
                                       ? `Total do contrato ${ct.contractName}${ct.contractNumber ? ` nº ${ct.contractNumber}` : ''}`
                                       : 'Total do contrato'
                                   }
-                                  subtitulo={`${subtituloPeriodo} · ${ct.relatorios.length} ${
-                                    ct.relatorios.length === 1 ? 'relatório' : 'relatórios'
-                                  }`}
+                                  competencia={mesLabel}
+                                  subtitulo={qtdRelatorios(doMes.length)}
                                   perguntas={perguntas}
-                                  relatorios={ct.relatorios}
+                                  relatorios={doMes}
                                 />
-                              ))}
+                                );
+                              })}
                             </div>
                             {cc.meses.map((mes) => (
                               <div key={mes.key} className="rounded-l-xl border border-r-0 border-gray-200 dark:border-gray-700">
