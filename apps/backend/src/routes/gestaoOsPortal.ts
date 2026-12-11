@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { savePersistentUpload } from '../lib/persistentUpload';
 import { gestaoOsService } from '../services/GestaoOsService';
 import { credenciadaGestaoOsAccess, loadUserAgent } from '../lib/gestaoOsAgents';
+import { authorizationCode, authorizationPdf, serializeAuthorization } from '../lib/gestaoOsAuthorization';
 
 /**
  * Portal da Credenciada (POC 1.2, req 02). Montado em /api/gestao-os-portal.
@@ -106,6 +107,14 @@ async function loadOwnWorkOrder(req: PortalRequest) {
   return row;
 }
 
+/** Autorização em vigor da OS para esta empresa (req 25). */
+async function activeAuthorizationFor(workOrderId: string, providerId: string) {
+  return prisma.gestaoOsAuthorization.findFirst({
+    where: { workOrderId, providerId, status: 'ACTIVE' },
+    orderBy: { authorizedAt: 'desc' },
+  });
+}
+
 async function assertProviderCanWrite(providerId: string) {
   const p = await prisma.gestaoOsProvider.findUnique({ where: { id: providerId }, select: { status: true } });
   if (p?.status !== 'ACTIVE') {
@@ -134,7 +143,15 @@ router.get('/os', async (req: PortalRequest, res: Response, next: NextFunction) 
       orderBy: { openedAt: 'desc' },
       take: 300,
     });
-    res.json({ success: true, data: rows.map(summarize) });
+    const authorized = new Set(
+      (
+        await prisma.gestaoOsAuthorization.findMany({
+          where: { providerId: req.credenciada!.providerId, status: 'ACTIVE', workOrderId: { in: rows.map((r) => r.id) } },
+          select: { workOrderId: true },
+        })
+      ).map((a) => a.workOrderId)
+    );
+    res.json({ success: true, data: rows.map((r) => ({ ...summarize(r), authorized: authorized.has(r.id) })) });
   } catch (error) {
     next(error);
   }
@@ -144,6 +161,15 @@ router.get('/os/:id', async (req: PortalRequest, res: Response, next: NextFuncti
   try {
     const row = await loadOwnWorkOrder(req);
     const access = credenciadaGestaoOsAccess(req.user!.id, req.credenciada!.providerId);
+    // Ciência: a primeira abertura da OS autorizada fica registrada.
+    let authorization = await activeAuthorizationFor(row.id, req.credenciada!.providerId);
+    if (authorization && !authorization.firstViewedAt) {
+      const viewer = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { name: true } });
+      authorization = await prisma.gestaoOsAuthorization.update({
+        where: { id: authorization.id },
+        data: { firstViewedAt: new Date(), firstViewedByName: viewer?.name ?? null },
+      });
+    }
     const timeline = await gestaoOsService.getTimeline(row.id, access);
     const attachments = (Array.isArray(row.attachments) ? row.attachments : []).map((a: any) => ({
       url: a?.url,
@@ -154,7 +180,13 @@ router.get('/os/:id', async (req: PortalRequest, res: Response, next: NextFuncti
     }));
     res.json({
       success: true,
-      data: { ...summarize(row), suspended: isSuspended(row.suspensions), attachments, timeline },
+      data: {
+        ...summarize(row),
+        suspended: isSuspended(row.suspensions),
+        authorization: authorization ? serializeAuthorization(authorization) : null,
+        attachments,
+        timeline,
+      },
     });
   } catch (error) {
     next(error);
@@ -165,6 +197,10 @@ router.post('/os/:id/progress', async (req: PortalRequest, res: Response, next: 
   try {
     const row = await loadOwnWorkOrder(req);
     await assertProviderCanWrite(req.credenciada!.providerId);
+    // Req 25: o início da execução fica ligado à autorização formal.
+    if (!(await activeAuthorizationFor(row.id, req.credenciada!.providerId))) {
+      throw createError('A execução desta OS ainda não foi autorizada pela gerenciadora', 403);
+    }
     const access = credenciadaGestaoOsAccess(req.user!.id, req.credenciada!.providerId);
     await gestaoOsService.addProgress(row.id, req.user!.id, req.body ?? {}, access);
     res.status(201).json({ success: true });
@@ -193,6 +229,20 @@ router.post('/os/:id/comments', async (req: PortalRequest, res: Response, next: 
     const content = typeof req.body?.content === 'string' ? req.body.content : '';
     const data = await gestaoOsService.createComment(row.id, req.user!.id, content, access);
     res.status(201).json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/os/:id/autorizacao.pdf', async (req: PortalRequest, res: Response, next: NextFunction) => {
+  try {
+    const row = await loadOwnWorkOrder(req);
+    const authorization = await activeAuthorizationFor(row.id, req.credenciada!.providerId);
+    if (!authorization) throw createError('Esta OS ainda não tem autorização de execução', 404);
+    const pdf = await authorizationPdf(authorization);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${authorizationCode(authorization.number)}.pdf"`);
+    res.send(pdf);
   } catch (error) {
     next(error);
   }

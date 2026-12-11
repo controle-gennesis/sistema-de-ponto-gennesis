@@ -1,5 +1,6 @@
 'use client';
 
+import { GestaoOsAuthorizationPanel } from '@/components/gestao-os/GestaoOsAuthorizationPanel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GestaoOsScheduleTab } from '@/components/gestao-os/GestaoOsScheduleTab';
 import { GestaoOsBudgetTab } from '@/components/gestao-os/GestaoOsBudgetTab';
@@ -1966,6 +1967,7 @@ export default function SistemaGestaoOsPageClient() {
                     ) : null}
                     <GestaoOsChamadoResumo detail={detail} formatDateTime={formatDateTime} />
                     <GestaoOsProviderField detail={detail} />
+                    <GestaoOsAuthorizationPanel workOrderId={detail.id} providerId={detail.provider?.id ?? detail.providerId ?? null} />
                   </div>
                 ) : null}
 

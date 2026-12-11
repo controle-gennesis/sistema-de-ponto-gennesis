@@ -1,5 +1,6 @@
 'use client';
 
+import { GestaoOsAuthorizationPanel } from '@/components/gestao-os/GestaoOsAuthorizationPanel';
 import React, { useEffect, useMemo, useState } from 'react';
 import { GestaoOsScheduleTab } from '@/components/gestao-os/GestaoOsScheduleTab';
 import { GestaoOsBudgetTab } from '@/components/gestao-os/GestaoOsBudgetTab';
@@ -986,6 +987,7 @@ export default function MeusChamadosPageClient() {
                       showRequester={false}
                     />
                     <GestaoOsProviderField detail={detail} />
+                    <GestaoOsAuthorizationPanel workOrderId={detail.id} providerId={detail.provider?.id ?? detail.providerId ?? null} />
 
                     {detail.status === 'COMPLETED' && detail.rating == null ? (
                       <div className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">

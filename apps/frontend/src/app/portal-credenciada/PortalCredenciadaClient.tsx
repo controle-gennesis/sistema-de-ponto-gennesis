@@ -9,6 +9,7 @@ import { authService } from '@/lib/auth';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { postLoginPath } from '@/lib/postLoginPath';
+import { AuthorizationDetails, openPdf, type OsAuthorization } from '@/components/gestao-os/GestaoOsAuthorizationPanel';
 
 /**
  * Portal da Credenciada (POC 1.2, req 02): ambiente próprio da empresa credenciada.
@@ -33,9 +34,11 @@ type OsSummary = {
   dueAt: string | null;
   openedAt: string;
   percent: number | null;
+  authorized?: boolean;
 };
 type OsDetail = OsSummary & {
   suspended: boolean;
+  authorization: OsAuthorization | null;
   attachments: Array<{ url: string; name: string; mimeType: string | null; uploadedByName: string | null; uploadedAt: string | null }>;
   timeline: Array<{ id: string; at: string; kind: string; title: string; detail?: string; byName?: string }>;
 };
@@ -167,7 +170,12 @@ export default function PortalCredenciadaClient() {
                           <div className="line-clamp-2 text-xs text-gray-500">{os.description}</div>
                         </td>
                         <td className="px-2 py-2 text-xs">{os.location ?? '—'}</td>
-                        <td className="px-2 py-2 text-xs">{os.statusLabel}</td>
+                        <td className="px-2 py-2 text-xs">
+                          <div>{os.statusLabel}</div>
+                          <div className={os.authorized ? 'text-green-600 dark:text-green-400' : 'text-gray-500'}>
+                            {os.authorized ? 'Execução autorizada' : 'Aguardando autorização'}
+                          </div>
+                        </td>
                         <td className="px-2 py-2 text-xs">{when(os.dueAt)}</td>
                         <td className="px-2 py-2 text-xs tabular-nums">{os.percent == null ? '—' : `${os.percent}%`}</td>
                         <td className="px-2 py-2 text-right">
@@ -221,7 +229,8 @@ function OsDetailView({ id, onBack }: { id: string; onBack: () => void }) {
 
   if (isLoading || !os) return <div className={card}>Carregando...</div>;
 
-  const canProgress = !os.suspended && (os.status === 'IN_PROGRESS' || os.status === 'WAITING_PARTS');
+  const canProgress =
+    !!os.authorization && !os.suspended && (os.status === 'IN_PROGRESS' || os.status === 'WAITING_PARTS');
   const closed = os.status === 'CLOSED' || os.status === 'CANCELLED';
 
   return (
@@ -245,14 +254,53 @@ function OsDetailView({ id, onBack }: { id: string; onBack: () => void }) {
         </dl>
       </div>
 
+      <div className={`${card} space-y-3 ${os.authorization ? 'border-green-300 dark:border-green-800' : ''}`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Autorização de execução</h2>
+          {os.authorization ? (
+            <span className="rounded-full bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-800 dark:bg-green-900/40 dark:text-green-200">
+              {os.authorization.code} · Autorizada
+            </span>
+          ) : (
+            <span className="rounded-full bg-gray-200 px-2.5 py-1 text-xs font-semibold text-gray-700 dark:bg-gray-700 dark:text-gray-200">
+              Aguardando autorização
+            </span>
+          )}
+        </div>
+        {os.authorization ? (
+          <>
+            <AuthorizationDetails a={os.authorization} />
+            <button
+              type="button"
+              className={btnSecondary}
+              onClick={async () => {
+                try {
+                  await openPdf(`/gestao-os-portal/os/${id}/autorizacao.pdf`);
+                } catch {
+                  toast.error('Não foi possível abrir o PDF');
+                }
+              }}
+            >
+              Baixar autorização (PDF)
+            </button>
+          </>
+        ) : (
+          <p className="text-xs text-gray-500">
+            Quando a gerenciadora autorizar a execução, a autorização aparece aqui e o registro de andamento é liberado.
+          </p>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className={`${card} space-y-3`}>
           <h2 className="text-sm font-semibold">Registrar andamento</h2>
           {!canProgress ? (
             <p className="text-xs text-gray-500">
-              {os.suspended
-                ? 'A OS está suspensa pela gerenciadora.'
-                : 'O andamento é registrado quando a OS estiver em execução.'}
+              {!os.authorization
+                ? 'A execução desta OS ainda não foi autorizada pela gerenciadora.'
+                : os.suspended
+                  ? 'A OS está suspensa pela gerenciadora.'
+                  : 'O andamento é registrado quando a OS estiver em execução.'}
             </p>
           ) : (
             <>

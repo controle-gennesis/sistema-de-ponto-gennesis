@@ -3362,6 +3362,39 @@ export class GestaoOsService {
       }
     }
 
+    // Autorização de execução à credenciada (POC 1.4, req 25)
+    const authorizations = await prisma.gestaoOsAuthorization.findMany({ where: { workOrderId: id } });
+    for (const a of authorizations) {
+      const code = `AUT-${String(a.number).padStart(4, '0')}`;
+      items.push({
+        id: `auth-${a.id}`,
+        at: a.authorizedAt.toISOString(),
+        kind: 'AUTHORIZATION',
+        title: `Execução autorizada para ${a.providerName} (${code})`,
+        detail: a.object,
+        byName: a.authorizedByName ?? undefined
+      });
+      if (a.firstViewedAt) {
+        items.push({
+          id: `auth-view-${a.id}`,
+          at: a.firstViewedAt.toISOString(),
+          kind: 'AUTHORIZATION_VIEWED',
+          title: `Credenciada abriu a autorização ${code}`,
+          byName: a.firstViewedByName ?? undefined
+        });
+      }
+      if (a.revokedAt) {
+        items.push({
+          id: `auth-rev-${a.id}`,
+          at: a.revokedAt.toISOString(),
+          kind: 'AUTHORIZATION_REVOKED',
+          title: `Autorização ${code} revogada`,
+          detail: a.revokeReason ?? undefined,
+          byName: a.revokedByName ?? undefined
+        });
+      }
+    }
+
     items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
     return items;
   }
