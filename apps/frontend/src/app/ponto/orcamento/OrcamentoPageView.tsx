@@ -14163,6 +14163,8 @@ export function OrcamentoPageView({
           totalUnit?: number;
           /** Orçamento detalhado: desconto do insumo (0 quando desmarcado). */
           descontoInsumo?: number;
+          /** Insumo lançado direto no orçamento (item sem insumos dentro): a linha é o próprio item. */
+          direto?: boolean;
         };
 
     const out: Linha[] = [];
@@ -14283,6 +14285,42 @@ export function OrcamentoPageView({
             descontoInsumo,
           });
         }
+
+        // Insumo lançado direto no orçamento (ex.: saco de ráfia SINAPI): não tem insumos dentro,
+        // então o próprio item vira a linha de insumo — aparece na FD, no pedido de material e no custo estimado.
+        if (linhasAna.length === 0 && qtdOrcadaComp > 0) {
+          const insumoKey = `${key}|insumo|0`;
+          if (!insumosOcultosSet.has(insumoKey)) {
+            const unidadeDireto = und === '—' ? '' : und;
+            const categoriaDireto: CategoriaAnalitico = /^h(ora)?s?$/i.test(unidadeDireto) ? 'MÃO DE OBRA' : 'MATERIAL';
+            const totalSemDescDireto = row.totalSemDescontoDetalhado;
+            const fatorDireto =
+              descontoDetalhadoPct > 0 && !insumosSemDescontoSet.has(key) ? 1 - descontoDetalhadoPct : 1;
+            out.push({
+              kind: 'insumo',
+              key: insumoKey,
+              parentKey: key,
+              item: `${itemComp}.1`,
+              codigo: row.item.codigo ?? '',
+              banco: row.item.banco ?? '',
+              tipo: 'Insumo',
+              categoria: categoriaDireto,
+              descricao: row.item.descricao || '',
+              und: unidadeDireto,
+              quant: 1,
+              quantidadeReal: qtdOrcadaComp,
+              quantidadeOrcada: qtdOrcadaComp,
+              valorUnit: valorUnitRef,
+              total: totalSemDescDireto,
+              valorUnitSemDesconto: valorUnitRef,
+              totalSemDesconto: totalSemDescDireto,
+              aplicaDesconto: !insumosSemDescontoSet.has(key),
+              totalUnit: valorUnitRef,
+              descontoInsumo: totalSemDescDireto * (1 - fatorDireto),
+              direto: true,
+            });
+          }
+        }
       }
     }
     return out;
@@ -14327,6 +14365,7 @@ export function OrcamentoPageView({
         for (let j = idx + 1; j < src.length; j++) {
           const prox = src[j]!;
           if (prox.kind !== 'insumo' || prox.parentKey !== l.key) break;
+          if (prox.direto) continue;
           insumos.push(prox);
         }
         const semDesconto = l.totalSemDesconto;
@@ -14360,6 +14399,8 @@ export function OrcamentoPageView({
         totalDesc += desconto;
         continue;
       }
+      // Insumo direto: no Orçamento detalhado a marcação continua na própria linha do item.
+      if (l.direto) continue;
       linhas.push({
         kind: 'insumo',
         key: l.key,
@@ -19463,7 +19504,8 @@ export function OrcamentoPageView({
         inferirPoloFdDeTexto(
           `${embeddedContractName || ''} ${nomeContratoBreadcrumb || ''} ${nomeOrcamentoSemCodigo || ''}`
         );
-      const custo = resumoFinanceiro.totalComDescontoEBdi * 0.4;
+      // Mesmo "Custo estimado (40%)" do rodapé do orçamento: custo orçamento dos insumos × 40%.
+      const custo = Math.round(custoEstimadoTotalFd * 100) / 100;
       const fat = resumoFinanceiro.totalComDescontoEBdi;
 
       setFdAprovacaoInitialForm({
