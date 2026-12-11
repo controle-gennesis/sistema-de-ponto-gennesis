@@ -4,6 +4,7 @@ import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
 import { propagateOsChangeToDiarios } from '../lib/diarioObraOsSync';
+import { levarOsParaOrcamento } from '../lib/orcamentoOsVinculada';
 import { parseDateInput } from '../utils/dateInput';
 import { parseMedicaoFaturamento } from '../utils/contractBillingMedicao';
 import { ensureContractBillingMeasurementColumns } from '../lib/ensureProductionSchema';
@@ -475,6 +476,16 @@ export class PleitoController {
 
       // Mudou a OS (SE/Pasta): os diários de obra que apontavam para a antiga passam para a nova.
       await propagateOsChangeToDiarios(existing.updatedContractId, existing, row);
+
+      // Orçamento vinculado (ou OS/pasta mudou com ele vinculado): o orçamento passa a mostrar esta OS.
+      if (
+        row.linkedOrcamentoId &&
+        (row.linkedOrcamentoId !== existing.linkedOrcamentoId ||
+          row.divSe !== existing.divSe ||
+          row.folderNumber !== existing.folderNumber)
+      ) {
+        void levarOsParaOrcamento(row);
+      }
 
       res.json({ success: true, data: serializePleito(row), message: 'Atualizado com sucesso' });
     } catch (error) {

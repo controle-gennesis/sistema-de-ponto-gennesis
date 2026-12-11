@@ -312,6 +312,20 @@ function parseStatusFilter(value: unknown): ToolRentalRequestStatus[] | undefine
   return statuses.length ? statuses : undefined;
 }
 
+/** Texto das notificações, no padrão do abastecimento: «Pedido de ferramentas #12 · Fulano · Contrato: X». */
+function toolRentalNotifySubject(
+  label: string,
+  row: {
+    code: string;
+    contrato: string;
+    createdBy?: { name: string | null } | null;
+    assignedUser?: { name: string | null } | null;
+  },
+): string {
+  const nome = row.createdBy?.name?.trim() || row.assignedUser?.name?.trim() || '—';
+  return `${label} #${row.code} · Solicitante: ${nome} · Contrato: ${row.contrato?.trim() || '—'}`;
+}
+
 async function reserveCodes(count: number): Promise<string[]> {
   if (count <= 0) return [];
   const result = await prisma.$queryRaw<Array<{ max: number | null }>>`
@@ -765,7 +779,7 @@ export class ToolRentalRequestController {
         });
       });
       await persistEquipamentos(created.id, equipamentos);
-      void notifyToolRentalWaitingSupplies(`Pedido de ferramentas #${created.code} · ${created.titulo} · Contrato: ${created.contrato}`);
+      void notifyToolRentalWaitingSupplies(toolRentalNotifySubject('Pedido de ferramentas', created));
       if (fdAttachments.length > 0) {
         await prisma.$executeRaw`
           UPDATE "tool_rental_requests"
@@ -1241,7 +1255,7 @@ export class ToolRentalRequestController {
         });
       });
       await persistEquipamentos(created.id, equipamentos);
-      void notifyToolRentalWaitingSupplies(`Renovação de ferramentas #${created.code} · ${created.titulo} · Contrato: ${created.contrato}`);
+      void notifyToolRentalWaitingSupplies(toolRentalNotifySubject('Renovação de ferramentas', created));
 
       res.status(201).json({
         success: true,
@@ -1358,7 +1372,7 @@ export class ToolRentalRequestController {
         });
       });
       await persistEquipamentos(created.id, equipamentos);
-      void notifyToolRentalWaitingSupplies(`Devolução de ferramentas #${created.code} · ${created.titulo} · Contrato: ${created.contrato}`);
+      void notifyToolRentalWaitingSupplies(toolRentalNotifySubject('Devolução de ferramentas', created));
 
       res.status(201).json({
         success: true,

@@ -313,6 +313,12 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
     category: 'Cadastros',
   },
   {
+    key: pathToModuleKey('/ponto/sistema-gestao-os/estrutura'),
+    name: 'Estrutura organizacional',
+    href: '/ponto/sistema-gestao-os/estrutura',
+    category: 'Cadastros',
+  },
+  {
     key: pathToModuleKey('/ponto/sistema-gestao-os/equipamentos'),
     name: 'Equipamentos',
     href: '/ponto/sistema-gestao-os/equipamentos',

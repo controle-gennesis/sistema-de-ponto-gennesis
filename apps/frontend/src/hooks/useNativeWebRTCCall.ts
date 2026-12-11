@@ -316,6 +316,32 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
     if (!token) return;
     let disposed = false;
 
+    /**
+     * Junta a faixa recebida ao vídeo/áudio de quem está do outro lado. O app do celular pode mandar o
+     * canal de vídeo sem dizer a que transmissão ele pertence (ev.streams vazio); sem isto, a câmera
+     * dele nunca aparecia aqui.
+     */
+    function juntarFaixa(atual: MediaStream | null | undefined, ev: RTCTrackEvent): MediaStream {
+      const [recebido] = ev.streams;
+      if (recebido) {
+        atual?.getTracks().forEach((t) => {
+          if (!recebido.getTracks().includes(t)) recebido.addTrack(t);
+        });
+        return recebido;
+      }
+      const faixas = atual?.getTracks() ?? [];
+      return new MediaStream(faixas.includes(ev.track) ? faixas : [...faixas, ev.track]);
+    }
+
+    /** Ligação a dois: se a conexão cai de vez (ex.: a outra pessoa fechou o app), encerra aqui também. */
+    function vigiarConexao(pc: RTCPeerConnection) {
+      pc.onconnectionstatechange = () => {
+        if (pcRef.current !== pc || pc.connectionState !== 'failed') return;
+        toast.error('A ligação caiu');
+        endCallRef.current();
+      };
+    }
+
     async function ensureCallerOffer(ctx: CallCtx, stream: MediaStream | null) {
       if (pcRef.current || !stream) return;
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
@@ -325,10 +351,8 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
       if (stream.getVideoTracks().length === 0) {
         pc.addTransceiver('video', { direction: 'sendrecv', streams: [stream] });
       }
-      pc.ontrack = (ev) => {
-        const [r] = ev.streams;
-        if (r) setRemoteStream(r);
-      };
+      pc.ontrack = (ev) => setRemoteStream((antes) => juntarFaixa(antes, ev));
+      vigiarConexao(pc);
       pc.onicecandidate = (ev) => {
         if (ev.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(
@@ -356,10 +380,8 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
       const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
       pcRef.current = pc;
       stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-      pc.ontrack = (ev) => {
-        const [r] = ev.streams;
-        if (r) setRemoteStream(r);
-      };
+      pc.ontrack = (ev) => setRemoteStream((antes) => juntarFaixa(antes, ev));
+      vigiarConexao(pc);
       pc.onicecandidate = (ev) => {
         if (ev.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(
@@ -405,11 +427,13 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
         }
       };
       pc.ontrack = (event) => {
-        const [incoming] = event.streams;
-        if (!incoming) return;
         setGroupPeers((prev) => ({
           ...prev,
-          [remoteUserId]: { ...prev[remoteUserId], name: prev[remoteUserId]?.name || 'Participante', stream: incoming },
+          [remoteUserId]: {
+            ...prev[remoteUserId],
+            name: prev[remoteUserId]?.name || 'Participante',
+            stream: juntarFaixa(prev[remoteUserId]?.stream, event),
+          },
         }));
         setPhase((p) => (p === 'calling' ? 'connected' : p));
       };
@@ -1020,6 +1044,11 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
           video: video ? { facingMode: 'user' } : false,
           audio: true,
         });
+        // Desligou enquanto o navegador pedia a permissão: solta a câmera e não chama ninguém.
+        if (callCtxRef.current?.callId !== callId) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         localMediaRef.current = stream;
         cameraTrackRef.current = stream.getVideoTracks()[0] ?? null;
         setLocalStream(stream);
@@ -1302,6 +1331,11 @@ export function useNativeWebRTCCall(opts: { userId: string | undefined }) {
         video: video ? { facingMode: 'user' } : false,
         audio: true,
       });
+      // Quem ligou desistiu enquanto o navegador pedia a permissão: solta a câmera e não atende.
+      if (callCtxRef.current?.callId !== callId) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       localMediaRef.current = stream;
       cameraTrackRef.current = stream.getVideoTracks()[0] ?? null;
       setLocalStream(stream);

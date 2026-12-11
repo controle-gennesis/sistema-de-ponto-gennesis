@@ -63,6 +63,7 @@ import {
   Trash2,
   Video,
   X,
+  ChevronDown,
 } from 'lucide-react-native';
 import { BlurView } from 'expo-blur';
 import MenuSuspenso from '../../chat/MenuSuspenso';
@@ -80,7 +81,7 @@ import { showAppToast } from '../../components/AppToast';
 import { dismissChatNotifications, setOpenChat } from '../../notifications/systemNotifications';
 import { useAuth } from '../../context/AuthContext';
 import { resolveMediaUrl } from '../../utils/resolveMediaUrl';
-import { chatApi, chaves } from '../../chat/api';
+import { buscarConversa, chatApi, chaves } from '../../chat/api';
 import { textoDeEscrevendo, useChatAoVivo } from '../../chat/aoVivo';
 import { pararAudio } from '../../chat/tocador';
 import { AgendarSheet, estaSilenciada, LembrarSheet, SilenciarSheet, TarefaSheet } from '../../chat/folhasRecursos';
@@ -99,6 +100,8 @@ import {
   subtituloDaConversa,
   textoVisivel,
   lerLigacao,
+  separarMencoes,
+  mencionaMim,
 } from '../../chat/format';
 import { FotoComZoom } from '../../chat/FotoComZoom';
 import { useOnline } from '../../chat/presenca';
@@ -184,7 +187,7 @@ export default function ConversaScreen() {
 
   const consulta = useQuery({
     queryKey: chaves.conversa(chatId),
-    queryFn: () => chatApi.conversa(chatId),
+    queryFn: buscarConversa,
     refetchInterval: focada ? 5_000 : false,
   });
   const conversa = consulta.data;
@@ -800,6 +803,13 @@ export default function ConversaScreen() {
   );
   const subida = useRef(new Animated.Value(0)).current;
   const [alturaTeclado, setAlturaTeclado] = useState(0);
+  /** Longe do fim da conversa (lendo mensagens antigas). */
+  const [longe, setLonge] = useState(false);
+  const longeRef = useRef(false);
+  /** Mensagens que chegaram enquanto a pessoa lia mais para cima. */
+  const [novasAbaixo, setNovasAbaixo] = useState<string[]>([]);
+  /** A mais nova delas que me marca, para o botão "@" levar até ela. */
+  const [mencaoAbaixo, setMencaoAbaixo] = useState<string | null>(null);
   // O painel do "+" tem a altura do último teclado: um entra exatamente no lugar do outro, sem a conversa
   // mexer na troca. Antes de abrir o teclado alguma vez, usa a altura comum do teclado do aparelho.
   const [alturaPainel, setAlturaPainel] = useState(Platform.OS === 'ios' ? 291 + insets.bottom : 300);
@@ -894,6 +904,17 @@ export default function ConversaScreen() {
   }).current;
   const aoRolar = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, layoutMeasurement } = e.nativeEvent;
+    // A lista é invertida: y = 0 é o fim da conversa. Longe dele aparece o botão de descer.
+    const agoraLonge = contentOffset.y > 400;
+    if (agoraLonge !== longeRef.current) {
+      longeRef.current = agoraLonge;
+      setLonge(agoraLonge);
+    }
+    // Voltou para o fim: as novas já foram vistas.
+    if (contentOffset.y < 80 && (novasAbaixo.length || mencaoAbaixo)) {
+      setNovasAbaixo([]);
+      setMencaoAbaixo(null);
+    }
     // Distância do alto de cada mensagem até o alto da tela (a lista é invertida).
     const topoNaTela = (p: { y: number; altura: number }) =>
       contentOffset.y + layoutMeasurement.height - alturaTeclado - (p.y + p.altura);
@@ -920,6 +941,21 @@ export default function ConversaScreen() {
     }
     datinha.current?.definir(noAlto?.createdAt ?? '', empurrao);
   };
+  // Lendo mais para cima e chegam mensagens: o botão de descer conta quantas e mostra "@" se me marcaram.
+  const maisNova = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const anterior = maisNova.current;
+    maisNova.current = mensagens[0]?.id;
+    if (!anterior || !longeRef.current) return;
+    const i = mensagens.findIndex((m) => m.id === anterior);
+    if (i <= 0) return;
+    const chegaram = mensagens.slice(0, i).filter((m) => m.senderId !== userId && !ehSistema(m));
+    if (!chegaram.length) return;
+    setNovasAbaixo((antes) => [...new Set([...antes, ...chegaram.map((m) => m.id)])]);
+    const marcou = chegaram.find((m) => !m.deletedAt && mencionaMim(m.content, user?.name));
+    if (marcou) setMencaoAbaixo(marcou.id);
+  }, [mensagens]);
+
   // Até 3 fixadas, da mais antiga para a mais nova. Servidor antigo manda só uma.
   const fixadas = useMemo(() => {
     const lista = (conversa?.pinnedMessages ?? []).map((p) => p.message).filter((x) => x && !x.deletedAt);
@@ -1286,6 +1322,49 @@ export default function ConversaScreen() {
         )}
       </View>
 
+      {/* Descer até o fim: com o número de mensagens novas e o "@" quando me marcaram, como no WhatsApp. */}
+      {longe || mencaoAbaixo ? (
+        <View style={[styles.descerCaixa, { bottom: alturaRodape + 12 }]} pointerEvents="box-none">
+          {mencaoAbaixo ? (
+            <TouchableOpacity
+              style={styles.descer}
+              activeOpacity={0.8}
+              onPress={() => {
+                const id = mencaoAbaixo;
+                setMencaoAbaixo(null);
+                irPara(id);
+              }}
+              accessibilityLabel="Ir para a mensagem em que você foi mencionado"
+            >
+              <GlassBlur white glassOnIos radius={22} />
+              <Text style={[styles.descerArroba, { color: colors.primary }]}>@</Text>
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity
+            style={styles.descer}
+            activeOpacity={0.8}
+            onPress={() => {
+              setNovasAbaixo([]);
+              setMencaoAbaixo(null);
+              lista.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
+            accessibilityLabel={
+              novasAbaixo.length
+                ? `${novasAbaixo.length} ${novasAbaixo.length === 1 ? 'mensagem nova' : 'mensagens novas'}. Ir para o fim`
+                : 'Ir para o fim da conversa'
+            }
+          >
+            <GlassBlur white glassOnIos radius={22} />
+            <ChevronDown size={24} color={colors.text} />
+            {novasAbaixo.length ? (
+              <View style={[styles.descerContador, { backgroundColor: colors.primary }]}>
+                <Text style={styles.descerContadorTexto}>{novasAbaixo.length > 99 ? '99+' : novasAbaixo.length}</Text>
+              </View>
+            ) : null}
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       {/* Campo de digitação */}
       <View
         onLayout={(e) => setAlturaRodape(e.nativeEvent.layout.height)}
@@ -1396,13 +1475,25 @@ export default function ConversaScreen() {
               ref={campoTexto}
               onFocus={() => setPainel(false)}
               style={[styles.entrada, { color: colors.text }]}
-              value={texto}
               onChangeText={escrever}
               placeholder="Mensagem"
               placeholderTextColor={colors.textSecondary}
               multiline
               maxLength={5000}
-            />
+            >
+              {/* O texto vai como filhos (e não em "value") para a menção já sair colorida enquanto digita. */}
+              <Text>
+                {separarMencoes(texto).map((parte, i) =>
+                  i % 2 === 1 ? (
+                    <Text key={i} style={{ color: isDark ? '#f87171' : colors.primary, fontWeight: '700' }}>
+                      {parte}
+                    </Text>
+                  ) : (
+                    parte
+                  ),
+                )}
+              </Text>
+            </TextInput>
             <TouchableOpacity
               style={styles.botaoCampo}
               // Emojis no lugar do teclado; com eles abertos, o mesmo botão volta para o teclado.
@@ -1716,6 +1807,32 @@ export default function ConversaScreen() {
 
 const styles = StyleSheet.create({
   cheio: { flex: 1 },
+  descerCaixa: { position: 'absolute', right: 12, alignItems: 'center', gap: 10, zIndex: 5 },
+  descer: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  descerArroba: { fontSize: 20, fontWeight: '800', marginTop: -2 },
+  descerContador: {
+    position: 'absolute',
+    top: -6,
+    right: -4,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  descerContadorTexto: { color: '#ffffff', fontSize: 11, fontWeight: '700' },
   cresce: { flex: 1, minWidth: 0 },
   barra: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10 },
   fio: { height: StyleSheet.hairlineWidth },

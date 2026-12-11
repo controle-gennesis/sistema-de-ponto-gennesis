@@ -1,5 +1,6 @@
 'use client';
 
+import { ApprovalLimitField } from './ApprovalLimitField';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -162,6 +163,9 @@ const EMPREITEIRO_APPROVE_KEY = pathToModuleKey('/ponto/controle/aprovar-medicoe
 const DP_REQUEST_VIEW_CC_KEY = pathToModuleKey('/ponto/controle/ver-solicitacoes-internas-cc');
 const ESPELHO_NF_APPROVE_KEY = pathToModuleKey('/ponto/controle/aprovar-espelho-nf');
 const ORCAMENTO_UNLOCK_KEY = pathToModuleKey('/ponto/controle/destrancar-orcamento-fd');
+/** Alçada (req 07): campo «até R$» nas permissões de aprovar orçamento e medição da OS. */
+const BUDGET_APPROVE_LIMIT_KEY = pathToModuleKey('/ponto/controle/gestao-os-aprovar-orcamento');
+const MEASUREMENT_APPROVE_LIMIT_KEY = pathToModuleKey('/ponto/controle/gestao-os-analisar');
 
 const DEPRECATED_CONTROLE_KEYS = new Set([
   DEPRECATED_DP_APPROVE_CONTROLE_KEY,
@@ -730,6 +734,8 @@ interface UserPermissionsEditorProps {
   onContractsTabAvailabilityChange?: (available: boolean) => void;
   /** Edita template salvo em `/permissions/position-template` (página Permissões — por cargo). */
   positionTemplate?: string | null;
+  /** Edita as permissões de um perfil de acesso (req 05) — mesmo formato do modelo por cargo. */
+  profileTemplate?: { id: string; name: string } | null;
 }
 
 export function UserPermissionsEditor({
@@ -741,8 +747,10 @@ export function UserPermissionsEditor({
   onPermissionTabChange,
   onContractsTabAvailabilityChange,
   positionTemplate: positionTemplateProp,
+  profileTemplate,
 }: UserPermissionsEditorProps) {
-  const positionTemplate = positionTemplateProp?.trim() ?? '';
+  const profileId = profileTemplate?.id ?? '';
+  const positionTemplate = (profileTemplate?.name ?? positionTemplateProp ?? '').trim();
   const isPositionMode = positionTemplate.length > 0;
   const queryClient = useQueryClient();
   const [selectedSet, setSelectedSet] = useState<Set<string>>(new Set());
@@ -829,10 +837,16 @@ export function UserPermissionsEditor({
     isLoading: loadingPermissions,
     error: permissionError,
   } = useQuery({
-    queryKey: isPositionMode ? ['position-permission-template', positionTemplate] : ['permission-user', userId],
+    queryKey: profileId
+      ? ['access-profile-template', profileId]
+      : isPositionMode
+        ? ['position-permission-template', positionTemplate]
+        : ['permission-user', userId],
     queryFn: async () => {
       if (isPositionMode) {
-        const res = await api.get('/permissions/position-template', { params: { position: positionTemplate } });
+        const res = profileId
+          ? await api.get(`/permissions/profiles/${profileId}/template`)
+          : await api.get('/permissions/position-template', { params: { position: positionTemplate } });
         const d = res.data?.data as {
           position: string;
           permissions: UserPermissionPayload['permissions'];
@@ -1126,7 +1140,7 @@ export function UserPermissionsEditor({
         : [];
       const contractModuleFlagsPayload = contractModuleFlagsRef.current;
       if (isPositionMode) {
-        await api.put('/permissions/position-template', {
+        await api.put(profileId ? `/permissions/profiles/${profileId}/template` : '/permissions/position-template', {
           position: positionTemplate,
           permissions,
           allowedContractIds,
@@ -1187,11 +1201,15 @@ export function UserPermissionsEditor({
       );
       await queryClient.invalidateQueries({ queryKey: ['permission-users'] });
       await queryClient.invalidateQueries({ queryKey: ['me-permissions'] });
-      if (isPositionMode) {
+      if (profileId) {
+        await queryClient.invalidateQueries({ queryKey: ['access-profile-template', profileId] });
+        await queryClient.invalidateQueries({ queryKey: ['access-profiles'] });
+      } else if (isPositionMode) {
         await queryClient.invalidateQueries({ queryKey: ['position-permission-template', positionTemplate] });
         await queryClient.invalidateQueries({ queryKey: ['permission-positions-list'] });
         await queryClient.invalidateQueries({ queryKey: ['permission-position-summaries'] });
       } else if (userId) {
+        await queryClient.invalidateQueries({ queryKey: ['user-access-profile', userId] });
         // staleTime global (5 min): sem atualizar este cache, ao reabrir o editor vinham dados antigos
         // (ex.: aba Controle parecia não salvar).
         const snapshot = buildPermissionsSnapshotForCache(
@@ -2249,6 +2267,14 @@ export function UserPermissionsEditor({
                                       <span className="min-w-0 font-medium leading-snug text-gray-900 dark:text-gray-100">
                                         {lbl}
                                       </span>
+                                      {(mod.key === BUDGET_APPROVE_LIMIT_KEY || mod.key === MEASUREMENT_APPROVE_LIMIT_KEY) && liberado ? (
+                                        <ApprovalLimitField
+                                          scope={mod.key === BUDGET_APPROVE_LIMIT_KEY ? 'BUDGET' : 'MEASUREMENT'}
+                                          userId={isPositionMode ? undefined : userId}
+                                          position={isPositionMode && !profileId ? positionTemplate : undefined}
+                                          profileId={profileId || undefined}
+                                        />
+                                      ) : null}
                                       {isRestrictedApprove && liberado ? (
                                         <div className="mt-2 max-w-xl space-y-3">
                                           <div>

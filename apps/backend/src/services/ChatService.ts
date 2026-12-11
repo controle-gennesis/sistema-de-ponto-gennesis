@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import path from 'path';
 import fs from 'fs';
 import { prisma } from '../lib/prisma';
+import { avisarConversaMudou, estaOnlineAoVivo, idsConectados } from '../realtime/chatLive';
 import { avisarMensagem } from '../lib/chatPush';
 import { gennecyBotUserWhereExclude, isGennecyBotUser } from '../lib/gennecyBotUser';
 import { buildS3Location } from '../lib/awsS3Compat';
@@ -483,6 +484,8 @@ export class ChatService {
         lastMessageAt: new Date()
       }
     });
+    // Quem está com o chat aberto recebe na hora, sem esperar a próxima consulta.
+    void avisarConversaMudou(chatId);
 
     return message;
   }
@@ -525,8 +528,9 @@ export class ChatService {
           }
         }
       },
+      // Sem "nulls: last", o Postgres põe primeiro as conversas sem data e elas ficavam acima da mais nova.
       orderBy: {
-        lastMessageAt: 'desc'
+        lastMessageAt: { sort: 'desc', nulls: 'last' }
       }
     });
 
@@ -601,8 +605,9 @@ export class ChatService {
           }
         }
       },
+      // Sem "nulls: last", o Postgres põe primeiro as conversas sem data e elas ficavam acima da mais nova.
       orderBy: {
-        lastMessageAt: 'desc'
+        lastMessageAt: { sort: 'desc', nulls: 'last' }
       }
     });
 
@@ -836,12 +841,12 @@ export class ChatService {
 
     const personal = await this.getPersonalMessagesWhere(userId, chatId);
 
-    await this.registerMessageReads(chatId, userId, personal);
+    let novasLidas = await this.registerMessageReads(chatId, userId, personal);
 
     if (this.isParticipantManagedDirectChat(chat.chatType)) {
       await this.markGroupMessagesReadByEveryone(chatId);
     } else {
-      await prisma.message.updateMany({
+      const { count } = await prisma.message.updateMany({
         where: {
           chatId,
           senderId: { not: userId },
@@ -853,7 +858,11 @@ export class ChatService {
           readAt: new Date()
         }
       });
+      novasLidas += count;
     }
+    // Quem mandou vê o ✓✓ azul na hora. Só avisa quando algo mudou: reabrir uma conversa já lida
+    // não gera aviso (e não entra em ciclo com a tela que recarrega ao receber o aviso).
+    if (novasLidas > 0) void avisarConversaMudou(chatId);
 
     return { success: true };
   }
@@ -919,7 +928,8 @@ export class ChatService {
   }
 
   /** Anota que esta pessoa leu as mensagens dos outros (as mais recentes). */
-  private async registerMessageReads(chatId: string, userId: string, personal: Prisma.MessageWhereInput) {
+  /** Registra a leitura e devolve quantas mensagens passaram a estar lidas por esta pessoa. */
+  private async registerMessageReads(chatId: string, userId: string, personal: Prisma.MessageWhereInput): Promise<number> {
     try {
       const pending = await prisma.message.findMany({
         where: {
@@ -933,14 +943,16 @@ export class ChatService {
         orderBy: { createdAt: 'desc' },
         take: 200
       });
-      if (pending.length === 0) return;
-      await prisma.messageRead.createMany({
+      if (pending.length === 0) return 0;
+      const { count } = await prisma.messageRead.createMany({
         data: pending.map((m) => ({ messageId: m.id, userId })),
         skipDuplicates: true
       });
+      return count;
     } catch (error) {
       // O registro de leitura nunca pode impedir a conversa de abrir.
       console.error('[chat] não foi possível registrar a leitura', error);
+      return 0;
     }
   }
 
@@ -2737,10 +2749,13 @@ export class ChatService {
   async listOnlineUserIds(): Promise<string[]> {
     // Mesma janela da lista de funcionários. Calculado aqui para não depender do relógio do aparelho.
     const users = await prisma.user.findMany({
-      where: { isActive: true, lastSeenAt: { gte: new Date(Date.now() - 60_000) } },
-      select: { id: true }
+      where: {
+        isActive: true,
+        OR: [{ lastSeenAt: { gte: new Date(Date.now() - 60_000) } }, { id: { in: idsConectados() } }]
+      },
+      select: { id: true, lastSeenAt: true }
     });
-    return users.map((u) => u.id);
+    return users.filter((u) => estaOnlineAoVivo(u.id, u.lastSeenAt)).map((u) => u.id);
   }
 
   async listUsers(currentUserId: string) {

@@ -131,6 +131,7 @@ export function ObraSelectField({
   required = true,
   hint,
   onObraSelecionada,
+  labelClassName = 'mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300',
 }: {
   contratoId: string;
   value: string;
@@ -141,6 +142,8 @@ export function ObraSelectField({
   hint?: React.ReactNode;
   /** Chamado quando a pessoa escolhe a obra (não ao apenas abrir o formulário). */
   onObraSelecionada?: (obra: ObraSelecionada) => void;
+  /** Estilo do rótulo, para acompanhar o formulário em que o campo está. */
+  labelClassName?: string;
 }) {
   const queryClient = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
@@ -194,7 +197,7 @@ export function ObraSelectField({
 
   return (
     <div>
-      <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+      <label className={labelClassName}>
         {label}
         {required ? <span className="text-red-600"> *</span> : null}
       </label>

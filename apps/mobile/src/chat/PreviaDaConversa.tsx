@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../context/ThemeContext';
-import { chatApi, chaves } from './api';
+import { buscarConversa, chatApi, chaves } from './api';
 import { ehGrupo, ehSistema, lerLigacao, nomeDaConversa } from './format';
 import FundoDaConversa from './FundoDaConversa';
 import Mensagem from './Mensagem';
@@ -71,7 +71,7 @@ function Conteudo({
   const { height } = useWindowDimensions();
   const { tema } = useTemaChat(userId, conversa.id);
   const cores = coresDoTema(tema, isDark);
-  const consulta = useQuery({ queryKey: chaves.conversa(conversa.id), queryFn: () => chatApi.conversa(conversa.id) });
+  const consulta = useQuery({ queryKey: chaves.conversa(conversa.id), queryFn: buscarConversa });
   const grupo = ehGrupo(conversa);
 
   const aberto = useRef(new Animated.Value(0)).current;

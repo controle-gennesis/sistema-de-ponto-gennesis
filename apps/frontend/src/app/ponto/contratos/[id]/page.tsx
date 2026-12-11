@@ -90,7 +90,14 @@ import { OsPleitoBillingImportModal } from '@/components/contract/OsPleitoBillin
 import { BillingOnlyImportModal } from '@/components/contract/BillingOnlyImportModal';
 import { RowActionMenuCell, RowActionMenuPortal, cadastroListClasses, rowActionMenuButtonClass } from '@/components/ui/RowActionMenu';
 import { listTableRowClasses } from '@/components/ui/listTableUi';
-import { CadastroListSummary, getCadastroListRange } from '@/components/ui/CadastroListSummary';
+import { nomeOrcamentoBreadcrumb } from '@/lib/orcamentoNome';
+import { buscarNumeracaoOrcamentos, chaveNumeroOrcamento } from '@/lib/orcamentoNumeracao';
+import {
+  CadastroListEmpty,
+  CadastroListLoading,
+  CadastroListSummary,
+  getCadastroListRange,
+} from '@/components/ui/CadastroListSummary';
 import { ListPagination } from '@/components/ui/ListPagination';
 import { ROW_ACTION_MENU_WIDTH_PX, type RowActionMenuState, useRowActionMenu } from '@/hooks/useRowActionMenu';
 import { computeRowActionMenuPosition } from '@/lib/computeRowActionMenuPosition';
@@ -1691,7 +1698,31 @@ export default function ContractDetailPage() {
     queryKey: ['contract-orcamentos-count', contract?.costCenterId],
     queryFn: async () => {
       const res = await api.get(`/orcamento/${contract!.costCenterId}`);
-      return res.data as { orcamentos?: { id: string; nome?: string; statusAprovacao?: string; osCodigo?: string; numeroPasta?: string }[] };
+      return res.data as {
+        orcamentos?: {
+          id: string;
+          nome?: string;
+          statusAprovacao?: string;
+          osCodigo?: string;
+          numeroPasta?: string;
+          /** Total do orçamento (com BDI e desconto), o mesmo do rodapé dele. */
+          totalComBdi?: number;
+          createdAt?: string;
+          updatedAt?: string;
+          osTemporaria?: boolean;
+          bdiPercentual?: number;
+          descontoPercentual?: number;
+          obra?: string;
+          unidade?: string;
+          localObra?: string;
+          encargos?: string;
+          versao?: number;
+          /** Id da 1ª revisão: todas as revisões de um orçamento têm o mesmo. */
+          familiaId?: string;
+          cronogramaProgressoFisico?: number;
+          cronogramaTotalEtapas?: number;
+        }[];
+      };
     },
     enabled: !!contract?.costCenterId && (canAccessOrcamento || canAccessCronogramasModulo || canAccessOrdemServicoModulo),
   });
@@ -1805,6 +1836,63 @@ export default function ContractDetailPage() {
     ? orcamentosListaData.orcamentos
     : [];
   const orcamentosCount = orcamentosLista.length;
+
+  /** ID dos orçamentos (o mesmo da coluna ID da lista de Orçamentos): só quando a modal da OS abre. */
+  const { data: numeracaoOrcamentos } = useQuery({
+    queryKey: ['orcamento-numeracao'],
+    queryFn: buscarNumeracaoOrcamentos,
+    enabled: (showPleitoModal || !!pleitoToEdit) && orcamentosLista.length > 0,
+    staleTime: 5 * 60_000,
+  });
+
+  /**
+   * Orçamentos para vincular na OS: um por orçamento (a revisão mais recente) e, como cada
+   * orçamento vai para uma OS só, o que já está em outra OS vem marcado com ela.
+   */
+  const orcamentosParaOs = (osEmEdicao?: { id: string; linkedOrcamentoId?: string | null }) => {
+    const familia = (o: (typeof orcamentosLista)[number]) => o.familiaId || o.id;
+    const familiaDoId = new Map(orcamentosLista.map((o) => [o.id, familia(o)]));
+    const ocupadas = new Map<string, string>();
+    for (const p of allPleitos) {
+      if (!p.linkedOrcamentoId || p.id === osEmEdicao?.id || isPleitoHistorico(p)) continue;
+      const f = familiaDoId.get(p.linkedOrcamentoId);
+      if (f && !ocupadas.has(f)) {
+        const codigo = [p.divSe, p.folderNumber].map((s) => (s || '').trim()).filter(Boolean).join(' - ');
+        ocupadas.set(f, codigo || 'sem código');
+      }
+    }
+    const recentes = new Map<string, (typeof orcamentosLista)[number]>();
+    for (const o of orcamentosLista) {
+      const atual = recentes.get(familia(o));
+      if (!atual || (o.versao ?? 1) > (atual.versao ?? 1)) recentes.set(familia(o), o);
+    }
+    const lista = [...recentes.values()];
+    // A OS em edição pode estar numa revisão antiga: ela continua na lista para aparecer escolhida.
+    const vinculado = orcamentosLista.find((o) => o.id === osEmEdicao?.linkedOrcamentoId);
+    if (vinculado && !lista.includes(vinculado)) lista.push(vinculado);
+    return lista.map((o) => ({
+      id: o.id,
+      // O mesmo nome do breadcrumb do orçamento aberto.
+      nome: nomeOrcamentoBreadcrumb(o),
+      valor: o.totalComBdi,
+      os: [o.osCodigo, o.numeroPasta].map((s) => (s || '').trim()).filter(Boolean).join(' - '),
+      osTemporaria: o.osTemporaria,
+      status: o.statusAprovacao,
+      data: o.createdAt || o.updatedAt,
+      bdi: o.bdiPercentual,
+      desconto: o.descontoPercentual,
+      obra: o.obra,
+      unidade: o.unidade,
+      local: o.localObra,
+      encargos: o.encargos,
+      versao: o.versao,
+      cronograma: o.cronogramaTotalEtapas ? o.cronogramaProgressoFisico : undefined,
+      ocupadoPorOs: ocupadas.get(familia(o)),
+      numero: contract?.costCenterId
+        ? numeracaoOrcamentos?.get(chaveNumeroOrcamento(contract.costCenterId, familia(o)))
+        : undefined,
+    }));
+  };
   const cronogramasCount = orcamentosLista.filter((o) => {
     const status = String(o.statusAprovacao || '').trim().toLowerCase();
     const versao = Number((o as { versao?: number }).versao);
@@ -6053,23 +6141,22 @@ export default function ContractDetailPage() {
             ) : null}
             <CardContent className={cadastroListClasses.cardContent}>
               {loadingPleitos ? (
-                <div className="p-8 text-center text-gray-500 dark:text-gray-400">
-                  Carregando ordens de serviço...
-                </div>
+                <CadastroListLoading message="Carregando ordens de serviço..." />
               ) : filteredPleitos.length === 0 ? (
-                <div className="p-8 text-center">
-                  <ClipboardList className="w-12 h-12 mx-auto text-gray-300 dark:text-gray-600 mb-3" />
-                  <p className="text-gray-500 dark:text-gray-400">
-                    Nenhuma ordem de serviço encontrada.
-                  </p>
-                  <button
-                    onClick={() => setShowPleitoModal(true)}
-                    disabled={!canCreateContrato}
-                    className="mt-3 text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:no-underline text-sm font-medium"
-                  >
-                    Criar ordem de serviço
-                  </button>
-                </div>
+                // Mesmo vazio das outras listas do sistema (o botão de criar fica no topo).
+                <CadastroListEmpty
+                  icon={ClipboardList}
+                  title={
+                    allPleitos.some((p) => !isPleitoHistorico(p))
+                      ? 'Nenhuma ordem de serviço encontrada'
+                      : 'Nenhuma ordem de serviço cadastrada'
+                  }
+                  hint={
+                    allPleitos.some((p) => !isPleitoHistorico(p))
+                      ? 'Tente outro termo na busca, outros filtros ou outro período.'
+                      : 'Use "Nova Ordem de Serviço" para cadastrar a primeira.'
+                  }
+                />
               ) : (
                 <>
                   <CadastroListSummary
@@ -8098,7 +8185,7 @@ export default function ContractDetailPage() {
           {showPleitoModal && !pleitoToEdit && (
             <PleitoFormModal
               contractId={contractId}
-              orcamentos={orcamentosLista.map((o) => ({ id: o.id, nome: o.nome || '' }))}
+              orcamentos={orcamentosParaOs()}
               onClose={() => setShowPleitoModal(false)}
               onSuccess={() => {
                 queryClient.invalidateQueries({ queryKey: ['contract-pleitos', contractId] });
@@ -8111,7 +8198,7 @@ export default function ContractDetailPage() {
             <PleitoFormModal
               contractId={contractId}
               pleitoToEdit={pleitoToEdit}
-              orcamentos={orcamentosLista.map((o) => ({ id: o.id, nome: o.nome || '' }))}
+              orcamentos={orcamentosParaOs(pleitoToEdit)}
               onClose={() => setPleitoToEdit(null)}
               onSuccess={() => {
                 queryClient.invalidateQueries({ queryKey: ['contract-pleitos', contractId] });

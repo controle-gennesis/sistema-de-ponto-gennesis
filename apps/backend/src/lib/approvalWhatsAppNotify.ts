@@ -141,22 +141,42 @@ export async function notifyRequesterCancelledWhatsApp(params: {
   }
 }
 
+/** «OC-2026-0042» / «REQ-2026-0042» → «#42»: só o número sequencial, sem prefixo nem ano. */
+export function shortSeqNumber(code: string | null | undefined): string {
+  const raw = String(code ?? '').trim();
+  const digits = raw.match(/(\d+)\s*$/)?.[1];
+  if (!digits) return raw || '—';
+  return `#${digits.replace(/^0+(?=\d)/, '')}`;
+}
+
+/** «Pedido de ferramentas #84» → tipo «Pedido de ferramentas» e número «#84». */
+function splitTypeAndNumber(firstPart: string): { type: string; number: string } | null {
+  const m = firstPart.match(/^(.*?)\s+(#\S.*)$/);
+  return m ? { type: m[1].trim(), number: m[2].trim() } : null;
+}
+
 /**
- * Texto do push em linhas: «Solicitação de abastecimento #424 · Motorista: Fulano» vira duas linhas
- * («Solicitação de abastecimento #424» e «Fulano»), sem o rótulo antes do nome.
+ * Texto do push em linhas. «Pedido de ferramentas #84 · Solicitante: Fulano · Contrato: X» vira:
+ *   Solicitação #84
+ *   Fulano
+ *   X
+ * O tipo vai no título da notificação (ver pushTitleFromSubjectLine).
  */
 function pushBodyFromSubjectLine(subjectLine: string): string {
-  return subjectLine
+  const parts = subjectLine
     .split(/\s+[·—–]\s+/)
-    .map((part) =>
-      part
-        .replace(/^(Motorista|Solicitante|Obra|Fornecedor|Contrato):\s*/i, '')
-        // O título da notificação já diz que é uma ficha de demanda.
-        .replace(/^Ficha de demanda\s+/i, '')
-        .trim()
-    )
-    .filter(Boolean)
-    .join('\n');
+    .map((part) => part.replace(/^(Motorista|Solicitante|Obra|Fornecedor|Contrato):\s*/i, '').trim())
+    .filter(Boolean);
+  const head = parts.length ? splitTypeAndNumber(parts[0]) : null;
+  if (head) parts[0] = `Solicitação ${head.number}`;
+  return parts.join('\n');
+}
+
+/** Título padrão quando quem chama não define um: «Pedido de ferramentas para aprovar». */
+function pushTitleFromSubjectLine(subjectLine: string): string {
+  const first = subjectLine.split(/\s+[·—–]\s+/)[0]?.trim() ?? '';
+  const head = splitTypeAndNumber(first);
+  return head ? `${head.type} para aprovar` : 'Nova solicitação para aprovar';
 }
 
 /**
@@ -170,7 +190,7 @@ export async function notifyNewPendingApprovalWhatsApp(
 ): Promise<void> {
   // Push no app: independe do interruptor do WhatsApp.
   void sendPushToUsers(userIds, {
-    title: options?.title ?? 'Nova solicitação para aprovar',
+    title: options?.title ?? pushTitleFromSubjectLine(subjectLine),
     body: pushBodyFromSubjectLine(subjectLine),
     data: { kind: 'approval-pending' },
   });

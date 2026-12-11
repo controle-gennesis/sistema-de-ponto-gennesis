@@ -152,6 +152,13 @@ import {
   syncOrcamentoOsErrorMessage,
   syncOrcamentoOsToContract,
 } from '@/lib/orcamentoOsSync';
+import {
+  codigoFromNomeOrcamento,
+  montarNomeArquivoOrcamento,
+  nomeOrcamentoSemCodigoSufixo,
+  partesNomeOrcamentoLista,
+  sanitizarTrechoArquivo,
+} from '@/lib/orcamentoNome';
 import { toPersonSelectOptions } from '@/lib/personSelectOptions';
 import { Modal } from '@/components/ui/Modal';
 import { KanbanUserAvatar } from '@/components/kanban/KanbanUserAvatar';
@@ -8256,73 +8263,6 @@ function ServicosDropdownCheckbox({
 
 const ORCAMENTO_LISTA_MENU_WIDTH_PX = 224;
 
-/** Separa código e descrição do nome da lista: `DESC (26/7736)` ou `2026/XX — DESC`. */
-function partesNomeOrcamentoLista(nome: string): { codigo: string; descricao: string } {
-  const raw = String(nome ?? '').trim();
-  if (!raw) return { codigo: '', descricao: '' };
-  const sufixo = raw.match(/^(.*)\s*\(([^)]+)\)\s*$/);
-  if (sufixo) {
-    const descricao = sufixo[1].trim();
-    const codigo = sufixo[2].trim();
-    if (descricao && codigo) return { codigo, descricao };
-  }
-  const prefixo = raw.match(/^(\d{2,4}\s*\/\s*[A-Za-z0-9._-]+)\s*[—–-]\s+(.+)$/);
-  if (prefixo) {
-    return { codigo: prefixo[1].replace(/\s+/g, ''), descricao: prefixo[2].trim() };
-  }
-  return { codigo: '', descricao: raw };
-}
-
-function codigoFromNomeOrcamento(nome: string): string {
-  return partesNomeOrcamentoLista(nome).codigo;
-}
-
-function nomeOrcamentoSemCodigoSufixo(nome: string): string {
-  const { descricao } = partesNomeOrcamentoLista(nome);
-  return descricao || String(nome ?? '').trim();
-}
-
-function sanitizarTrechoArquivo(texto: string): string {
-  return String(texto ?? '')
-    .replace(/[\\/:*?"<>|]+/g, '-')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function montarNomeArquivoOrcamento(opts: {
-  tipo: string;
-  codigo?: string;
-  descricao?: string;
-  ext: string;
-  /** Omite o prefixo do tipo («Orcamento - ») do nome do arquivo. */
-  semTipo?: boolean;
-}): string {
-  const codigoBruto = sanitizarTrechoArquivo(String(opts.codigo || '').replace(/\//g, '-'));
-  // "XX-2026 - Nº74" vira "Nº74 - XX-2026": o nº da pasta abre o nome do arquivo.
-  const pastaPrimeiro = codigoBruto.match(/^(.+?)\s*-\s*(N[ºo°.]?\s*\d+)$/i);
-  const codigo = pastaPrimeiro ? `${pastaPrimeiro[2].replace(/\s+/g, '')} - ${pastaPrimeiro[1].trim()}` : codigoBruto;
-  const descricao = sanitizarTrechoArquivo(opts.descricao || '');
-  if (opts.semTipo) {
-    // Padrão do orçamento: "79_XX.2026_TAG - DESCRIÇÃO" (nº da pasta sem "Nº", ponto entre sigla e ano,
-    // "_" entre as partes, sem o prefixo "Orcamento - ").
-    const numPasta = pastaPrimeiro ? pastaPrimeiro[2].replace(/\D+/g, '') : '';
-    const sigla = (pastaPrimeiro ? pastaPrimeiro[1] : codigoBruto).replace(/\s*-\s*/g, '.').replace(/\s+/g, '');
-    const desc = descricao.replace(/^Or[cç]amento\s*-\s*/i, '').trim();
-    const nome = [numPasta, sigla, desc.toLowerCase() === opts.tipo.toLowerCase() ? '' : desc]
-      .filter(Boolean)
-      .join('_')
-      .slice(0, 120)
-      .trim();
-    return `${nome || opts.tipo}.${opts.ext}`;
-  }
-  // O nº da pasta vem primeiro; depois o tipo do arquivo e a descrição.
-  const partes: string[] = [];
-  if (codigo) partes.push(codigo);
-  if (!opts.semTipo) partes.push(opts.tipo);
-  if (descricao && descricao.toLowerCase() !== opts.tipo.toLowerCase()) partes.push(descricao);
-  const base = partes.join(' - ').slice(0, 120).trim() || opts.tipo;
-  return `${base}.${opts.ext}`;
-}
 
 /** Primeira linha de dados da aba «Memória de cálculo» no Excel (cabeçalho de 3 linhas, sem linha de respiro). */
 const MEMORIA_PRIMEIRA_LINHA_DADOS = 4;
@@ -11117,10 +11057,16 @@ export function OrcamentoPageView({
         osNumeroPasta: composeOsNumeroPasta(osCodigo, numeroPasta) || meta.osNumeroPasta,
       };
     }
-    // Trocou entre OS temporária e definitiva: a OS do contrato acompanha. A OS temporária antiga fica
-    // na Gestão de OS como está (quem quiser exclui à mão).
+    // A OS do contrato acompanha quando: trocou entre OS temporária e definitiva, mudou o código ou a
+    // pasta, ou o orçamento ainda não está ligado a nenhuma OS do contrato. O servidor reaproveita a OS
+    // que já existe com o mesmo código e pasta. A OS antiga fica na Gestão de OS como está.
     const contractIdOs = (meta.linkedContractId || embeddedContractId || '').trim();
-    if (eraOsTemporaria !== osTemporariaNova && contractIdOs && osCodigo && numeroPasta) {
+    const osMudou =
+      eraOsTemporaria !== osTemporariaNova ||
+      (meta.osCodigo || '').trim() !== osCodigo ||
+      (meta.numeroPasta || '').trim() !== numeroPasta ||
+      !(meta.linkedPleitoId || '').trim();
+    if (osMudou && contractIdOs && osCodigo && numeroPasta) {
       try {
         const servicoOs = nextMeta.descricao || nome;
         const syncRes = await syncOrcamentoOsToContract({

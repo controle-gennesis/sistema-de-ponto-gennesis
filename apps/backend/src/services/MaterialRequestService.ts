@@ -27,6 +27,7 @@ import {
 import {
   getRmApprovalNotifyUserIds,
   notifyNewPendingApprovalWhatsApp,
+  shortSeqNumber,
   notifyRequesterApprovedWhatsApp,
 } from '../lib/approvalWhatsAppNotify';
 
@@ -966,7 +967,7 @@ export class MaterialRequestService {
     const approverIds = await getRmApprovalNotifyUserIds(request.costCenterId);
     void notifyNewPendingApprovalWhatsApp(
       approverIds,
-      `Requisição de materiais ${request.requestNumber} · Solicitante: ${request.requester?.name ?? 'Colaborador'}`
+      `Requisição de materiais ${shortSeqNumber(request.requestNumber)} · Solicitante: ${request.requester?.name ?? 'Colaborador'} · Contrato: ${request.costCenter?.name?.trim() || request.costCenter?.code || '—'}`
     );
 
     return request;

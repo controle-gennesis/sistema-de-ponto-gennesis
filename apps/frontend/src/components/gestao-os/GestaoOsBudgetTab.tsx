@@ -77,6 +77,8 @@ export type Budget = {
 export type BudgetRights = {
   canValidate: boolean;
   canApprove: boolean;
+  /** Req 07: alçada de quem está vendo (null = não aprova). */
+  approvalLimit?: { limit: number | null; source: 'USUARIO' | 'CARGO' | null; label: string } | null;
   canElaborate: boolean;
   isManager: boolean;
   viewerId: string;
@@ -346,6 +348,11 @@ function waitingHint(b: Budget, r: BudgetRights): string | null {
     if ((b.createdById === me || b.validatedById === me) && r.canApprove) {
       return 'Você elaborou ou validou este orçamento: a aprovação tem de ser feita por outra pessoa.';
     }
+    const lim = r.canApprove ? r.approvalLimit : null;
+    if (lim && lim.limit != null && b.total > lim.limit + 0.005) {
+      return `Sua alçada para aprovar orçamento é ${lim.label}. Este orçamento (${money(b.total)}) está acima dela: se você aprovar, não conclui e o pedido segue para quem tem alçada maior.`;
+    }
+    if (lim) return `Validado tecnicamente. Sua alçada: ${lim.label}.`;
     return 'Validado tecnicamente. Aguardando a aprovação.';
   }
   if (b.status === 'NEEDS_COMPLEMENT') return 'Correção pedida pelo validador. Quem elaborou deve ajustar e reenviar.';
@@ -385,7 +392,9 @@ export function GestaoOsBudgetView({
       setReason('');
       onChanged();
     } catch (e) {
-      toast.error(errMsg(e, 'Não foi possível concluir'));
+      toast.error(errMsg(e, 'Não foi possível concluir'), { duration: 7000 });
+      // Acima da alçada o servidor registra o encaminhamento: recarrega para mostrar na tramitação.
+      onChanged();
     } finally {
       setBusy(false);
     }

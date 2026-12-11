@@ -10,6 +10,7 @@ import {
   Phone,
   Clock,
   Paperclip,
+  FileText,
   Loader2,
   Mic,
   Check,
@@ -38,8 +39,19 @@ import { useAudioRecorder } from '@/hooks/useAudioRecorder';
 import { TabCountBadge } from '@/components/ui/TabCountBadge';
 import api from '@/lib/api';
 import { absoluteUploadUrl } from '@/lib/apiOrigin';
-import { AudioMensagem, Ticks } from '@/components/chat/AudioMensagem';
+import { AudioMensagem } from '@/components/chat/AudioMensagem';
+import {
+  incomingChatBubbleClass,
+  ownChatActionClass,
+  ownChatAttachmentCardClass,
+  ownChatAttachmentIconClass,
+  ownChatBubbleClass,
+  ownChatMetaTextClass,
+  ownChatReadCheckClass,
+  ownChatUnreadCheckClass,
+} from '@/components/conversas/chatBubbleTheme';
 import { AnexosPreview } from '@/components/chat/AnexosPreview';
+import { SeletorEmojis } from '@/components/conversas/SeletorEmojis';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { format, isSameDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
@@ -232,7 +244,6 @@ const MIN_LISTA = 380;
 const LISTA_PADRAO = 380;
 const MIN_CONVERSA = 480;
 const LARGURA_LISTA_KEY = 'central-largura-lista-v2';
-const EMOJIS = ['👍', '😀', '😂', '❤️', '🔥', '👏', '🎉', '😮', '😢', '🙏', '✅', '👋'];
 
 function formatPhone(phone: string) {
   const n = phone.replace(/\D/g, '');
@@ -353,6 +364,19 @@ function previaCentral(c: ConversationSummary): { texto: string; voce: boolean }
   return { texto: c.lastMessage, voce: false };
 }
 
+/** Tiques das mensagens da equipe, nas cores do balão do chat (sobre a foto, brancos). */
+function TiquesCentral({ status, sobreFoto = false }: { status?: string | null; sobreFoto?: boolean }) {
+  if (status === 'pending') return <Clock className="h-3 w-3" aria-label="Enviando" />;
+  if (status === 'failed') return <span className="text-[11px] font-semibold text-amber-500">!</span>;
+  const lida = status === 'read';
+  const dupla = status === 'delivered' || lida;
+  const Icone = dupla ? CheckCheck : Check;
+  const cor = sobreFoto
+    ? lida ? 'text-sky-300' : 'text-white'
+    : lida ? ownChatReadCheckClass : ownChatUnreadCheckClass;
+  return <Icone className={`h-3.5 w-3.5 ${cor}`} strokeWidth={2.4} aria-label={lida ? 'Lida' : dupla ? 'Entregue' : 'Enviada'} />;
+}
+
 function ListaMensagens({
   messages,
   messagesEndRef,
@@ -385,7 +409,7 @@ function ListaMensagens({
   }
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto bg-transparent p-4">
+    <div className="flex-1 min-h-0 overflow-y-auto bg-transparent px-4 py-4">
       {messages.map((m, idx) => {
         const doCliente = m.role === 'user';
         const dia = new Date(m.createdAt);
@@ -398,8 +422,8 @@ function ListaMensagens({
         return (
           <React.Fragment key={m.id}>
           {novoDia && (
-            <div className="flex justify-center py-2">
-              <span className="rounded-lg bg-white px-4 py-1 text-sm text-gray-700 shadow-sm dark:bg-gray-800 dark:text-gray-200">
+            <div className="pointer-events-none sticky top-0 z-20 my-3 flex justify-center">
+              <span className="rounded-md bg-white px-2.5 py-1 text-xs text-gray-600 shadow-sm dark:bg-gray-800 dark:text-gray-300">
                 {format(dia, "EEEE, dd 'de' MMMM", { locale: ptBR })}
               </span>
             </div>
@@ -408,23 +432,23 @@ function ListaMensagens({
             <div
               className={`relative ${
                 ehImg
-                  ? `w-[320px] max-w-[85%] p-0 ${doCliente ? 'text-gray-900 dark:text-gray-100' : 'text-white'}`
-                  : `rounded-xl px-3.5 py-2 shadow-sm max-w-[85%] sm:max-w-[70%] ${
+                  ? 'w-80 max-w-[75%] p-0'
+                  : `rounded-xl px-2.5 py-1.5 shadow-sm max-w-[75%] sm:max-w-[28rem] ${
                       doCliente
-                        ? `bg-white text-gray-900 dark:bg-gray-800 dark:text-gray-100 ${primeira ? 'rounded-tl-[4px]' : ''}`
-                        : `bg-red-600 text-white dark:bg-red-500 ${primeira ? 'rounded-tr-[4px]' : ''}`
+                        ? `${incomingChatBubbleClass} ${primeira ? 'rounded-tl-[4px]' : ''}`
+                        : `${ownChatBubbleClass} ${primeira ? 'rounded-tr-[4px]' : ''}`
                     }`
               }`}
             >
               <div
                 className={
                   ehImg
-                    ? `overflow-hidden rounded-xl shadow-sm ${primeira ? (doCliente ? 'rounded-tl-[4px]' : 'rounded-tr-[4px]') : ''}`
+                    ? `overflow-hidden rounded-xl p-1 shadow-sm ${doCliente ? incomingChatBubbleClass : ownChatBubbleClass} ${primeira ? (doCliente ? 'rounded-tl-[4px]' : 'rounded-tr-[4px]') : ''}`
                     : 'contents'
                 }
               >
               {ehImg && (
-                <div className="relative">
+                <div className="relative overflow-hidden rounded-lg">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={urlEstavel(m.id, absoluteUploadUrl(m.mediaUrl!))}
@@ -437,50 +461,56 @@ function ListaMensagens({
                       <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/55 to-transparent" />
                       <span className="absolute bottom-1.5 right-2.5 inline-flex items-center gap-1 text-[11px] leading-none text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.8)]">
                         {hora}
-                        {!doCliente && <Ticks status={m.deliveryStatus} />}
+                        {!doCliente && <TiquesCentral status={m.deliveryStatus} sobreFoto />}
                       </span>
                     </>
                   )}
                 </div>
               )}
-              {ehAudio && <AudioMensagem src={urlEstavel(m.id, absoluteUploadUrl(m.mediaUrl!))} doCliente={doCliente} hora={hora} status={m.deliveryStatus} />}
+              {ehAudio && <AudioMensagem src={urlEstavel(m.id, absoluteUploadUrl(m.mediaUrl!))} doCliente={doCliente} fundoClaro={!doCliente} hora={hora} status={m.deliveryStatus} />}
               {!ehAudio && texto && (
                 <p
-                  className={`whitespace-pre-wrap break-words text-sm ${
-                    ehImg ? `px-3.5 py-2 ${doCliente ? 'bg-white dark:bg-gray-800' : 'bg-red-600 dark:bg-red-500'}` : ''
+                  className={`whitespace-pre-wrap break-words text-sm leading-5 ${
+                    ehImg ? 'px-1.5 pb-0.5 pt-1.5' : ''
                   }`}
                 >
                   {textoDe(m)}
                   <span
-                    className={`float-right ml-3 mt-2 inline-flex items-center gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
+                    className={`float-right ml-3 mt-1.5 inline-flex items-center gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : ownChatMetaTextClass}`}
                   >
                     {hora}
-                    {!doCliente && <Ticks status={m.deliveryStatus} />}
+                    {!doCliente && <TiquesCentral status={m.deliveryStatus} />}
                   </span>
                 </p>
               )}
               </div>
-              {!ehAudio && !ehImg && !texto && (
-                <span
-                  className={`flex items-center justify-end gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : 'text-white/80'}`}
-                >
-                  {hora}
-                  {!doCliente && <Ticks status={m.deliveryStatus} />}
-                </span>
-              )}
               {!ehAudio && !ehImg && (m.mediaUrl || m.content === '[Arquivo enviado]') && (
-                <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {m.mediaUrl ? (
+                <div
+                  className={`${texto ? 'mt-1.5' : ''} flex w-[16rem] max-w-full items-center gap-2.5 rounded-lg border p-2 ${
+                    doCliente
+                      ? 'border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40'
+                      : ownChatAttachmentCardClass
+                  }`}
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${
+                      doCliente ? 'bg-white text-red-600 dark:bg-gray-800 dark:text-red-400' : ownChatAttachmentIconClass
+                    }`}
+                  >
+                    <FileText className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{m.fileName || 'Arquivo enviado'}</span>
+                  {m.mediaUrl && (
                     <>
                       <button
                         type="button"
                         onClick={() => onPreviewAttachment(m.mediaUrl!, m.fileName)}
                         title="Ver arquivo"
                         aria-label="Ver arquivo"
-                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
                           doCliente
-                            ? 'border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700'
-                            : 'border-white/40 text-white hover:bg-white/15'
+                            ? 'text-red-600 hover:bg-black/[0.05] dark:text-red-400 dark:hover:bg-white/10'
+                            : ownChatActionClass
                         }`}
                       >
                         <Eye className="h-4 w-4" />
@@ -490,23 +520,25 @@ function ListaMensagens({
                         onClick={() => onDownloadAttachment(m.mediaUrl!, m.fileName)}
                         title="Baixar arquivo"
                         aria-label="Baixar arquivo"
-                        className={`inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${
+                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
                           doCliente
-                            ? 'text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/25'
-                            : 'text-white hover:bg-white/15'
+                            ? 'text-red-600 hover:bg-black/[0.05] dark:text-red-400 dark:hover:bg-white/10'
+                            : ownChatActionClass
                         }`}
                       >
-                        <Download className="h-5 w-5" />
+                        <Download className="h-4 w-4" />
                       </button>
-                      <span className="max-w-[12rem] truncate text-xs opacity-80">{m.fileName || 'Anexo'}</span>
                     </>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs opacity-80">
-                      <Paperclip className="h-3 w-3" />
-                      {m.fileName || 'Arquivo enviado'}
-                    </span>
                   )}
                 </div>
+              )}
+              {!ehAudio && !ehImg && !texto && (
+                <span
+                  className={`mt-1 flex items-center justify-end gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : ownChatMetaTextClass}`}
+                >
+                  {hora}
+                  {!doCliente && <TiquesCentral status={m.deliveryStatus} />}
+                </span>
               )}
             </div>
           </div>
@@ -2061,25 +2093,13 @@ function ConversasWhatsAppPageContent() {
                           </div>
                         )}
                         {menuAberto === 'emoji' && (
-                          <div
-                            className="absolute bottom-full left-0 z-50 mb-2 flex w-[200px] flex-wrap gap-1.5 rounded-xl border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-800"
-                            role="listbox"
-                          >
-                            {EMOJIS.map((em) => (
-                              <button
-                                key={em}
-                                type="button"
-                                className="rounded p-1 text-xl leading-none hover:bg-gray-100 dark:hover:bg-white/10"
-                                onClick={() => {
-                                  setReplyText((prev) => prev + em);
-                                  setMenuAberto(null);
-                                  campoRef.current?.focus();
-                                }}
-                              >
-                                {em}
-                              </button>
-                            ))}
-                          </div>
+                          <SeletorEmojis
+                            onEscolher={(em) => {
+                              setReplyText((prev) => prev + em);
+                              campoRef.current?.focus();
+                            }}
+                            className="absolute bottom-full left-0 z-50 mb-2 w-[min(380px,calc(100vw-6rem))]"
+                          />
                         )}
                       </div>
                       <textarea

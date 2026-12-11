@@ -5,7 +5,7 @@ import { clearListCache } from '../lib/offlineListCache';
 import { unregisterPushTokenFromServer } from '../notifications/pushRegistration';
 import { User } from '../types';
 import { buildApiUrl } from '../config/api';
-import { setUnauthorizedHandler } from '../services/api';
+import { refreshAuthToken, setUnauthorizedHandler } from '../services/api';
 import { pararAudio } from '../chat/tocador';
 import { serializeLoginIdentifier } from '../lib/cpf';
 import {
@@ -103,28 +103,34 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     return true;
   };
 
-  const refreshProfileInBackground = async () => {
+  /**
+   * Confere com o servidor se o token guardado ainda vale, antes de abrir o app logado.
+   * Vencido: tenta renovar em silêncio; se não der, a sessão é apagada e o app abre direto no
+   * login (antes ele entrava, as telas davam erro e só então voltava para o login com aviso).
+   * Sem internet ou servidor fora do ar, confia no token: o app funciona offline.
+   */
+  const conferirSessao = async (): Promise<boolean> => {
+    const token = await storage.getItem('token');
+    if (!token) return false;
     try {
-      const token = await storage.getItem('token');
-      if (!token) return;
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
       const res = await fetch(buildApiUrl('/api/auth/me'), {
         headers: { Authorization: `Bearer ${token}` },
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
       if (res.ok) {
-        const json = await res.json();
-        const fresh = (json?.data ?? json) as User;
-        if (fresh?.id) {
-          setUser(fresh);
-          await storage.setItem('user', JSON.stringify(fresh));
-        }
+        const json = await res.json().catch(() => null);
+        const fresh = (json?.data ?? json) as User | null;
+        if (fresh?.id) await storage.setItem('user', JSON.stringify(fresh));
+        return true;
       }
+      if (res.status !== 401 && res.status !== 403) return true;
     } catch {
-      /* mantém usuário do storage */
+      return true;
     }
+    return Boolean(await refreshAuthToken());
   };
 
   const loadStoredAuth = async () => {
@@ -144,8 +150,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       } else {
         const token = await storage.getItem('token');
         const userData = await storage.getItem('user');
-        if (token && userData && !enabled) {
-          setUser(JSON.parse(userData));
+        if (token && userData && !enabled && (await conferirSessao())) {
+          const atual = await storage.getItem('user');
+          if (atual) setUser(JSON.parse(atual));
         }
       }
     } catch (error) {
@@ -154,8 +161,6 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       setLoading(false);
     }
 
-    const enabled = await isBiometricEnabled();
-    if (!enabled) void refreshProfileInBackground();
   };
 
   const persistSession = async (userData: User, token: string) => {
@@ -217,10 +222,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     const credsPromise = getStoredCredentials();
     await authenticateWithBiometrics(`Entre com ${cap.label}`);
 
-    if (await hydrateUserFromStorage()) {
-      void refreshProfileInBackground();
-      return;
-    }
+    // Sessão vencida: cai para o login com as credenciais guardadas, sem abrir o app antes.
+    if ((await conferirSessao()) && (await hydrateUserFromStorage())) return;
 
     const creds = await credsPromise;
     if (!creds) {

@@ -9,6 +9,7 @@ import { assertContractModulePermission, assertLiberadoContractAccess } from '..
 import { resolvePleitoCreateCore } from '../utils/pleitoCreateHelpers';
 import { OrcamentoService } from '../services/OrcamentoService';
 import { propagateOsChangeToDiarios } from '../lib/diarioObraOsSync';
+import { levarOsParaOrcamento } from '../lib/orcamentoOsVinculada';
 const toDec = (v: unknown): number | null => {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
@@ -281,6 +282,8 @@ export class ContractPleitoController {
       }
 
       const row = await prisma.pleito.create({ data });
+      // Orçamento escolhido na OS: ele passa a mostrar esta OS.
+      void levarOsParaOrcamento(row);
       return res.status(201).json({
         success: true,
         data: serializePleito(row),

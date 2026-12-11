@@ -209,6 +209,23 @@ export function coresDaCitacao(sender: { id?: string; name?: string } | null | u
   return { cor, fundo: `${cor}1f` };
 }
 
+/**
+ * Separa o texto nas menções: @Nome (como o site escreve) ou @+55 61 9330-4988 (número, como vem
+ * do WhatsApp). As partes ímpares do resultado são as menções.
+ */
+export const separarMencoes = (texto: string) => texto.split(/(@\+?\d[\d\s-]{6,}\d|@[a-zA-Z0-9À-ɏ_-]+)/g);
+
+/** A menção é a minha? Compara com o @PrimeiroNome, sem diferenciar maiúsculas e acentos. */
+export const ehMinhaMencao = (mencao: string, meuNome?: string | null) => {
+  if (!meuNome) return false;
+  const limpar = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return limpar(mencao.slice(1)) === limpar(apelidoDeMencao(meuNome));
+};
+
+/** O texto me menciona? */
+export const mencionaMim = (texto: string | null | undefined, meuNome?: string | null) =>
+  Boolean(texto) && separarMencoes(texto!).some((parte, i) => i % 2 === 1 && ehMinhaMencao(parte, meuNome));
+
 /** Como o site escreve a menção: @PrimeiroNome. */
 export const apelidoDeMencao = (nome: string) =>
   nome.trim().split(/\s+/)[0]?.replace(/[^a-zA-Z0-9À-ɏ_-]/g, '') || 'usuario';

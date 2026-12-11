@@ -1,3 +1,4 @@
+import type { QueryFunctionContext } from '@tanstack/react-query';
 import api from '../services/api';
 import { readApiData, readApiJson } from '../services/http';
 import { formDataFile } from '../utils/formDataFile';
@@ -140,3 +141,29 @@ export const chatApi = {
   cancelarAgendada: (id: string) => del<unknown>(`${BASE}/scheduled/${id}`),
   previaDoLink: (url: string) => get<PreviaDeLink | null>(`${BASE}/link-preview?url=${encodeURIComponent(url)}`),
 };
+
+/** Conversa inteira de novo só de tempos em tempos (reações e respostas de outros não mudam a mensagem). */
+const COMPLETA_A_CADA_MS = 120_000;
+const ultimaCompleta = new Map<string, number>();
+
+/**
+ * Busca da conversa aberta, como no site: a primeira vem inteira e as seguintes trazem só o que mudou
+ * desde a última mensagem. Baixar a conversa inteira a cada 5 s estourava a memória do Android.
+ */
+export async function buscarConversa({ queryKey, client }: QueryFunctionContext): Promise<Conversa> {
+  const id = String(queryKey[2]);
+  const atual = client.getQueryData<Conversa>(queryKey);
+  const ultima = atual?.messages?.length ? atual.messages[atual.messages.length - 1] : undefined;
+  const completaRecente = Date.now() - (ultimaCompleta.get(id) ?? 0) < COMPLETA_A_CADA_MS;
+  if (!atual || !ultima?.createdAt || !completaRecente) {
+    const inteira = await chatApi.conversa(id);
+    ultimaCompleta.set(id, Date.now());
+    return inteira;
+  }
+  const novas = await get<Conversa>(`${BASE}/${id}?since=${encodeURIComponent(ultima.createdAt)}`);
+  if (!novas.messages?.length) return { ...atual, ...novas, messages: atual.messages };
+  const porId = new Map(atual.messages.map((m) => [m.id, m]));
+  for (const m of novas.messages) porId.set(m.id, m);
+  const mensagens = Array.from(porId.values()).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return { ...atual, ...novas, messages: mensagens };
+}

@@ -10,6 +10,8 @@ import {
 import { prisma } from '../lib/prisma';
 import { montarRelatorioAcessos, removerAcesso } from '../lib/pageAccessReport';
 import { createError } from '../middleware/errorHandler';
+import { parseScope } from '../lib/approvalLimits';
+import { DEFAULT_EMPLOYEE_ACCESS_MODULE_KEYS } from '@sistema-ponto/permission-modules';
 import { getContractGestorCostCenterIds } from '../lib/contractGestorApprovalAccess';
 import {
   getUserUnbCostCenterScope,
@@ -801,31 +803,33 @@ router.get('/users/:userId', requirePermissionManagerOrAdministrator, async (req
   }
 });
 
-router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
-  try {
-    const { userId } = req.params;
-    const receivedPermissions = Array.isArray(req.body?.permissions) ? req.body.permissions : [];
-    const rawContractIds = req.body?.allowedContractIds;
+/**
+ * Grava as permissões de um usuário (mesmo formato da tela). Usado pela tela e pelos perfis de acesso.
+ */
+export async function applyUserPermissionsPayload(userId: string, body: any, actorId: string): Promise<void> {
+  {
+    const receivedPermissions = Array.isArray(body?.permissions) ? body.permissions : [];
+    const rawContractIds = body?.allowedContractIds;
     const shouldSyncContracts = Array.isArray(rawContractIds);
-    const rawDpApproval = req.body?.dpApprovalContractIds;
+    const rawDpApproval = body?.dpApprovalContractIds;
     const shouldSyncDpApproval = Array.isArray(rawDpApproval);
-    const rawDpApprovalSectors = parseDpApprovalSectorsMap(req.body?.dpApprovalContractSectors);
-    const rawRestrictedCc = req.body?.restrictedDpApprovalCostCenterIds;
+    const rawDpApprovalSectors = parseDpApprovalSectorsMap(body?.dpApprovalContractSectors);
+    const rawRestrictedCc = body?.restrictedDpApprovalCostCenterIds;
     const shouldSyncRestrictedCc = Array.isArray(rawRestrictedCc);
     const rawRestrictedCcSectors = parseDpApprovalSectorsMap(
-      req.body?.restrictedDpApprovalCostCenterSectors
+      body?.restrictedDpApprovalCostCenterSectors
     );
-    const rawFdContracts = req.body?.fdApprovalContractIds;
+    const rawFdContracts = body?.fdApprovalContractIds;
     const shouldSyncFdContracts = Array.isArray(rawFdContracts);
-    const rawFuelContracts = req.body?.fuelApprovalContractIds;
+    const rawFuelContracts = body?.fuelApprovalContractIds;
     const shouldSyncFuelContracts = Array.isArray(rawFuelContracts);
-    const rawEmpreiteiroContracts = req.body?.empreiteiroApprovalContractIds;
+    const rawEmpreiteiroContracts = body?.empreiteiroApprovalContractIds;
     const shouldSyncEmpreiteiroContracts = Array.isArray(rawEmpreiteiroContracts);
-    const rawViewCc = req.body?.dpRequestViewCostCenterIds;
+    const rawViewCc = body?.dpRequestViewCostCenterIds;
     const shouldSyncViewCc = Array.isArray(rawViewCc);
-    const rawEspelhoCc = req.body?.espelhoNfApprovalCostCenterIds;
+    const rawEspelhoCc = body?.espelhoNfApprovalCostCenterIds;
     const shouldSyncEspelhoCc = Array.isArray(rawEspelhoCc);
-    const rawUnlockCc = req.body?.orcamentoUnlockCostCenterIds;
+    const rawUnlockCc = body?.orcamentoUnlockCostCenterIds;
     const shouldSyncUnlockCc = Array.isArray(rawUnlockCc);
     type ContractFlags = {
       orcamento?: boolean;
@@ -842,8 +846,8 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
       comprador?: boolean;
     };
     const rawModuleFlags: Record<string, ContractFlags> =
-      req.body?.contractModuleFlags && typeof req.body.contractModuleFlags === 'object'
-        ? (req.body.contractModuleFlags as Record<string, ContractFlags>)
+      body?.contractModuleFlags && typeof body.contractModuleFlags === 'object'
+        ? (body.contractModuleFlags as Record<string, ContractFlags>)
         : {};
 
     const targetUser = await prisma.user.findUnique({
@@ -881,7 +885,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
     );
 
     const existingCount = await prisma.userPermission.count({ where: { userId } });
-    const confirmClear = req.body?.confirmClear === true;
+    const confirmClear = body?.confirmClear === true;
     if (existingCount > 0 && normalized.length === 0 && !confirmClear) {
       throw createError(
         'Recusado: isso apagaria todas as permissões deste usuário. Confirme se for intencional.',
@@ -1105,7 +1109,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
             module: p.module,
             action: p.action,
             allowed: true,
-            updatedBy: req.user!.id,
+            updatedBy: actorId,
           })),
         });
       }
@@ -1120,7 +1124,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
               return {
                 userId,
                 contractId,
-                updatedBy: req.user!.id,
+                updatedBy: actorId,
                 ...(canWriteLiberado ? { accessLiberado: liberado } : {}),
                 accessOrcamento: flags.orcamento === true,
                 accessRelatorios: flags.relatorios === true,
@@ -1159,7 +1163,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
             data: dpApprovalIdsToSave.map((contractId) => ({
               userId,
               contractId,
-              updatedBy: req.user!.id,
+              updatedBy: actorId,
               ...(canWriteDpSectors
                 ? { allowedSectors: (dpApprovalSectorsToSave[contractId] ?? []) as Prisma.InputJsonValue }
                 : {}),
@@ -1175,7 +1179,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
             data: restrictedCcIdsToSave.map((costCenterId) => ({
               userId,
               costCenterId,
-              updatedBy: req.user!.id,
+              updatedBy: actorId,
               ...(canWriteRestrictedSectors
                 ? {
                     allowedSectors: (restrictedCcSectorsToSave[costCenterId] ??
@@ -1194,7 +1198,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
             data: fdContractIdsToSave.map((contractId) => ({
               userId,
               contractId,
-              updatedBy: req.user!.id,
+              updatedBy: actorId,
             })),
           });
         }
@@ -1207,7 +1211,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
             data: fuelContractIdsToSave.map((contractId) => ({
               userId,
               contractId,
-              updatedBy: req.user!.id,
+              updatedBy: actorId,
             })),
           });
         }
@@ -1219,7 +1223,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
             data: empreiteiroContractIdsToSave.map((contractId) => ({
               userId,
               contractId,
-              updatedBy: req.user!.id,
+              updatedBy: actorId,
             })),
           });
         }
@@ -1232,7 +1236,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
             data: viewCcIdsToSave.map((costCenterId) => ({
               userId,
               costCenterId,
-              updatedBy: req.user!.id,
+              updatedBy: actorId,
             })),
           });
         }
@@ -1245,7 +1249,7 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
             data: espelhoCcIdsToSave.map((costCenterId) => ({
               userId,
               costCenterId,
-              updatedBy: req.user!.id,
+              updatedBy: actorId,
             })),
           });
         }
@@ -1258,13 +1262,22 @@ router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req
             data: unlockCcIdsToSave.map((costCenterId) => ({
               userId,
               costCenterId,
-              updatedBy: req.user!.id,
+              updatedBy: actorId,
             })),
           });
         }
       }
     });
 
+  }
+}
+
+router.put('/users/:userId', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const { userId } = req.params;
+    await applyUserPermissionsPayload(userId, req.body, req.user!.id);
+    // Ajuste individual em quem está num perfil: marca como personalizado (o perfil não sobrescreve depois).
+    await prisma.accessProfileMember.updateMany({ where: { userId, customized: false }, data: { customized: true } });
     return res.json({
       success: true,
       message: 'Permissões atualizadas com sucesso',
@@ -1766,6 +1779,380 @@ router.put('/position-template', requireAdministrator, async (req: AuthRequest, 
     });
   } catch (e) {
     return next(e);
+  }
+});
+
+// ===== Alçadas de aprovação (POC 2.4, req 07) =====
+// Limite de valor por usuário (?userId=) ou por cargo (?position=). Vazio = sem limite.
+
+async function readApprovalLimits(where: { userId?: string; position?: string; profileId?: string }) {
+  const rows = await prisma.gestaoOsApprovalLimit.findMany({ where });
+  const out: Record<string, { configured: boolean; maxAmount: number | null }> = {
+    BUDGET: { configured: false, maxAmount: null },
+    MEASUREMENT: { configured: false, maxAmount: null }
+  };
+  for (const r of rows) out[r.scope] = { configured: true, maxAmount: r.maxAmount == null ? null : Number(r.maxAmount) };
+  return out;
+}
+
+router.get('/approval-limits', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const userId = String(req.query.userId ?? '').trim();
+    const position = String(req.query.position ?? '').trim();
+    const profileId = String(req.query.profileId ?? '').trim();
+    if (!userId && !position && !profileId) throw createError('Informe o usuário, o perfil ou o cargo', 400);
+    const data = await readApprovalLimits(userId ? { userId } : profileId ? { profileId } : { position });
+    let positionLimits = null;
+    let profileLimits = null;
+    if (userId) {
+      const u = await prisma.user.findUnique({ where: { id: userId }, select: { employee: { select: { position: true } } } });
+      const pos = u?.employee?.position?.trim();
+      if (pos) positionLimits = { position: pos, limits: await readApprovalLimits({ position: pos }) };
+      const m = await prisma.accessProfileMember.findUnique({
+        where: { userId },
+        select: { profileId: true, profile: { select: { name: true } } }
+      });
+      if (m) profileLimits = { profileName: m.profile.name, limits: await readApprovalLimits({ profileId: m.profileId }) };
+    }
+    res.json({ success: true, data: { limits: data, positionLimits, profileLimits } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/approval-limits', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const userId = String(req.body?.userId ?? '').trim() || null;
+    const position = String(req.body?.position ?? '').trim() || null;
+    const profileId = String(req.body?.profileId ?? '').trim() || null;
+    if ([userId, position, profileId].filter(Boolean).length !== 1) throw createError('Informe o usuário, o perfil ou o cargo', 400);
+    if (position && !req.user?.isAdmin) throw createError('Só administradores alteram a alçada do cargo', 403);
+    const scope = parseScope(req.body?.scope);
+    const raw = req.body?.maxAmount;
+    const clear = raw === undefined || raw === 'INHERIT';
+    let maxAmount: number | null = null;
+    if (!clear && raw !== null && raw !== '') {
+      maxAmount = Math.round(Number(raw) * 100) / 100;
+      if (!Number.isFinite(maxAmount) || maxAmount <= 0) throw createError('Valor da alçada inválido', 400);
+    }
+    const actor = req.user?.id
+      ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { id: true, name: true } })
+      : null;
+    const where = userId ? { userId, scope } : profileId ? { profileId, scope } : { position: position!, scope };
+    const existing = await prisma.gestaoOsApprovalLimit.findFirst({ where });
+    if (clear) {
+      if (existing) await prisma.gestaoOsApprovalLimit.delete({ where: { id: existing.id } });
+    } else if (existing) {
+      await prisma.gestaoOsApprovalLimit.update({
+        where: { id: existing.id },
+        data: { maxAmount, updatedById: actor?.id ?? null, updatedByName: actor?.name ?? null }
+      });
+    } else {
+      await prisma.gestaoOsApprovalLimit.create({
+        data: { ...where, maxAmount, updatedById: actor?.id ?? null, updatedByName: actor?.name ?? null }
+      });
+    }
+    if (profileId) await prisma.accessProfile.update({ where: { id: profileId }, data: { updatedAt: new Date() } });
+    if (userId) await prisma.accessProfileMember.updateMany({ where: { userId, customized: false }, data: { customized: true } });
+    res.json({
+      success: true,
+      data: await readApprovalLimits(userId ? { userId } : profileId ? { profileId } : { position: position! })
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ===== Perfis de acesso (POC 2.8, req 05) =====
+// Perfil = conjunto de permissões com nome. Ligar um usuário substitui as permissões dele pelas do perfil.
+// Ajuste individual depois marca o usuário como "personalizado"; reaplicar o perfil pula os personalizados.
+
+const PROFILE_PAYLOAD_ARRAYS = [
+  'allowedContractIds',
+  'dpApprovalContractIds',
+  'restrictedDpApprovalCostCenterIds',
+  'fdApprovalContractIds',
+  'fuelApprovalContractIds',
+  'empreiteiroApprovalContractIds',
+  'dpRequestViewCostCenterIds',
+  'espelhoNfApprovalCostCenterIds',
+  'orcamentoUnlockCostCenterIds'
+] as const;
+
+function normalizeProfilePayload(raw: unknown) {
+  const p = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const out: Record<string, unknown> = {
+    permissions: Array.isArray(p.permissions)
+      ? (p.permissions as unknown[])
+          .map((x) =>
+            typeof x === 'string'
+              ? { module: x, action: PERMISSION_ACCESS_ACTION }
+              : x && typeof (x as { module?: unknown }).module === 'string'
+                ? { module: (x as { module: string }).module, action: (x as { action?: string }).action ?? PERMISSION_ACCESS_ACTION }
+                : null
+          )
+          .filter(Boolean)
+      : []
+  };
+  for (const key of PROFILE_PAYLOAD_ARRAYS) {
+    out[key] = Array.isArray(p[key]) ? (p[key] as unknown[]).filter((x) => typeof x === 'string') : [];
+  }
+  out.dpApprovalContractSectors = parseSectorsJson(p.dpApprovalContractSectors);
+  out.restrictedDpApprovalCostCenterSectors = parseSectorsJson(p.restrictedDpApprovalCostCenterSectors);
+  out.contractModuleFlags =
+    p.contractModuleFlags && typeof p.contractModuleFlags === 'object' && !Array.isArray(p.contractModuleFlags)
+      ? p.contractModuleFlags
+      : {};
+  return out;
+}
+
+async function actorOf(req: AuthRequest) {
+  return req.user?.id
+    ? await prisma.user.findUnique({ where: { id: req.user.id }, select: { id: true, name: true } })
+    : null;
+}
+
+/** Aplica o perfil a um usuário: permissões do perfil (+ acessos padrão de todo funcionário) e tira a alçada individual. */
+async function applyProfileToUser(profile: { id: string; payload: unknown }, userId: string, actorId: string) {
+  const payload = normalizeProfilePayload(profile.payload) as { permissions: Array<{ module: string; action: string }> };
+  const modules = new Map(payload.permissions.map((x) => [`${x.module}:${x.action}`, x]));
+  for (const key of DEFAULT_EMPLOYEE_ACCESS_MODULE_KEYS) {
+    modules.set(`${key}:${PERMISSION_ACCESS_ACTION}`, { module: key, action: PERMISSION_ACCESS_ACTION });
+  }
+  await applyUserPermissionsPayload(userId, { ...payload, permissions: [...modules.values()], confirmClear: true }, actorId);
+  await prisma.gestaoOsApprovalLimit.deleteMany({ where: { userId } });
+}
+
+async function isAdministratorUser(userId: string) {
+  const u = await prisma.user.findUnique({ where: { id: userId }, select: { employee: { select: { position: true } } } });
+  return (u?.employee?.position || '').toLowerCase() === 'administrador';
+}
+
+router.get('/profiles', requirePermissionManagerOrAdministrator, async (_req, res, next) => {
+  try {
+    const rows = await prisma.accessProfile.findMany({
+      orderBy: { name: 'asc' },
+      include: { members: { select: { customized: true } } }
+    });
+    res.json({
+      success: true,
+      data: rows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        isExample: p.isExample,
+        memberCount: p.members.length,
+        customizedCount: p.members.filter((m) => m.customized).length,
+        moduleCount: (normalizeProfilePayload(p.payload).permissions as unknown[]).length,
+        updatedAt: p.updatedAt.toISOString(),
+        updatedByName: p.updatedByName,
+        appliedAt: p.appliedAt?.toISOString() ?? null,
+        pendingApply: p.members.length > 0 && (!p.appliedAt || p.updatedAt.getTime() - p.appliedAt.getTime() > 1000)
+      }))
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/profiles', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const name = String(req.body?.name ?? '').trim();
+    if (name.length < 3) throw createError('Informe o nome do perfil', 400);
+    if (await prisma.accessProfile.findFirst({ where: { name: { equals: name, mode: 'insensitive' } } })) {
+      throw createError('Já existe um perfil com esse nome', 400);
+    }
+    const copyFrom = String(req.body?.copyFromProfileId ?? '').trim();
+    const source = copyFrom ? await prisma.accessProfile.findUnique({ where: { id: copyFrom } }) : null;
+    const actor = await actorOf(req);
+    const created = await prisma.accessProfile.create({
+      data: {
+        name: name.slice(0, 80),
+        description: String(req.body?.description ?? '').trim().slice(0, 300) || null,
+        payload: (source?.payload ?? { permissions: [] }) as Prisma.InputJsonValue,
+        createdById: actor?.id ?? null,
+        updatedById: actor?.id ?? null,
+        updatedByName: actor?.name ?? null
+      }
+    });
+    res.json({ success: true, data: { id: created.id } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch('/profiles/:id', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const name = String(req.body?.name ?? '').trim();
+    if (name.length < 3) throw createError('Informe o nome do perfil', 400);
+    const dup = await prisma.accessProfile.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' }, id: { not: req.params.id } }
+    });
+    if (dup) throw createError('Já existe um perfil com esse nome', 400);
+    await prisma.accessProfile.update({
+      where: { id: req.params.id },
+      data: { name: name.slice(0, 80), description: String(req.body?.description ?? '').trim().slice(0, 300) || null }
+    });
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/profiles/:id', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const count = await prisma.accessProfileMember.count({ where: { profileId: req.params.id } });
+    if (count > 0) throw createError(`Tire os ${count} usuário(s) do perfil antes de excluí-lo`, 400);
+    await prisma.gestaoOsApprovalLimit.deleteMany({ where: { profileId: req.params.id } });
+    await prisma.accessProfile.delete({ where: { id: req.params.id } });
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Mesmo formato do modelo por cargo: a tela de permissões edita o perfil como edita um cargo. */
+router.get('/profiles/:id/template', requirePermissionManagerOrAdministrator, async (req, res, next) => {
+  try {
+    const p = await prisma.accessProfile.findUnique({ where: { id: req.params.id } });
+    if (!p) throw createError('Perfil não encontrado', 404);
+    res.json({ success: true, data: { position: p.name, ...normalizeProfilePayload(p.payload) } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/profiles/:id/template', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const p = await prisma.accessProfile.findUnique({ where: { id: req.params.id }, select: { id: true } });
+    if (!p) throw createError('Perfil não encontrado', 404);
+    const permissions = filterValidPermissionPayload(
+      (Array.isArray(req.body?.permissions) ? req.body.permissions : [])
+        .map((x: any) => (typeof x === 'string' ? { module: x } : typeof x?.module === 'string' ? { module: x.module, action: x.action } : null))
+        .filter(Boolean)
+    );
+    const actor = await actorOf(req);
+    await prisma.accessProfile.update({
+      where: { id: p.id },
+      data: {
+        payload: normalizeProfilePayload({ ...req.body, permissions }) as Prisma.InputJsonValue,
+        updatedById: actor?.id ?? null,
+        updatedByName: actor?.name ?? null
+      }
+    });
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/profiles/:id/members', requirePermissionManagerOrAdministrator, async (req, res, next) => {
+  try {
+    const members = await prisma.accessProfileMember.findMany({ where: { profileId: req.params.id }, orderBy: { linkedAt: 'asc' } });
+    const users = await prisma.user.findMany({
+      where: { id: { in: members.map((m) => m.userId) } },
+      select: { id: true, name: true, email: true, isActive: true, employee: { select: { position: true, employeeId: true } } }
+    });
+    const byId = new Map(users.map((u) => [u.id, u]));
+    res.json({
+      success: true,
+      data: members.map((m) => {
+        const u = byId.get(m.userId);
+        return {
+          userId: m.userId,
+          name: u?.name ?? '—',
+          email: u?.email ?? '',
+          position: u?.employee?.position ?? null,
+          registration: u?.employee?.employeeId ?? null,
+          isActive: u?.isActive ?? false,
+          customized: m.customized,
+          linkedAt: m.linkedAt.toISOString(),
+          linkedByName: m.linkedByName
+        };
+      })
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/profiles/:id/members', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const profile = await prisma.accessProfile.findUnique({ where: { id: req.params.id } });
+    if (!profile) throw createError('Perfil não encontrado', 404);
+    const userIds: string[] = Array.isArray(req.body?.userIds)
+      ? [...new Set<string>(req.body.userIds.filter((x: unknown): x is string => typeof x === 'string' && x.length > 0))]
+      : [];
+    if (!userIds.length) throw createError('Escolha ao menos um usuário', 400);
+    if (userIds.length > 200) throw createError('Máximo de 200 usuários por vez', 400);
+    const actor = await actorOf(req);
+    const linked: string[] = [];
+    const skipped: Array<{ userId: string; reason: string }> = [];
+    for (const userId of userIds) {
+      if (await isAdministratorUser(userId)) {
+        skipped.push({ userId, reason: 'Administrador já tem acesso total' });
+        continue;
+      }
+      await applyProfileToUser(profile, userId, req.user!.id);
+      await prisma.accessProfileMember.upsert({
+        where: { userId },
+        create: { profileId: profile.id, userId, linkedById: actor?.id ?? null, linkedByName: actor?.name ?? null },
+        update: { profileId: profile.id, customized: false, linkedAt: new Date(), linkedById: actor?.id ?? null, linkedByName: actor?.name ?? null }
+      });
+      linked.push(userId);
+    }
+    res.json({ success: true, data: { linked: linked.length, skipped } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/profiles/:id/members/:userId', requirePermissionManagerOrAdministrator, async (req, res, next) => {
+  try {
+    // As permissões ficam como estão; só deixa de seguir o perfil.
+    await prisma.accessProfileMember.deleteMany({ where: { profileId: req.params.id, userId: req.params.userId } });
+    res.json({ success: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Reaplica o perfil aos ligados (os personalizados só se includeCustomized). */
+router.post('/profiles/:id/apply', requirePermissionManagerOrAdministrator, async (req: AuthRequest, res, next) => {
+  try {
+    const profile = await prisma.accessProfile.findUnique({ where: { id: req.params.id } });
+    if (!profile) throw createError('Perfil não encontrado', 404);
+    const includeCustomized = req.body?.includeCustomized === true;
+    const members = await prisma.accessProfileMember.findMany({
+      where: { profileId: profile.id, ...(includeCustomized ? {} : { customized: false }) }
+    });
+    for (const m of members) {
+      await applyProfileToUser(profile, m.userId, req.user!.id);
+      if (m.customized) await prisma.accessProfileMember.update({ where: { id: m.id }, data: { customized: false } });
+    }
+    await prisma.accessProfile.update({ where: { id: profile.id }, data: { appliedAt: new Date() } });
+    const skippedCustomized = includeCustomized
+      ? 0
+      : await prisma.accessProfileMember.count({ where: { profileId: profile.id, customized: true } });
+    res.json({ success: true, data: { applied: members.length, skippedCustomized } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Perfil do usuário (para a tela de permissões dele). */
+router.get('/users/:userId/profile', requirePermissionManagerOrAdministrator, async (req, res, next) => {
+  try {
+    const m = await prisma.accessProfileMember.findUnique({
+      where: { userId: req.params.userId },
+      include: { profile: { select: { id: true, name: true } } }
+    });
+    res.json({
+      success: true,
+      data: m ? { profileId: m.profile.id, profileName: m.profile.name, customized: m.customized, linkedAt: m.linkedAt.toISOString() } : null
+    });
+  } catch (error) {
+    next(error);
   }
 });
 

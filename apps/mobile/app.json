@@ -3,7 +3,7 @@
     "name": "Gennesis Conecta",
     "slug": "sistema-ponto-engenharia",
     "scheme": "gennesis",
-    "version": "1.0.19",
+    "version": "1.0.21",
     "orientation": "portrait",
     "icon": "./assets/logo-ios.png",
     "userInterfaceStyle": "automatic",
@@ -28,10 +28,10 @@
         "NSFaceIDUsageDescription": "Use o Face ID para entrar no aplicativo com segurança após o primeiro acesso.",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "6"
+      "buildNumber": "9"
     },
     "android": {
-      "versionCode": 31,
+      "versionCode": 34,
       "icon": "./assets/logo-android.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/logo-android.png",
@@ -128,6 +128,9 @@
       [
         "expo-build-properties",
         {
+          "ios": {
+            "usePrecompiledModules": false
+          },
           "android": {
             "usesCleartextTraffic": true,
             "enableMinifyInReleaseBuilds": false,

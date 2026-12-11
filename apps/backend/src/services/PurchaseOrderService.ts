@@ -29,6 +29,7 @@ import {
   getOcApprovalNotifyUserIds,
   notifyMapaCotacaoItemReturned,
   notifyNewPendingApprovalWhatsApp,
+  shortSeqNumber,
   notifyRequesterApprovedWhatsApp,
 } from '../lib/approvalWhatsAppNotify';
 import {
@@ -1432,7 +1433,7 @@ export class PurchaseOrderService {
       status: string;
       orderNumber: string;
       supplier?: { name: string | null } | null;
-      materialRequest?: { costCenter?: { id: string } | null } | null;
+      materialRequest?: { costCenter?: { id: string; name?: string | null; code?: string | null } | null } | null;
     },
     actorUserId?: string,
   ): Promise<void> {
@@ -1446,7 +1447,7 @@ export class PurchaseOrderService {
       void notifyNewPendingApprovalWhatsApp(
         // Quem acabou de movimentar a OC não precisa ser avisado.
         approverIds.filter((id) => id !== actorUserId),
-        `Ordem de compra ${row.orderNumber} · Fornecedor: ${row.supplier?.name ?? '—'}`
+        `Ordem de compra ${shortSeqNumber(row.orderNumber)} · Fornecedor: ${row.supplier?.name ?? '—'} · Contrato: ${row.materialRequest?.costCenter?.name?.trim() || row.materialRequest?.costCenter?.code || '—'}`
       );
     } catch (error) {
       console.error('[PurchaseOrder] aviso aos aprovadores', row.orderNumber, error);

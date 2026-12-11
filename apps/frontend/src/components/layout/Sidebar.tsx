@@ -986,6 +986,17 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || permissions.canManageEmployees
           },
           {
+            name: 'Perfis de acesso',
+            section: 'Pessoas',
+            href: '/ponto/perfis-acesso',
+            icon: Users,
+            description: 'Perfis com nome (Fiscal, Aprovador...) e as permissões de cada um',
+            permission:
+              isAdministrator ||
+              canAccessModule(pk('/ponto/permissoes')) ||
+              canAccessModule(pk('/ponto/controle/alterar-permissoes'))
+          },
+          {
             name: 'Folha Salarial Conecta',
             section: 'Folha e Contabilidade',
             href: '/ponto/folha-pagamento',
@@ -1609,6 +1620,16 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission:
               isAdministrator ||
               canAccessModule(pk('/ponto/sistema-gestao-os/locais')),
+            section: 'Central de Chamados'
+          },
+          {
+            name: 'Estrutura organizacional',
+            href: '/ponto/sistema-gestao-os/estrutura',
+            icon: MapPin,
+            description: 'Órgãos, unidades e prédios em níveis',
+            permission:
+              isAdministrator ||
+              canAccessModule(pk('/ponto/sistema-gestao-os/estrutura')),
             section: 'Central de Chamados'
           },
           {

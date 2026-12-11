@@ -3,9 +3,16 @@ import { randomBytes } from 'crypto';
 import { PERMISSION_ACCESS_ACTION, pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { prisma } from '../lib/prisma';
 import { createError } from '../middleware/errorHandler';
-import { GestaoOsAccessContext, isGestaoOsManager, isWorkOrderFieldExecutor } from '../lib/gestaoOsAccess';
+import {
+  GestaoOsAccessContext,
+  isGestaoOsManager,
+  isWorkOrderFieldExecutor,
+  workOrderVisibilityWhere
+} from '../lib/gestaoOsAccess';
+import { OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
 import { computeBalance, fmtMoney, normalizeContractStatus } from '../lib/contractCommitments';
 import { parseSchedule, type GestaoOsStage } from '../lib/gestaoOsSchedule';
+import { aboveLimitMessage, effectiveApprovalLimit, limitCovers, limitLabel } from '../lib/approvalLimits';
 
 /**
  * Orçamento da OS (POC 2.2, req 13) com validação técnica e aprovação por pessoas diferentes (req 18).
@@ -47,7 +54,7 @@ export type BudgetAction =
   | 'CONTEST'
   | 'CANCEL';
 
-const ACTION_LABEL: Record<BudgetAction | 'CREATE' | 'EDIT' | 'GENERATE_SCHEDULE', string> = {
+const ACTION_LABEL: Record<BudgetAction | 'CREATE' | 'EDIT' | 'GENERATE_SCHEDULE' | 'FORWARD', string> = {
   CREATE: 'Orçamento criado',
   EDIT: 'Orçamento alterado',
   SUBMIT: 'Enviado para validação técnica',
@@ -57,6 +64,7 @@ const ACTION_LABEL: Record<BudgetAction | 'CREATE' | 'EDIT' | 'GENERATE_SCHEDULE
   APPROVE: 'Orçamento aprovado',
   CONTEST: 'Contestação registrada',
   CANCEL: 'Orçamento cancelado',
+  FORWARD: 'Acima da alçada: encaminhado à alçada superior',
   GENERATE_SCHEDULE: 'Cronograma gerado a partir do orçamento'
 };
 
@@ -130,6 +138,7 @@ function normalizeAttachments(raw: unknown) {
 
 const osSelect = {
   id: true,
+  requesterId: true,
   displayNumber: true,
   osNumber: true,
   status: true,
@@ -160,9 +169,11 @@ class GestaoOsBudgetService {
       hasModule(access, BUDGET_VALIDAR_KEY),
       hasModule(access, BUDGET_APROVAR_KEY)
     ]);
+    const approvalLimit = canApprove ? await effectiveApprovalLimit(access.userId, 'BUDGET') : null;
     return {
       canValidate,
       canApprove,
+      approvalLimit: approvalLimit ? { ...approvalLimit, label: limitLabel(approvalLimit) } : null,
       canElaborate: os ? this.canElaborate(access, os) : false,
       isManager: isGestaoOsManager(access),
       viewerId: access.userId,
@@ -171,6 +182,9 @@ class GestaoOsBudgetService {
   }
 
   private async assertCanView(access: GestaoOsAccessContext, os: OsRow) {
+    if (!access.isAdmin && !scopeAllowsWorkOrder(access.scopeBuildingIds, access.userId, os)) {
+      throw createError(OUT_OF_SCOPE_MESSAGE, 403);
+    }
     const r = await this.rights(access, os);
     if (r.canElaborate || r.canValidate || r.canApprove || access.canViewAll || access.isAdmin) return r;
     throw createError('Você não tem acesso aos orçamentos desta OS', 403);
@@ -542,6 +556,21 @@ class GestaoOsBudgetService {
         if (isCreator || b.validatedById === access.userId) {
           throw createError('A aprovação deve ser feita por pessoa diferente de quem elaborou e de quem validou', 403);
         }
+        // Req 07: alçada de valor. Acima dela não conclui; fica registrado e segue para quem tem alçada.
+        const limit = await effectiveApprovalLimit(access.userId, 'BUDGET');
+        const amount = num(b.total);
+        if (!limitCovers(limit, amount)) {
+          await prisma.$transaction((tx) =>
+            this.addEvent(tx, budgetId, who, {
+              action: 'FORWARD',
+              fromStatus: status,
+              toStatus: status,
+              role: 'Aprovador sem alçada',
+              detail: `Alçada de ${who.name}: ${limitLabel(limit)}; orçamento de ${fmtMoney(amount)}. Aguarda aprovador com alçada suficiente.`
+            })
+          );
+          throw createError(aboveLimitMessage('BUDGET', limit, amount), 403);
+        }
         role = 'Aprovador';
         to = 'APPROVED';
         extra.approvedById = who.id;
@@ -692,6 +721,8 @@ class GestaoOsBudgetService {
         ...(Number.isFinite(n) && n > 0 ? [{ number: n }] : [])
       ];
     }
+    const scopeWhere = workOrderVisibilityWhere(access);
+    if (Object.keys(scopeWhere).length) where.workOrderId = { in: (await prisma.gestaoOsWorkOrder.findMany({ where: scopeWhere, select: { id: true } })).map((o) => o.id) };
     const rows = await prisma.gestaoOsBudget.findMany({ where, orderBy: { updatedAt: 'desc' }, take: 200 });
     const osRows = await prisma.gestaoOsWorkOrder.findMany({
       where: { id: { in: rows.map((r) => r.workOrderId) } },
@@ -720,7 +751,11 @@ class GestaoOsBudgetService {
           updatedAt: r.updatedAt.toISOString(),
           waitingMe:
             (rights.canValidate && !mine && (st === 'IN_ANALYSIS' || st === 'CONTESTED')) ||
-            (rights.canApprove && !mine && st === 'VALIDATED' && r.validatedById !== access.userId) ||
+            (rights.canApprove &&
+              !mine &&
+              st === 'VALIDATED' &&
+              r.validatedById !== access.userId &&
+              (rights.approvalLimit?.limit == null || num(r.total) <= rights.approvalLimit.limit + 0.005)) ||
             (mine && st === 'NEEDS_COMPLEMENT')
         };
       })
@@ -730,16 +765,22 @@ class GestaoOsBudgetService {
   /** Sino: quantos orçamentos esperam este usuário. */
   async inboxCount(access: GestaoOsAccessContext) {
     const rights = await this.rights(access);
+    const scopeWhere = workOrderVisibilityWhere(access);
+    const inScope: Prisma.GestaoOsBudgetWhereInput = Object.keys(scopeWhere).length
+      ? { workOrderId: { in: (await prisma.gestaoOsWorkOrder.findMany({ where: scopeWhere, select: { id: true } })).map((o) => o.id) } }
+      : {};
     const [toValidate, toApprove, toComplement] = await Promise.all([
       rights.canValidate
         ? prisma.gestaoOsBudget.count({
-            where: { status: { in: ['IN_ANALYSIS', 'CONTESTED'] }, createdById: { not: access.userId } }
+            where: { ...inScope, status: { in: ['IN_ANALYSIS', 'CONTESTED'] }, createdById: { not: access.userId } }
           })
         : 0,
       rights.canApprove
         ? prisma.gestaoOsBudget.count({
             where: {
+              ...inScope,
               status: 'VALIDATED',
+              ...(rights.approvalLimit?.limit != null ? { total: { lte: rights.approvalLimit.limit } } : {}),
               createdById: { not: access.userId },
               OR: [{ validatedById: null }, { validatedById: { not: access.userId } }]
             }

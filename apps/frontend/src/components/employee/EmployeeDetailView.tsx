@@ -1,5 +1,7 @@
 'use client';
 
+import { UserAccessProfileBanner } from '@/components/permissions/UserAccessProfileBanner';
+import { UserScopeEditor } from '@/components/permissions/UserScopeEditor';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -2349,6 +2351,8 @@ export function EmployeeDetailView({
 
                 {detailsTab === 'permissions' && canManageUserPermissions && (
                   <div className="space-y-4">
+                    <UserAccessProfileBanner userId={selectedEmployee.id} />
+                    <UserScopeEditor userId={selectedEmployee.id} />
                     <UserPermissionsTabBar
                       activeTab={permissionTab}
                       onChange={setPermissionTab}

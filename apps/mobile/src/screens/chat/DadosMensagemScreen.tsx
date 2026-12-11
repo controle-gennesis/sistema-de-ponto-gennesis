@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Check, CheckCheck } from 'lucide-react-native';
 import { HeaderIconButton } from '../../components/AppHeader';
 import { useAuth } from '../../context/AuthContext';
-import { chatApi, chaves } from '../../chat/api';
+import { buscarConversa, chatApi, chaves } from '../../chat/api';
 import { coresDoTema, useTemaChat } from '../../chat/tema';
 import FundoDaConversa from '../../chat/FundoDaConversa';
 import Mensagem from '../../chat/Mensagem';
@@ -30,7 +30,7 @@ export default function DadosMensagemScreen() {
   const { colors, isDark, linha } = useCoresChat();
   const { tema } = useTemaChat(userId, chatId);
 
-  const { data: conversa } = useQuery({ queryKey: chaves.conversa(chatId), queryFn: () => chatApi.conversa(chatId) });
+  const { data: conversa } = useQuery({ queryKey: chaves.conversa(chatId), queryFn: buscarConversa });
   const mensagem = conversa?.messages.find((m) => m.id === messageId);
   const leituras = useQuery({
     queryKey: ['chat', 'leituras', messageId],

@@ -47,10 +47,16 @@ export const AUDIT_DENYLIST = new Set<string>([
 /** Models de negócio relevantes para a timeline do Rastreio. */
 export const AUDIT_ALLOWLIST = new Set<string>([
   'GestaoOsProvider',
+  'GestaoOsUserScope',
+  'GestaoOsCompany',
+  'GestaoOsBranch',
   'ContractCommitment',
   'ContractCommitmentMovement',
   'GestaoOsBudget',
   'GestaoOsBudgetEvent',
+  'GestaoOsApprovalLimit',
+  'AccessProfile',
+  'AccessProfileMember',
   'User',
   'Employee',
   'TimeRecord',
@@ -148,6 +154,12 @@ const ENTITY_LABELS: Record<string, string> = {
   Contract: 'Contrato',
   ContractCommitment: 'Empenho do contrato',
   GestaoOsBudget: 'Orçamento da OS',
+  GestaoOsApprovalLimit: 'Alçada de aprovação',
+  AccessProfile: 'Perfil de acesso',
+  GestaoOsUserScope: 'Abrangência do usuário',
+  GestaoOsCompany: 'Órgão (estrutura)',
+  GestaoOsBranch: 'Unidade (estrutura)',
+  AccessProfileMember: 'Usuário no perfil de acesso',
   GestaoOsBudgetEvent: 'Tramitação do orçamento da OS',
   ContractCommitmentMovement: 'Movimentação de empenho',
   ContractAddendum: 'Aditivo de contrato',
@@ -554,6 +566,12 @@ export function recordGestaoOsAudit(input: {
 
 /** Módulos de negócio em que toda alteração é registrada com valor anterior e posterior. */
 const UPDATE_DIFF_MODELS = new Set<string>([
+  'GestaoOsApprovalLimit',
+  'GestaoOsUserScope',
+  'GestaoOsCompany',
+  'GestaoOsBranch',
+  'AccessProfile',
+  'AccessProfileMember',
   'Contract',
   'ContractCommitment',
   'GestaoOsBudget',

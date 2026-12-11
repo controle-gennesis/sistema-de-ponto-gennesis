@@ -6678,6 +6678,26 @@ model ScheduledMessage {
   @@map("scheduled_messages")
 }
 
+// ===== Trilha 1 =====
+
+/// Abrangência do usuário na estrutura organizacional (POC 1.8, req 06).
+/// level: ORGAO (gestao_os_companies) | UNIDADE (gestao_os_branches) | PREDIO (gestao_os_buildings).
+/// Sem linhas = sem restrição.
+model GestaoOsUserScope {
+  id            String   @id @default(cuid())
+  userId        String
+  level         String
+  targetId      String
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, level, targetId])
+  @@index([userId])
+  @@index([level, targetId])
+  @@map("gestao_os_user_scopes")
+}
+
 // ===== Trilha 2 =====
 
 /// Empenho (nota de empenho) do contrato (POC 2.1, req 09). Saldo = original + reforços − anulações − consumos.
@@ -6801,4 +6821,63 @@ model GestaoOsBudgetEvent {
 
   @@index([budgetId])
   @@map("gestao_os_budget_events")
+}
+
+/// Alçada de aprovação (POC 2.4, req 07): limite de valor por usuário OU por cargo (perfil).
+/// maxAmount vazio = sem limite. O limite do usuário vale sobre o do cargo.
+model GestaoOsApprovalLimit {
+  id            String   @id @default(cuid())
+  /// BUDGET (aprovar orçamento da OS) ou MEASUREMENT (aprovar medição da OS)
+  scope         String
+  userId        String?
+  position      String?
+  /// Alçada do perfil de acesso (req 05).
+  profileId     String?
+  maxAmount     Decimal? @db.Decimal(15, 2)
+  updatedById   String?
+  updatedByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([scope, userId])
+  @@unique([scope, position])
+  @@unique([scope, profileId])
+  @@map("gestao_os_approval_limits")
+}
+
+/// Perfil de acesso (POC 2.8, req 05): conjunto de permissões com nome, aplicado a vários usuários.
+/// payload = mesmo formato que a tela de permissões envia para um usuário.
+model AccessProfile {
+  id            String    @id @default(cuid())
+  name          String    @unique
+  description   String?
+  payload       Json?
+  isExample     Boolean   @default(false)
+  createdById   String?
+  updatedById   String?
+  updatedByName String?
+  /// Quando as permissões do perfil foram aplicadas pela última vez aos usuários ligados.
+  appliedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  members AccessProfileMember[]
+
+  @@map("access_profiles")
+}
+
+/// Usuário ligado a um perfil (um perfil por usuário). customized = teve ajuste individual depois.
+model AccessProfileMember {
+  id           String   @id @default(cuid())
+  profileId    String
+  userId       String   @unique
+  customized   Boolean  @default(false)
+  linkedById   String?
+  linkedByName String?
+  linkedAt     DateTime @default(now())
+
+  profile AccessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("access_profile_members")
 }

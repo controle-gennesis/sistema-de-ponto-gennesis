@@ -7,7 +7,7 @@ import { AlignLeft, Check, ClipboardList, FileSpreadsheet, Map as IconeMapa, Map
 import SheetModal from '../components/SheetModal';
 import { useTheme } from '../context/ThemeContext';
 import type { CoresDoBalao } from './tema';
-import { chatApi, chaves } from './api';
+import { buscarConversa, chatApi, chaves } from './api';
 import type { ChatExtra, ChatMessage, RespostaDaMensagem } from './types';
 import { ChatAvatar, LinhaPessoa, Opcao, Opcoes, useCoresChat } from './ui';
 import { dinheiro, rotuloStatusFicha, rotuloStatusOrcamento } from './referencias';
@@ -92,7 +92,7 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
   // A conversa já está carregada: é daqui que saem os membros do grupo.
   const { data: conversa } = useQuery({
     queryKey: chaves.conversa(m.chatId),
-    queryFn: () => chatApi.conversa(m.chatId),
+    queryFn: buscarConversa,
     enabled: extra.type === 'announcement',
     staleTime: 30_000,
   });

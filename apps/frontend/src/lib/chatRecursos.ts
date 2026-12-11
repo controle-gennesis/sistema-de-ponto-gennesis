@@ -119,16 +119,27 @@ export function useChatAoVivo(ligado: boolean) {
         ping = window.setInterval(() => socket.send('ping'), 25_000);
       };
       socket.onmessage = (evento) => {
-        let msg: { type?: string; chatId?: string; userId?: string; kind?: string };
+        let msg: { type?: string; chatId?: string; userId?: string; kind?: string; online?: boolean };
         try {
           msg = JSON.parse(String(evento.data));
         } catch {
           return;
         }
         const { chatId, userId, kind } = msg;
+        // Alguém entrou ou saiu: a bolinha de online muda na hora.
+        if (msg.type === 'chat:presence' && userId) {
+          queryClient.setQueryData<string[]>(['chatOnline'], (antes) => {
+            if (!antes) return antes;
+            const sem = antes.filter((id) => id !== userId);
+            return msg.online ? [...sem, userId] : sem;
+          });
+          return;
+        }
         if (!chatId) return;
         if (msg.type === 'chat:changed') {
+          // Mensagem nova, lida ou reação: a conversa e a lista (✓✓ azul, prévia) atualizam na hora.
           void queryClient.invalidateQueries({ queryKey: ['directChat', chatId] });
+          void queryClient.invalidateQueries({ queryKey: ['directChats'] });
           return;
         }
         if (msg.type !== 'chat:typing' || !userId) return;

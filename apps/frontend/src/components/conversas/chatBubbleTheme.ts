@@ -21,7 +21,7 @@ export const ownChatUnreadCheckClass =
   'text-[color:var(--chat-suave,#6b7280)] dark:text-[color:var(--chat-suave-escuro,#d1d5db)]';
 
 export const ownChatMentionClass =
-  'font-semibold underline text-[color:var(--chat-destaque,#b91c1c)] dark:text-[color:var(--chat-destaque-escuro,#fca5a5)]';
+  'font-semibold text-[color:var(--chat-destaque,#b91c1c)] dark:text-[color:var(--chat-destaque-escuro,#fca5a5)]';
 
 export const ownChatReplyBoxClass =
   'bg-black/[0.05] dark:bg-black/20';
