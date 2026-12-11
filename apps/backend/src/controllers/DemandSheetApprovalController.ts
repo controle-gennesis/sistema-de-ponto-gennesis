@@ -965,6 +965,26 @@ export async function nextFdDisplayNumber(): Promise<number> {
   return (agg._max.displayNumber ?? 0) + 1;
 }
 
+/** «Ficha de demanda #12» — o mesmo número da lista; sem ele, o código da ficha. */
+function fdTitleLine(row: { displayNumber: number | null; codFichaDemanda: string }): string {
+  return row.displayNumber != null
+    ? `Ficha de demanda #${row.displayNumber}`
+    : `Ficha de demanda ${row.codFichaDemanda}`;
+}
+
+/** Texto das notificações, no padrão do abastecimento: «Ficha de demanda #12 · Fulano · Contrato: X». */
+function fdNotifySubject(row: {
+  displayNumber: number | null;
+  codFichaDemanda: string;
+  solicitanteNome: string | null;
+  solicitante?: { name: string | null } | null;
+  contrato?: { name: string | null; number: string | null } | null;
+}): string {
+  const nome = row.solicitanteNome?.trim() || row.solicitante?.name?.trim() || '—';
+  const contrato = row.contrato?.name?.trim() || row.contrato?.number?.trim() || '—';
+  return `${fdTitleLine(row)} · Solicitante: ${nome} · Contrato: ${contrato}`;
+}
+
 /** Escopo da página Fichas de Demanda: próprias + contratos Liberados. Aprovar FD não lista aqui. */
 export async function listWhereForUser(userId: string, isAdmin: boolean): Promise<Prisma.DemandSheetApprovalWhereInput> {
   if (isAdmin) return {};
@@ -1238,7 +1258,7 @@ export class DemandSheetApprovalController {
       const approverIds = await getFdApprovalNotifyUserIds(row.contratoId);
       void notifyNewPendingApprovalWhatsApp(
         approverIds,
-        `Ficha de demanda ${row.codFichaDemanda} · Obra: ${row.obra}`
+        fdNotifySubject(row)
       );
 
       return res.status(201).json({ success: true, data: serializeRow(row) });
@@ -1392,7 +1412,7 @@ export class DemandSheetApprovalController {
       });
 
       // Liberada direto: já está esperando o Suprimentos gerenciar.
-      void notifyFdWaitingSupplies(`Ficha de demanda ${row.codFichaDemanda} · Obra: ${row.obra}`);
+      void notifyFdWaitingSupplies(fdNotifySubject(row));
 
       return res.status(existing ? 200 : 201).json({ success: true, data: serializeRow(row) });
     } catch (e: unknown) {
@@ -1668,17 +1688,17 @@ export class DemandSheetApprovalController {
       void notifyRequesterApprovedWhatsApp({
         requesterUserId: row.solicitanteId,
         approverUserId: req.user.id,
-        subjectLine: `Ficha de demanda ${row.codFichaDemanda}`,
+        subjectLine: fdTitleLine(row),
       });
 
       // Aprovada pelo gestor: segue para o Suprimentos gerenciar.
-      void notifyFdWaitingSupplies(`Ficha de demanda ${row.codFichaDemanda} · Obra: ${row.obra}`);
+      void notifyFdWaitingSupplies(fdNotifySubject(updated));
 
       const approverName = await resolveActorName(req.user.id);
       const notifyIds = await getFdApprovalNotifyUserIds(row.contratoId);
       void notifyApprovalDecisionWhatsApp(
         notifyIds,
-        `Ficha de demanda ${row.codFichaDemanda}`,
+        fdTitleLine(row),
         `Aprovada pelo gestor (${approverName}).`,
         true
       );
@@ -1731,14 +1751,14 @@ export class DemandSheetApprovalController {
       void notifyRequesterCancelledWhatsApp({
         requesterUserId: row.solicitanteId,
         actorUserId: req.user.id,
-        subjectLine: `Ficha de demanda ${row.codFichaDemanda}`,
+        subjectLine: fdTitleLine(row),
       });
 
       const rejecterName = await resolveActorName(req.user.id);
       const notifyIds = await getFdApprovalNotifyUserIds(row.contratoId);
       void notifyApprovalDecisionWhatsApp(
         notifyIds,
-        `Ficha de demanda ${row.codFichaDemanda}`,
+        fdTitleLine(row),
         `Rejeitada pelo gestor (${rejecterName}).`,
         false
       );
