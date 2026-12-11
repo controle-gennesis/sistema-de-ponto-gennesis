@@ -35,7 +35,7 @@ import { isSociosBlockedCollaborationPath } from '@/lib/sociosCollaborationAcces
 import { PageEnter } from './PageEnter';
 import { bootAuthenticatedPageReveal } from '@/lib/pageReveal';
 import { ImpersonationBanner } from './ImpersonationBanner';
-import { CompanyIdentification } from '@/components/ui/CompanyIdentification';
+import { AppFooter } from '@/components/ui/CompanyIdentification';
 import { ProfileSetupGate } from './ProfileSetupGate';
 import { ScheduledNewsGate } from './ScheduledNewsGate';
 import { GennecyFeedback } from './GennecyFeedback';
@@ -295,7 +295,7 @@ function MainLayoutShell({ children, userRole, userName, onLogout }: MainLayoutP
               >
                 {children}
               </PageEnter>
-              {isFullBleedRoute || isTelaDaAlturaDaJanela ? null : <CompanyIdentification className="rodape-empresa mt-8" />}
+              {isFullBleedRoute || isTelaDaAlturaDaJanela ? null : <AppFooter className="rodape-empresa mt-10" />}
             </main>
           </div>
 
