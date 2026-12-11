@@ -48,6 +48,7 @@ const EXTRA_PAGE_TITLES: Record<
   '/ponto/metricas/previa-folha': { title: 'Folha de Pagamento', category: 'Controladoria' },
   '/ponto/metricas/relatorios-mensais': { title: 'Relatórios mensais', category: 'Controladoria' },
   '/ponto/metricas/previsao-custo-obra': { title: 'Previsão de Custo em Obra', category: 'Controladoria' },
+  '/ponto/metricas/previsao-custo-boletos': { title: 'Previsão de Custo Boletos', category: 'Controladoria' },
   '/ponto/seguranca-do-trabalho': {
     title: 'Segurança do Trabalho',
     category: 'Departamento Pessoal',

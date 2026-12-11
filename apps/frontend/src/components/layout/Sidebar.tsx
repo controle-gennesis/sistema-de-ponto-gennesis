@@ -1233,6 +1233,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || can(pk('/ponto/metricas/previsao-custo-obra'))
           },
           {
+            name: 'Previsão de Custo Boletos',
+            section: 'Controladoria',
+            href: '/ponto/metricas/previsao-custo-boletos',
+            icon: Banknote,
+            description: 'Boletos vencidos e a vencer do Controle de Boletos, por mês de vencimento',
+            permission: isAdministrator || can(pk('/ponto/metricas/previsao-custo-boletos'))
+          },
+          {
             name: 'Contratos Sócios',
             section: 'Contratos',
             href: '/ponto/contratos/socios',

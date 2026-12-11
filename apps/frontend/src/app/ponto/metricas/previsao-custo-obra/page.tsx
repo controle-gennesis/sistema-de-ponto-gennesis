@@ -3,24 +3,36 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Building2, CalendarDays, ChevronRight, FileSpreadsheet, HardHat, Search } from 'lucide-react';
+import {
+  AlertTriangle,
+  Building2,
+  CalendarDays,
+  ChevronRight,
+  FileSpreadsheet,
+  HardHat,
+  Search,
+  Sigma,
+} from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Loading } from '@/components/ui/Loading';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
+import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
 import { CadastroListEmpty, CadastroListLoading } from '@/components/ui/CadastroListSummary';
 import { cadastroListClasses } from '@/components/ui/RowActionMenu';
 import { textMatchesSearch } from '@/lib/normalizeSearchText';
 import api from '@/lib/api';
 
 /**
- * Controladoria → Previsão de Custo em Obra: respostas de 7 perguntas dos relatórios mensais
- * (aba Reuniões dos contratos), por centro de custo → mês de competência. Somente leitura.
+ * Controladoria → Previsão de Custo em Obra: respostas dos relatórios mensais (aba Reuniões dos
+ * contratos), por centro de custo → mês de competência, com totais por contrato e de todos os
+ * contratos, para as 7 perguntas de faturamento e previsão de custo. Somente leitura.
  */
 const ROUTE = '/ponto/metricas/previsao-custo-obra';
 
-type Resposta = { pergunta: string; resposta: string; complemento: string; tipo: string };
+type Pergunta = { key: string; titulo: string; tipo: string; numerica: boolean };
+type Resposta = { resposta: string; complemento: string; valor: number | null };
 type Relatorio = {
   costCenterCode: string;
   costCenterName: string;
@@ -32,21 +44,36 @@ type Relatorio = {
   mes: string;
   responsavel: string;
   finalizadoEm: string;
-  respostas: Resposta[];
+  respostas: Record<string, Resposta>;
 };
 
 type GrupoMes = { key: string; monthKey: string; label: string; relatorios: Relatorio[] };
-type GrupoCc = { key: string; label: string; code: string; contratos: number; meses: GrupoMes[] };
+type GrupoContrato = { contractId: string; contractName: string; contractNumber: string; relatorios: Relatorio[] };
+type GrupoCc = { key: string; label: string; code: string; contratos: GrupoContrato[]; meses: GrupoMes[] };
 
-/** Centro de custo → meses (mais recente primeiro) → relatórios (um por contrato). */
+function rotuloCc(r: Relatorio): string {
+  return (r.costCenterName || r.contractName || 'Sem centro de custo').trim().toUpperCase();
+}
+
+/** Centro de custo → contratos e meses (mais recente primeiro) → relatórios (um por contrato). */
 function agrupar(relatorios: Relatorio[]): GrupoCc[] {
-  const ccs = new Map<string, { label: string; code: string; contratos: Set<string>; meses: Map<string, GrupoMes> }>();
+  const ccs = new Map<
+    string,
+    { label: string; code: string; contratos: Map<string, GrupoContrato>; meses: Map<string, GrupoMes> }
+  >();
   for (const r of relatorios) {
-    const label = (r.costCenterName || r.contractName || 'Sem centro de custo').trim().toUpperCase();
+    const label = rotuloCc(r);
     const ccKey = `cc:${r.costCenterCode || label}`;
     let cc = ccs.get(ccKey);
-    if (!cc) ccs.set(ccKey, (cc = { label, code: r.costCenterCode, contratos: new Set(), meses: new Map() }));
-    cc.contratos.add(r.contractId);
+    if (!cc) ccs.set(ccKey, (cc = { label, code: r.costCenterCode, contratos: new Map(), meses: new Map() }));
+    let ct = cc.contratos.get(r.contractId);
+    if (!ct) {
+      cc.contratos.set(
+        r.contractId,
+        (ct = { contractId: r.contractId, contractName: r.contractName, contractNumber: r.contractNumber, relatorios: [] })
+      );
+    }
+    ct.relatorios.push(r);
     const mKey = `${ccKey}|${r.monthKey || r.mes}`;
     let mes = cc.meses.get(mKey);
     if (!mes) cc.meses.set(mKey, (mes = { key: mKey, monthKey: r.monthKey, label: r.mes || r.monthKey, relatorios: [] }));
@@ -57,7 +84,7 @@ function agrupar(relatorios: Relatorio[]): GrupoCc[] {
       key,
       label: cc.label,
       code: cc.code,
-      contratos: cc.contratos.size,
+      contratos: [...cc.contratos.values()].sort((a, b) => a.contractName.localeCompare(b.contractName, 'pt-BR')),
       meses: [...cc.meses.values()]
         .map((m) => ({ ...m, relatorios: m.relatorios.sort((a, b) => a.contractName.localeCompare(b.contractName, 'pt-BR')) }))
         .sort((a, b) => b.monthKey.localeCompare(a.monthKey)),
@@ -65,32 +92,128 @@ function agrupar(relatorios: Relatorio[]): GrupoCc[] {
     .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
 }
 
-function TabelaRespostas({ relatorio, mostrarContrato }: { relatorio: Relatorio; mostrarContrato: boolean }) {
+/** Valor → "R$ 1.500,00"; percentual → "12,5%"; número → "1.234,5". */
+function formatarValor(valor: number, tipo: string): string {
+  if (tipo === 'percent') return `${valor.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+  if (tipo === 'number') return valor.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+  const txt = valor.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return tipo === 'valor' ? `R$ ${txt}` : txt;
+}
+
+/** Soma da pergunta nos relatórios (percentual: média). null quando ninguém respondeu com número. */
+function totalDaPergunta(p: Pergunta, relatorios: Relatorio[]): { valor: number; respostas: number } | null {
+  let soma = 0;
+  let n = 0;
+  for (const r of relatorios) {
+    const v = r.respostas[p.key]?.valor;
+    if (typeof v === 'number') {
+      soma += v;
+      n += 1;
+    }
+  }
+  if (n === 0) return null;
+  return { valor: p.tipo === 'percent' ? soma / n : soma, respostas: n };
+}
+
+const Vazio = () => <span className="font-normal text-gray-400 dark:text-gray-500">—</span>;
+
+function PainelTotais({
+  titulo,
+  subtitulo,
+  perguntas,
+  relatorios,
+  destaque = false,
+}: {
+  titulo: string;
+  subtitulo?: string;
+  perguntas: Pergunta[];
+  relatorios: Relatorio[];
+  destaque?: boolean;
+}) {
   return (
-    <div className="overflow-hidden rounded-l-lg border border-r-0 border-gray-200 dark:border-gray-700">
+    <div
+      className={`rounded-xl border p-4 ${
+        destaque
+          ? 'border-red-200 bg-red-50/60 dark:border-red-900/50 dark:bg-red-950/20'
+          : 'border-gray-200 bg-gray-50/70 dark:border-gray-700 dark:bg-gray-800/40'
+      }`}
+    >
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <Sigma className="h-5 w-5 shrink-0 self-center text-red-600 dark:text-red-400" aria-hidden />
+        <h4 className="text-base font-semibold text-gray-900 dark:text-gray-100">{titulo}</h4>
+        {subtitulo ? <span className="text-sm text-gray-500 dark:text-gray-400">{subtitulo}</span> : null}
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        {perguntas.map((p) => {
+          const total = p.numerica ? totalDaPergunta(p, relatorios) : null;
+          return (
+            <div
+              key={p.key}
+              className="flex min-h-[92px] flex-col justify-between rounded-lg border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900/60"
+            >
+              <p className="text-sm leading-snug text-gray-600 dark:text-gray-300">{p.titulo}</p>
+              <p className="mt-2 text-xl font-bold tabular-nums text-gray-900 dark:text-gray-50">
+                {total ? formatarValor(total.valor, p.tipo) : <Vazio />}
+                {total && p.tipo === 'percent' ? (
+                  <span className="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">média</span>
+                ) : null}
+              </p>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function TabelaRespostas({
+  relatorio,
+  perguntas,
+  mostrarContrato,
+}: {
+  relatorio: Relatorio;
+  perguntas: Pergunta[];
+  mostrarContrato: boolean;
+}) {
+  return (
+    <div className="overflow-hidden rounded-l-xl border border-r-0 border-gray-200 dark:border-gray-700">
       {mostrarContrato ? (
-        <div className="border-b border-gray-200 bg-gray-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-gray-600 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-300">
+        <div className="border-b border-gray-200 bg-gray-50 px-5 py-2.5 text-sm font-semibold uppercase tracking-wide text-gray-700 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
           {relatorio.contractName}
-          {relatorio.contractNumber ? <span className="ml-2 font-normal normal-case">nº {relatorio.contractNumber}</span> : null}
+          {relatorio.contractNumber ? (
+            <span className="ml-2 font-normal normal-case text-gray-500 dark:text-gray-400">nº {relatorio.contractNumber}</span>
+          ) : null}
         </div>
       ) : null}
-      <table className="w-full text-sm">
-        <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-          {relatorio.respostas.map((r) => (
-            <tr key={r.pergunta}>
-              <td className="px-4 py-2.5 text-gray-700 dark:text-gray-300">{r.pergunta}</td>
-              <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold text-gray-900 dark:text-gray-100">
-                {r.resposta || <span className="font-normal text-gray-400">—</span>}
-                {r.complemento ? (
-                  <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">{r.complemento}</span>
-                ) : null}
-              </td>
-            </tr>
-          ))}
+      <table className="w-full text-base">
+        <tbody>
+          {perguntas.map((p, i) => {
+            const r = relatorio.respostas[p.key];
+            return (
+              <tr
+                key={p.key}
+                className={i % 2 === 1 ? 'bg-gray-50/70 dark:bg-gray-800/30' : 'bg-transparent'}
+              >
+                <td className="px-5 py-3 text-gray-700 dark:text-gray-200">{p.titulo}</td>
+                <td className="px-5 py-3 text-right align-top">
+                  <span
+                    className={`font-semibold text-gray-900 dark:text-gray-50 ${
+                      typeof r?.valor === 'number' ? 'whitespace-nowrap text-lg tabular-nums' : ''
+                    }`}
+                  >
+                    {typeof r?.valor === 'number' ? formatarValor(r.valor, p.tipo) : r?.resposta || <Vazio />}
+                  </span>
+                  {r?.complemento ? (
+                    <span className="mt-0.5 block text-sm font-normal text-gray-500 dark:text-gray-400">{r.complemento}</span>
+                  ) : null}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
-      <div className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-        Preenchido por {relatorio.responsavel || '—'}
+      <div className="border-t border-gray-200 px-5 py-2.5 text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+        Preenchido por <span className="font-medium text-gray-700 dark:text-gray-300">{relatorio.responsavel || '—'}</span>
       </div>
     </div>
   );
@@ -99,6 +222,7 @@ function TabelaRespostas({ relatorio, mostrarContrato }: { relatorio: Relatorio;
 export default function PrevisaoCustoObraPage() {
   const router = useRouter();
   const [busca, setBusca] = useState('');
+  const [mesFiltro, setMesFiltro] = useState('');
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
 
   const handleLogout = () => {
@@ -113,9 +237,9 @@ export default function PrevisaoCustoObraPage() {
   });
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['previsao-custo-obra'],
+    queryKey: ['previsao-custo-obra', 'v3'],
     queryFn: async () => {
-      const res = await api.get<{ success: boolean; data: { perguntas: string[]; relatorios: Relatorio[] } }>(
+      const res = await api.get<{ success: boolean; data: { perguntas: Pergunta[]; relatorios: Relatorio[] } }>(
         '/metricas/previsao-custo-obra',
         { timeout: 180_000 }
       );
@@ -124,17 +248,30 @@ export default function PrevisaoCustoObraPage() {
     staleTime: 5 * 60 * 1000,
   });
 
-  const grupos = useMemo(() => {
-    const todos = agrupar(data?.relatorios ?? []);
+  const perguntas = useMemo(() => data?.perguntas ?? [], [data]);
+
+  const opcoesMes = useMemo(() => {
+    const meses = new Map<string, string>();
+    for (const r of data?.relatorios ?? []) if (r.monthKey) meses.set(r.monthKey, r.mes || r.monthKey);
+    return [...meses.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([value, label]) => ({ value, label }));
+  }, [data]);
+
+  const relatoriosFiltrados = useMemo(() => {
     const termo = busca.trim();
-    if (!termo) return todos;
-    return todos.filter(
-      (cc) =>
-        textMatchesSearch(cc.label, termo) ||
-        textMatchesSearch(cc.code, termo) ||
-        cc.meses.some((m) => m.relatorios.some((r) => textMatchesSearch(r.contractName, termo)))
-    );
-  }, [data, busca]);
+    return (data?.relatorios ?? []).filter((r) => {
+      if (mesFiltro && r.monthKey !== mesFiltro) return false;
+      if (!termo) return true;
+      return (
+        textMatchesSearch(rotuloCc(r), termo) ||
+        textMatchesSearch(r.costCenterCode, termo) ||
+        textMatchesSearch(r.contractName, termo)
+      );
+    });
+  }, [data, busca, mesFiltro]);
+
+  const grupos = useMemo(() => agrupar(relatoriosFiltrados), [relatoriosFiltrados]);
 
   const alternar = (key: string) =>
     setAbertos((prev) => {
@@ -158,8 +295,9 @@ export default function PrevisaoCustoObraPage() {
   const errorMessage =
     (error as { response?: { data?: { message?: string } } } | null)?.response?.data?.message ||
     (error instanceof Error ? error.message : 'Erro ao carregar a previsão de custo.');
-  const totalRelatorios = data?.relatorios.length ?? 0;
-  const totalMeses = new Set((data?.relatorios ?? []).map((r) => r.monthKey)).size;
+  const totalMeses = new Set(relatoriosFiltrados.map((r) => r.monthKey)).size;
+  const mesLabel = opcoesMes.find((o) => o.value === mesFiltro)?.label;
+  const subtituloPeriodo = mesLabel ? `Competência ${mesLabel}` : 'Todos os meses de competência';
 
   return (
     <ProtectedRoute route={ROUTE}>
@@ -193,7 +331,7 @@ export default function PrevisaoCustoObraPage() {
             />
             <FilterStatCard
               label="Relatórios preenchidos"
-              count={totalRelatorios.toLocaleString('pt-BR')}
+              count={relatoriosFiltrados.length.toLocaleString('pt-BR')}
               icon={FileSpreadsheet}
               iconBg="bg-red-50 dark:bg-red-950/40"
               iconColor="text-red-600 dark:text-red-400"
@@ -220,12 +358,24 @@ export default function PrevisaoCustoObraPage() {
                       Por centro de custo
                     </h3>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
-                      Clique no centro de custo para ver os meses e no mês para ver as respostas
+                      Clique no centro de custo para ver os totais e os meses, e no mês para ver as respostas
                     </p>
                   </div>
                 </div>
-                <div className={cadastroListClasses.cardToolbar}>
-                  <div className="relative w-full sm:w-72">
+                <div className={`${cadastroListClasses.cardToolbar} flex-wrap`}>
+                  <StringSingleSelectDropdown
+                    value={mesFiltro}
+                    onChange={setMesFiltro}
+                    options={opcoesMes}
+                    allowEmpty
+                    emptyOptionLabel="Todos os meses"
+                    placeholder="Todos os meses"
+                    searchPlaceholder="Pesquisar mês..."
+                    emptyOptionsMessage="Nenhum mês."
+                    className="w-full sm:w-48"
+                    menuAlign="end"
+                  />
+                  <div className="relative w-full sm:w-64">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
                     <input
                       type="text"
@@ -244,63 +394,91 @@ export default function PrevisaoCustoObraPage() {
               ) : grupos.length === 0 ? (
                 <CadastroListEmpty icon={FileSpreadsheet} title="Nenhum relatório mensal preenchido encontrado." />
               ) : (
-                <div className="space-y-2">
-                  {grupos.map((cc) => (
-                    <div key={cc.key} className="rounded-lg border border-gray-200 dark:border-gray-700">
-                      <button
-                        type="button"
-                        onClick={() => alternar(cc.key)}
-                        aria-expanded={abertos.has(cc.key)}
-                        className="flex w-full items-center gap-2 rounded-lg px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60"
-                      >
-                        <ChevronRight
-                          className={`h-4 w-4 shrink-0 text-gray-500 transition-transform ${abertos.has(cc.key) ? 'rotate-90' : ''}`}
-                        />
-                        <span className="truncate text-base font-semibold uppercase text-gray-900 dark:text-gray-100">
-                          {cc.label}
-                        </span>
-                        <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
-                          {cc.meses.length} {cc.meses.length === 1 ? 'mês' : 'meses'}
-                          {cc.contratos > 1 ? ` · ${cc.contratos} contratos` : ''}
-                        </span>
-                      </button>
-                      {abertos.has(cc.key) && (
-                        <div className="space-y-2 border-t border-gray-200 py-3 pl-3 pr-0 dark:border-gray-700 sm:pl-8">
-                          {cc.meses.map((mes) => (
-                            <div key={mes.key} className="rounded-l-lg border border-r-0 border-gray-200 dark:border-gray-700">
-                              <button
-                                type="button"
-                                onClick={() => alternar(mes.key)}
-                                aria-expanded={abertos.has(mes.key)}
-                                className="flex w-full items-center gap-2 rounded-lg px-4 py-2.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60"
-                              >
-                                <ChevronRight
-                                  className={`h-4 w-4 shrink-0 text-gray-500 transition-transform ${abertos.has(mes.key) ? 'rotate-90' : ''}`}
+                <div className="space-y-4">
+                  <PainelTotais
+                    titulo="Total de todos os contratos"
+                    subtitulo={subtituloPeriodo}
+                    perguntas={perguntas}
+                    relatorios={relatoriosFiltrados}
+                    destaque
+                  />
+
+                  <div className="space-y-2">
+                    {grupos.map((cc) => (
+                      <div key={cc.key} className="rounded-xl border border-gray-200 dark:border-gray-700">
+                        <button
+                          type="button"
+                          onClick={() => alternar(cc.key)}
+                          aria-expanded={abertos.has(cc.key)}
+                          className="flex w-full items-center gap-3 rounded-xl px-4 py-3.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60"
+                        >
+                          <ChevronRight
+                            className={`h-5 w-5 shrink-0 text-gray-500 transition-transform ${abertos.has(cc.key) ? 'rotate-90' : ''}`}
+                          />
+                          <span className="truncate text-lg font-semibold uppercase text-gray-900 dark:text-gray-100">
+                            {cc.label}
+                          </span>
+                          <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">
+                            {cc.meses.length} {cc.meses.length === 1 ? 'mês' : 'meses'}
+                            {cc.contratos.length > 1 ? ` · ${cc.contratos.length} contratos` : ''}
+                          </span>
+                        </button>
+                        {abertos.has(cc.key) && (
+                          <div className="space-y-3 border-t border-gray-200 py-4 pl-3 pr-0 dark:border-gray-700 sm:pl-8">
+                            <div className="space-y-3 pr-4">
+                              {cc.contratos.map((ct) => (
+                                <PainelTotais
+                                  key={ct.contractId}
+                                  titulo={
+                                    cc.contratos.length > 1
+                                      ? `Total do contrato ${ct.contractName}${ct.contractNumber ? ` nº ${ct.contractNumber}` : ''}`
+                                      : 'Total do contrato'
+                                  }
+                                  subtitulo={`${subtituloPeriodo} · ${ct.relatorios.length} ${
+                                    ct.relatorios.length === 1 ? 'relatório' : 'relatórios'
+                                  }`}
+                                  perguntas={perguntas}
+                                  relatorios={ct.relatorios}
                                 />
-                                <span className="text-[11px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                                  Competência
-                                </span>
-                                <span className="truncate text-sm font-semibold text-gray-900 dark:text-gray-100">
-                                  {mes.label}
-                                </span>
-                              </button>
-                              {abertos.has(mes.key) && (
-                                <div className="space-y-3 border-t border-gray-200 py-3 pl-3 pr-0 dark:border-gray-700 sm:pl-8">
-                                  {mes.relatorios.map((r) => (
-                                    <TabelaRespostas
-                                      key={`${r.contractId}-${r.entryId}`}
-                                      relatorio={r}
-                                      mostrarContrato={cc.contratos > 1}
-                                    />
-                                  ))}
-                                </div>
-                              )}
+                              ))}
                             </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                            {cc.meses.map((mes) => (
+                              <div key={mes.key} className="rounded-l-xl border border-r-0 border-gray-200 dark:border-gray-700">
+                                <button
+                                  type="button"
+                                  onClick={() => alternar(mes.key)}
+                                  aria-expanded={abertos.has(mes.key)}
+                                  className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800/60"
+                                >
+                                  <ChevronRight
+                                    className={`h-4 w-4 shrink-0 text-gray-500 transition-transform ${abertos.has(mes.key) ? 'rotate-90' : ''}`}
+                                  />
+                                  <span className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                                    Competência
+                                  </span>
+                                  <span className="truncate text-base font-semibold text-gray-900 dark:text-gray-100">
+                                    {mes.label}
+                                  </span>
+                                </button>
+                                {abertos.has(mes.key) && (
+                                  <div className="space-y-3 border-t border-gray-200 py-3 pl-3 pr-0 dark:border-gray-700 sm:pl-8">
+                                    {mes.relatorios.map((r) => (
+                                      <TabelaRespostas
+                                        key={`${r.contractId}-${r.entryId}`}
+                                        relatorio={r}
+                                        perguntas={perguntas}
+                                        mostrarContrato={cc.contratos.length > 1}
+                                      />
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </CardContent>

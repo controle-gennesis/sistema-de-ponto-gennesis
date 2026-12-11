@@ -225,6 +225,7 @@ const PAGINAS: Pagina[] = [
   pagina('Cadastros', 'Relatórios de Contrato', '/ponto/metricas/relatorios-contrato', modulo('/ponto/metricas/relatorios-contrato')),
   pagina('Controladoria', 'Relatórios mensais', '/ponto/metricas/relatorios-mensais'),
   pagina('Controladoria', 'Previsão de Custo em Obra', '/ponto/metricas/previsao-custo-obra'),
+  pagina('Controladoria', 'Previsão de Custo Boletos', '/ponto/metricas/previsao-custo-boletos'),
   pagina('Controladoria', 'Pagamentos de OCs', '/ponto/metricas/pagamentos-ocs', permissao('/ponto/metricas/ocs-boleto-pix')),
   pagina('Controladoria', 'Folha de Pagamento', '/ponto/metricas/previa-folha'),
 

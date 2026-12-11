@@ -445,7 +445,8 @@ function inferCategoryFromHref(href: string): string {
     h === '/ponto/metricas/pagamentos-ocs' ||
     h === '/ponto/metricas/previa-folha' ||
     h === '/ponto/metricas/relatorios-mensais' ||
-    h === '/ponto/metricas/previsao-custo-obra'
+    h === '/ponto/metricas/previsao-custo-obra' ||
+    h === '/ponto/metricas/previsao-custo-boletos'
   ) {
     return 'Controladoria';
   }

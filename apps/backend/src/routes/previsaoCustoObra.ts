@@ -63,6 +63,33 @@ async function assertAcesso(req: AuthRequest): Promise<void> {
   if (!row) throw createError('Você não tem permissão para acessar a Previsão de Custo em Obra', 403);
 }
 
+/**
+ * Número de uma resposta já formatada ("R$ 1.500,00", "28", "12,5%") para somar nos totais.
+ * Só para perguntas de valor/número/percentual ou com texto só numérico (campos de fórmula).
+ */
+export function valorNumericoDaResposta(resposta: string, tipo: string): number | null {
+  const texto = String(resposta || '').trim();
+  if (!texto) return null;
+  const limpo = texto.replace(/^R\$\s*/, '').replace(/\s*%$/, '').trim();
+  const numerico = /^-?\d{1,3}(\.\d{3})*(,\d+)?$/.test(limpo) || /^-?\d+(,\d+)?$/.test(limpo);
+  if (!numerico) return null;
+  // Outros tipos: só o formato dos campos de fórmula (sempre 2 casas, ex.: 1.234,50).
+  if (!['valor', 'number', 'percent'].includes(tipo) && (limpo !== texto || !/,\d{2}$/.test(limpo))) return null;
+  const n = Number(limpo.replace(/\./g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+type RespostaPrevisao = { resposta: string; complemento: string; valor: number | null };
+
+type PerguntaPrevisao = {
+  key: string;
+  titulo: string;
+  /** Tipo do campo no formulário (valor, number, percent...), para formatar os totais. */
+  tipo: string;
+  /** Alguma resposta veio como número: entra na soma dos totais. */
+  numerica: boolean;
+};
+
 type RelatorioPrevisao = {
   costCenterCode: string;
   costCenterName: string;
@@ -74,7 +101,8 @@ type RelatorioPrevisao = {
   mes: string;
   responsavel: string;
   finalizadoEm: string;
-  respostas: Array<{ pergunta: string; resposta: string; complemento: string; tipo: string }>;
+  /** Respostas por chave da pergunta (título da lista, normalizado). */
+  respostas: Record<string, RespostaPrevisao>;
 };
 
 const service = new ReuniaoService();
@@ -91,10 +119,14 @@ router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
     const ccNome = new Map(contracts.map((c) => [c.id, c.costCenter?.name || '']));
     const linhas = await service.listMensalRespostas(contracts);
 
-    // Um registro por relatório (contrato + mês), com as 7 respostas na ordem da lista.
+    // As 7 perguntas, na ordem da lista.
+    const perguntas: PerguntaPrevisao[] = ALVOS.map((a) => ({ key: a.norm, titulo: a.titulo, tipo: '', numerica: false }));
+
+    // Um registro por relatório (contrato + mês), com as respostas das 7 perguntas.
     const porRelatorio = new Map<string, RelatorioPrevisao>();
     for (const l of linhas) {
-      let rel = porRelatorio.get(l.entryId + '|' + l.contractId);
+      const relKey = l.entryId + '|' + l.contractId;
+      let rel = porRelatorio.get(relKey);
       if (!rel) {
         rel = {
           costCenterCode: l.costCenterCode,
@@ -107,24 +139,31 @@ router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
           mes: l.mes,
           responsavel: l.responsavel,
           finalizadoEm: l.finalizadoEm,
-          respostas: PREVISAO_CUSTO_OBRA_PERGUNTAS.map((pergunta) => ({
-            pergunta,
-            resposta: '',
-            complemento: '',
-            tipo: '',
-          })),
+          respostas: {},
         };
-        porRelatorio.set(l.entryId + '|' + l.contractId, rel);
+        porRelatorio.set(relKey, rel);
       }
+
       const i = indiceDaPergunta(l.pergunta);
+      if (i < 0) continue;
+      const key = ALVOS[i].norm;
+      const valor = valorNumericoDaResposta(l.resposta, l.tipo);
+
+      const item = perguntas[i];
+      if (!item.tipo) item.tipo = l.tipo;
+      if (valor !== null) item.numerica = true;
+
       // Se a pergunta aparece mais de uma vez no formulário, vale a primeira resposta preenchida.
-      if (i < 0 || rel.respostas[i].resposta) continue;
-      rel.respostas[i] = { pergunta: rel.respostas[i].pergunta, resposta: l.resposta, complemento: l.complemento, tipo: l.tipo };
+      if (rel.respostas[key]?.resposta) continue;
+      rel.respostas[key] = { resposta: l.resposta, complemento: l.complemento, valor };
     }
 
     return res.json({
       success: true,
-      data: { perguntas: PREVISAO_CUSTO_OBRA_PERGUNTAS, relatorios: [...porRelatorio.values()] },
+      data: {
+        perguntas,
+        relatorios: [...porRelatorio.values()],
+      },
     });
   } catch (error) {
     return next(error);

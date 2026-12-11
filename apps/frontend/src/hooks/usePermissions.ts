@@ -932,6 +932,7 @@ export function useRoutePermission(route: string) {
     '/ponto/metricas/previa-folha': isAdministrator || can(pk('/ponto/metricas/previa-folha')),
     '/ponto/metricas/relatorios-mensais': isAdministrator || can(pk('/ponto/metricas/relatorios-mensais')),
     '/ponto/metricas/previsao-custo-obra': isAdministrator || can(pk('/ponto/metricas/previsao-custo-obra')),
+    '/ponto/metricas/previsao-custo-boletos': isAdministrator || can(pk('/ponto/metricas/previsao-custo-boletos')),
     '/ponto/pleitos-gerados': isAdministrator || can(pk('/ponto/pleitos-gerados')),
     '/ponto/aprovacao-fds': isAdministrator || can(pk('/ponto/aprovacao-fds')),
     '/ponto/cronogramas': isAdministrator || can(pk('/ponto/cronogramas')),
