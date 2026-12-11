@@ -40,7 +40,8 @@ export function Loading({
     // Dentro do shell persistente: não cobre a sidebar com overlay fixed.
     if (insideShell) {
       return (
-        <div className="flex min-h-[50vh] w-full items-center justify-center py-16">
+        // aria-busy: enquanto carrega, o rodapé da página fica escondido (globals.css).
+        <div className="flex min-h-[50vh] w-full items-center justify-center py-16" role="status" aria-busy="true">
           {spinner}
         </div>
       );
