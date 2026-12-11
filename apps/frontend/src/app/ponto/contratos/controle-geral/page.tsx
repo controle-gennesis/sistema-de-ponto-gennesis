@@ -1,18 +1,11 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
-import { FileText, BarChart3, Search, ExternalLink, Loader2, X } from 'lucide-react';
-import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import { CadastroListLoading } from '@/components/ui/CadastroListSummary';
-import { ListPagination } from '@/components/ui/ListPagination';
 import api from '@/lib/api';
-import { textMatchesSearch } from '@/lib/normalizeSearchText';
-import { listTableRowClasses } from '@/components/ui/listTableUi';
 import { ControleGeralGastosOperacionaisPanel } from './ControleGeralGastosOperacionaisPanel';
 import {
   buildGastosDetailRowsFromSheetRows,
@@ -21,21 +14,6 @@ import {
 } from './buildQueryGastosRows';
 import { CONTROLE_GERAL_GASTOS_VISIBLE_LOCALITIES, CONTROLE_GERAL_EXTRA_CONTRACTS } from './gastosOperacionaisContractOrder';
 import { useGastosOperacionaisTotvsQuery } from './useGastosOperacionaisTotvsQuery';
-
-const ITEMS_PER_PAGE = 20;
-
-function OverviewValueLoading() {
-  return (
-    <span
-      className="inline-flex items-center justify-center text-gray-400 dark:text-gray-500"
-      role="status"
-      aria-label="Carregando"
-      title="Carregando"
-    >
-      <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-    </span>
-  );
-}
 
 interface ContractOverview {
   id: string;
@@ -57,30 +35,8 @@ interface ContractOverview {
   pendenteFaturamento: number;
 }
 
-function formatDate(dateStr: string) {
-  if (!dateStr) return '-';
-  const raw = String(dateStr).trim();
-  const only = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const d = only
-    ? new Date(Number(only[1]), Number(only[2]) - 1, Number(only[3]), 12, 0, 0, 0)
-    : new Date(raw);
-  if (Number.isNaN(d.getTime())) return '-';
-  return d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-}
-
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }).format(value);
-}
-
 export default function ControleGeralContratosPage() {
   const router = useRouter();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
   const [dataRefreshNonce, setDataRefreshNonce] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -90,7 +46,7 @@ export default function ControleGeralContratosPage() {
     router.push('/auth/login');
   };
 
-  const { data: overviewData, isLoading: loadingOverview, isFetching: fetchingOverview } = useQuery({
+  const { data: overviewData } = useQuery({
     queryKey: ['contracts-overview', 'controle-geral-v2'],
     queryFn: async () => {
       const res = await api.get('/contracts/overview', {
@@ -220,61 +176,10 @@ export default function ControleGeralContratosPage() {
       ? 'A consulta da planilha falhou. Os valores exibidos podem ser os últimos carregados.'
       : undefined;
 
-  const overviewValuesPending = fetchingOverview && !loadingOverview;
   const rawList = (overviewData?.data ?? []) as ContractOverview[];
-  const filterYear = overviewData?.filterYear ?? null;
-
-  const filteredContracts = useMemo(() => {
-    if (!searchTerm.trim()) return rawList;
-    return rawList.filter(
-      (c) =>
-        textMatchesSearch(c.name, searchTerm) ||
-        textMatchesSearch(c.number, searchTerm) ||
-        textMatchesSearch(c.costCenter?.name, searchTerm) ||
-        textMatchesSearch(c.costCenter?.code, searchTerm)
-    );
-  }, [rawList, searchTerm]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm]);
-
-  const totalFiltered = filteredContracts.length;
-  const totalPages = Math.max(1, Math.ceil(totalFiltered / ITEMS_PER_PAGE));
-  const startItem = totalFiltered === 0 ? 0 : (currentPage - 1) * ITEMS_PER_PAGE + 1;
-  const endItem =
-    totalFiltered === 0 ? 0 : Math.min(currentPage * ITEMS_PER_PAGE, totalFiltered);
-
-  const pageContracts = useMemo(() => {
-    const start = (currentPage - 1) * ITEMS_PER_PAGE;
-    const end = start + ITEMS_PER_PAGE;
-    return filteredContracts.slice(start, end);
-  }, [filteredContracts, currentPage]);
-
-  const totals = useMemo(() => {
-    return filteredContracts.reduce(
-      (acc, c) => ({
-        faturamentoAcumulado: acc.faturamentoAcumulado + c.faturamentoAcumulado,
-        faturamentoAnual: acc.faturamentoAnual + c.faturamentoAnual,
-        totalProducaoSemanal: acc.totalProducaoSemanal + c.totalProducaoSemanal,
-        valorOrcado: acc.valorOrcado + c.valorOrcado,
-        pendenteFaturamento: acc.pendenteFaturamento + c.pendenteFaturamento
-      }),
-      {
-        faturamentoAcumulado: 0,
-        faturamentoAnual: 0,
-        totalProducaoSemanal: 0,
-        valorOrcado: 0,
-        pendenteFaturamento: 0
-      }
-    );
-  }, [filteredContracts]);
 
 
   const user = userData?.data || { name: 'Usuário', role: 'EMPLOYEE' };
-
-  // Ordem fixa solicitada para este módulo:
-  // CONTRATO, CENTRO DE CUSTO, FATURAMENTO ACUMULADO, FATURAMENTO ANUAL, PRODUÇÃO, VALOR ORÇADO, PENDENTE FATURAMENTO.
 
   return (
     <ProtectedRoute route="/ponto/contratos/controle-geral">
@@ -282,7 +187,7 @@ export default function ControleGeralContratosPage() {
         <div ref={containerRef} className="space-y-6">
           <div className="text-center">
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-gray-100">
-              Controle Geral de Contratos
+              Controle de Contratos
             </h1>
             <p className="mt-2 text-sm sm:text-base text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">
               Visão consolidada de todos os contratos
@@ -319,253 +224,7 @@ export default function ControleGeralContratosPage() {
             showContractDetails
             contractsForDetailLookup={rawList}
             enableContractFluxoModal
-            overviewForExport={{
-              contracts: rawList,
-              filterYear,
-              searchTerm: searchTerm.trim() || undefined
-            }}
           />
-
-          {loadingOverview ? (
-            <Card>
-              <CardContent className="py-16">
-                <CadastroListLoading message="Carregando controle geral..." />
-              </CardContent>
-            </Card>
-          ) : (
-            <Card>
-              <CardHeader className="border-b-0 pb-1">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center space-x-3">
-                    <div className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
-                      <BarChart3 className="h-5 w-5 text-red-600 dark:text-red-400 sm:h-6 sm:w-6" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-                        Controle geral
-                      </h3>
-                      <p className="text-sm text-gray-600 dark:text-gray-400">
-                        Acompanhe faturamento e produção por contrato
-                      </p>
-                      {overviewValuesPending ? (
-                        <p className="mt-1 flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
-                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                          Carregando valores…
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-shrink-0 flex-wrap items-center gap-2 sm:justify-end">
-                    <div className="relative min-w-[240px] flex-1 sm:w-[320px] sm:flex-none">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
-                      <input
-                        type="text"
-                        placeholder="Buscar contrato..."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        className="h-10 w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-9 text-sm font-medium text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
-                      />
-                      {searchTerm ? (
-                        <button
-                          type="button"
-                          onClick={() => setSearchTerm('')}
-                          aria-label="Limpar busca"
-                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              </CardHeader>
-
-              <CardContent>
-                {totalFiltered === 0 ? (
-                  <div className="py-8 text-center">
-                    <FileText className="mx-auto mb-4 h-12 w-12 text-gray-400 dark:text-gray-500" />
-                    <p className="text-gray-600 dark:text-gray-400">Nenhum contrato encontrado</p>
-                    <p className="mt-2 text-sm text-gray-500 dark:text-gray-500">
-                      {searchTerm.trim()
-                        ? 'Tente ajustar a busca'
-                        : 'Cadastre um contrato para começar'}
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="mb-2 flex flex-col gap-1 text-sm text-gray-600 dark:text-gray-400 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-                      <span>
-                        Mostrando {startItem} a {endItem} de {totalFiltered}{' '}
-                        {totalFiltered === 1 ? 'contrato' : 'contratos'}
-                      </span>
-                      <span>
-                        Página {currentPage} de {totalPages}
-                      </span>
-                    </div>
-
-                    <div className="table-scroll">
-                      <table className="w-full text-sm">
-                        <thead className="border-b border-gray-200 dark:border-gray-700">
-                          <tr>
-                            <th className="px-3 sm:px-6 py-4 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider min-w-[200px]">
-                              Contrato
-                            </th>
-                            <th className="px-3 sm:px-6 py-4 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
-                              Centro de Custo
-                            </th>
-                            <th className="px-3 sm:px-6 py-4 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase whitespace-nowrap">
-                              Faturamento acumulado
-                            </th>
-                            <th className="px-3 sm:px-6 py-4 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase whitespace-nowrap">
-                              Faturamento anual
-                            </th>
-                            <th className="px-3 sm:px-6 py-4 text-center text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
-                              Produção
-                            </th>
-                            <th className="px-3 sm:px-6 py-4 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase whitespace-nowrap">
-                              Valor orçado
-                            </th>
-                            <th className="px-3 sm:px-6 py-4 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase whitespace-nowrap">
-                              Pendente faturamento
-                            </th>
-                            <th className="px-3 sm:px-6 py-4 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase w-16">
-                              Ações
-                            </th>
-                          </tr>
-                        </thead>
-
-                        <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
-                          {pageContracts.map((c) => (
-                            <tr
-                              key={c.id}
-                              className={listTableRowClasses.tr}
-                            >
-                              <td className="px-3 sm:px-6 py-4">
-                                <div>
-                                  <span className="text-sm text-gray-900 dark:text-gray-100 font-medium">
-                                    {c.name}
-                                  </span>
-                                  <p className="text-xs font-mono text-gray-500 dark:text-gray-400">
-                                    nº {c.number}
-                                  </p>
-                                </div>
-                              </td>
-                              <td className="px-3 sm:px-6 py-4 text-gray-900 dark:text-gray-100">
-                                {c.costCenter?.name || c.costCenter?.code || '-'}
-                              </td>
-                              <td className="px-3 sm:px-6 py-4 text-right font-medium text-green-600 dark:text-green-400">
-                                {overviewValuesPending ? (
-                                  <OverviewValueLoading />
-                                ) : (
-                                  formatCurrency(c.faturamentoAcumulado)
-                                )}
-                              </td>
-                              <td className="px-3 sm:px-6 py-4 text-right font-medium text-emerald-500/90 dark:text-emerald-400/90">
-                                {overviewValuesPending ? (
-                                  <OverviewValueLoading />
-                                ) : c.faturamentoAnualAplica === false ? (
-                                  <span className="text-gray-400 dark:text-gray-500">—</span>
-                                ) : (
-                                  formatCurrency(c.faturamentoAnual)
-                                )}
-                              </td>
-                              <td className="px-3 sm:px-6 py-4 text-center">
-                                {overviewValuesPending ? (
-                                  <OverviewValueLoading />
-                                ) : (
-                                  <span className="inline-flex items-center gap-1 text-gray-900 dark:text-gray-100">
-                                    <BarChart3 className="h-4 w-4 text-amber-500" />
-                                    {formatCurrency(c.totalProducaoSemanal)}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="px-3 sm:px-6 py-4 text-right font-medium text-gray-900 dark:text-gray-100">
-                                {overviewValuesPending ? (
-                                  <OverviewValueLoading />
-                                ) : (
-                                  formatCurrency(c.valorOrcado)
-                                )}
-                              </td>
-                              <td className="px-3 sm:px-6 py-4 text-right font-medium text-amber-700 dark:text-amber-400">
-                                {overviewValuesPending ? (
-                                  <OverviewValueLoading />
-                                ) : (
-                                  formatCurrency(c.pendenteFaturamento)
-                                )}
-                              </td>
-                              <td className="px-3 sm:px-6 py-4 text-right">
-                                <Link
-                                  href={`/ponto/contratos/${c.id}`}
-                                  className="inline-flex items-center gap-1 text-sm text-blue-600 dark:text-blue-400 hover:underline"
-                                  onClick={(e: React.MouseEvent) => e.stopPropagation()}
-                                >
-                                  <ExternalLink className="h-4 w-4" />
-                                  Ver
-                                </Link>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-
-                        <tfoot className="border-t-2 border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
-                          <tr className="font-semibold">
-                            <td colSpan={2} className="px-3 sm:px-6 py-4 text-gray-900 dark:text-gray-100">
-                              Total ({totalFiltered} {totalFiltered === 1 ? 'contrato' : 'contratos'})
-                            </td>
-                            <td className="px-3 sm:px-6 py-4 text-right text-green-600 dark:text-green-400">
-                              {overviewValuesPending ? (
-                                <OverviewValueLoading />
-                              ) : (
-                                formatCurrency(totals.faturamentoAcumulado)
-                              )}
-                            </td>
-                            <td className="px-3 sm:px-6 py-4 text-right text-emerald-500/90 dark:text-emerald-400/90">
-                              {overviewValuesPending ? (
-                                <OverviewValueLoading />
-                              ) : filterYear == null ? (
-                                <span className="text-gray-400 dark:text-gray-500">—</span>
-                              ) : (
-                                formatCurrency(totals.faturamentoAnual)
-                              )}
-                            </td>
-                            <td className="px-3 sm:px-6 py-4 text-center text-gray-900 dark:text-gray-100">
-                              {overviewValuesPending ? (
-                                <OverviewValueLoading />
-                              ) : (
-                                formatCurrency(totals.totalProducaoSemanal)
-                              )}
-                            </td>
-                            <td className="px-3 sm:px-6 py-4 text-right text-gray-900 dark:text-gray-100">
-                              {overviewValuesPending ? (
-                                <OverviewValueLoading />
-                              ) : (
-                                formatCurrency(totals.valorOrcado)
-                              )}
-                            </td>
-                            <td className="px-3 sm:px-6 py-4 text-right text-amber-700 dark:text-amber-400">
-                              {overviewValuesPending ? (
-                                <OverviewValueLoading />
-                              ) : (
-                                formatCurrency(totals.pendenteFaturamento)
-                              )}
-                            </td>
-                            <td className="px-3 sm:px-6 py-4" />
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-
-                    <ListPagination
-                      currentPage={currentPage}
-                      totalPages={totalPages}
-                      onPageChange={setCurrentPage}
-                    />
-                  </>
-                )}
-              </CardContent>
-            </Card>
-          )}
         </div>
       </MainLayout>
     </ProtectedRoute>

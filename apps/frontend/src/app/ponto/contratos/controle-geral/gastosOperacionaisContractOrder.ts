@@ -10,7 +10,7 @@ export const GASTOS_OPERACIONAIS_LOCALITIES = [
 export type GastosOperacionaisLocality =
   (typeof GASTOS_OPERACIONAIS_LOCALITIES)[number]['key'];
 
-/** Localidades exibidas no painel de gastos do Controle Geral de Contratos. */
+/** Localidades exibidas no painel de gastos do Controle de Contratos. */
 export const CONTROLE_GERAL_GASTOS_VISIBLE_LOCALITIES = [
   'CENTRAL',
   'GOIAS',

@@ -467,7 +467,7 @@ export default function PreviaFolhaPage() {
   const [filtros, setFiltros] = useState<Record<FiltroKey, string[]>>(FILTROS_VAZIOS);
   // Colunas escondidas pelo usuário (null = padrão). Guarda as ESCONDIDAS, para colunas novas do TOTVS aparecerem.
   const [ocultas, setOcultas] = useState<string[] | null>(null);
-  // Aba principal = resumo para a diretoria; "Folha de Pagamento" = linhas da consulta.
+  // Aba principal = resumo para a diretoria; "Lançamentos" = linhas da consulta.
   const [aba, setAba] = useState<'resumo' | 'base'>('resumo');
   const [dim, setDim] = useState<DimensaoResumo>('empresa');
   const mesPadraoAplicado = useRef(false);
@@ -677,10 +677,10 @@ export default function PreviaFolhaPage() {
       const hoje = new Date();
       const ymd = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
       await exportBrandedExcelTable({
-        title: 'Prévia da Folha',
+        title: 'Folha de Pagamento',
         subtitle: `Consulta FOLPAG do TOTVS · leitura de ${fmtDataHora(data?.fetchedAt ?? null)}`,
-        sheetName: 'Prévia da Folha',
-        filename: `Previa-da-folha-${ymd}.xlsx`,
+        sheetName: 'Folha de Pagamento',
+        filename: `Folha-de-pagamento-${ymd}.xlsx`,
         columns: paraExportar.map((c) => ({
           header: tituloColuna(c),
           width: Math.min(40, Math.max(14, tituloColuna(c).length + 4)),
@@ -709,7 +709,7 @@ export default function PreviaFolhaPage() {
       await exportarResumoFolhaExcel(resumo, {
         subtitulo: `Base TOTVS (FOLPAG) · leitura de ${fmtDataHora(data?.fetchedAt ?? null)}`,
         filtros: FILTROS.filter((f) => filtros[f.key].length > 0).map((f) => `${f.label}: ${filtros[f.key].join(', ')}`),
-        arquivo: `Previa-da-folha-resumo-${ymd}.xlsx`,
+        arquivo: `Folha-de-pagamento-resumo-${ymd}.xlsx`,
       });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Erro ao exportar.');
@@ -760,18 +760,18 @@ export default function PreviaFolhaPage() {
         <div className="space-y-6">
           <div className="flex w-full flex-col items-center text-center">
             <h1 className="w-full text-center text-2xl font-bold text-gray-900 dark:text-gray-100 sm:text-3xl">
-              Prévia da Folha
+              Folha de Pagamento
             </h1>
             <p className="mt-2 w-full text-center text-sm text-gray-600 dark:text-gray-400 sm:text-base">
               Acompanhe os valores da folha de pagamento
             </p>
           </div>
 
-          <AppUnderlineTabList aria-label="Abas da prévia da folha">
+          <AppUnderlineTabList aria-label="Abas da folha de pagamento">
             {(
               [
-                ['resumo', 'Prévia da Folha'],
-                ['base', 'Folha de Pagamento'],
+                ['resumo', 'Resumo'],
+                ['base', 'Lançamentos'],
               ] as const
             ).map(([id, label]) => (
               <AppUnderlineTabButton
@@ -908,7 +908,7 @@ export default function PreviaFolhaPage() {
                   </div>
                   <div className="min-w-0">
                     <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100 sm:text-xl">
-                      {aba === 'resumo' ? DIMENSOES.find((d) => d.key === dim)?.aba : 'Folha de Pagamento'}
+                      {aba === 'resumo' ? DIMENSOES.find((d) => d.key === dim)?.aba : 'Lançamentos'}
                     </h2>
                     <p className="text-sm text-gray-500 dark:text-gray-400">
                       {aba === 'resumo' ? 'Resultado da folha por empresa, polo e centro de custo' : 'Lançamentos da folha por funcionário'}
@@ -1075,7 +1075,7 @@ export default function PreviaFolhaPage() {
           <Modal
             isOpen={filtrosAbertos}
             onClose={() => setFiltrosAbertos(false)}
-            title="Filtros — Prévia da Folha"
+            title="Filtros — Folha de Pagamento"
             size="md"
           >
             <div className="space-y-4">

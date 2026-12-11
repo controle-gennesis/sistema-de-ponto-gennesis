@@ -85,6 +85,7 @@ import extratoCaixaRoutes from './routes/extratoCaixa';
 import ocsBoletoPixRoutes from './routes/ocsBoletoPix';
 import previaFolhaRoutes from './routes/previaFolha';
 import relatoriosMensaisRoutes from './routes/relatoriosMensais';
+import previsaoCustoObraRoutes from './routes/previsaoCustoObra';
 import controleNfsRoutes from './routes/controleNfs';
 import nfeRecebidasRoutes from './routes/nfeRecebidas';
 import controleGeralRoutes from './routes/controleGeral';
@@ -521,9 +522,10 @@ app.use('/api/ocs-boleto-pix', ocsBoletoPixRoutes);
 /** Prévia da Folha (Métricas) — somente consulta à FOLPAG do TOTVS. */
 app.use('/api/metricas/previa-folha', previaFolhaRoutes);
 app.use('/api/metricas/relatorios-mensais', relatoriosMensaisRoutes);
+app.use('/api/metricas/previsao-custo-obra', previsaoCustoObraRoutes);
 app.use('/api/controle-nfs', controleNfsRoutes);
 app.use('/api/nfe-recebidas', nfeRecebidasRoutes);
-/** Teto orçamentário mensal (Controle Geral de Contratos). */
+/** Teto orçamentário mensal (Controle de Contratos). */
 app.use('/api/controle-geral', controleGeralRoutes);
 app.use('/api/suppliers', supplierRoutes);
 app.use('/api/responsaveis-tecnicos', responsaveisTecnicosRoutes);

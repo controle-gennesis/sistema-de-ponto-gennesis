@@ -15,10 +15,10 @@ const CONFIG: ContratoAcompanhamentoListConfig = {
   periodColumnLabel: 'Quinzena',
   searchPlaceholder: 'Buscar por quinzena ou responsável...',
   emptyMessage:
-    'Nenhuma reunião quinzenal ainda. Configure o formulário no painel de Métricas e registre a reunião da quinzena.',
+    'Nenhuma reunião quinzenal ainda. Configure o formulário em Cadastros → Relatórios de Contrato e registre a reunião da quinzena.',
   configModalTitle: 'Formulário de reunião quinzenal',
   configModalDescription:
-    'Escolha o formulário usado nas reuniões quinzenais deste contrato. Você também pode atribuir em Métricas → Relatórios de Contrato.',
+    'Escolha o formulário usado nas reuniões quinzenais deste contrato. Você também pode atribuir em Cadastros → Relatórios de Contrato.',
   fillButtonLabel: 'Registrar reunião da quinzena',
   fillButtonContinueLabel: 'Continuar reunião da quinzena',
   fillButtonNewLabel: 'Nova reunião',

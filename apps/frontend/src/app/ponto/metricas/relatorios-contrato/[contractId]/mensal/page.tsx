@@ -19,7 +19,7 @@ const CONFIG: ContratoAcompanhamentoListConfig = {
   emptyHint: 'Quando houver relatório do mês, ele aparece aqui.',
   configModalTitle: 'Formulário do relatório mensal',
   configModalDescription:
-    'Escolha o formulário mensal deste contrato. Você também pode atribuir em Métricas → Relatórios de Contrato.',
+    'Escolha o formulário mensal deste contrato. Você também pode atribuir em Cadastros → Relatórios de Contrato.',
   fillButtonLabel: 'Preencher mês atual',
   fillButtonContinueLabel: 'Continuar mês atual',
   fillButtonNewLabel: 'Novo relatório',

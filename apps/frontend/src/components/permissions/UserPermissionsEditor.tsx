@@ -371,7 +371,7 @@ const CATEGORY_ORDER = [
   'Administração',
   'Financeiro',
   'Contabilidade',
-  'Métricas',
+  'Controladoria',
   'Engenharia',
   'Contratos e Licitações',
   'Jurídico',
@@ -438,12 +438,12 @@ function inferCategoryFromHref(href: string): string {
     h === '/ponto/contratos/controle-geral' ||
     h === '/ponto/contratos/socios' ||
     h === '/ponto/contratos/gastos-operacionais' ||
-    h === '/ponto/metricas/relatorios-contrato' ||
     h === '/ponto/metricas/pagamentos-ocs' ||
     h === '/ponto/metricas/previa-folha' ||
-    h === '/ponto/metricas/relatorios-mensais'
+    h === '/ponto/metricas/relatorios-mensais' ||
+    h === '/ponto/metricas/previsao-custo-obra'
   ) {
-    return 'Métricas';
+    return 'Controladoria';
   }
   if (h.startsWith('/ponto/financeiro')) return 'Financeiro';
   if (
@@ -513,6 +513,7 @@ function inferCategoryFromHref(href: string): string {
       '/ponto/regioes-postos-combustivel',
       '/ponto/condicoes-pagamento',
       '/ponto/natureza-orcamentaria',
+      '/ponto/metricas/relatorios-contrato',
       '/ponto/formularios',
       '/ponto/prestadores-servico',
       '/ponto/tomadores-servico',

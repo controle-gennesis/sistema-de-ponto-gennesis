@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   BadgeCheck,
-  BarChart3,
+  ShieldCheck,
   Calculator,
   ClipboardList,
   Database,
@@ -23,7 +23,7 @@ export const MODULE_CATEGORY_ICONS: Record<string, LucideIcon> = {
   Administração: ClipboardList,
   Financeiro: Landmark,
   Contabilidade: Calculator,
-  Métricas: BarChart3,
+  Controladoria: ShieldCheck,
   Engenharia: DraftingCompass,
   'Contratos e Licitações': ScrollText,
   'Controle CREA': BadgeCheck,

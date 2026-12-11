@@ -248,7 +248,7 @@ function drawPageHeader(
   doc.setTextColor(...TEXT_BLACK);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('Controle Geral de Contratos', textX, 14);
+  doc.text('Controle de Contratos', textX, 14);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -737,7 +737,7 @@ function drawFooter(doc: jsPDF, margin: number) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(...TEXT_MUTED);
-    doc.text(`${COMPANY.name} — Controle Geral de Contratos`, margin, pageH - 6);
+    doc.text(`${COMPANY.name} — Controle de Contratos`, margin, pageH - 6);
     doc.text(`Página ${p} de ${pageCount}`, pageW - margin, pageH - 6, { align: 'right' });
   }
 }

@@ -140,7 +140,7 @@ export async function exportarResumoFolhaExcel(
       ws.addImage(id, { tl: { col: 0.1, row: 0.2 }, ext: { width: logo.widthPx, height: logo.heightPx }, editAs: 'absolute' });
     }
     for (const [row, valor, fonte] of [
-      [1, `Prévia da Folha — ${dim.aba}`, { bold: true, size: 14 }],
+      [1, `Folha de Pagamento — ${dim.aba}`, { bold: true, size: 14 }],
       [2, opts.subtitulo, { size: 9, color: { argb: 'FF4B5563' } }],
       [3, opts.filtros.length ? `Filtros: ${opts.filtros.join(' · ')}` : 'Sem filtros', { size: 9, color: { argb: 'FF4B5563' } }],
     ] as const) {

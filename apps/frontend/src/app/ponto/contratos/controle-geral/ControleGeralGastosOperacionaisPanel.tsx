@@ -259,7 +259,7 @@ type ControleGeralGastosOperacionaisPanelProps = {
   showNaturezasCatalogButton?: boolean;
   /** Após alterar naturezas no servidor, refetch dos gastos. */
   onNaturezasTotalsRefresh?: () => void;
-  /** Permite ocultar linhas da visualização (somente Controle Geral de Contratos). */
+  /** Permite ocultar linhas da visualização (somente Controle de Contratos). */
   enableRowExclusion?: boolean;
   /** Oculta a coluna de localidade na tabela. */
   hideLocalityColumn?: boolean;
@@ -272,7 +272,7 @@ type ControleGeralGastosOperacionaisPanelProps = {
   panelTitle?: string;
   panelDescription?: string;
   totalColumnLabel?: string;
-  /** Exibe faturamento bruto (NF's) por contrato — somente Controle Geral de Contratos. */
+  /** Exibe faturamento bruto (NF's) por contrato — somente Controle de Contratos. */
   showFaturamentoColumn?: boolean;
   /** Exibe teto orçamentário mensal e formulário de cadastro — Controle Geral. */
   showTetoOrcamentarioColumn?: boolean;

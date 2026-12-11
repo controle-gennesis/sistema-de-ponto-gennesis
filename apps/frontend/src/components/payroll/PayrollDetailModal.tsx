@@ -535,7 +535,7 @@ export function PayrollDetailModal({ employee, month, year, isOpen, onClose, onE
                 />
               </div>
               <div>
-                <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">Folha de Pagamento</h2>
+                <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">Folha Salarial Conecta</h2>
                 <p className="text-sm text-gray-600 dark:text-gray-400">{monthName} de {year}</p>
               </div>
             </div>

@@ -750,7 +750,7 @@ router.get('/modules', authorize('EMPLOYEE'), async (req: AuthRequest, res, next
       },
       {
         id: 'payroll',
-        name: 'Folha de Pagamento',
+        name: 'Folha Salarial Conecta',
         description: 'Gestão completa de folha de pagamento',
         icon: 'FileSpreadsheet',
         href: '/ponto/folha-pagamento',

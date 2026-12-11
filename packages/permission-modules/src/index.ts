@@ -92,7 +92,7 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
   },
   // Departamento Pessoal
   { key: pathToModuleKey('/ponto/funcionarios'), name: 'Funcionários e Externos', href: '/ponto/funcionarios', category: 'Departamento Pessoal' },
-  { key: pathToModuleKey('/ponto/folha-pagamento'), name: 'Folha de Pagamento', href: '/ponto/folha-pagamento', category: 'Departamento Pessoal' },
+  { key: pathToModuleKey('/ponto/folha-pagamento'), name: 'Folha Salarial Conecta', href: '/ponto/folha-pagamento', category: 'Departamento Pessoal' },
   { key: pathToModuleKey('/ponto/atestados'), name: 'Enviar Atestado', href: '/ponto/atestados', category: 'Principal' },
   { key: pathToModuleKey('/ponto/gerenciar-atestados'), name: 'Gerenciar Atestados', href: '/ponto/gerenciar-atestados', category: 'Departamento Pessoal' },
   { key: pathToModuleKey('/ponto/solicitacoes'), name: 'Alterações de Ponto', href: '/ponto/solicitacoes', category: 'Principal' },
@@ -130,23 +130,24 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
   { key: pathToModuleKey('/ponto/controle-boletos'), name: 'Controle de Boletos', href: '/ponto/controle-boletos', category: 'Suprimentos' },
   { key: pathToModuleKey('/ponto/financeiro/receitas'), name: 'Receitas', href: '/ponto/financeiro/receitas', category: 'Financeiro' },
   { key: pathToModuleKey('/ponto/financeiro/espelhos-aprovados'), name: 'Espelhos de NF', href: '/ponto/financeiro/espelhos-aprovados', category: 'Financeiro' },
-  { key: pathToModuleKey('/ponto/financeiro/analise-extrato'), name: 'Balanço Financeiro', href: '/ponto/financeiro/analise-extrato', category: 'Métricas' },
-  { key: pathToModuleKey('/ponto/financeiro/controle-nfs'), name: "Controle de NF's", href: '/ponto/financeiro/controle-nfs', category: 'Métricas' },
-  { key: pathToModuleKey('/ponto/financeiro/nfs-recebidas'), name: 'Entrada Fiscal', href: '/ponto/financeiro/nfs-recebidas', category: 'Métricas' },
+  { key: pathToModuleKey('/ponto/financeiro/analise-extrato'), name: 'Balanço Financeiro', href: '/ponto/financeiro/analise-extrato', category: 'Controladoria' },
+  { key: pathToModuleKey('/ponto/financeiro/controle-nfs'), name: "Controle de NF's", href: '/ponto/financeiro/controle-nfs', category: 'Controladoria' },
+  { key: pathToModuleKey('/ponto/financeiro/nfs-recebidas'), name: 'Entrada Fiscal', href: '/ponto/financeiro/nfs-recebidas', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/financeiro'), name: 'Pagamento da Folha', href: '/ponto/financeiro', category: 'Financeiro' },
   // Engenharia
   { key: pathToModuleKey('/ponto/orcamento'), name: 'Orçamentos', href: '/ponto/orcamentos', category: 'Engenharia' },
   { key: pathToModuleKey('/ponto/contratos'), name: 'Contratos', href: '/ponto/contratos', category: 'Engenharia' },
     { key: pathToModuleKey('/ponto/relatorios-fotograficos'), name: 'Relatórios Fotográficos', href: '/ponto/relatorios-fotograficos', category: 'Engenharia' },
-  { key: pathToModuleKey('/ponto/contratos/controle-geral'), name: 'Controle Geral de Contratos', href: '/ponto/contratos/controle-geral', category: 'Métricas' },
-  { key: pathToModuleKey('/ponto/contratos/socios'), name: 'Contratos Sócios', href: '/ponto/contratos/socios', category: 'Métricas' },
-  { key: pathToModuleKey('/ponto/contratos/gastos-operacionais'), name: 'Gastos Operacionais', href: '/ponto/contratos/gastos-operacionais', category: 'Métricas' },
-  { key: pathToModuleKey('/ponto/metricas/relatorios-contrato'), name: 'Relatórios de Contrato', href: '/ponto/metricas/relatorios-contrato', category: 'Métricas' },
+  { key: pathToModuleKey('/ponto/contratos/controle-geral'), name: 'Controle de Contratos', href: '/ponto/contratos/controle-geral', category: 'Controladoria' },
+  { key: pathToModuleKey('/ponto/contratos/socios'), name: 'Contratos Sócios', href: '/ponto/contratos/socios', category: 'Controladoria' },
+  { key: pathToModuleKey('/ponto/contratos/gastos-operacionais'), name: 'Gastos Operacionais', href: '/ponto/contratos/gastos-operacionais', category: 'Controladoria' },
+  { key: pathToModuleKey('/ponto/metricas/relatorios-contrato'), name: 'Relatórios de Contrato', href: '/ponto/metricas/relatorios-contrato', category: 'Cadastros' },
   // key estável (legado `ponto_metricas_ocs-boleto-pix`) — href atualizado sem invalidar permissões no banco
-  { key: pathToModuleKey('/ponto/metricas/ocs-boleto-pix'), name: 'Pagamentos de OCs', href: '/ponto/metricas/pagamentos-ocs', category: 'Métricas' },
+  { key: pathToModuleKey('/ponto/metricas/ocs-boleto-pix'), name: 'Pagamentos de OCs', href: '/ponto/metricas/pagamentos-ocs', category: 'Controladoria' },
   // Somente consulta da folha do TOTVS (FOLPAG) — dados sensíveis: liberar só a quem precisa.
-  { key: pathToModuleKey('/ponto/metricas/previa-folha'), name: 'Prévia da Folha', href: '/ponto/metricas/previa-folha', category: 'Métricas' },
-  { key: pathToModuleKey('/ponto/metricas/relatorios-mensais'), name: 'Relatórios mensais', href: '/ponto/metricas/relatorios-mensais', category: 'Métricas' },
+  { key: pathToModuleKey('/ponto/metricas/previa-folha'), name: 'Folha de Pagamento', href: '/ponto/metricas/previa-folha', category: 'Controladoria' },
+  { key: pathToModuleKey('/ponto/metricas/relatorios-mensais'), name: 'Relatórios mensais', href: '/ponto/metricas/relatorios-mensais', category: 'Controladoria' },
+  { key: pathToModuleKey('/ponto/metricas/previsao-custo-obra'), name: 'Previsão de Custo em Obra', href: '/ponto/metricas/previsao-custo-obra', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/andamento-da-os'), name: 'Ordem de Serviço', href: '/ponto/andamento-da-os', category: 'Engenharia' },
   { key: pathToModuleKey('/ponto/sistema-gestao-os'), name: 'Central de Chamados', href: '/ponto/sistema-gestao-os', category: 'Engenharia' },
   {
@@ -588,7 +589,7 @@ export function isCadastroCrudModuleKey(moduleKey: string): boolean {
   return CADASTRO_MODULE_KEY_SET.has(moduleKey);
 }
 
-/** Relatórios de Contrato (Métricas) — Ver só visualiza; Editar preenche reuniões. */
+/** Relatórios de Contrato (Controladoria) — Ver só visualiza; Editar preenche reuniões. */
 export const RELATORIOS_CONTRATO_MODULE_KEY = pathToModuleKey('/ponto/metricas/relatorios-contrato');
 
 /** Orçamentos — Ver só consulta; Criar, Editar e Excluir são marcados à parte. */

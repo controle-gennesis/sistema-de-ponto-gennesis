@@ -31,7 +31,7 @@ async function assertAcessoPreviaFolha(req: AuthRequest): Promise<void> {
     },
     select: { id: true },
   });
-  if (!row) throw createError('Você não tem permissão para acessar a Prévia da Folha', 403);
+  if (!row) throw createError('Você não tem permissão para acessar a Folha de Pagamento', 403);
 }
 
 const router = Router();

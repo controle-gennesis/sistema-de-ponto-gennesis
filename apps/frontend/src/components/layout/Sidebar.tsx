@@ -986,7 +986,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || permissions.canManageEmployees
           },
           {
-            name: 'Folha de Pagamento',
+            name: 'Folha Salarial Conecta',
             section: 'Folha e Contabilidade',
             href: '/ponto/folha-pagamento',
             icon: FileSpreadsheet,
@@ -1167,9 +1167,10 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
         ],
       },
       {
+        // id mantido ('metricas') para não perder o estado aberto/fechado salvo.
         id: 'metricas',
-        name: 'Métricas',
-        icon: BarChart3,
+        name: 'Controladoria',
+        icon: ShieldCheck,
         items: [
           {
             name: 'Balanço Financeiro',
@@ -1197,12 +1198,28 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
               isAdministrator || can(pk('/ponto/financeiro/nfs-recebidas'))
           },
           {
-            name: 'Controle Geral de Contratos',
-            section: 'Contratos',
+            name: 'Controle de Contratos',
+            section: 'Controladoria',
             href: '/ponto/contratos/controle-geral',
             icon: LayoutDashboard,
             description: 'Visão consolidada de todos os contratos',
             permission: isAdministrator || can(pk('/ponto/contratos/controle-geral'))
+          },
+          {
+            name: 'Folha de Pagamento',
+            section: 'Controladoria',
+            href: '/ponto/metricas/previa-folha',
+            icon: Wallet,
+            description: 'Folha do TOTVS (consulta FOLPAG) — somente leitura',
+            permission: isAdministrator || can(pk('/ponto/metricas/previa-folha'))
+          },
+          {
+            name: 'Previsão de Custo em Obra',
+            section: 'Controladoria',
+            href: '/ponto/metricas/previsao-custo-obra',
+            icon: HardHat,
+            description: 'Faturamento e previsão de custo dos relatórios mensais, por centro de custo e mês',
+            permission: isAdministrator || can(pk('/ponto/metricas/previsao-custo-obra'))
           },
           {
             name: 'Contratos Sócios',
@@ -1221,14 +1238,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || can(pk('/ponto/contratos/gastos-operacionais'))
           },
           {
-            name: 'Relatórios de Contrato',
-            section: 'Contratos',
-            href: '/ponto/metricas/relatorios-contrato',
-            icon: FileText,
-            description: 'Reuniões quinzenais por contrato — acompanhamento interno',
-            permission: isAdministrator || canAccessRelatoriosContratoPage
-          },
-          {
             name: 'Relatórios mensais',
             section: 'Contratos',
             href: '/ponto/metricas/relatorios-mensais',
@@ -1244,14 +1253,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             icon: CreditCard,
             description: 'Ordens de compra do TOTVS (consulta OCSBOLETOPIX)',
             permission: isAdministrator || can(pk('/ponto/metricas/ocs-boleto-pix'))
-          },
-          {
-            name: 'Prévia da Folha',
-            section: 'Financeiro',
-            href: '/ponto/metricas/previa-folha',
-            icon: Wallet,
-            description: 'Folha do TOTVS (consulta FOLPAG) — somente leitura',
-            permission: isAdministrator || can(pk('/ponto/metricas/previa-folha'))
           },
         ]
       },
@@ -1776,6 +1777,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
               isAdministrator ||
               canAccessModule(pk('/ponto/espelho-nf/codigos-tributarios')),
             section: 'Nota Fiscal'
+          },
+          {
+            name: 'Relatórios de Contrato',
+            href: '/ponto/metricas/relatorios-contrato',
+            icon: FileText,
+            description: 'Reuniões quinzenais por contrato — acompanhamento interno',
+            permission: isAdministrator || canAccessRelatoriosContratoPage,
+            section: 'Geral'
           },
           {
             name: 'Formulários',

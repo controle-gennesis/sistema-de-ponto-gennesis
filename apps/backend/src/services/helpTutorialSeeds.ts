@@ -276,15 +276,15 @@ export const HELP_TUTORIAL_SEEDS: HelpTutorialCreateInput[] = [
   },
   {
     slug: 'usar-folha-de-pagamento',
-    title: 'Usar Folha de Pagamento',
+    title: 'Usar Folha Salarial Conecta',
     summary: 'Como consultar a folha e os demonstrativos no módulo de DP.',
     setor: 'Departamento Pessoal',
     keywords: ['folha', 'pagamento', 'holerite', 'salário'],
     href: '/ponto/folha-pagamento',
     steps: [
       {
-        title: 'Abra Folha de Pagamento',
-        body: 'No menu Departamento Pessoal, acesse Folha de Pagamento.',
+        title: 'Abra Folha Salarial Conecta',
+        body: 'No menu Departamento Pessoal, acesse Folha Salarial Conecta.',
       },
       {
         title: 'Selecione competência e filtros',
@@ -485,7 +485,7 @@ export const HELP_TUTORIAL_SEEDS: HelpTutorialCreateInput[] = [
     steps: [
       {
         title: 'Abra Balanço Financeiro',
-        body: 'No menu Métricas, acesse Balanço Financeiro.',
+        body: 'No menu Controladoria, acesse Balanço Financeiro.',
       },
       {
         title: 'Defina o recorte',
@@ -507,7 +507,7 @@ export const HELP_TUTORIAL_SEEDS: HelpTutorialCreateInput[] = [
     steps: [
       {
         title: "Abra Controle de NF's",
-        body: 'No menu Métricas, acesse Controle de NF’s.',
+        body: 'No menu Controladoria, acesse Controle de NF’s.',
       },
       {
         title: 'Busque a nota',
