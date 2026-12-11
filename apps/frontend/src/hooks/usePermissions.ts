@@ -442,6 +442,7 @@ export function usePermissions() {
     isAdministrator ||
     !!permissionData?.isAdmin ||
     canAccessModule(pk('/ponto/sistema-gestao-os/locais')) ||
+    canAccessModule(pk('/ponto/sistema-gestao-os/estrutura')) ||
     canAccessModule(pk('/ponto/sistema-gestao-os/equipamentos')) ||
     canAccessModule(pk('/ponto/sistema-gestao-os/tipos-servico')) ||
     canAccessModule(pk('/ponto/sistema-gestao-os/equipes'));
@@ -880,6 +881,8 @@ export function useRoutePermission(route: string) {
       isAdministrator || can(pk('/ponto/sistema-gestao-os/relatorios')),
     '/ponto/sistema-gestao-os/locais':
       isAdministrator || canAccessModule(pk('/ponto/sistema-gestao-os/locais')),
+    '/ponto/sistema-gestao-os/estrutura':
+      isAdministrator || canAccessModule(pk('/ponto/sistema-gestao-os/estrutura')),
     '/ponto/sistema-gestao-os/equipamentos':
       isAdministrator || canAccessModule(pk('/ponto/sistema-gestao-os/equipamentos')),
     '/ponto/sistema-gestao-os/tipos-servico':
