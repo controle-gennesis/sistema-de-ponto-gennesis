@@ -733,6 +733,8 @@ interface UserPermissionsEditorProps {
   onContractsTabAvailabilityChange?: (available: boolean) => void;
   /** Edita template salvo em `/permissions/position-template` (página Permissões — por cargo). */
   positionTemplate?: string | null;
+  /** Edita as permissões de um perfil de acesso (req 05) — mesmo formato do modelo por cargo. */
+  profileTemplate?: { id: string; name: string } | null;
 }
 
 export function UserPermissionsEditor({
@@ -744,8 +746,10 @@ export function UserPermissionsEditor({
   onPermissionTabChange,
   onContractsTabAvailabilityChange,
   positionTemplate: positionTemplateProp,
+  profileTemplate,
 }: UserPermissionsEditorProps) {
-  const positionTemplate = positionTemplateProp?.trim() ?? '';
+  const profileId = profileTemplate?.id ?? '';
+  const positionTemplate = (profileTemplate?.name ?? positionTemplateProp ?? '').trim();
   const isPositionMode = positionTemplate.length > 0;
   const queryClient = useQueryClient();
   const [selectedSet, setSelectedSet] = useState<Set<string>>(new Set());
@@ -832,10 +836,16 @@ export function UserPermissionsEditor({
     isLoading: loadingPermissions,
     error: permissionError,
   } = useQuery({
-    queryKey: isPositionMode ? ['position-permission-template', positionTemplate] : ['permission-user', userId],
+    queryKey: profileId
+      ? ['access-profile-template', profileId]
+      : isPositionMode
+        ? ['position-permission-template', positionTemplate]
+        : ['permission-user', userId],
     queryFn: async () => {
       if (isPositionMode) {
-        const res = await api.get('/permissions/position-template', { params: { position: positionTemplate } });
+        const res = profileId
+          ? await api.get(`/permissions/profiles/${profileId}/template`)
+          : await api.get('/permissions/position-template', { params: { position: positionTemplate } });
         const d = res.data?.data as {
           position: string;
           permissions: UserPermissionPayload['permissions'];
@@ -1129,7 +1139,7 @@ export function UserPermissionsEditor({
         : [];
       const contractModuleFlagsPayload = contractModuleFlagsRef.current;
       if (isPositionMode) {
-        await api.put('/permissions/position-template', {
+        await api.put(profileId ? `/permissions/profiles/${profileId}/template` : '/permissions/position-template', {
           position: positionTemplate,
           permissions,
           allowedContractIds,
@@ -1190,11 +1200,15 @@ export function UserPermissionsEditor({
       );
       await queryClient.invalidateQueries({ queryKey: ['permission-users'] });
       await queryClient.invalidateQueries({ queryKey: ['me-permissions'] });
-      if (isPositionMode) {
+      if (profileId) {
+        await queryClient.invalidateQueries({ queryKey: ['access-profile-template', profileId] });
+        await queryClient.invalidateQueries({ queryKey: ['access-profiles'] });
+      } else if (isPositionMode) {
         await queryClient.invalidateQueries({ queryKey: ['position-permission-template', positionTemplate] });
         await queryClient.invalidateQueries({ queryKey: ['permission-positions-list'] });
         await queryClient.invalidateQueries({ queryKey: ['permission-position-summaries'] });
       } else if (userId) {
+        await queryClient.invalidateQueries({ queryKey: ['user-access-profile', userId] });
         // staleTime global (5 min): sem atualizar este cache, ao reabrir o editor vinham dados antigos
         // (ex.: aba Controle parecia não salvar).
         const snapshot = buildPermissionsSnapshotForCache(
@@ -2256,7 +2270,8 @@ export function UserPermissionsEditor({
                                         <ApprovalLimitField
                                           scope={mod.key === BUDGET_APPROVE_LIMIT_KEY ? 'BUDGET' : 'MEASUREMENT'}
                                           userId={isPositionMode ? undefined : userId}
-                                          position={isPositionMode ? positionTemplate : undefined}
+                                          position={isPositionMode && !profileId ? positionTemplate : undefined}
+                                          profileId={profileId || undefined}
                                         />
                                       ) : null}
                                       {isRestrictedApprove && liberado ? (

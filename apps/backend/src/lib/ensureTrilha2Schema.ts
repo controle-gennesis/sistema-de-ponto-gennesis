@@ -9,19 +9,22 @@ const GESTAO_OS_BUDGETS_SQL = "-- Orçamento da OS com validação técnica e ap
 /** Alçadas de aprovação (POC 2.4, req 07): mesmo SQL de 20261214120000_t2_alcadas_aprovacao. */
 const APPROVAL_LIMITS_SQL = "-- Alçadas de aprovação por usuário ou cargo (POC 2.4, req 07).\nCREATE TABLE IF NOT EXISTS \"gestao_os_approval_limits\" (\n  \"id\" TEXT NOT NULL,\n  \"scope\" TEXT NOT NULL,\n  \"userId\" TEXT,\n  \"position\" TEXT,\n  \"maxAmount\" DECIMAL(15,2),\n  \"updatedById\" TEXT,\n  \"updatedByName\" TEXT,\n  \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  \"updatedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  CONSTRAINT \"gestao_os_approval_limits_pkey\" PRIMARY KEY (\"id\")\n);\nCREATE UNIQUE INDEX IF NOT EXISTS \"gestao_os_approval_limits_scope_userId_key\" ON \"gestao_os_approval_limits\"(\"scope\", \"userId\");\nCREATE UNIQUE INDEX IF NOT EXISTS \"gestao_os_approval_limits_scope_position_key\" ON \"gestao_os_approval_limits\"(\"scope\", \"position\");\n";
 
+/** Perfis de acesso (POC 2.8, req 05): tabelas de 20261215100000_t2_perfis_acesso (os exemplos ficam só na migração). */
+const ACCESS_PROFILES_SQL = "-- Perfis de acesso (POC 2.8, req 05).\nCREATE TABLE IF NOT EXISTS \"access_profiles\" (\n  \"id\" TEXT NOT NULL,\n  \"name\" TEXT NOT NULL,\n  \"description\" TEXT,\n  \"payload\" JSONB,\n  \"isExample\" BOOLEAN NOT NULL DEFAULT false,\n  \"createdById\" TEXT,\n  \"updatedById\" TEXT,\n  \"updatedByName\" TEXT,\n  \"appliedAt\" TIMESTAMP(3),\n  \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  \"updatedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  CONSTRAINT \"access_profiles_pkey\" PRIMARY KEY (\"id\")\n);\nCREATE UNIQUE INDEX IF NOT EXISTS \"access_profiles_name_key\" ON \"access_profiles\"(\"name\");\n\nCREATE TABLE IF NOT EXISTS \"access_profile_members\" (\n  \"id\" TEXT NOT NULL,\n  \"profileId\" TEXT NOT NULL,\n  \"userId\" TEXT NOT NULL,\n  \"customized\" BOOLEAN NOT NULL DEFAULT false,\n  \"linkedById\" TEXT,\n  \"linkedByName\" TEXT,\n  \"linkedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  CONSTRAINT \"access_profile_members_pkey\" PRIMARY KEY (\"id\")\n);\nCREATE UNIQUE INDEX IF NOT EXISTS \"access_profile_members_userId_key\" ON \"access_profile_members\"(\"userId\");\nCREATE INDEX IF NOT EXISTS \"access_profile_members_profileId_idx\" ON \"access_profile_members\"(\"profileId\");\nDO $$ BEGIN\n  ALTER TABLE \"access_profile_members\" ADD CONSTRAINT \"access_profile_members_profileId_fkey\"\n    FOREIGN KEY (\"profileId\") REFERENCES \"access_profiles\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;\nEXCEPTION WHEN duplicate_object THEN NULL; END $$;\n\nALTER TABLE \"gestao_os_approval_limits\" ADD COLUMN IF NOT EXISTS \"profileId\" TEXT;\nCREATE UNIQUE INDEX IF NOT EXISTS \"gestao_os_approval_limits_scope_profileId_key\" ON \"gestao_os_approval_limits\"(\"scope\", \"profileId\");\n";
+
 export async function ensureTrilha2Schema(prisma: PrismaClient): Promise<void> {
-  for (const sql of [CONTRACT_COMMITMENTS_SQL, GESTAO_OS_BUDGETS_SQL, APPROVAL_LIMITS_SQL]) {
+  for (const sql of [CONTRACT_COMMITMENTS_SQL, GESTAO_OS_BUDGETS_SQL, APPROVAL_LIMITS_SQL, ACCESS_PROFILES_SQL]) {
     await runIdempotentSql(prisma, sql);
   }
 }
 
 async function runIdempotentSql(prisma: PrismaClient, sql: string): Promise<void> {
   try {
-    // Executa comando a comando (o bloco DO $$ fica inteiro).
+    // Executa comando a comando (o bloco DO $ fica inteiro; linhas em branco entre comandos são aceitas).
     const parts = sql.split('\n')
       .filter((line) => !line.startsWith('--'))
       .join('\n')
-      .split(/;\n(?=(?:ALTER|CREATE|DO) )/)
+      .split(/;\s*\n\s*(?=(?:ALTER|CREATE|DO|INSERT) )/)
       .map((s) => s.trim())
       .filter(Boolean);
     for (const part of parts) {

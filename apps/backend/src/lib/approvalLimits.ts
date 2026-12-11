@@ -16,8 +16,9 @@ export const APPROVAL_SCOPE_LABEL: Record<ApprovalScope, string> = {
 export type EffectiveLimit = {
   /** null = sem limite. */
   limit: number | null;
-  source: 'USUARIO' | 'CARGO' | null;
+  source: 'USUARIO' | 'PERFIL' | 'CARGO' | null;
   position: string | null;
+  profileName?: string | null;
 };
 
 export function parseScope(value: unknown): ApprovalScope {
@@ -36,6 +37,21 @@ export async function effectiveApprovalLimit(userId: string, scope: ApprovalScop
   const position = user?.employee?.position?.trim() || null;
   const own = await prisma.gestaoOsApprovalLimit.findFirst({ where: { scope, userId } });
   if (own) return { limit: own.maxAmount == null ? null : Number(own.maxAmount), source: 'USUARIO', position };
+  const member = await prisma.accessProfileMember.findUnique({
+    where: { userId },
+    select: { profileId: true, profile: { select: { name: true } } }
+  });
+  if (member) {
+    const byProfile = await prisma.gestaoOsApprovalLimit.findFirst({ where: { scope, profileId: member.profileId } });
+    if (byProfile) {
+      return {
+        limit: byProfile.maxAmount == null ? null : Number(byProfile.maxAmount),
+        source: 'PERFIL',
+        position,
+        profileName: member.profile.name
+      };
+    }
+  }
   if (position) {
     const byPosition = await prisma.gestaoOsApprovalLimit.findFirst({ where: { scope, position } });
     if (byPosition) {
@@ -51,7 +67,12 @@ export function limitCovers(limit: EffectiveLimit, amount: number) {
 
 export function limitLabel(limit: EffectiveLimit) {
   if (limit.limit == null) return 'sem limite';
-  const origem = limit.source === 'CARGO' ? ` (alçada do cargo ${limit.position})` : '';
+  const origem =
+    limit.source === 'CARGO'
+      ? ` (alçada do cargo ${limit.position})`
+      : limit.source === 'PERFIL'
+        ? ` (alçada do perfil ${limit.profileName})`
+        : '';
   return `até ${fmt(limit.limit)}${origem}`;
 }
 

@@ -6811,6 +6811,8 @@ model GestaoOsApprovalLimit {
   scope         String
   userId        String?
   position      String?
+  /// Alçada do perfil de acesso (req 05).
+  profileId     String?
   maxAmount     Decimal? @db.Decimal(15, 2)
   updatedById   String?
   updatedByName String?
@@ -6819,5 +6821,43 @@ model GestaoOsApprovalLimit {
 
   @@unique([scope, userId])
   @@unique([scope, position])
+  @@unique([scope, profileId])
   @@map("gestao_os_approval_limits")
+}
+
+/// Perfil de acesso (POC 2.8, req 05): conjunto de permissões com nome, aplicado a vários usuários.
+/// payload = mesmo formato que a tela de permissões envia para um usuário.
+model AccessProfile {
+  id            String    @id @default(cuid())
+  name          String    @unique
+  description   String?
+  payload       Json?
+  isExample     Boolean   @default(false)
+  createdById   String?
+  updatedById   String?
+  updatedByName String?
+  /// Quando as permissões do perfil foram aplicadas pela última vez aos usuários ligados.
+  appliedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  members AccessProfileMember[]
+
+  @@map("access_profiles")
+}
+
+/// Usuário ligado a um perfil (um perfil por usuário). customized = teve ajuste individual depois.
+model AccessProfileMember {
+  id           String   @id @default(cuid())
+  profileId    String
+  userId       String   @unique
+  customized   Boolean  @default(false)
+  linkedById   String?
+  linkedByName String?
+  linkedAt     DateTime @default(now())
+
+  profile AccessProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@map("access_profile_members")
 }
