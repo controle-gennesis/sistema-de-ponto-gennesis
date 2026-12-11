@@ -6,6 +6,7 @@ import { createError } from '../middleware/errorHandler';
 import { GestaoOsAccessContext, isGestaoOsManager, isWorkOrderFieldExecutor } from '../lib/gestaoOsAccess';
 import { computeBalance, fmtMoney, normalizeContractStatus } from '../lib/contractCommitments';
 import { parseSchedule, type GestaoOsStage } from '../lib/gestaoOsSchedule';
+import { aboveLimitMessage, effectiveApprovalLimit, limitCovers, limitLabel } from '../lib/approvalLimits';
 
 /**
  * Orçamento da OS (POC 2.2, req 13) com validação técnica e aprovação por pessoas diferentes (req 18).
@@ -47,7 +48,7 @@ export type BudgetAction =
   | 'CONTEST'
   | 'CANCEL';
 
-const ACTION_LABEL: Record<BudgetAction | 'CREATE' | 'EDIT' | 'GENERATE_SCHEDULE', string> = {
+const ACTION_LABEL: Record<BudgetAction | 'CREATE' | 'EDIT' | 'GENERATE_SCHEDULE' | 'FORWARD', string> = {
   CREATE: 'Orçamento criado',
   EDIT: 'Orçamento alterado',
   SUBMIT: 'Enviado para validação técnica',
@@ -57,6 +58,7 @@ const ACTION_LABEL: Record<BudgetAction | 'CREATE' | 'EDIT' | 'GENERATE_SCHEDULE
   APPROVE: 'Orçamento aprovado',
   CONTEST: 'Contestação registrada',
   CANCEL: 'Orçamento cancelado',
+  FORWARD: 'Acima da alçada: encaminhado à alçada superior',
   GENERATE_SCHEDULE: 'Cronograma gerado a partir do orçamento'
 };
 
@@ -160,9 +162,11 @@ class GestaoOsBudgetService {
       hasModule(access, BUDGET_VALIDAR_KEY),
       hasModule(access, BUDGET_APROVAR_KEY)
     ]);
+    const approvalLimit = canApprove ? await effectiveApprovalLimit(access.userId, 'BUDGET') : null;
     return {
       canValidate,
       canApprove,
+      approvalLimit: approvalLimit ? { ...approvalLimit, label: limitLabel(approvalLimit) } : null,
       canElaborate: os ? this.canElaborate(access, os) : false,
       isManager: isGestaoOsManager(access),
       viewerId: access.userId,
@@ -542,6 +546,21 @@ class GestaoOsBudgetService {
         if (isCreator || b.validatedById === access.userId) {
           throw createError('A aprovação deve ser feita por pessoa diferente de quem elaborou e de quem validou', 403);
         }
+        // Req 07: alçada de valor. Acima dela não conclui; fica registrado e segue para quem tem alçada.
+        const limit = await effectiveApprovalLimit(access.userId, 'BUDGET');
+        const amount = num(b.total);
+        if (!limitCovers(limit, amount)) {
+          await prisma.$transaction((tx) =>
+            this.addEvent(tx, budgetId, who, {
+              action: 'FORWARD',
+              fromStatus: status,
+              toStatus: status,
+              role: 'Aprovador sem alçada',
+              detail: `Alçada de ${who.name}: ${limitLabel(limit)}; orçamento de ${fmtMoney(amount)}. Aguarda aprovador com alçada suficiente.`
+            })
+          );
+          throw createError(aboveLimitMessage('BUDGET', limit, amount), 403);
+        }
         role = 'Aprovador';
         to = 'APPROVED';
         extra.approvedById = who.id;
@@ -720,7 +739,11 @@ class GestaoOsBudgetService {
           updatedAt: r.updatedAt.toISOString(),
           waitingMe:
             (rights.canValidate && !mine && (st === 'IN_ANALYSIS' || st === 'CONTESTED')) ||
-            (rights.canApprove && !mine && st === 'VALIDATED' && r.validatedById !== access.userId) ||
+            (rights.canApprove &&
+              !mine &&
+              st === 'VALIDATED' &&
+              r.validatedById !== access.userId &&
+              (rights.approvalLimit?.limit == null || num(r.total) <= rights.approvalLimit.limit + 0.005)) ||
             (mine && st === 'NEEDS_COMPLEMENT')
         };
       })
@@ -740,6 +763,7 @@ class GestaoOsBudgetService {
         ? prisma.gestaoOsBudget.count({
             where: {
               status: 'VALIDATED',
+              ...(rights.approvalLimit?.limit != null ? { total: { lte: rights.approvalLimit.limit } } : {}),
               createdById: { not: access.userId },
               OR: [{ validatedById: null }, { validatedById: { not: access.userId } }]
             }

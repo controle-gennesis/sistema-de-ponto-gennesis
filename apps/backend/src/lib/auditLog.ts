@@ -51,6 +51,7 @@ export const AUDIT_ALLOWLIST = new Set<string>([
   'ContractCommitmentMovement',
   'GestaoOsBudget',
   'GestaoOsBudgetEvent',
+  'GestaoOsApprovalLimit',
   'User',
   'Employee',
   'TimeRecord',
@@ -148,6 +149,7 @@ const ENTITY_LABELS: Record<string, string> = {
   Contract: 'Contrato',
   ContractCommitment: 'Empenho do contrato',
   GestaoOsBudget: 'Orçamento da OS',
+  GestaoOsApprovalLimit: 'Alçada de aprovação',
   GestaoOsBudgetEvent: 'Tramitação do orçamento da OS',
   ContractCommitmentMovement: 'Movimentação de empenho',
   ContractAddendum: 'Aditivo de contrato',
@@ -554,6 +556,7 @@ export function recordGestaoOsAudit(input: {
 
 /** Módulos de negócio em que toda alteração é registrada com valor anterior e posterior. */
 const UPDATE_DIFF_MODELS = new Set<string>([
+  'GestaoOsApprovalLimit',
   'Contract',
   'ContractCommitment',
   'GestaoOsBudget',

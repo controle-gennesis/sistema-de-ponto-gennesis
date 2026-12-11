@@ -164,7 +164,9 @@ export function GestaoOsScheduleTab({ detail: rawDetail }: { detail: GestaoOsWor
       await refresh();
       return true;
     } catch (err: any) {
-      toast.error(err?.response?.data?.message ?? 'Não foi possível salvar');
+      toast.error(err?.response?.data?.message ?? 'Não foi possível salvar', { duration: 7000 });
+      // Medição acima da alçada: o servidor registra o encaminhamento no histórico.
+      if (err?.response?.status === 403) await refresh();
       return false;
     } finally {
       setSaving(false);
