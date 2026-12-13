@@ -1209,7 +1209,15 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
               isAdministrator || can(pk('/ponto/financeiro/nfs-recebidas'))
           },
           {
-            name: 'Controle de Contratos',
+            name: 'Controle Gennesis',
+            section: 'Controladoria',
+            href: '/ponto/metricas/controle-gennesis',
+            icon: LayoutGrid,
+            description: 'Resumo de Custo e Faturamento, Folha de Pagamento e previsões de custo',
+            permission: isAdministrator || can(pk('/ponto/metricas/controle-gennesis'))
+          },
+          {
+            name: 'Custo e Faturamento',
             section: 'Controladoria',
             href: '/ponto/contratos/controle-geral',
             icon: LayoutDashboard,

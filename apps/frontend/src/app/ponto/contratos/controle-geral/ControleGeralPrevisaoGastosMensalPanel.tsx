@@ -196,7 +196,7 @@ export function ControleGeralPrevisaoGastosMensalPanel({
                 Previsão de Gastos Mensal
               </h3>
               <p className="text-sm text-gray-600 dark:text-gray-400">
-                Mesmos centros de custo do Controle de Contratos
+                Mesmos centros de custo do Custo e Faturamento
                 {contractCount > 0 ? ` · ${contractCount} contrato(s)` : ''}
               </p>
             </div>

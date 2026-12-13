@@ -25,6 +25,8 @@ export const PREVISAO_CUSTO_OBRA_PERGUNTAS = [
   'Previsão de Custo - Material',
   'Previsão de Custo - Equipamentos',
   'Previsão de Custo - Veículos',
+  // Antes "Mão de obra"; só os relatórios preenchidos com o título novo entram aqui.
+  'Previsão de Custo - Empreita',
 ] as const;
 
 /** Sem acento, maiúsculas, pontuação e símbolos (ex.: ∑), com espaços simples. */
@@ -106,65 +108,67 @@ type RelatorioPrevisao = {
 };
 
 const service = new ReuniaoService();
+/** Relatórios mensais preenchidos com as respostas das perguntas (usado também pelo Controle Gennesis). */
+export async function carregarPrevisaoCustoObra() {
+  const contracts = await prisma.contract.findMany({
+    orderBy: { name: 'asc' },
+    select: { id: true, name: true, number: true, costCenter: { select: { code: true, name: true } } },
+  });
+  const ccNome = new Map(contracts.map((c) => [c.id, c.costCenter?.name || '']));
+  const linhas = await service.listMensalRespostas(contracts);
+
+  // As perguntas, na ordem da lista.
+  const perguntas: PerguntaPrevisao[] = ALVOS.map((a) => ({ key: a.norm, titulo: a.titulo, tipo: '', numerica: false }));
+
+  // Um registro por relatório (contrato + mês), com as respostas das perguntas.
+  const porRelatorio = new Map<string, RelatorioPrevisao>();
+  for (const l of linhas) {
+    const relKey = l.entryId + '|' + l.contractId;
+    let rel = porRelatorio.get(relKey);
+    if (!rel) {
+      rel = {
+        costCenterCode: l.costCenterCode,
+        costCenterName: ccNome.get(l.contractId) || '',
+        contractId: l.contractId,
+        contractName: l.contractName,
+        contractNumber: l.contractNumber,
+        entryId: l.entryId,
+        monthKey: l.monthKey,
+        mes: l.mes,
+        responsavel: l.responsavel,
+        finalizadoEm: l.finalizadoEm,
+        respostas: {},
+      };
+      porRelatorio.set(relKey, rel);
+    }
+
+    const i = indiceDaPergunta(l.pergunta);
+    if (i < 0) continue;
+    const key = ALVOS[i].norm;
+    const valor = valorNumericoDaResposta(l.resposta, l.tipo);
+
+    const item = perguntas[i];
+    if (!item.tipo) item.tipo = l.tipo;
+    if (valor !== null) item.numerica = true;
+
+    // Se a pergunta aparece mais de uma vez no formulário, vale a primeira resposta preenchida.
+    if (rel.respostas[key]?.resposta) continue;
+    rel.respostas[key] = { resposta: l.resposta, complemento: l.complemento, valor };
+  }
+
+  return {
+    perguntas,
+    relatorios: [...porRelatorio.values()],
+  };
+}
+
 const router = Router();
 router.use(authenticate);
 
 router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     await assertAcesso(req);
-    const contracts = await prisma.contract.findMany({
-      orderBy: { name: 'asc' },
-      select: { id: true, name: true, number: true, costCenter: { select: { code: true, name: true } } },
-    });
-    const ccNome = new Map(contracts.map((c) => [c.id, c.costCenter?.name || '']));
-    const linhas = await service.listMensalRespostas(contracts);
-
-    // As 7 perguntas, na ordem da lista.
-    const perguntas: PerguntaPrevisao[] = ALVOS.map((a) => ({ key: a.norm, titulo: a.titulo, tipo: '', numerica: false }));
-
-    // Um registro por relatório (contrato + mês), com as respostas das 7 perguntas.
-    const porRelatorio = new Map<string, RelatorioPrevisao>();
-    for (const l of linhas) {
-      const relKey = l.entryId + '|' + l.contractId;
-      let rel = porRelatorio.get(relKey);
-      if (!rel) {
-        rel = {
-          costCenterCode: l.costCenterCode,
-          costCenterName: ccNome.get(l.contractId) || '',
-          contractId: l.contractId,
-          contractName: l.contractName,
-          contractNumber: l.contractNumber,
-          entryId: l.entryId,
-          monthKey: l.monthKey,
-          mes: l.mes,
-          responsavel: l.responsavel,
-          finalizadoEm: l.finalizadoEm,
-          respostas: {},
-        };
-        porRelatorio.set(relKey, rel);
-      }
-
-      const i = indiceDaPergunta(l.pergunta);
-      if (i < 0) continue;
-      const key = ALVOS[i].norm;
-      const valor = valorNumericoDaResposta(l.resposta, l.tipo);
-
-      const item = perguntas[i];
-      if (!item.tipo) item.tipo = l.tipo;
-      if (valor !== null) item.numerica = true;
-
-      // Se a pergunta aparece mais de uma vez no formulário, vale a primeira resposta preenchida.
-      if (rel.respostas[key]?.resposta) continue;
-      rel.respostas[key] = { resposta: l.resposta, complemento: l.complemento, valor };
-    }
-
-    return res.json({
-      success: true,
-      data: {
-        perguntas,
-        relatorios: [...porRelatorio.values()],
-      },
-    });
+    return res.json({ success: true, data: await carregarPrevisaoCustoObra() });
   } catch (error) {
     return next(error);
   }

@@ -26,7 +26,10 @@ import {
 } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { exportGastosOperacionaisPdf } from '@/lib/exportGastosOperacionaisPdf';
-import { exportControleGeralContratosPdf } from '@/lib/exportControleGeralContratosPdf';
+import {
+  exportControleGeralContratosPdf,
+  type ExportControleGeralContratosPdfInput
+} from '@/lib/exportControleGeralContratosPdf';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { DatePickerField } from '@/components/ui/DatePickerField';
 import { Modal } from '@/components/ui/Modal';
@@ -259,7 +262,7 @@ type ControleGeralGastosOperacionaisPanelProps = {
   showNaturezasCatalogButton?: boolean;
   /** Após alterar naturezas no servidor, refetch dos gastos. */
   onNaturezasTotalsRefresh?: () => void;
-  /** Permite ocultar linhas da visualização (somente Controle de Contratos). */
+  /** Permite ocultar linhas da visualização (somente Custo e Faturamento). */
   enableRowExclusion?: boolean;
   /** Oculta a coluna de localidade na tabela. */
   hideLocalityColumn?: boolean;
@@ -270,9 +273,20 @@ type ControleGeralGastosOperacionaisPanelProps = {
   /** Exibe polo vindo da API (somente leitura) em vez de localidade editável. */
   readOnlyPoloColumn?: boolean;
   panelTitle?: string;
+  /** Título do PDF exportado (padrão: Controle de Contratos). */
+  pdfTitle?: string;
+  /**
+   * Só consulta (Controle Gennesis): esconde o botão de filtro, o cadastro de teto e os controles
+   * de ocultar contratos — os contratos já ocultos no módulo continuam fora da conta.
+   */
+  readOnly?: boolean;
+  /** Filtros vindos de fora (período, contratos); substituem os do painel quando mudam. */
+  externalFilters?: Partial<GastosOperacionaisFilters>;
+  /** Recebe a função que monta os dados do PDF com o que está na tela (para exportar junto com outros relatórios). */
+  onPdfInputBuilderChange?: (builder: (() => ExportControleGeralContratosPdfInput | null) | null) => void;
   panelDescription?: string;
   totalColumnLabel?: string;
-  /** Exibe faturamento bruto (NF's) por contrato — somente Controle de Contratos. */
+  /** Exibe faturamento bruto (NF's) por contrato — somente Custo e Faturamento. */
   showFaturamentoColumn?: boolean;
   /** Exibe teto orçamentário mensal e formulário de cadastro — Controle Geral. */
   showTetoOrcamentarioColumn?: boolean;
@@ -885,6 +899,10 @@ export function ControleGeralGastosOperacionaisPanel({
   hideLocalityFilter = false,
   readOnlyPoloColumn = false,
   panelTitle = 'Gastos operacionais por contrato',
+  pdfTitle,
+  readOnly = false,
+  externalFilters,
+  onPdfInputBuilderChange,
   panelDescription = 'QUERY BASE DE GASTOS — mês, ano, contrato e total (somatório por contrato)',
   totalColumnLabel = 'Total',
   showFaturamentoColumn = false,
@@ -902,6 +920,8 @@ export function ControleGeralGastosOperacionaisPanel({
   extraContracts,
   overviewForExport
 }: ControleGeralGastosOperacionaisPanelProps) {
+  /** Controles de ocultar contratos (a lista de ocultos vale mesmo sem eles). */
+  const rowExclusionUi = enableRowExclusion && !readOnly;
   const nfsMetricColumnCount = showFaturamentoColumn ? 4 : 0;
   const lucroLiquidoColumnCount = showFaturamentoColumn ? 1 : 0;
   const gastoRatioColumnCount = showFaturamentoColumn ? 2 : 0;
@@ -914,7 +934,7 @@ export function ControleGeralGastosOperacionaisPanel({
     gastoRatioColumnCount +
     tetoOrcamentarioColumnCount +
     (hideLocalityColumn ? 0 : 1) +
-    (enableRowExclusion ? 1 : 0) +
+    (rowExclusionUi ? 1 : 0) +
     (enableContractBreakdown ? 1 : 0);
   const tableAmountColumnCount =
     1 +
@@ -926,7 +946,7 @@ export function ControleGeralGastosOperacionaisPanel({
     tableColumnCount - tableAmountColumnCount - (enableContractBreakdown ? 1 : 0);
   const resizableColumns = useMemo((): ControleGeralColumnWidth[] => {
     const columns: ControleGeralColumnWidth[] = [];
-    if (enableRowExclusion) columns.push({ key: 'select', defaultWidth: 56, minWidth: 48 });
+    if (rowExclusionUi) columns.push({ key: 'select', defaultWidth: 56, minWidth: 48 });
     columns.push({ key: 'contrato', defaultWidth: 260, minWidth: 140 });
     columns.push(
       { key: 'mes', defaultWidth: 118, minWidth: 104 },
@@ -961,7 +981,7 @@ export function ControleGeralGastosOperacionaisPanel({
       );
     }
     return columns;
-  }, [enableRowExclusion, hideLocalityColumn, showFaturamentoColumn, showTetoOrcamentarioColumn]);
+  }, [rowExclusionUi, hideLocalityColumn, showFaturamentoColumn, showTetoOrcamentarioColumn]);
   const { widths: columnWidths, totalWidth: tableWidth, setColumnWidth } =
     useControleGeralColumnWidths(
       readOnlyPoloColumn
@@ -978,6 +998,12 @@ export function ControleGeralGastosOperacionaisPanel({
       ? createControleGeralDefaultPeriodFilters()
       : EMPTY_GASTOS_OPERACIONAIS_FILTERS
   );
+  const externalFiltersKey = externalFilters ? JSON.stringify(externalFilters) : '';
+  useEffect(() => {
+    if (!externalFiltersKey) return;
+    const next = JSON.parse(externalFiltersKey) as Partial<GastosOperacionaisFilters>;
+    setFilters((prev) => ({ ...prev, ...next }));
+  }, [externalFiltersKey]);
   const [exportingPdf, setExportingPdf] = useState(false);
   const [localityOverrides, setLocalityOverrides] = useState<GastosOperacionaisLocalityOverrideMap>(
     () => loadGastosLocalityOverridesWithCatalogSeed()
@@ -2329,6 +2355,69 @@ export function ControleGeralGastosOperacionaisPanel({
   const canExportPdf =
     visibleRows.length > 0 || (overviewForExport?.contracts.length ?? 0) > 0;
 
+  /** Dados do PDF (por localidade + total geral) com o que está na tela. */
+  const buildFaturamentoPdfInput = useCallback((): ExportControleGeralContratosPdfInput => {
+    const buildPdfSummary = (rows: readonly GastosOperacionaisRow[]) => {
+      const summary = summarizeGastosPanelRows(rows);
+      return {
+        ...summary,
+        tetoMinusGasto: calcTetoMinusGasto(summary.tetoOrcamentario, summary.gastos),
+        gastoTetoPercent: formatGastoSobreTetoPercent(summary.tetoOrcamentario, summary.gastos),
+        gastoFatPercent: formatGastoFaturamentoPercent(summary.gastos, summary.faturamento),
+        gastoRecPercent: formatGastoRecebidoPercent(summary.gastos, summary.recebido)
+      };
+    };
+
+    return {
+      contractCount: visibleRowsWithFaturamento.length,
+      groups: localityGroups.map((group) => ({
+        localityLabel: group.localityLabel,
+        contractCount: group.rows.length,
+        summary: buildPdfSummary(group.rows),
+        rows: group.rows.map((row) => {
+          const gastos = Math.abs(row.totalAcumulado);
+          const faturamento = row.faturamentoAcumulado ?? 0;
+          const recebido = row.recebidoAcumulado ?? 0;
+          const tetoOrcamentario = row.tetoOrcamentario ?? 0;
+          return {
+            contract: row.contract,
+            mesesLabel: buildMesesLabel(row),
+            anoLabel: buildAnoLabel(row),
+            faturamento,
+            liquido: row.liquidoAcumulado ?? 0,
+            recebido,
+            contaVinculada: row.contaVinculadaAcumulado ?? null,
+            tetoOrcamentario,
+            gastos,
+            tetoMinusGasto: calcTetoMinusGasto(tetoOrcamentario, gastos),
+            gastoTetoPercent: formatGastoSobreTetoPercent(tetoOrcamentario, gastos),
+            lucroLiquido: calcLucroLiquido(recebido, row.totalAcumulado),
+            gastoFatPercent: formatGastoFaturamentoPercent(row.totalAcumulado, faturamento),
+            gastoRecPercent: formatGastoRecebidoPercent(row.totalAcumulado, recebido)
+          };
+        })
+      })),
+      grandSummary: buildPdfSummary(visibleRowsWithFaturamento)
+    };
+  }, [buildAnoLabel, buildMesesLabel, localityGroups, visibleRowsWithFaturamento]);
+
+  const fetchedAtLabel = fetchedAt
+    ? new Date(fetchedAt).toLocaleString('pt-BR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+      })
+    : undefined;
+  const pdfBuilderReady = showFaturamentoColumn && !isLoading && !isError && !anyValuesPending;
+  useEffect(() => {
+    if (!onPdfInputBuilderChange) return;
+    onPdfInputBuilderChange(
+      pdfBuilderReady ? () => ({ ...buildFaturamentoPdfInput(), sheetUpdatedAt: fetchedAtLabel }) : null
+    );
+  }, [onPdfInputBuilderChange, pdfBuilderReady, buildFaturamentoPdfInput, fetchedAtLabel]);
+
   const handleExportPdf = useCallback(async () => {
     const hasGastosData = visibleRows.length > 0;
     const hasOverviewData = (overviewForExport?.contracts.length ?? 0) > 0;
@@ -2403,49 +2492,11 @@ export function ControleGeralGastosOperacionaisPanel({
       };
 
       if (showFaturamentoColumn) {
-        const buildPdfSummary = (rows: readonly GastosOperacionaisRow[]) => {
-          const summary = summarizeGastosPanelRows(rows);
-          return {
-            ...summary,
-            tetoMinusGasto: calcTetoMinusGasto(summary.tetoOrcamentario, summary.gastos),
-            gastoTetoPercent: formatGastoSobreTetoPercent(summary.tetoOrcamentario, summary.gastos),
-            gastoFatPercent: formatGastoFaturamentoPercent(summary.gastos, summary.faturamento),
-            gastoRecPercent: formatGastoRecebidoPercent(summary.gastos, summary.recebido)
-          };
-        };
-
         await exportControleGeralContratosPdf({
-          contractCount: visibleRowsWithFaturamento.length,
+          ...buildFaturamentoPdfInput(),
+          title: pdfTitle,
           sheetUpdatedAt,
-          overviewSection: buildOverviewSection(),
-          groups: localityGroups.map((group) => ({
-            localityLabel: group.localityLabel,
-            contractCount: group.rows.length,
-            summary: buildPdfSummary(group.rows),
-            rows: group.rows.map((row) => {
-              const gastos = Math.abs(row.totalAcumulado);
-              const faturamento = row.faturamentoAcumulado ?? 0;
-              const recebido = row.recebidoAcumulado ?? 0;
-              const tetoOrcamentario = row.tetoOrcamentario ?? 0;
-              return {
-                contract: row.contract,
-                mesesLabel: buildMesesLabel(row),
-                anoLabel: buildAnoLabel(row),
-                faturamento,
-                liquido: row.liquidoAcumulado ?? 0,
-                recebido,
-                contaVinculada: row.contaVinculadaAcumulado ?? null,
-                tetoOrcamentario,
-                gastos,
-                tetoMinusGasto: calcTetoMinusGasto(tetoOrcamentario, gastos),
-                gastoTetoPercent: formatGastoSobreTetoPercent(tetoOrcamentario, gastos),
-                lucroLiquido: calcLucroLiquido(recebido, row.totalAcumulado),
-                gastoFatPercent: formatGastoFaturamentoPercent(row.totalAcumulado, faturamento),
-                gastoRecPercent: formatGastoRecebidoPercent(row.totalAcumulado, recebido)
-              };
-            })
-          })),
-          grandSummary: buildPdfSummary(visibleRowsWithFaturamento)
+          overviewSection: buildOverviewSection()
         });
       } else {
         await exportGastosOperacionaisPdf({
@@ -2476,11 +2527,13 @@ export function ControleGeralGastosOperacionaisPanel({
     }
   }, [
     buildAnoLabel,
+    buildFaturamentoPdfInput,
     buildMesesLabel,
     buildPdfFilterLines,
     fetchedAt,
     localityGroups,
     overviewForExport,
+    pdfTitle,
     showFaturamentoColumn,
     totalGastos,
     visibleRows.length,
@@ -2525,6 +2578,7 @@ export function ControleGeralGastosOperacionaisPanel({
           Boolean(onRetry) ||
           showTetoOrcamentarioColumn) ? (
             <div className={cadastroListClasses.cardToolbar}>
+              {readOnly ? null : (
               <button
                 type="button"
                 onClick={() => setIsFiltersModalOpen(true)}
@@ -2541,6 +2595,7 @@ export function ControleGeralGastosOperacionaisPanel({
                   <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
                 ) : null}
               </button>
+              )}
 
               {showNaturezasCatalogButton ? (
                 <button
@@ -2563,7 +2618,7 @@ export function ControleGeralGastosOperacionaisPanel({
                 </button>
               ) : null}
 
-              {showTetoOrcamentarioColumn ? (
+              {showTetoOrcamentarioColumn && !readOnly ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -2680,7 +2735,7 @@ export function ControleGeralGastosOperacionaisPanel({
           </div>
         ) : (
           <>
-            {enableRowExclusion ? (
+            {rowExclusionUi ? (
               <HiddenContractsPanel
                 contracts={excludedContractLabels}
                 minimized={hiddenContractsListMinimized}
@@ -2694,7 +2749,7 @@ export function ControleGeralGastosOperacionaisPanel({
               <div className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
                 Nenhum gasto encontrado para os filtros selecionados.
               </div>
-            ) : enableRowExclusion && visibleRows.length === 0 ? (
+            ) : rowExclusionUi && visibleRows.length === 0 ? (
               <div className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
                 <p>Todos os contratos visíveis foram ocultados.</p>
                 <button
@@ -2708,7 +2763,7 @@ export function ControleGeralGastosOperacionaisPanel({
               </div>
             ) : (
               <>
-                {enableRowExclusion && selectedRows.length > 0 ? (
+                {rowExclusionUi && selectedRows.length > 0 ? (
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/80 px-4 py-3 dark:border-blue-900/40 dark:bg-blue-950/20">
                     <p className="text-sm text-blue-900 dark:text-blue-200">
                       {selectedRows.length}{' '}
@@ -2733,7 +2788,7 @@ export function ControleGeralGastosOperacionaisPanel({
                       </button>
                     </div>
                   </div>
-                ) : enableRowExclusion ? (
+                ) : rowExclusionUi ? (
                   <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
                     Marque os contratos com o checkbox e use &quot;Excluir da visualização&quot; para
                     ocultá-los.
@@ -2762,7 +2817,7 @@ export function ControleGeralGastosOperacionaisPanel({
                     </colgroup>
                     <thead className="border-b border-gray-200 bg-gray-50/90 dark:border-gray-700 dark:bg-gray-900/50">
                       <tr>
-                        {enableRowExclusion ? (
+                        {rowExclusionUi ? (
                           <ResizableTh
                             className="px-2 py-2.5 text-center"
                             width={columnWidths.select}
@@ -2942,12 +2997,12 @@ export function ControleGeralGastosOperacionaisPanel({
                             <React.Fragment key={row.rowKey}>
                             <tr
                               className={`transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50 ${
-                                enableRowExclusion && selectedRowKeys.has(row.rowKey)
+                                rowExclusionUi && selectedRowKeys.has(row.rowKey)
                                   ? 'bg-blue-50/70 dark:bg-blue-950/20'
                                   : ''
                               }`}
                             >
-                              {enableRowExclusion ? (
+                              {rowExclusionUi ? (
                                 <td className="px-2 py-2 text-center">
                                   <div
                                     onClick={(event) => event.stopPropagation()}
@@ -3301,7 +3356,7 @@ export function ControleGeralGastosOperacionaisPanel({
                                             key={item.id}
                                             className={`${celulaPadrao} transition-colors hover:bg-gray-100/80 dark:hover:bg-gray-700/40`}
                                           >
-                                            {enableRowExclusion ? <td className="px-2 py-2" /> : null}
+                                            {rowExclusionUi ? <td className="px-2 py-2" /> : null}
                                             <td className={contractCellClassName}>
                                               <div className="flex items-center gap-1.5 pl-8">
                                                 <span className="truncate text-gray-700 dark:text-gray-200">{item.nome}</span>

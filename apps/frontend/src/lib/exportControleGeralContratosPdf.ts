@@ -40,13 +40,25 @@ export type ControleGeralPdfLocalityGroup = {
   summary: ControleGeralPdfFinancialSummary;
 };
 
+const DEFAULT_PDF_TITLE = 'Controle de Contratos';
+
 export type ExportControleGeralContratosPdfInput = {
+  /** Título no cabeçalho, no rodapé e no nome do arquivo (padrão: Controle de Contratos). */
+  title?: string;
   groups: ControleGeralPdfLocalityGroup[];
   grandSummary: ControleGeralPdfFinancialSummary;
   contractCount: number;
   sheetUpdatedAt?: string;
   generatedAt?: Date;
   overviewSection?: ControleGeralPdfOverviewSection;
+  /** Título de seção antes da tabela de contratos (ex.: num relatório com várias seções). */
+  sectionTitle?: string;
+  /** Aviso no lugar da tabela quando não há contratos (ex.: dados ainda não carregados). */
+  emptyNote?: string;
+  /** Seções extras desenhadas antes da tabela (logo abaixo do cabeçalho); devolve o novo y. */
+  prependSections?: (doc: jsPDF, y: number, margin: number) => number;
+  /** Seções extras desenhadas depois da tabela, no mesmo PDF; devolve o novo y. */
+  appendSections?: (doc: jsPDF, y: number, margin: number) => number;
 };
 
 export type ControleGeralPdfOverviewRow = {
@@ -231,7 +243,8 @@ function drawPageHeader(
   pageWidth: number,
   logo: { dataUrl: string; wMm: number; hMm: number } | null,
   generatedAt: Date,
-  sheetUpdatedAt?: string
+  sheetUpdatedAt?: string,
+  title = DEFAULT_PDF_TITLE
 ): number {
   const headerH = 32;
   doc.setFillColor(...HEADER_PAGE_BG);
@@ -248,7 +261,7 @@ function drawPageHeader(
   doc.setTextColor(...TEXT_BLACK);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('Controle de Contratos', textX, 14);
+  doc.text(title, textX, 14);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
@@ -728,7 +741,7 @@ function drawOverviewSection(
   return drawOverviewTotalsRow(doc, y, margin, contentW, columns, colX, section.totals);
 }
 
-function drawFooter(doc: jsPDF, margin: number) {
+function drawFooter(doc: jsPDF, margin: number, title = DEFAULT_PDF_TITLE) {
   const pageCount = doc.getNumberOfPages();
   for (let p = 1; p <= pageCount; p++) {
     doc.setPage(p);
@@ -737,7 +750,7 @@ function drawFooter(doc: jsPDF, margin: number) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7);
     doc.setTextColor(...TEXT_MUTED);
-    doc.text(`${COMPANY.name} — Controle de Contratos`, margin, pageH - 6);
+    doc.text(`${COMPANY.name} — ${title}`, margin, pageH - 6);
     doc.text(`Página ${p} de ${pageCount}`, pageW - margin, pageH - 6, { align: 'right' });
   }
 }
@@ -754,10 +767,30 @@ export async function exportControleGeralContratosPdf(
   // Logo pelo usuário (centro de custo UNB/Predial), não pelos contratos da planilha.
   // Admin e demais usuários veem Gennesis; Predial só quem tem só UNB no cadastro.
   const logo = await loadCompanyLogo();
-  let y = drawPageHeader(doc, margin, pageWidth, logo, generatedAt, input.sheetUpdatedAt);
+  const title = input.title?.trim() || DEFAULT_PDF_TITLE;
+  let y = drawPageHeader(doc, margin, pageWidth, logo, generatedAt, input.sheetUpdatedAt, title);
 
   const columns = buildColumns(contentW);
   const colX = getColumnXs(margin, columns);
+
+  if (input.prependSections) {
+    y = input.prependSections(doc, y, margin);
+  }
+
+  if (input.sectionTitle) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(...BRAND_RED);
+    doc.text(input.sectionTitle, margin, y + 4);
+    y += 9;
+  }
+  if (input.groups.length === 0 && input.emptyNote) {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(9);
+    doc.setTextColor(...TEXT_MUTED);
+    doc.text(input.emptyNote, margin, y + 3);
+    y += 9;
+  }
 
   for (const group of input.groups) {
     y = ensureLocalityFitsOnPage(doc, y, margin, group);
@@ -786,8 +819,21 @@ export async function exportControleGeralContratosPdf(
     y = drawOverviewSection(doc, y, margin, contentW, input.overviewSection);
   }
 
-  drawFooter(doc, margin);
+  if (input.appendSections) {
+    y = input.appendSections(doc, y, margin);
+  }
+
+  drawFooter(doc, margin, title);
 
   const datePart = generatedAt.toISOString().slice(0, 10);
-  doc.save(`controle-geral-contratos_${datePart}.pdf`);
+  const filePrefix =
+    title === DEFAULT_PDF_TITLE
+      ? 'controle-geral-contratos'
+      : title
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '');
+  doc.save(`${filePrefix}_${datePart}.pdf`);
 }

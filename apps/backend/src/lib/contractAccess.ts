@@ -7,6 +7,8 @@ import { AuthRequest } from '../middleware/auth';
 export const CONTRACTS_MODULE_KEY = 'ponto_contratos';
 /** Igual a pathToModuleKey('/ponto/contratos/socios'). */
 export const CONTRACTS_SOCIOS_MODULE_KEY = 'ponto_contratos_socios';
+/** Controladoria → Controle Gennesis (mesma chave de pathToModuleKey('/ponto/metricas/controle-gennesis')). */
+export const CONTROLE_GENNESIS_MODULE_KEY = 'ponto_metricas_controle-gennesis';
 /** Igual a pathToModuleKey('/ponto/metricas/relatorios-contrato'). */
 export const RELATORIOS_CONTRATO_MODULE_KEY = 'ponto_metricas_relatorios-contrato';
 
@@ -161,10 +163,11 @@ export async function userCanAccessGastosOperacionais(
   const access = await getContractAccessForUser(userId, isAdmin);
   if (access.filter !== 'none') return true;
 
+  // Contratos Sócios, ou o Controle Gennesis (resumo de Custo e Faturamento, só leitura).
   const hasSociosModule = await prisma.userPermission.findFirst({
     where: {
       userId,
-      module: CONTRACTS_SOCIOS_MODULE_KEY,
+      module: { in: [CONTRACTS_SOCIOS_MODULE_KEY, CONTROLE_GENNESIS_MODULE_KEY] },
       action: PERMISSION_ACCESS_ACTION,
       allowed: true,
     },

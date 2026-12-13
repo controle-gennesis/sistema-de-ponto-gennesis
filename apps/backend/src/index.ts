@@ -87,6 +87,7 @@ import previaFolhaRoutes from './routes/previaFolha';
 import relatoriosMensaisRoutes from './routes/relatoriosMensais';
 import previsaoCustoObraRoutes from './routes/previsaoCustoObra';
 import previsaoCustoBoletosRoutes from './routes/previsaoCustoBoletos';
+import controleGennesisRoutes from './routes/controleGennesis';
 import controleNfsRoutes from './routes/controleNfs';
 import nfeRecebidasRoutes from './routes/nfeRecebidas';
 import controleGeralRoutes from './routes/controleGeral';
@@ -526,6 +527,7 @@ app.use('/api/metricas/previa-folha', previaFolhaRoutes);
 app.use('/api/metricas/relatorios-mensais', relatoriosMensaisRoutes);
 app.use('/api/metricas/previsao-custo-obra', previsaoCustoObraRoutes);
 app.use('/api/metricas/previsao-custo-boletos', previsaoCustoBoletosRoutes);
+app.use('/api/metricas/controle-gennesis', controleGennesisRoutes);
 app.use('/api/controle-nfs', controleNfsRoutes);
 app.use('/api/nfe-recebidas', nfeRecebidasRoutes);
 /** Teto orçamentário mensal (Controle de Contratos). */

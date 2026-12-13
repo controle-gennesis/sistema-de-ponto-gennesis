@@ -35,57 +35,62 @@ async function assertAcesso(req: AuthRequest): Promise<void> {
   if (!row) throw createError('Você não tem permissão para acessar a Previsão de Custo Boletos', 403);
 }
 
+/** Boletos não pagos do Controle de Boletos (usado também pelo Controle Gennesis). */
+export async function carregarBoletosEmAberto() {
+  const hoje = todayBrasilia();
+  const [rows, managers] = await Promise.all([
+    prisma.boletoControlEntry.findMany({
+      where: { technicalConfirmed: false },
+      orderBy: [{ dueDate: 'asc' }, { displayNumber: 'asc' }],
+      select: {
+        id: true,
+        displayNumber: true,
+        polo: true,
+        supplierName: true,
+        costCenterName: true,
+        ocNumber: true,
+        idMov: true,
+        value: true,
+        nfNumber: true,
+        paymentCondition: true,
+        dueDate: true,
+        notes: true,
+      },
+    }),
+    prisma.boletoControlManager.findMany({ select: { costCenterName: true, managerName: true } }),
+  ]);
+  const gestor = new Map(managers.map((m) => [m.costCenterName, m.managerName]));
+
+  const boletos = rows.map((r) => {
+    const vencimento = r.dueDate ? r.dueDate.toISOString().slice(0, 10) : null;
+    return {
+      id: r.id,
+      numero: r.displayNumber,
+      polo: r.polo || '',
+      fornecedor: r.supplierName || '',
+      centroCusto: r.costCenterName || '',
+      gestor: (r.costCenterName && gestor.get(r.costCenterName)) || NO_MANAGER,
+      oc: r.ocNumber || '',
+      idMov: r.idMov || '',
+      valor: r.value != null ? Number(r.value) : 0,
+      nf: r.nfNumber || '',
+      condicaoPagamento: r.paymentCondition || '',
+      vencimento,
+      observacao: r.notes || '',
+      status: vencimento && vencimento < hoje ? ('VENCIDO' as const) : ('A_VENCER' as const),
+    };
+  });
+
+  return { hoje, boletos };
+}
+
 const router = Router();
 router.use(authenticate);
 
 router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     await assertAcesso(req);
-    const hoje = todayBrasilia();
-    const [rows, managers] = await Promise.all([
-      prisma.boletoControlEntry.findMany({
-        where: { technicalConfirmed: false },
-        orderBy: [{ dueDate: 'asc' }, { displayNumber: 'asc' }],
-        select: {
-          id: true,
-          displayNumber: true,
-          polo: true,
-          supplierName: true,
-          costCenterName: true,
-          ocNumber: true,
-          idMov: true,
-          value: true,
-          nfNumber: true,
-          paymentCondition: true,
-          dueDate: true,
-          notes: true,
-        },
-      }),
-      prisma.boletoControlManager.findMany({ select: { costCenterName: true, managerName: true } }),
-    ]);
-    const gestor = new Map(managers.map((m) => [m.costCenterName, m.managerName]));
-
-    const boletos = rows.map((r) => {
-      const vencimento = r.dueDate ? r.dueDate.toISOString().slice(0, 10) : null;
-      return {
-        id: r.id,
-        numero: r.displayNumber,
-        polo: r.polo || '',
-        fornecedor: r.supplierName || '',
-        centroCusto: r.costCenterName || '',
-        gestor: (r.costCenterName && gestor.get(r.costCenterName)) || NO_MANAGER,
-        oc: r.ocNumber || '',
-        idMov: r.idMov || '',
-        valor: r.value != null ? Number(r.value) : 0,
-        nf: r.nfNumber || '',
-        condicaoPagamento: r.paymentCondition || '',
-        vencimento,
-        observacao: r.notes || '',
-        status: vencimento && vencimento < hoje ? ('VENCIDO' as const) : ('A_VENCER' as const),
-      };
-    });
-
-    return res.json({ success: true, data: { hoje, boletos } });
+    return res.json({ success: true, data: await carregarBoletosEmAberto() });
   } catch (error) {
     return next(error);
   }
