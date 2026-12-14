@@ -1305,6 +1305,19 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
+            name: 'Acompanhamento',
+            href: '/ponto/sistema-gestao-os/demonstrativo',
+            icon: ClipboardList,
+            description: 'Etapa, responsável, prazo e pendências do orçamento até a autorização',
+            permission:
+              isAdministrator ||
+              can(pk('/ponto/sistema-gestao-os')) ||
+              can(pk('/ponto/sistema-gestao-os/relatorios')) ||
+              can(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
+              can(pk('/ponto/controle/gestao-os-aprovar-orcamento')),
+            section: 'Central de Chamados'
+          },
+          {
             name: 'Planos de Manutenção',
             href: '/ponto/sistema-gestao-os/planos',
             icon: CalendarRange,
