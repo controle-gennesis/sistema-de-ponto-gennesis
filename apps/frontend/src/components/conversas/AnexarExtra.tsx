@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
-import { BarChart3, CalendarClock, CalendarDays, ClipboardList, FileImage, FileSpreadsheet, MapPin, Megaphone, Search, UserRound, X } from 'lucide-react';
+import { BarChart3, CalendarClock, CalendarDays, ClipboardList, FileImage, FileSpreadsheet, LocateFixed, MapPin, Megaphone, RotateCw, Search, UserRound, X } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { FotoPessoa } from './FotoPessoa';
+import type { Ponto } from './MapaEscolher';
 import type { NovoExtra, TipoExtra } from './chatExtras';
 import { EscolherFicha, EscolherOrcamento } from './ReferenciaExtra';
 
-const MapaLocal = dynamic(() => import('./MapaLocal'), { ssr: false });
+const MapaEscolher = dynamic(() => import('./MapaEscolher'), { ssr: false });
 
 export type PessoaDoChat = { id: string; name: string; email?: string | null; foto?: string | null; setor?: string | null };
 
@@ -202,28 +203,58 @@ function Contato({ enviando, onEnviar, pessoas }: FormProps & { pessoas: PessoaD
   );
 }
 
+/** Mapa para escolher o ponto e, embaixo, os locais que são enviados com um clique (como no app). */
 function Localizacao({ enviando, onEnviar }: FormProps) {
-  const [onde, setOnde] = useState<{ lat: number; lng: number } | null>(null);
+  const [aqui, setAqui] = useState<(Ponto & { precisao: number }) | null>(null);
+  const [marcado, setMarcado] = useState<Ponto | null>(null);
   const [falha, setFalha] = useState('');
+  const [localizando, setLocalizando] = useState(false);
   const [nome, setNome] = useState('');
 
-  useEffect(() => {
+  const localizar = useCallback(() => {
     if (!navigator.geolocation) {
       setFalha('Seu navegador não informa a localização.');
       return;
     }
+    setLocalizando(true);
+    setFalha('');
     navigator.geolocation.getCurrentPosition(
-      (p) => setOnde({ lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => setFalha('Não foi possível obter a localização. Libere o acesso no navegador.'),
+      (p) => {
+        setAqui({ lat: p.coords.latitude, lng: p.coords.longitude, precisao: p.coords.accuracy });
+        setLocalizando(false);
+      },
+      () => {
+        setFalha('Não foi possível obter a localização. Libere o acesso no navegador.');
+        setLocalizando(false);
+      },
       { enableHighAccuracy: true, timeout: 15_000 },
     );
   }, []);
 
+  useEffect(() => localizar(), [localizar]);
+
+  const enviar = (p: Ponto) => onEnviar({ type: 'location', lat: p.lat, lng: p.lng, label: nome.trim() });
+
+  const linha = (icone: ReactNode, titulo: string, detalhe: string, ponto: Ponto) => (
+    <button
+      type="button"
+      disabled={enviando}
+      onClick={() => enviar(ponto)}
+      className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-gray-50 disabled:opacity-50 dark:hover:bg-gray-800"
+    >
+      <span className="flex w-7 shrink-0 justify-center">{icone}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-gray-900 dark:text-gray-100">{titulo}</span>
+        <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{detalhe}</span>
+      </span>
+    </button>
+  );
+
   return (
     <div className="space-y-3">
-      <div className="relative isolate z-0 flex h-52 items-center justify-center overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800">
-        {onde ? (
-          <MapaLocal lat={onde.lat} lng={onde.lng} />
+      <div className="relative isolate z-0 flex h-72 items-center justify-center overflow-hidden rounded-xl bg-gray-100 dark:bg-gray-800">
+        {aqui ? (
+          <MapaEscolher aqui={aqui} marcado={marcado} onMarcar={setMarcado} />
         ) : (
           <span className="px-6 text-center text-sm text-gray-500">{falha || 'Buscando sua localização…'}</span>
         )}
@@ -232,9 +263,24 @@ function Localizacao({ enviando, onEnviar }: FormProps) {
         <span className={rotulo}>Nome do local (opcional)</span>
         <input className={campo} value={nome} maxLength={200} placeholder="Ex.: Canteiro de obras" onChange={(e) => setNome(e.target.value)} />
       </label>
-      <Enviar disabled={enviando || !onde} onClick={() => onde && onEnviar({ type: 'location', ...onde, label: nome.trim() })}>
-        Enviar localização atual
-      </Enviar>
+      {aqui && (
+        <div className="divide-y divide-gray-200 overflow-hidden rounded-xl border border-gray-200 dark:divide-gray-700 dark:border-gray-700">
+          {linha(<LocateFixed size={22} className="text-red-600" />, 'Localização atual', `Precisão de ${Math.round(aqui.precisao)} m`, aqui)}
+          {marcado && linha(<MapPin size={20} className="text-gray-700 dark:text-gray-200" />, 'Local marcado no mapa', 'Clique para enviar este ponto', marcado)}
+        </div>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          setMarcado(null);
+          localizar();
+        }}
+        disabled={localizando}
+        className="flex w-full items-center justify-center gap-2 text-xs font-semibold text-gray-500 hover:text-gray-800 disabled:opacity-50 dark:text-gray-400 dark:hover:text-gray-200"
+      >
+        <RotateCw size={14} className={localizando ? 'animate-spin' : ''} />
+        Atualizar localização
+      </button>
     </div>
   );
 }
@@ -260,7 +306,7 @@ export function CriarExtraModal({
 }: FormProps & { tipo: TipoExtra | null; pessoas: PessoaDoChat[]; onClose: () => void }) {
   if (!tipo) return null;
   return (
-    <Modal isOpen onClose={onClose} title={TITULOS[tipo]} size="sm">
+    <Modal isOpen onClose={onClose} title={TITULOS[tipo]} size={tipo === 'location' ? 'md' : 'sm'}>
       {tipo === 'poll' && <Enquete enviando={enviando} onEnviar={onEnviar} />}
       {tipo === 'event' && <Evento enviando={enviando} onEnviar={onEnviar} />}
       {tipo === 'contact' && <Contato enviando={enviando} onEnviar={onEnviar} pessoas={pessoas} />}

@@ -1592,7 +1592,7 @@ export default function ConversaScreen() {
             folga={Platform.OS === 'ios' ? insets.bottom : 4}
             onEscolher={(origem) => {
               setPainel(false);
-              if (origem === 'galeria' || origem === 'camera' || origem === 'arquivo') void anexar(origem);
+              if (origem === 'galeria' || origem === 'arquivo') void anexar(origem);
               else if (origem === 'agendar') setFolha('agendar');
               else setCriando(origem);
             }}

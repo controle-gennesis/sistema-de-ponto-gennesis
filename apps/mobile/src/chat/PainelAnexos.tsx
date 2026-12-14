@@ -1,9 +1,9 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { BarChart3, CalendarClock, CalendarDays, Camera, ClipboardList, FileSpreadsheet, FileText, Images, MapPin, Megaphone, UserRound } from 'lucide-react-native';
+import { BarChart3, CalendarClock, CalendarDays, ClipboardList, FileSpreadsheet, FileText, Images, MapPin, Megaphone, UserRound } from 'lucide-react-native';
 import { useTheme } from '../context/ThemeContext';
 
-export type OrigemAnexo = 'galeria' | 'camera' | 'arquivo' | 'location' | 'contact' | 'poll' | 'event' | 'announcement' | 'agendar' | 'ficha' | 'orcamento';
+export type OrigemAnexo = 'galeria' | 'arquivo' | 'location' | 'contact' | 'poll' | 'event' | 'announcement' | 'agendar' | 'ficha' | 'orcamento';
 
 /** Grade de anexos que abre no lugar do teclado, como no iPhone. */
 export default function PainelAnexos({
@@ -20,7 +20,6 @@ export default function PainelAnexos({
   const { colors, isDark } = useTheme();
   const itens = [
     ['galeria', Images, 'Fotos', '#0a7cff'],
-    ['camera', Camera, 'Câmera', isDark ? '#e5e7eb' : '#3a444d'],
     ['location', MapPin, 'Localização', '#06c995'],
     ['contact', UserRound, 'Contato', isDark ? '#cbd5e1' : '#6b7280'],
     ['arquivo', FileText, 'Documento', '#0a9bd6'],
