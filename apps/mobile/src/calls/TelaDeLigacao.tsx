@@ -457,15 +457,19 @@ export default function TelaDeLigacao() {
 
   const tela = (
     <View style={styles.tela}>
+      {/* O vídeo fica numa camada própria, por baixo de tudo (zIndex negativo): no iPhone a vista nativa
+          do vídeo podia ficar por cima dos botões, e na chamada de saída só a câmera aparecia. */}
       {RTCView && grande ? (
-        <RTCView
-          streamURL={grande.toURL()}
-          key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
-          style={StyleSheet.absoluteFill}
-          mirror={grande === local && cameraFrontal}
-          objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
-          zOrder={0}
-        />
+        <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
+          <RTCView
+            streamURL={grande.toURL()}
+            key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
+            style={StyleSheet.absoluteFill}
+            mirror={grande === local && cameraFrontal}
+            objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
+            zOrder={0}
+          />
+        </View>
       ) : null}
 
       <View style={[styles.topo, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
