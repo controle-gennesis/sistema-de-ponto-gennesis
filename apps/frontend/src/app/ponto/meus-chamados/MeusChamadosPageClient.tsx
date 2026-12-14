@@ -4,6 +4,7 @@ import { GestaoOsAuthorizationPanel } from '@/components/gestao-os/GestaoOsAutho
 import React, { useEffect, useMemo, useState } from 'react';
 import { GestaoOsScheduleTab } from '@/components/gestao-os/GestaoOsScheduleTab';
 import { GestaoOsBudgetTab } from '@/components/gestao-os/GestaoOsBudgetTab';
+import { GestaoOsProposalsPanel } from '@/components/gestao-os/GestaoOsProposalsPanel';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ClipboardList, Eye, Plus, Search, Star, Wrench, X, Building2, AlertTriangle, CheckCircle2, FolderKanban } from 'lucide-react';
@@ -1115,7 +1116,12 @@ export default function MeusChamadosPageClient() {
                 ) : null}
 
                 {detailTab === 'andamento' ? <GestaoOsProgressTab detail={detail} /> : null}
-                {detailTab === 'orcamento' ? <GestaoOsBudgetTab workOrderId={detail.id} /> : null}
+                {detailTab === 'orcamento' ? (
+                  <>
+                    <GestaoOsBudgetTab workOrderId={detail.id} />
+                    <GestaoOsProposalsPanel key={detail.id} workOrderId={detail.id} />
+                  </>
+                ) : null}
                 {detailTab === 'cronograma' ? <GestaoOsScheduleTab detail={detail} /> : null}
                 {detailTab === 'fiscalizacao' ? <GestaoOsInspectionTab detail={detail} /> : null}
 

@@ -6756,6 +6756,67 @@ model GestaoOsAuthorization {
   @@map("gestao_os_authorizations")
 }
 
+/// Pedido de proposta à rede credenciada (POC 1.5, req 14). Número COT-0001.
+model GestaoOsProposalRequest {
+  id              String    @id @default(cuid())
+  number          Int       @unique
+  workOrderId     String
+  workOrderNumber Int?
+  budgetId        String?
+  budgetNumber    Int?
+  object          String    @db.Text
+  location        String?
+  instructions    String?   @db.Text
+  dueAt           DateTime
+  /// Itens do orçamento no momento do envio, sem os preços internos.
+  items           Json
+  /// OPEN ou CANCELLED.
+  status          String    @default("OPEN")
+  createdById     String
+  createdByName   String?
+  createdAt       DateTime  @default(now())
+  cancelledById   String?
+  cancelledByName String?
+  cancelledAt     DateTime?
+  cancelReason    String?   @db.Text
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  @@index([workOrderId])
+  @@map("gestao_os_proposal_requests")
+}
+
+/// Convite a uma credenciada e a proposta dela (POC 1.5, req 15 e 17).
+model GestaoOsProposalInvite {
+  id               String    @id @default(cuid())
+  requestId        String
+  providerId       String
+  providerName     String
+  providerDocument String?
+  /// SENT, VIEWED, ANSWERED ou DECLINED.
+  status           String    @default("SENT")
+  sentAt           DateTime  @default(now())
+  viewedAt         DateTime?
+  viewedByName     String?
+  answeredAt       DateTime?
+  answeredByName   String?
+  items            Json?
+  total            Decimal?  @db.Decimal(15, 2)
+  executionDays    Int?
+  validityDays     Int?
+  notes            String?   @db.Text
+  declineReason    String?   @db.Text
+  attachments      Json?
+  /// Reaberta pela gerenciadora: novo prazo para a empresa responder.
+  reopenDueAt      DateTime?
+  /// Respostas anteriores (só acrescenta).
+  history          Json?
+  updatedAt        DateTime  @default(now()) @updatedAt
+
+  @@unique([requestId, providerId])
+  @@index([providerId])
+  @@map("gestao_os_proposal_invites")
+}
+
 // ===== Trilha 2 =====
 
 /// Empenho (nota de empenho) do contrato (POC 2.1, req 09). Saldo = original + reforços − anulações − consumos.

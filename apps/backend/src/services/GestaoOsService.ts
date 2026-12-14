@@ -3395,6 +3395,68 @@ export class GestaoOsService {
       }
     }
 
+    // Pedidos de proposta (POC 1.5, req 14 e 15): sem valores, e nunca para a credenciada (há concorrentes).
+    if (!access.executorProviderId) {
+      const requests = await prisma.gestaoOsProposalRequest.findMany({ where: { workOrderId: id } });
+      const invites = requests.length
+        ? await prisma.gestaoOsProposalInvite.findMany({ where: { requestId: { in: requests.map((r) => r.id) } } })
+        : [];
+      for (const r of requests) {
+        const code = `COT-${String(r.number).padStart(4, '0')}`;
+        const own = invites.filter((i) => i.requestId === r.id);
+        items.push({
+          id: `prop-${r.id}`,
+          at: r.createdAt.toISOString(),
+          kind: 'PROPOSAL_REQUEST',
+          title: `Pedido de proposta ${code} enviado a ${own.length} empresa(s)`,
+          detail: own.map((i) => i.providerName).join(', '),
+          byName: r.createdByName ?? undefined
+        });
+        for (const i of own) {
+          if (i.viewedAt) {
+            items.push({
+              id: `prop-view-${i.id}`,
+              at: i.viewedAt.toISOString(),
+              kind: 'PROPOSAL_VIEWED',
+              title: `${i.providerName} abriu o pedido ${code}`,
+              byName: i.viewedByName ?? undefined
+            });
+          }
+          if (i.answeredAt) {
+            const declined = i.status === 'DECLINED';
+            items.push({
+              id: `prop-answer-${i.id}`,
+              at: i.answeredAt.toISOString(),
+              kind: declined ? 'PROPOSAL_DECLINED' : 'PROPOSAL_RECEIVED',
+              title: declined ? `${i.providerName} declinou o pedido ${code}` : `Proposta de ${i.providerName} recebida (${code})`,
+              detail: declined ? i.declineReason ?? undefined : undefined,
+              byName: i.answeredByName ?? undefined
+            });
+          }
+          for (const [index, h] of (Array.isArray(i.history) ? (i.history as any[]) : []).entries()) {
+            items.push({
+              id: `prop-reopen-${i.id}-${index}`,
+              at: String(h.reopenedAt),
+              kind: 'PROPOSAL_REOPENED',
+              title: `Resposta de ${i.providerName} reaberta (${code})`,
+              detail: h.reopenReason ?? undefined,
+              byName: h.reopenedByName ?? undefined
+            });
+          }
+        }
+        if (r.cancelledAt) {
+          items.push({
+            id: `prop-cancel-${r.id}`,
+            at: r.cancelledAt.toISOString(),
+            kind: 'PROPOSAL_CANCELLED',
+            title: `Pedido de proposta ${code} cancelado`,
+            detail: r.cancelReason ?? undefined,
+            byName: r.cancelledByName ?? undefined
+          });
+        }
+      }
+    }
+
     items.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
     return items;
   }
