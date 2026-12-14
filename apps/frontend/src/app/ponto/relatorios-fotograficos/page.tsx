@@ -622,6 +622,7 @@ export default function RelatoriosFotograficosPage() {
                   [
                     { key: 'os' as const, label: 'Ordem de Serviço nº', placeholder: 'Ex: 123/2026' },
                     { key: 'unidade' as const, label: 'Unidade', placeholder: 'Ex: Taguatinga' },
+                    { key: 'se' as const, label: 'Solicitação Emergencial (SE)', placeholder: 'N/A' },
                     { key: 'solicitante' as const, label: 'Solicitante', placeholder: 'Nome do solicitante' },
                   ] as const
                 ).map(({ key, label, placeholder }) => (
@@ -653,7 +654,7 @@ export default function RelatoriosFotograficosPage() {
                     ) : (
                       <input
                         type="text"
-                        value={novoCampos[key]}
+                        value={novoCampos[key] ?? ''}
                         placeholder={placeholder}
                         onChange={(e) => setNovoCampos((prev) => ({ ...prev, [key]: e.target.value }))}
                         className={inputClass}
@@ -662,19 +663,6 @@ export default function RelatoriosFotograficosPage() {
                     )}
                   </div>
                 ))}
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Solicitação Emergencial (SE)</label>
-                <input
-                  type="text"
-                  value={novoCampos.se ?? ''}
-                  onChange={(e) => setNovoCampos((prev) => ({ ...prev, se: e.target.value }))}
-                  maxLength={80}
-                  placeholder="N/A"
-                  className={inputClass}
-                  disabled={criarMutation.isPending}
-                />
               </div>
 
               <div>
@@ -748,6 +736,7 @@ export default function RelatoriosFotograficosPage() {
                     [
                       { key: 'os' as const, label: 'Ordem de Serviço nº', placeholder: 'Ex: 123/2026' },
                       { key: 'unidade' as const, label: 'Unidade', placeholder: 'Ex: Taguatinga' },
+                      { key: 'se' as const, label: 'Solicitação Emergencial (SE)', placeholder: 'N/A' },
                       { key: 'solicitante' as const, label: 'Solicitante', placeholder: 'Nome do solicitante' },
                     ] as const
                   ).map(({ key, label, placeholder }) => (
@@ -779,7 +768,7 @@ export default function RelatoriosFotograficosPage() {
                       ) : (
                         <input
                           type="text"
-                          value={editCampos[key]}
+                          value={editCampos[key] ?? ''}
                           placeholder={placeholder}
                           onChange={(e) => setEditCampos((prev) => ({ ...prev, [key]: e.target.value }))}
                           className={inputClass}
@@ -789,19 +778,6 @@ export default function RelatoriosFotograficosPage() {
                     </div>
                   ))}
                 </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Solicitação Emergencial (SE)</label>
-                  <input
-                    type="text"
-                    value={editCampos.se ?? ''}
-                    onChange={(e) => setEditCampos((prev) => ({ ...prev, se: e.target.value }))}
-                    maxLength={80}
-                    placeholder="N/A"
-                    className={inputClass}
-                    disabled={editarMutation.isPending}
-                  />
-                </div>
-
                 <div>
                   <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Descrição do relatório</label>
                   <textarea
