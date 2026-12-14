@@ -9537,6 +9537,17 @@ export function OrcamentoPageView({
   /** Aparência da aba visível (shell / CSS vars / fonte). */
   const aparenciaOrcamento = aparenciaDaAba(meta, abaAparenciaFromViewTab(orcamentoViewTab));
   /** Somente leitura: revisão antiga congelada ou usuário sem «Editar». */
+  // Revisão antiga: o índice marca como congelada mesmo quando o arquivo não tem a marca.
+  // Sem isto a tela deixava editar e o servidor recusava cada salvamento ("Orçamento congelado").
+  const congeladaNoIndice = useMemo(
+    () => !!orcamentoAtivoId && listaOrcamentos.some((o) => o.id === orcamentoAtivoId && o.congelado === true),
+    [listaOrcamentos, orcamentoAtivoId]
+  );
+  useEffect(() => {
+    if (!congeladaNoIndice || meta.congelado === true) return;
+    if (sessaoRef.current?.meta) sessaoRef.current = { ...sessaoRef.current, meta: { ...sessaoRef.current.meta, congelado: true } };
+    setMeta((prev) => (prev.congelado === true ? prev : { ...prev, congelado: true }));
+  }, [congeladaNoIndice, meta.congelado]);
   const versaoCongelada = semPermissaoEditar || meta.congelado === true;
   const versaoNumero = meta.versao && meta.versao >= 1 ? meta.versao : 1;
   const statusMetaAtual = normalizarStatusAprovacaoOrcamento(meta.statusAprovacao);
@@ -17624,30 +17635,41 @@ export function OrcamentoPageView({
     rows.push({ kind: 'blank', values: empty() });
     const orcIdx = rows.length;
     pushRodape('CUSTO TOTAL', rf.totalBase, somaColuna('M', titulosIdx));
-    let baseBdiIdx = orcIdx;
-    if (rf.descontoPct > 0) {
-      const descIdx = rows.length;
-      pushRodape(
-        'DESCONTO',
-        rf.valorDesconto,
-        bate(Math.round(rf.totalBase * rf.descontoPct * 100) / 100, rf.valorDesconto)
-          ? `N{R${orcIdx}}*M{r}/100`
-          : undefined,
-        pctNumero(rf.descontoPct)
-      );
-      baseBdiIdx = rows.length;
-      pushRodape('TOTAL COM DESCONTO', rf.totalComDesconto, `N{R${orcIdx}}-N{R${descIdx}}`);
-    }
+    // No documento o BDI vem antes do desconto (custo → BDI → desconto). O total final é o mesmo da tela:
+    // o desconto é a diferença para ele, para as linhas somarem sem sobrar centavo.
+    const bdiCheio = arredondarMoeda2(rf.totalBase * rf.bdiPct);
+    const temDesconto = rf.descontoPct > 0;
+    const totalComBdi = temDesconto ? arredondarMoeda2(rf.totalBase + bdiCheio) : rf.totalComDescontoEBdi;
     const bdiIdx = rows.length;
     pushRodape(
       'BDI',
-      rf.valorBdi,
-      bate(Math.round(rf.totalComDesconto * rf.bdiPct * 100) / 100, rf.valorBdi)
-        ? `N{R${baseBdiIdx}}*M{r}/100`
+      temDesconto ? bdiCheio : rf.valorBdi,
+      bate(Math.round(rf.totalBase * rf.bdiPct * 100) / 100, temDesconto ? bdiCheio : rf.valorBdi)
+        ? `N{R${orcIdx}}*M{r}/100`
         : undefined,
       pctNumero(rf.bdiPct)
     );
-    pushRodape('TOTAL GERAL', rf.totalComDescontoEBdi, `N{R${baseBdiIdx}}+N{R${bdiIdx}}`, undefined, true);
+    const totalComBdiIdx = rows.length;
+    pushRodape('VALOR TOTAL COM BDI', totalComBdi, `N{R${orcIdx}}+N{R${bdiIdx}}`, undefined, !temDesconto);
+    if (temDesconto) {
+      const valorDesconto = arredondarMoeda2(totalComBdi - arredondarMoeda2(rf.totalComDescontoEBdi));
+      const descIdx = rows.length;
+      pushRodape(
+        'DESCONTO',
+        valorDesconto,
+        bate(Math.round(totalComBdi * rf.descontoPct * 100) / 100, valorDesconto)
+          ? `N{R${totalComBdiIdx}}*M{r}/100`
+          : undefined,
+        pctNumero(rf.descontoPct)
+      );
+      pushRodape(
+        'VALOR TOTAL COM DESCONTO',
+        rf.totalComDescontoEBdi,
+        `N{R${totalComBdiIdx}}-N{R${descIdx}}`,
+        undefined,
+        true
+      );
+    }
 
     const moedaBr = (v: number) =>
       arredondarMoeda2(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -18574,7 +18596,9 @@ export function OrcamentoPageView({
       let linhaDadosN = 0;
       let primeiraLinhaDados = -1;
       let ultimaLinhaDados = -1;
-      if (linhasExport.length) {
+      // Só há medição quando alguma linha foi preenchida: com a quantidade digitada direto no orçamento,
+      // a linha em branco dava total 0 e a quantidade sumia do Excel.
+      if (linhasExport.some((ln) => !linhaMedicaoEstaVazia(ln))) {
         for (let i = 0; i < linhasExport.length; i++) {
           const ln = linhasExport[i];
           const descInformada = ln.descricao?.trim() || '';
@@ -18651,12 +18675,16 @@ export function OrcamentoPageView({
       }
 
       // O total do item é uma célula única à direita do subtotal, mesclada em todas as linhas do corpo.
+      // Medição só com texto (sem números): vale a quantidade do orçamento, fixa, sem fórmula de soma.
+      const usaQuantidadeDigitada = totalSub === 0 && row.quantidade > 0;
+      if (usaQuantidadeDigitada) totalSub = row.quantidade;
+
       if (rows.length > inicioCorpo) {
         const alvoTotal = rows[inicioCorpo]!;
         alvoTotal.values[10] = totalSub;
         alvoTotal.tones = { ...(alvoTotal.tones ?? {}), 10: 'item' };
         alvoTotal.rowSpan = { 10: rows.length - inicioCorpo };
-        if (primeiraLinhaDados >= 0) {
+        if (primeiraLinhaDados >= 0 && !usaQuantidadeDigitada) {
           alvoTotal.formulas = {
             ...(alvoTotal.formulas ?? {}),
             10: `SUM(J{R${primeiraLinhaDados}}:J{R${ultimaLinhaDados}})`,
@@ -24284,7 +24312,7 @@ export function OrcamentoPageView({
                         versaoCongelada ||
                         meta.congelado === true
                       }
-                      className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border border-teal-700 bg-teal-700 text-white shadow-sm transition-colors hover:bg-teal-800 hover:border-teal-800 active:bg-teal-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2 disabled:pointer-events-none dark:border-teal-600 dark:bg-teal-700 dark:hover:bg-teal-600 dark:hover:border-teal-600 dark:active:bg-teal-800 dark:focus-visible:ring-offset-gray-900 ${
+                      className={`inline-flex h-10 w-10 items-center justify-center rounded-lg border border-green-600 bg-green-600 text-white shadow-sm transition-colors hover:bg-green-700 hover:border-green-700 active:bg-green-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 focus-visible:ring-offset-2 disabled:pointer-events-none dark:border-green-500 dark:bg-green-600 dark:hover:bg-green-500 dark:hover:border-green-500 dark:active:bg-green-700 dark:focus-visible:ring-offset-gray-900 ${
                         podeFinalizarOrcamento ? 'disabled:opacity-50' : 'disabled:opacity-100'
                       }`}
                       title={
@@ -24304,7 +24332,11 @@ export function OrcamentoPageView({
                     </button>
                     )
                   ) : null}
-                  {analiticoDisponivel && !fichaDemandaOnly && podeAcessarFichasDemanda && (
+                  {/* Seta vermelha (enviar FD): só depois de finalizar o orçamento. */}
+                  {analiticoDisponivel &&
+                    !fichaDemandaOnly &&
+                    podeAcessarFichasDemanda &&
+                    (podeEnviarFdAprovacao || statusAprovacaoAtivo === 'aprovado') && (
                     <button
                       type="button"
                       onClick={() => void abrirEnvioFichaDemandaAprovacao()}

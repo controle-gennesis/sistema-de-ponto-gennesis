@@ -412,7 +412,8 @@ export function lerOrcamentoCpu(wb: XLSX.WorkBook): OrcamentoCpuImportado {
     const item = texto(row[iItem]);
     const descricao = texto(row[iDesc]);
     if (!item) {
-      if (row.some((c) => normal(c).startsWith('total geral'))) {
+      // Fica a última linha encontrada: na exportação, «valor total com desconto» vem depois de «com BDI».
+      if (row.some((c) => /^(total geral|valor total com (bdi|desconto))/.test(normal(c)))) {
         totalDeclarado = [...row].reverse().map(numero).find((v) => v > 0) ?? 0;
       }
       continue;

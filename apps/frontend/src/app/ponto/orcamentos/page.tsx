@@ -727,7 +727,7 @@ export default function OrcamentosPage() {
       await api.delete(
         `/orcamento/${deleteTarget.costCenterId}/orcamentos/${deleteTarget.orcamentoId}`
       );
-      toast.success('Orçamento excluído.');
+      toast.success('Orçamento excluído, com todas as revisões.');
       setDeleteTarget(null);
       await queryClient.invalidateQueries({ queryKey: ['orcamentos-todos'] });
     } catch (err) {
@@ -1319,7 +1319,14 @@ export default function OrcamentosPage() {
                 <span className="font-semibold text-gray-900 dark:text-gray-100">
                   {deleteTarget?.nome}
                 </span>
-                ? Esta ação não pode ser desfeita.
+                ?{' '}
+                {(() => {
+                  const n = deleteTarget
+                    ? (revisoesPorFamilia.get(`${deleteTarget.costCenterId}::${deleteTarget.familiaId}`)?.length ?? 1)
+                    : 1;
+                  return n > 1 ? `As ${n} revisões dele serão excluídas juntas. ` : '';
+                })()}
+                Esta ação não pode ser desfeita.
               </p>
               <div className="flex items-center justify-end gap-2 border-t border-gray-200 pt-4 dark:border-gray-700">
                 <button

@@ -3,7 +3,7 @@ import { podeEditarOsDefinitivaOrcamento } from '../lib/orcamentoTrava';
 import { prisma } from '../lib/prisma';
 import { broadcastOrcamentoSalvo } from '../realtime/orcamentoPresence';
 import { Response, NextFunction } from 'express';
-import { OrcamentoService } from '../services/OrcamentoService';
+import { OrcamentoService, normalizeOrcamentoVersionFields } from '../services/OrcamentoService';
 import {
   OrcamentoCronogramaSubServicoService,
   type EstimarPrazosInput,
@@ -282,7 +282,24 @@ export class OrcamentoController {
       if (!centroCustoId || !orcamentoId) {
         return res.status(400).json({ message: 'centroCustoId e orcamentoId são obrigatórios' });
       }
-      // FD já lançada (aguardando aprovação ou trancada): só o administrador exclui o orçamento.
+      // Excluir apaga o orçamento inteiro: todas as revisões da mesma família (R01, R02...).
+      let familia: { id: string; status: string }[] = [];
+      try {
+        const index = await orcamentoService.getIndex(centroCustoId);
+        const alvo = index.orcamentos.find((o) => o.id === orcamentoId);
+        if (alvo) {
+          const fid = normalizeOrcamentoVersionFields(alvo).familiaId;
+          familia = index.orcamentos
+            .filter((o) => normalizeOrcamentoVersionFields(o).familiaId === fid)
+            .map((o) => ({ id: o.id, status: String(o.statusAprovacao || '').toLowerCase() }));
+        }
+      } catch {
+        /* sem índice: o serviço responde "não encontrado" */
+      }
+      if (!familia.length) familia = [{ id: orcamentoId, status: '' }];
+      const idsFamilia = new Set(familia.map((o) => o.id));
+
+      // FD já lançada (aguardando aprovação ou trancada) em qualquer revisão: só o administrador exclui.
       const isAdmin = !!req.user?.isAdmin;
       const fdsLancadas = await prisma.demandSheetApproval.findMany({
         where: { status: { in: ['WAITING_MANAGER', 'APPROVED'] } },
@@ -294,28 +311,24 @@ export class OrcamentoController {
           (a) =>
             a?.kind === 'orcamento-ref' &&
             String(a.centroCustoId || '') === centroCustoId &&
-            String(a.orcamentoId || '') === orcamentoId
+            idsFamilia.has(String(a.orcamentoId || ''))
         );
       });
-      let statusOrcamento = '';
-      try {
-        const index = await orcamentoService.getIndex(centroCustoId);
-        statusOrcamento = String(
-          index.orcamentos.find((o) => o.id === orcamentoId)?.statusAprovacao || ''
-        ).toLowerCase();
-      } catch {
-        /* sem índice: vale a verificação pelas FDs */
-      }
-      if (
-        !isAdmin &&
-        (temFdLancada || statusOrcamento === 'aguardando_aprovacao' || statusOrcamento === STATUS_ORCAMENTO_TRANCADO)
-      ) {
+      const algumaTrancada = familia.some(
+        (o) => o.status === 'aguardando_aprovacao' || o.status === STATUS_ORCAMENTO_TRANCADO
+      );
+      if (!isAdmin && (temFdLancada || algumaTrancada)) {
         return res.status(400).json({
           message: 'Não é possível excluir o orçamento: a Ficha de Demanda já foi lançada.',
         });
       }
 
+      // A revisão aberta por último; as outras em seguida (uma que já sumiu não impede as demais).
       await orcamentoService.deleteOrcamento(centroCustoId, orcamentoId);
+      for (const o of familia) {
+        if (o.id === orcamentoId) continue;
+        await orcamentoService.deleteOrcamento(centroCustoId, o.id).catch(() => undefined);
+      }
 
       // Cancelar FDs pendentes/rejeitadas vinculadas a este orçamento
       try {
@@ -330,7 +343,7 @@ export class OrcamentoController {
               (a) =>
                 a?.kind === 'orcamento-ref' &&
                 String(a.centroCustoId || '') === centroCustoId &&
-                String(a.orcamentoId || '') === orcamentoId
+                idsFamilia.has(String(a.orcamentoId || ''))
             );
           })
           .map((fd) => fd.id);
