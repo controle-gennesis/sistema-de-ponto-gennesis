@@ -7,6 +7,14 @@ import { savePersistentUpload } from '../lib/persistentUpload';
 import { gestaoOsService } from '../services/GestaoOsService';
 import { credenciadaGestaoOsAccess, loadUserAgent } from '../lib/gestaoOsAgents';
 import { authorizationCode, authorizationPdf, serializeAuthorization } from '../lib/gestaoOsAuthorization';
+import {
+  answerBlocker,
+  buildAnsweredItems,
+  parseAttachments,
+  serializeInvite,
+  serializeRequest,
+  type ProposalItem,
+} from '../lib/gestaoOsProposal';
 
 /**
  * Portal da Credenciada (POC 1.2, req 02). Montado em /api/gestao-os-portal.
@@ -243,6 +251,132 @@ router.get('/os/:id/autorizacao.pdf', async (req: PortalRequest, res: Response, 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${authorizationCode(authorization.number)}.pdf"`);
     res.send(pdf);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/* Pedidos de proposta (req 14 e 15): cada empresa só enxerga o próprio convite. */
+
+/** O que a empresa vê do pedido: sem preços internos, sem as outras empresas. */
+function portalProposal(request: any, invite: any) {
+  const r = serializeRequest(request);
+  return {
+    ...serializeInvite(request, invite),
+    code: r.code,
+    workOrderNumber: r.workOrderNumber,
+    object: r.object,
+    location: r.location,
+    instructions: r.instructions,
+    requestItems: r.items,
+    cancelled: r.status === 'CANCELLED',
+    cancelReason: r.cancelReason,
+    createdAt: r.createdAt,
+    blocker: answerBlocker(request, invite),
+  };
+}
+
+async function loadOwnInvite(req: PortalRequest) {
+  const invite = await prisma.gestaoOsProposalInvite.findUnique({ where: { id: req.params.inviteId } });
+  if (!invite || invite.providerId !== req.credenciada!.providerId) throw createError('Pedido não encontrado', 404);
+  const request = await prisma.gestaoOsProposalRequest.findUnique({ where: { id: invite.requestId } });
+  if (!request) throw createError('Pedido não encontrado', 404);
+  return { invite, request };
+}
+
+async function assertCanAnswer(req: PortalRequest) {
+  await assertProviderCanWrite(req.credenciada!.providerId);
+  const { invite, request } = await loadOwnInvite(req);
+  const blocker = answerBlocker(request, invite);
+  if (blocker) throw createError(blocker, 400);
+  const wo = await prisma.gestaoOsWorkOrder.findUnique({ where: { id: request.workOrderId }, select: { status: true } });
+  if (!wo || wo.status === 'CLOSED' || wo.status === 'CANCELLED') throw createError('A OS deste pedido foi encerrada', 400);
+  const user = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { name: true } });
+  return { invite, request, userName: user?.name ?? null };
+}
+
+router.get('/propostas', async (req: PortalRequest, res: Response, next: NextFunction) => {
+  try {
+    const invites = await prisma.gestaoOsProposalInvite.findMany({
+      where: { providerId: req.credenciada!.providerId },
+      orderBy: { sentAt: 'desc' },
+      take: 200,
+    });
+    const requests = await prisma.gestaoOsProposalRequest.findMany({
+      where: { id: { in: invites.map((i) => i.requestId) } },
+    });
+    const byId = new Map(requests.map((r) => [r.id, r]));
+    res.json({
+      success: true,
+      data: invites.filter((i) => byId.has(i.requestId)).map((i) => portalProposal(byId.get(i.requestId), i)),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/propostas/:inviteId', async (req: PortalRequest, res: Response, next: NextFunction) => {
+  try {
+    const loaded = await loadOwnInvite(req);
+    let invite = loaded.invite;
+    if (!invite.viewedAt) {
+      const viewer = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { name: true } });
+      invite = await prisma.gestaoOsProposalInvite.update({
+        where: { id: invite.id },
+        data: {
+          viewedAt: new Date(),
+          viewedByName: viewer?.name ?? null,
+          ...(invite.status === 'SENT' ? { status: 'VIEWED' } : {}),
+        },
+      });
+    }
+    res.json({ success: true, data: portalProposal(loaded.request, invite) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/propostas/:inviteId/responder', async (req: PortalRequest, res: Response, next: NextFunction) => {
+  try {
+    const { invite, request, userName } = await assertCanAnswer(req);
+    const { items, total } = buildAnsweredItems(request.items as unknown as ProposalItem[], req.body?.prices);
+    const executionDays = Math.trunc(Number(req.body?.executionDays));
+    if (!(executionDays >= 1 && executionDays <= 3650)) throw createError('Informe o prazo de execução em dias', 400);
+    const validityDays = Math.trunc(Number(req.body?.validityDays));
+    if (!(validityDays >= 1 && validityDays <= 365)) throw createError('Informe a validade da proposta em dias', 400);
+    const notes = typeof req.body?.notes === 'string' && req.body.notes.trim() ? req.body.notes.trim().slice(0, 4000) : null;
+    await prisma.gestaoOsProposalInvite.update({
+      where: { id: invite.id },
+      data: {
+        status: 'ANSWERED',
+        answeredAt: new Date(),
+        answeredByName: userName,
+        viewedAt: invite.viewedAt ?? new Date(),
+        viewedByName: invite.viewedByName ?? userName,
+        items: items as any,
+        total,
+        executionDays,
+        validityDays,
+        notes,
+        attachments: parseAttachments(req.body?.attachments) as any,
+      },
+    });
+    res.status(201).json({ success: true, data: { total } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/propostas/:inviteId/declinar', async (req: PortalRequest, res: Response, next: NextFunction) => {
+  try {
+    const { invite, userName } = await assertCanAnswer(req);
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+    if (reason.length < 5) throw createError('Informe o motivo para não apresentar proposta', 400);
+    await prisma.gestaoOsProposalInvite.update({
+      where: { id: invite.id },
+      data: { status: 'DECLINED', answeredAt: new Date(), answeredByName: userName, declineReason: reason.slice(0, 1000) },
+    });
+    res.status(201).json({ success: true });
   } catch (error) {
     next(error);
   }

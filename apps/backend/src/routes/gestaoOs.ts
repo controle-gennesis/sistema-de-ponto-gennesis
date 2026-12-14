@@ -26,6 +26,7 @@ import gestaoOsBudgetsRouter from './gestaoOsBudgets';
 import gestaoOsEstruturaRouter from './gestaoOsEstrutura';
 import gestaoOsAgentsRouter from './gestaoOsAgents';
 import gestaoOsAuthorizationsRouter from './gestaoOsAuthorizations';
+import gestaoOsProposalsRouter from './gestaoOsProposals';
 import { loadUserScopeBuildingIds, OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
 
 const router = Router();
@@ -116,6 +117,7 @@ router.use('/estrutura', gestaoOsEstruturaRouter);
 router.use('/agentes', gestaoOsAgentsRouter);
 // Autorização eletrônica de execução (POC 1.4, req 25).
 router.use('/autorizacoes', gestaoOsAuthorizationsRouter);
+router.use('/propostas', gestaoOsProposalsRouter);
 router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next));
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));
 router.get('/locations', (req, res, next) => gestaoOsController.locationTree(req, res, next));

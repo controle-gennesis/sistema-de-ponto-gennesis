@@ -9,6 +9,7 @@ import { authService } from '@/lib/auth';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { postLoginPath } from '@/lib/postLoginPath';
+import { PortalPropostas } from './PortalPropostas';
 import { AuthorizationDetails, openPdf, type OsAuthorization } from '@/components/gestao-os/GestaoOsAuthorizationPanel';
 
 /**
@@ -73,6 +74,7 @@ export default function PortalCredenciadaClient() {
   const queryClient = useQueryClient();
   const { logoSrc, logoAlt } = useBrandingLogo();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [proposalId, setProposalId] = useState<string | null>(null);
 
   // Só a credenciada usa esta página: outros logins voltam para o sistema.
   const { data: userData, isLoading: loadingUser, isError: userError } = useQuery({
@@ -135,7 +137,9 @@ export default function PortalCredenciadaClient() {
           </div>
         ) : null}
 
-        {selectedId ? (
+        {selectedId ? null : <PortalPropostas selectedId={proposalId} onSelect={setProposalId} />}
+
+        {proposalId ? null : selectedId ? (
           <OsDetailView id={selectedId} onBack={() => setSelectedId(null)} />
         ) : (
           <div className={card}>
