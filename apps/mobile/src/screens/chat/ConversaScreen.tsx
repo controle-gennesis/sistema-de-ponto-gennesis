@@ -76,6 +76,7 @@ import { RodapeDaBusca, TopoDaBusca } from '../../chat/BuscaNaConversa';
 import DataFlutuante, { PASSO_DA_DATA, type DataFlutuanteRef } from '../../chat/DataFlutuante';
 import { HeaderIconButton } from '../../components/AppHeader';
 import { useLigacoes } from '../../calls/CallProvider';
+import FaixaDaChamada from '../../calls/FaixaDaChamada';
 import SheetModal from '../../components/SheetModal';
 import { showAppToast } from '../../components/AppToast';
 import { dismissChatNotifications, setOpenChat } from '../../notifications/systemNotifications';
@@ -1236,6 +1237,21 @@ export default function ConversaScreen() {
               </TouchableOpacity>
             </ScrollView>
           </View>
+        ) : null}
+
+        {conversa?.chatType === 'GROUP' && pesquisa === null ? (
+          <FaixaDaChamada
+            chatId={chatId}
+            nomeDoGrupo={nomeDaConversa(conversa, userId)}
+            pessoas={[conversa.initiator, conversa.recipient, ...(conversa.participants ?? []).map((x) => x.user)].flatMap((x) =>
+              x ? [x] : [],
+            )}
+            meuId={userId}
+            corDoTexto={colors.text}
+            corDoApoio={colors.textSecondary}
+            corDaLinha={linha}
+            escuro={isDark}
+          />
         ) : null}
 
         {fixada ? (

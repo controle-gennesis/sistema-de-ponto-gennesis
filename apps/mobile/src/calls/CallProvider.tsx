@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Keyboard, Vibration } from 'react-native';
+import { Alert, AppState, findNodeHandle, Keyboard, NativeModules, Platform, Vibration, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { MediaStream } from 'react-native-webrtc';
 import { useAuth } from '../context/AuthContext';
@@ -67,6 +67,8 @@ export type NovaLigacao = {
   foto?: string | null;
   video: boolean;
   grupo?: boolean;
+  /** Só entra numa chamada em andamento; se ela já acabou, não começa outra. */
+  soEntrar?: boolean;
 };
 
 type Contexto = {
@@ -93,6 +95,19 @@ type Contexto = {
   enviarReacao: (emoji: string) => void;
   alternarMao: () => void;
   minimizar: (valor: boolean) => void;
+  /** Criei a ligação em grupo: posso silenciar, remover, bloquear entradas e aceitar quem pede. */
+  souDono: boolean;
+  trancada: boolean;
+  /** Quem pediu para entrar na chamada bloqueada. */
+  aguardando: { id: string; nome: string; foto?: string | null }[];
+  trancar: (valor: boolean) => void;
+  silenciarPessoa: (id: string) => void;
+  removerPessoa: (id: string) => void;
+  aceitarEntrada: (id: string) => void;
+  compartilhandoTela: boolean;
+  /** Começa a mandar a tela e minimiza a ligação; no iPhone abre o seletor do sistema. */
+  iniciarTela: () => Promise<void>;
+  pararTela: () => Promise<void>;
 };
 
 const CallContext = createContext<Contexto | null>(null);
@@ -132,6 +147,16 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [cameraFrontal, setCameraFrontal] = useState(true);
   const [altoFalante, setAltoFalante] = useState(false);
   const [minimizada, setMinimizada] = useState(false);
+  const [souDono, setSouDono] = useState(false);
+  const [trancada, setTrancada] = useState(false);
+  const [aguardando, setAguardando] = useState<string[]>([]);
+  const [compartilhandoTela, setCompartilhandoTela] = useState(false);
+  const nomes = useRef(new Map<string, string>());
+  /** Vista escondida do iPhone que abre o seletor de transmissão do sistema. */
+  const seletorRef = useRef(null);
+  /** Trilha da tela enquanto compartilho; a da câmera fica guardada para voltar depois. */
+  const telaRef = useRef<any>(null);
+  const cameraGuardada = useRef<any>(null);
 
   const atual = useRef<Ligacao | null>(null);
   const ws = useRef<WebSocket | null>(null);
@@ -179,8 +204,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       type: 'call:group-media-state',
       callId: c.callId,
       micMuted: mudoRef.current,
-      camOff: !temCameraLocal() || semCameraRef.current,
-      screen: false,
+      camOff: telaRef.current ? false : !temCameraLocal() || semCameraRef.current,
+      screen: Boolean(telaRef.current),
     });
   }, [enviar]);
 
@@ -215,6 +240,15 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     candidatos.current.clear();
     localRef.current?.getTracks().forEach((t) => t.stop());
     localRef.current = null;
+    // Só parar não solta a captura da tela: sem liberar, o sistema continuaria gravando.
+    telaRef.current?.release?.();
+    cameraGuardada.current?.stop();
+    cameraGuardada.current = null;
+    telaRef.current = null;
+    setCompartilhandoTela(false);
+    setSouDono(false);
+    setTrancada(false);
+    setAguardando([]);
     audioDaChamada?.setKeepScreenOn(false);
     audioDaChamada?.stop();
     setLocal(null);
@@ -323,7 +357,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
           const c = atual.current;
           if (!c || c.callId !== callId) return;
           [conversa.initiator, conversa.recipient, ...(conversa.participants ?? []).map((p) => p.user)].forEach((p) => {
-            if (p) fotos.current.set(p.id, p.profilePhotoUrl);
+            if (p) {
+              fotos.current.set(p.id, p.profilePhotoUrl);
+              nomes.current.set(p.id, p.name?.trim() || 'Participante');
+            }
           });
           setPessoas((antes) =>
             Object.fromEntries(Object.entries(antes).map(([id, p]) => [id, { ...p, foto: fotos.current.get(id) }])),
@@ -421,7 +458,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, [falhar]);
 
   const ligar = useCallback(
-    async ({ chatId, peerId = '', nome, foto, video, grupo = false }: NovaLigacao) => {
+    async ({ chatId, peerId = '', nome, foto, video, grupo = false, soEntrar = false }: NovaLigacao) => {
       if (!chamadasDisponiveis) {
         Alert.alert('Ligações', 'Atualize o app para fazer ligações por aqui.');
         return;
@@ -439,6 +476,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       // Enquanto consultava, pode ter chegado outra ligação.
       if (atual.current && atual.current.fase !== 'encerrada') return;
       const entrando = Boolean(andamento?.active && andamento.callId);
+      // Tocou em «Entrar» e ela acabou no meio do caminho: não começa outra, que tocaria para todos.
+      if (soEntrar && !entrando) {
+        showAppToast({ type: 'info', text1: 'Essa chamada já terminou' });
+        return;
+      }
       const c: Ligacao = {
         callId: entrando ? andamento!.callId! : novoId(),
         chatId,
@@ -586,8 +628,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             });
             return depois;
           });
+          setTrancada(Boolean(msg.locked));
+          setAguardando((antes) =>
+            msg.waitingApprovalCount === 0 ? [] : antes.filter((id) => !membros.some((m) => m.id === id)),
+          );
           // O servidor começa com o padrão da chamada; se o meu estado for outro, aviso.
           const eu = membros.find((m) => m.id === user?.id);
+          if (eu) setSouDono(Boolean(eu.isHost));
           if (eu && (Boolean(eu.micMuted) !== mudoRef.current || Boolean(eu.camOff) !== (!temCameraLocal() || semCameraRef.current))) {
             avisarMidia();
           }
@@ -658,6 +705,20 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         case 'call:group-join-pending':
           pararPrazo();
           showAppToast({ type: 'info', text1: 'Aguardando quem criou a chamada liberar sua entrada' });
+          break;
+        case 'call:group-join-request':
+          if (!msg.userId) return;
+          // Só quem criou a chamada recebe o pedido.
+          setSouDono(true);
+          setAguardando((antes) => (antes.includes(msg.userId) ? antes : [...antes, msg.userId]));
+          showAppToast({ type: 'info', text1: `${nomes.current.get(msg.userId) ?? 'Alguém'} quer entrar na chamada` });
+          break;
+        case 'call:group-lock-state':
+          setTrancada(Boolean(msg.locked));
+          break;
+        case 'call:group-join-approved':
+          showAppToast({ type: 'success', text1: 'Entrada liberada' });
+          esperarConexao();
           break;
         case 'call:force-mute':
           localRef.current?.getAudioTracks().forEach((t) => {
@@ -795,11 +856,73 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     avisarMidia();
   }, [avisarMidia]);
 
+  /** Troca o vídeo que sai para cada pessoa (câmera, tela ou nada), sem refazer a conexão. */
+  const trocarVideoEnviado = useCallback(async (trilha: any) => {
+    await Promise.all(
+      Array.from(conexoes.current.values()).map(async (conexao: any) => {
+        const canal = (conexao.getTransceivers?.() ?? []).find(
+          (t: any) => t.receiver?.track?.kind === 'video' && !t.stopped,
+        );
+        await canal?.sender?.replaceTrack(trilha).catch(() => {});
+      }),
+    );
+  }, []);
+
+  const pararTela = useCallback(async () => {
+    const tela = telaRef.current;
+    const stream = localRef.current;
+    if (!tela || !stream) return;
+    telaRef.current = null;
+    const camera = cameraGuardada.current;
+    cameraGuardada.current = null;
+    stream.removeTrack(tela);
+    tela.stop();
+    tela.release?.();
+    if (camera) stream.addTrack(camera);
+    await trocarVideoEnviado(camera);
+    setCompartilhandoTela(false);
+    setLocal(new webrtc!.MediaStream(stream.getTracks()));
+    avisarMidia();
+  }, [avisarMidia, trocarVideoEnviado]);
+
+  const iniciarTela = useCallback(async () => {
+    const stream = localRef.current;
+    if (!stream || telaRef.current) return;
+    try {
+      const captura: any = await (webrtc!.mediaDevices as any).getDisplayMedia();
+      const [tela] = captura.getVideoTracks();
+      // A ligação pode ter acabado enquanto o aparelho pedia a permissão.
+      if (!tela || localRef.current !== stream) {
+        tela?.stop();
+        return;
+      }
+      const camera: any = stream.getVideoTracks()[0] ?? null;
+      if (camera) stream.removeTrack(camera);
+      cameraGuardada.current = camera;
+      telaRef.current = tela;
+      stream.addTrack(tela);
+      // Parou pelo próprio sistema (barra de status do iPhone, aviso do Android).
+      tela.addEventListener?.('ended', () => {
+        if (telaRef.current === tela) void pararTela();
+      });
+      await trocarVideoEnviado(tela);
+      setCompartilhandoTela(true);
+      setLocal(new webrtc!.MediaStream(stream.getTracks()));
+      avisarMidia();
+      // Sai da frente: o que a pessoa quer mostrar é o resto do celular.
+      setMinimizada(true);
+      if (Platform.OS === 'ios') NativeModules.ScreenCapturePickerViewManager?.show(findNodeHandle(seletorRef.current) ?? 0);
+    } catch {
+      // Recusar a permissão também cai aqui.
+      showAppToast({ type: 'error', text1: 'Não foi possível compartilhar a tela' });
+    }
+  }, [avisarMidia, pararTela, trocarVideoEnviado]);
+
   const abrindoCamera = useRef(false);
   /** Ligação de voz: abre a câmera e manda o vídeo pelo canal que já existe, sem refazer a conexão. */
   const ligarCamera = useCallback(async () => {
     const stream = localRef.current;
-    if (!stream || abrindoCamera.current) return;
+    if (!stream || abrindoCamera.current || telaRef.current) return;
     abrindoCamera.current = true;
     try {
       const novo = await webrtc!.mediaDevices.getUserMedia({ video: { facingMode: 'user' } } as any);
@@ -833,6 +956,18 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, [avisarMidia]);
 
   const alternarCamera = useCallback(() => {
+    // Compartilhando: o botão da câmera encerra a tela e volta para a câmera.
+    if (telaRef.current) {
+      void pararTela().then(() => {
+        const camera: any = localRef.current?.getVideoTracks()[0];
+        if (!camera) return ligarCamera();
+        camera.enabled = true;
+        semCameraRef.current = false;
+        setSemCamera(false);
+        avisarMidia();
+      });
+      return;
+    }
     if (!temCameraLocal()) {
       void ligarCamera();
       return;
@@ -844,11 +979,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     });
     setSemCamera(novo);
     avisarMidia();
-  }, [avisarMidia]);
+  }, [avisarMidia, ligarCamera, pararTela]);
 
   const virarCamera = useCallback(() => {
     const trilha: any = localRef.current?.getVideoTracks()[0];
-    if (!trilha) return;
+    if (!trilha || telaRef.current) return;
     trilha._switchCamera();
     setCameraFrontal((v) => !v);
   }, []);
@@ -888,6 +1023,24 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     [enviar],
   );
 
+  const acaoDoDono = useCallback(
+    (acao: string, parte: Record<string, unknown>) => {
+      const c = atual.current;
+      if (c?.grupo) enviar({ type: 'call:group-host-action', callId: c.callId, action: acao, ...parte });
+    },
+    [enviar],
+  );
+  const trancar = useCallback((locked: boolean) => acaoDoDono('set-lock', { locked }), [acaoDoDono]);
+  const silenciarPessoa = useCallback((targetUserId: string) => acaoDoDono('mute', { targetUserId }), [acaoDoDono]);
+  const removerPessoa = useCallback((targetUserId: string) => acaoDoDono('kick', { targetUserId }), [acaoDoDono]);
+  const aceitarEntrada = useCallback(
+    (targetUserId: string) => {
+      acaoDoDono('approve-join', { targetUserId });
+      setAguardando((antes) => antes.filter((id) => id !== targetUserId));
+    },
+    [acaoDoDono],
+  );
+
   const valor = useMemo<Contexto>(
     () => ({
       ligacao,
@@ -912,6 +1065,16 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       enviarReacao,
       alternarMao,
       minimizar: setMinimizada,
+      souDono,
+      trancada,
+      aguardando: aguardando.map((id) => ({ id, nome: nomes.current.get(id) ?? 'Alguém', foto: fotos.current.get(id) })),
+      trancar,
+      silenciarPessoa,
+      removerPessoa,
+      aceitarEntrada,
+      compartilhandoTela,
+      iniciarTela,
+      pararTela,
     }),
     [
       ligacao,
@@ -935,6 +1098,16 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       alternarAltoFalante,
       enviarReacao,
       alternarMao,
+      souDono,
+      trancada,
+      aguardando,
+      trancar,
+      silenciarPessoa,
+      removerPessoa,
+      aceitarEntrada,
+      compartilhandoTela,
+      iniciarTela,
+      pararTela,
     ],
   );
 
@@ -942,6 +1115,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     <CallContext.Provider value={valor}>
       {children}
       <TelaDeLigacao />
+      {Platform.OS === 'ios' && webrtc ? (
+        <View style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} pointerEvents="none">
+          <webrtc.ScreenCapturePickerView ref={seletorRef} />
+        </View>
+      ) : null}
     </CallContext.Provider>
   );
 }

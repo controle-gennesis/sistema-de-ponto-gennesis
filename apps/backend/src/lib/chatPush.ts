@@ -48,6 +48,17 @@ async function pessoa(userId: string) {
   return { nome: u?.name?.trim() || 'Alguém', foto: enderecoPublico(u?.profilePhotoUrl) };
 }
 
+/** Nome e foto do grupo, quando a conversa é um grupo. */
+async function dadosDoGrupo(chatId: unknown) {
+  if (typeof chatId !== 'string' || !chatId) return null;
+  const chat = await prisma.chat.findUnique({
+    where: { id: chatId },
+    select: { chatType: true, groupName: true, groupAvatarUrl: true },
+  });
+  if (chat?.chatType !== ChatType.GROUP) return null;
+  return { grupo: chat.groupName?.trim() || 'Grupo', fotoGrupo: enderecoPublico(chat.groupAvatarUrl) };
+}
+
 /** Ligação chegando. Tocar no aviso abre o Conecta, que recebe a chamada enquanto ela ainda toca. */
 export async function avisarLigacao(userId: string, chamada: Record<string, unknown>) {
   try {
@@ -56,11 +67,24 @@ export async function avisarLigacao(userId: string, chamada: Record<string, unkn
     const video = Boolean(chamada.video);
     const grupo = Boolean(chamada.isGroupCall);
     const tipo = video ? 'Chamada de vídeo' : 'Ligação de voz';
+    const autor = de?.name?.trim() || quemLiga?.nome || 'Alguém';
+    // Em grupo, o aviso diz de qual grupo é: nome do grupo em cima e quem está ligando embaixo.
+    const doGrupo = grupo ? await dadosDoGrupo(chamada.chatId) : null;
     await sendPushToUsers([userId], {
-      title: de?.name?.trim() || quemLiga?.nome || 'Alguém',
+      title: doGrupo?.grupo ?? autor,
+      ...(doGrupo ? { subtitle: autor } : {}),
       body: `${video ? '📹' : '📞'} ${tipo}${grupo ? ' em grupo' : ''} · chamando você`,
-      data: { type: 'call', chatId: chamada.chatId, callId: chamada.callId },
+      data: {
+        type: 'call',
+        chatId: chamada.chatId,
+        callId: chamada.callId,
+        de: de?.id,
+        autor,
+        avatar: quemLiga?.foto,
+        ...(doGrupo ?? {}),
+      },
       image: quemLiga?.foto,
+      mutableContent: true,
       ttl: 45,
     });
   } catch (err) {
@@ -73,11 +97,21 @@ export async function avisarLigacaoPerdida(userIds: string[], quemLigouId: strin
   try {
     if (!userIds.length) return;
     const quemLigou = await pessoa(quemLigouId);
+    const doGrupo = await dadosDoGrupo(chatId);
     await sendPushToUsers(userIds, {
-      title: quemLigou.nome,
+      title: doGrupo?.grupo ?? quemLigou.nome,
+      ...(doGrupo ? { subtitle: quemLigou.nome } : {}),
       body: video ? '📹 Chamada de vídeo perdida' : '📞 Ligação perdida',
-      data: { type: 'call-missed', chatId },
+      data: {
+        type: 'call-missed',
+        chatId,
+        de: quemLigouId,
+        autor: quemLigou.nome,
+        avatar: quemLigou.foto,
+        ...(doGrupo ?? {}),
+      },
       image: quemLigou.foto,
+      mutableContent: true,
     });
   } catch (err) {
     console.warn('[push] falha ao avisar ligação perdida:', err instanceof Error ? err.message : err);
@@ -117,13 +151,27 @@ export async function avisarMensagem(
 
     const remetente = await pessoa(mensagem.senderId);
     const autor = mensagem.sender?.name?.trim() || remetente.nome;
+    const fotoDoGrupo = grupo
+      ? enderecoPublico(
+          (await prisma.chat.findUnique({ where: { id: chat.id }, select: { groupAvatarUrl: true } }))?.groupAvatarUrl
+        )
+      : undefined;
     await sendPushToUsers(destinatarios, {
       // Grupo: nome do grupo em cima, quem mandou embaixo e a mensagem por último.
       title: grupo ? chat.groupName?.trim() || 'Grupo' : autor,
       ...(grupo ? { subtitle: autor } : {}),
       body: resumo(mensagem),
-      data: { type: 'chat', chatId: chat.id },
+      // Além de abrir a conversa, o que a extensão do iPhone usa para mostrar a foto no lugar do ícone.
+      data: {
+        type: 'chat',
+        chatId: chat.id,
+        de: mensagem.senderId,
+        autor,
+        avatar: remetente.foto,
+        ...(grupo ? { grupo: chat.groupName?.trim() || 'Grupo', fotoGrupo: fotoDoGrupo } : {}),
+      },
       image: remetente.foto,
+      mutableContent: true,
       // Botão "Responder" no próprio aviso (registrado no app).
       categoryId: 'chatReply',
       // No navegador, cada pessoa leva a própria autorização para responder.

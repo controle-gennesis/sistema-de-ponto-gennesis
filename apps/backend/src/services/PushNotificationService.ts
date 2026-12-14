@@ -24,6 +24,8 @@ export type PushPayload = {
   categoryId?: string;
   /** Foto mostrada no aviso (endereço público). O Android exibe; o iPhone ignora. */
   image?: string;
+  /** iPhone: deixa a extensão do app mexer no aviso antes de mostrar (foto de quem mandou). */
+  mutableContent?: boolean;
   /** Segundos que o aviso espera um aparelho desligado (ligação não faz sentido atrasada). */
   ttl?: number;
   /** Só navegador: autorização para responder pelo aviso, por usuário. Não vai para o celular. */
@@ -199,6 +201,7 @@ export async function sendPushToUsers(userIds: Array<string | null | undefined>,
             ...(payload.ttl ? { ttl: payload.ttl } : {}),
             ...(payload.image ? { richContent: { image: payload.image } } : {}),
             ...(payload.categoryId ? { categoryId: payload.categoryId } : {}),
+            ...(payload.mutableContent && platform === 'ios' ? { mutableContent: true } : {}),
           })),
         ),
       });

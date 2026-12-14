@@ -430,7 +430,9 @@ export default function TelaDeLigacao() {
   const temRemoto = emCurso && !grupo && mostraVideo(outro);
   // A câmera pode ter vindo ligada (vídeo) ou ter sido ligada no meio de uma ligação de voz.
   const cameraAberta = !!local && local.getVideoTracks().length > 0;
-  const temLocal = emCurso && cameraAberta && !semCamera;
+  const { compartilhandoTela } = chamada;
+  // Compartilhando, a trilha local é a própria tela: não mostro (viraria um espelho dentro do outro).
+  const temLocal = emCurso && cameraAberta && !semCamera && !compartilhandoTela;
   const lista = Object.entries(pessoas);
   const quadros = lista.length + 1;
   const colunas = quadros <= 2 ? 1 : 2;
@@ -440,7 +442,7 @@ export default function TelaDeLigacao() {
   const grande = temRemoto ? (trocado && temLocal ? local : remoto) : temLocal ? local : null;
   const pequeno = temRemoto && temLocal ? (trocado ? remoto : local) : null;
   // No iPhone, a chamada de vídeo usa a barra do padrão do iOS: uma pílula só com os ícones.
-  const pilula = Platform.OS === 'ios' && (video || cameraAberta);
+  const pilula = Platform.OS === 'ios' && (video || (cameraAberta && !compartilhandoTela));
   const semBotoesNoTopo = fase === 'recebendo' || fase === 'encerrada';
   const topoDosAvisos = insets.top + 128;
 
@@ -452,8 +454,22 @@ export default function TelaDeLigacao() {
   const fecharMenu = () => setMais(false);
   const compartilharTela = () => {
     fecharMenu();
-    setAviso('Compartilhar a tela pelo celular ainda não está disponível');
+    if (compartilhandoTela) void chamada.pararTela();
+    else if (fase === 'emCurso') void chamada.iniciarTela();
+    else setAviso('Aguarde a ligação conectar para compartilhar a tela');
   };
+  const textoDaTela = compartilhandoTela ? 'Parar de compartilhar' : 'Compartilhar a tela';
+  const controlesDoDono =
+    grupo && chamada.souDono
+      ? {
+          trancada: chamada.trancada,
+          aguardando: chamada.aguardando,
+          onTrancar: chamada.trancar,
+          onSilenciar: chamada.silenciarPessoa,
+          onRemover: chamada.removerPessoa,
+          onAceitar: chamada.aceitarEntrada,
+        }
+      : undefined;
 
   const tela = (
     <View style={styles.tela}>
@@ -508,7 +524,7 @@ export default function TelaDeLigacao() {
         <View style={styles.grade}>
           <Quadro
             nome="Você"
-            video={cameraAberta && local && !semCamera ? local.toURL() : null}
+            video={temLocal && local ? local.toURL() : null}
             mudo={mudo}
             mao={minhaMao}
             espelhar={cameraFrontal}
@@ -542,6 +558,30 @@ export default function TelaDeLigacao() {
             {maos.length ? `${maos[0]} levantou a mão` : 'Você levantou a mão'}
           </Text>
         </View>
+      ) : null}
+
+      {emCurso && compartilhandoTela ? (
+        <TouchableOpacity
+          style={[styles.faixa, { top: insets.top + 60 }]}
+          onPress={() => void chamada.pararTela()}
+          activeOpacity={0.8}
+        >
+          <ScreenShare size={16} color="#ffffff" />
+          <Text style={styles.faixaTexto}>Compartilhando a tela · Parar</Text>
+        </TouchableOpacity>
+      ) : emCurso && controlesDoDono?.aguardando.length ? (
+        <TouchableOpacity
+          style={[styles.faixa, { top: insets.top + 60 }]}
+          onPress={() => setPainel('pessoas')}
+          activeOpacity={0.8}
+        >
+          <Users size={16} color="#ffffff" />
+          <Text style={styles.faixaTexto}>
+            {controlesDoDono.aguardando.length === 1
+              ? `${controlesDoDono.aguardando[0].nome} quer entrar · Ver`
+              : `${controlesDoDono.aguardando.length} pessoas querem entrar · Ver`}
+          </Text>
+        </TouchableOpacity>
       ) : null}
 
       {aviso ? (
@@ -616,7 +656,8 @@ export default function TelaDeLigacao() {
             <BotaoRedondo icon={PhoneOff} rotulo="Encerrar" cor={VERMELHO} onPress={chamada.desligar} />
             <BotaoRedondo
               icon={ScreenShare}
-              rotulo="Compartilhar"
+              rotulo={compartilhandoTela ? 'Parar tela' : 'Compartilhar'}
+              ligado={compartilhandoTela}
               onPress={compartilharTela}
             />
           </View>
@@ -666,7 +707,7 @@ export default function TelaDeLigacao() {
                 setPainel('pessoas');
               }}
             />
-            {pilula ? <ItemDoMenu icon={ScreenShare} texto="Compartilhar a tela" onPress={compartilharTela} /> : null}
+            {pilula ? <ItemDoMenu icon={ScreenShare} texto={textoDaTela} onPress={compartilharTela} /> : null}
             {temLocal && !pilula ? (
               <ItemDoMenu
                 icon={SwitchCamera}
@@ -683,6 +724,7 @@ export default function TelaDeLigacao() {
 
       {painel === 'pessoas' && emCurso ? (
         <PainelPessoas
+          dono={controlesDoDono}
           pessoas={[
             { id: user?.id ?? 'eu', nome: user?.name?.trim() || 'Você', foto: user?.profilePhotoUrl, mudo, mao: minhaMao, eu: true },
             ...lista.map(([id, p]) => ({ id, nome: p.nome, foto: p.foto, mudo: p.mudo, mao: p.mao })),
@@ -729,6 +771,20 @@ export default function TelaDeLigacao() {
 const sombra = { textShadowColor: 'rgba(0,0,0,0.55)', textShadowRadius: 6 } as const;
 
 const styles = StyleSheet.create({
+  faixa: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: '90%',
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    backgroundColor: '#1a73e8',
+    zIndex: 5,
+  },
+  faixaTexto: { color: '#ffffff', fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
   tela: { flex: 1, backgroundColor: FUNDO },
   topo: { flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: 16, gap: 10 },
   vaga: { width: 52 },
