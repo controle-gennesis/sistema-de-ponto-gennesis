@@ -447,7 +447,8 @@ function inferCategoryFromHref(href: string): string {
     h === '/ponto/metricas/relatorios-mensais' ||
     h === '/ponto/metricas/previsao-custo-obra' ||
     h === '/ponto/metricas/previsao-custo-boletos' ||
-    h === '/ponto/metricas/controle-gennesis'
+    h === '/ponto/metricas/controle-gennesis' ||
+    h === '/ponto/metricas/analise-abastecimento'
   ) {
     return 'Controladoria';
   }

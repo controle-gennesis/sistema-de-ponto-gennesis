@@ -149,6 +149,8 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
   { key: pathToModuleKey('/ponto/metricas/previa-folha'), name: 'Folha de Pagamento', href: '/ponto/metricas/previa-folha', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/metricas/relatorios-mensais'), name: 'Relatórios mensais', href: '/ponto/metricas/relatorios-mensais', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/metricas/previsao-custo-obra'), name: 'Previsão de Custo em Obra', href: '/ponto/metricas/previsao-custo-obra', category: 'Controladoria' },
+  // Mesma tela da Análise de Abastecimento do Suprimentos, só consulta.
+  { key: pathToModuleKey('/ponto/metricas/analise-abastecimento'), name: 'Registro de Abastecimento', href: '/ponto/metricas/analise-abastecimento', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/metricas/previsao-custo-boletos'), name: 'Previsão de Custo Boletos', href: '/ponto/metricas/previsao-custo-boletos', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/andamento-da-os'), name: 'Ordem de Serviço', href: '/ponto/andamento-da-os', category: 'Engenharia' },
   { key: pathToModuleKey('/ponto/sistema-gestao-os'), name: 'Central de Chamados', href: '/ponto/sistema-gestao-os', category: 'Engenharia' },

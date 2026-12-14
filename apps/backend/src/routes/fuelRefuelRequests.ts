@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { authenticate, requireAdministrator } from '../middleware/auth';
-import { requireFuelApproverAccess, requireFuelSuppliesAccess } from '../middleware/permissionAuth';
+import {
+  requireFuelAnalysesReadAccess,
+  requireFuelApproverAccess,
+  requireFuelSuppliesAccess,
+} from '../middleware/permissionAuth';
 import { fuelRefuelRequestController } from '../controllers/FuelRefuelRequestController';
 
 const router = Router();
@@ -55,7 +59,7 @@ router.get(
 router.get('/contract-resumo', (req, res, next) =>
   fuelRefuelRequestController.listContractResumo(req, res, next),
 );
-router.get('/', requireFuelSuppliesAccess, (req, res, next) =>
+router.get('/', requireFuelAnalysesReadAccess, (req, res, next) =>
   fuelRefuelRequestController.list(req, res, next),
 );
 router.get('/requesters-missing-phone', requireFuelSuppliesAccess, (req, res, next) =>
@@ -67,10 +71,10 @@ router.put('/requesters-phones', requireFuelSuppliesAccess, (req, res, next) =>
 router.get('/quota-balance', (req, res, next) =>
   fuelRefuelRequestController.getQuotaBalance(req, res, next),
 );
-router.get('/quota-balances', requireFuelSuppliesAccess, (req, res, next) =>
+router.get('/quota-balances', requireFuelAnalysesReadAccess, (req, res, next) =>
   fuelRefuelRequestController.listQuotaBalances(req, res, next),
 );
-router.get('/quota-urgency-chart', requireFuelSuppliesAccess, (req, res, next) =>
+router.get('/quota-urgency-chart', requireFuelAnalysesReadAccess, (req, res, next) =>
   fuelRefuelRequestController.listUrgencyChart(req, res, next),
 );
 router.get('/quota-config', requireAdministrator, (req, res, next) =>

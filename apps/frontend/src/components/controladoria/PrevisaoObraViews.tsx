@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { CalendarDays, ChevronRight, Sigma } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ChevronRight, CircleDashed, Sigma } from 'lucide-react';
 
 /**
  * Peças da Previsão de Custo em Obra (totais por pergunta e respostas por centro de custo).
@@ -91,6 +91,34 @@ export function totalDaPergunta(p: Pergunta, relatorios: Relatorio[]): { valor: 
   return { valor: p.tipo === 'percent' ? soma / n : soma, respostas: n };
 }
 
+/** O centro de custo tem relatório na competência (ou período) escolhida. */
+export function ccPreenchido(cc: GrupoCc, noPeriodo: (r: Relatorio) => boolean): boolean {
+  return cc.contratos.some((ct) => ct.relatorios.some(noPeriodo));
+}
+
+/** Quantos centros de custo têm relatório na competência escolhida. */
+export function contarPreenchidos(
+  grupos: GrupoCc[],
+  noPeriodo: (r: Relatorio) => boolean
+): { feitos: number; total: number } {
+  return { feitos: grupos.filter((cc) => ccPreenchido(cc, noPeriodo)).length, total: grupos.length };
+}
+
+/** Selo "Preenchido · Dezembro/2026" (verde) ou "Não preenchido" (cinza). */
+export function SeloPreenchido({ preenchido, competencia }: { preenchido: boolean; competencia: string }) {
+  return preenchido ? (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+      Preenchido · {competencia}
+    </span>
+  ) : (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-xs font-medium text-gray-500 dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-400">
+      <CircleDashed className="h-3.5 w-3.5" aria-hidden />
+      Não preenchido
+    </span>
+  );
+}
+
 const Vazio = () => <span className="font-normal text-gray-400 dark:text-gray-500">—</span>;
 
 export function PainelTotais({
@@ -100,6 +128,7 @@ export function PainelTotais({
   perguntas,
   relatorios,
   destaque = false,
+  preenchidos,
 }: {
   titulo: string;
   /** Mês de competência dos totais (ex.: Novembro/2026). */
@@ -108,6 +137,8 @@ export function PainelTotais({
   perguntas: Pergunta[];
   relatorios: Relatorio[];
   destaque?: boolean;
+  /** Centros de custo com relatório na competência / total de centros de custo. */
+  preenchidos?: { feitos: number; total: number };
 }) {
   return (
     <div
@@ -125,6 +156,18 @@ export function PainelTotais({
           Competência {competencia}
         </span>
         {subtitulo ? <span className="text-sm text-gray-500 dark:text-gray-400">{subtitulo}</span> : null}
+        {preenchidos && preenchidos.total > 0 ? (
+          <span
+            className={`inline-flex items-center gap-1.5 self-center rounded-full border px-2.5 py-0.5 text-sm font-semibold ${
+              preenchidos.feitos === preenchidos.total
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300'
+                : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300'
+            }`}
+          >
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+            {preenchidos.feitos} de {preenchidos.total} centros de custo preenchidos
+          </span>
+        ) : null}
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         {perguntas.map((p) => {
@@ -241,6 +284,9 @@ export function PrevisaoObraPorCc({
             <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">
               {cc.meses.length} {cc.meses.length === 1 ? 'mês' : 'meses'}
               {cc.contratos.length > 1 ? ` · ${cc.contratos.length} contratos` : ''}
+            </span>
+            <span className="ml-auto pl-2">
+              <SeloPreenchido preenchido={ccPreenchido(cc, noPeriodo)} competencia={competencia} />
             </span>
           </button>
           {abertos.has(cc.key) && (

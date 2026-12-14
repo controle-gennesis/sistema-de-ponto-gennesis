@@ -220,6 +220,7 @@ const PAGINAS: Pagina[] = [
   pagina('Controladoria', "Controle de NF's", '/ponto/financeiro/controle-nfs'),
   pagina('Controladoria', 'Entrada Fiscal', '/ponto/financeiro/nfs-recebidas'),
   pagina('Controladoria', 'Controle Gennesis', '/ponto/metricas/controle-gennesis'),
+  pagina('Controladoria', 'Registro de Abastecimento', '/ponto/metricas/analise-abastecimento'),
   pagina('Controladoria', 'Custo e Faturamento', '/ponto/contratos/controle-geral'),
   pagina('Controladoria', 'Contratos Sócios', '/ponto/contratos/socios'),
   pagina('Controladoria', 'Gastos Operacionais', '/ponto/contratos/gastos-operacionais'),

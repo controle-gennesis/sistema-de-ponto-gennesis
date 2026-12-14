@@ -1249,6 +1249,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || can(pk('/ponto/metricas/previsao-custo-boletos'))
           },
           {
+            name: 'Registro de Abastecimento',
+            section: 'Controladoria',
+            href: '/ponto/metricas/analise-abastecimento',
+            icon: Fuel,
+            description: 'Gasto com combustível por contrato, condutor e veículo (somente consulta)',
+            permission: isAdministrator || can(pk('/ponto/metricas/analise-abastecimento'))
+          },
+          {
             name: 'Contratos Sócios',
             section: 'Contratos',
             href: '/ponto/contratos/socios',

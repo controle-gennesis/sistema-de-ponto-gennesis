@@ -23,6 +23,7 @@ import { textMatchesSearch } from '@/lib/normalizeSearchText';
 import api from '@/lib/api';
 import {
   agrupar,
+  contarPreenchidos,
   PainelTotais,
   PrevisaoObraPorCc,
   qtdRelatorios,
@@ -97,6 +98,10 @@ export default function PrevisaoCustoObraPage() {
   );
 
   const grupos = useMemo(() => agrupar(relatoriosFiltrados), [relatoriosFiltrados]);
+  const preenchidos = useMemo(
+    () => contarPreenchidos(grupos, (r) => r.monthKey === mesSelecionado),
+    [grupos, mesSelecionado]
+  );
 
   const alternar = (key: string) =>
     setAbertos((prev) => {
@@ -222,6 +227,7 @@ export default function PrevisaoCustoObraPage() {
                     titulo="Total de todos os contratos"
                     competencia={mesLabel}
                     subtitulo={qtdRelatorios(relatoriosDoMes.length)}
+                    preenchidos={preenchidos}
                     perguntas={perguntas}
                     relatorios={relatoriosDoMes}
                     destaque

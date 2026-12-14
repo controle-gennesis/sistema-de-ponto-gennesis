@@ -8,7 +8,7 @@ import {
   assertManagerCanActOnFuelContract,
   getManagerFuelApprovalContractScope,
 } from '../lib/fuelApprovalAccess';
-import { assertUserHasFuelSuppliesAccess } from '../lib/fuelSuppliesAccess';
+import { assertUserHasFuelAnalysesReadAccess, assertUserHasFuelSuppliesAccess } from '../lib/fuelSuppliesAccess';
 import { assertLiberadoContractAccess } from '../lib/contractAccess';
 import {
   listActiveFuelGasStationsByCity,
@@ -572,7 +572,7 @@ export class FuelRefuelRequestController {
     try {
       const user = req.user;
       if (!user) throw createError('Usuário não autenticado', 401);
-      await assertUserHasFuelSuppliesAccess(user.id, user.isAdmin);
+      await assertUserHasFuelAnalysesReadAccess(user.id, user.isAdmin);
 
       const parsed = listQuerySchema.parse(req.query);
       const rows = await fuelRefuelRequestService.listForSupplies({
@@ -927,7 +927,7 @@ export class FuelRefuelRequestController {
     try {
       const user = req.user;
       if (!user) throw createError('Usuário não autenticado', 401);
-      await assertUserHasFuelSuppliesAccess(user.id, user.isAdmin);
+      await assertUserHasFuelAnalysesReadAccess(user.id, user.isAdmin);
 
       const from = String(req.query.from || '').trim();
       const to = String(req.query.to || '').trim();
@@ -946,7 +946,7 @@ export class FuelRefuelRequestController {
     try {
       const user = req.user;
       if (!user) throw createError('Usuário não autenticado', 401);
-      await assertUserHasFuelSuppliesAccess(user.id, user.isAdmin);
+      await assertUserHasFuelAnalysesReadAccess(user.id, user.isAdmin);
 
       const data = await listFuelQuotaBalances();
       res.json({ success: true, data });

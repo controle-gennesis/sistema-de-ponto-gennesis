@@ -6,6 +6,7 @@ import {
 import { DIMENSOES, type ResumoFolha } from '@/lib/previaFolhaResumo';
 import type { Grupo as GrupoBoletos } from '@/components/controladoria/BoletosViews';
 import {
+  ccPreenchido,
   formatarValor,
   totalDaPergunta,
   type GrupoCc,
@@ -16,10 +17,10 @@ import {
 /**
  * PDF completo do Controle Gennesis: Custo e Faturamento (mesma tabela do módulo), Folha de Pagamento
  * (por empresa, polo e centro de custo, com os eventos), Previsão de Custo Boletos (mês a mês) e
- * Previsão de Custo em Obra (totais e respostas). Só o logo da Gennesis.
+ * Previsão de Custo em Obra (totais e respostas) e Combustível (gasto por contrato). Só o logo da Gennesis.
  */
 export type ControleGennesisPdfInput = {
-  /** Card do total do mês (folha + previsão de custo em obra + boletos). */
+  /** Card do total do mês (folha + previsão de custo em obra + boletos + combustível). */
   totalMes: { periodo: string; linhas: { rotulo: string; valor: number }[]; total: number };
   custo: { periodo: string; dados: ExportControleGeralContratosPdfInput | null; aviso?: string };
   folha: { periodo: string; resumo: ResumoFolha | null; aviso?: string };
@@ -30,6 +31,15 @@ export type ControleGennesisPdfInput = {
     totaisDoPeriodo: Relatorio[];
     grupos: GrupoCc[];
     noPeriodo: (r: Relatorio) => boolean;
+    aviso?: string;
+  };
+  combustivel: {
+    periodo: string;
+    linhas: { contrato: string; valor: number; litros: number; qtd: number }[];
+    valor: number;
+    litros: number;
+    qtd: number;
+    precoMedio: number;
     aviso?: string;
   };
 };
@@ -153,7 +163,7 @@ function tabela(doc: jsPDF, y: number, margin: number, cols: Col[], linhas: Linh
 }
 
 function secaoTotalMes(doc: jsPDF, y: number, margin: number, t: ControleGennesisPdfInput['totalMes']): number {
-  y = tituloSecao(doc, y, margin, 'Total do mês', `${t.periodo} — folha + previsão de custo em obra + boletos vencidos e a vencer no mês`, false);
+  y = tituloSecao(doc, y, margin, 'Total do mês', `${t.periodo} — folha + previsão de custo em obra + boletos vencidos e a vencer no mês + combustível`, false);
   y = tabela(
     doc,
     y,
@@ -257,9 +267,23 @@ function secaoObra(doc: jsPDF, y: number, margin: number, o: ControleGennesisPdf
   y = subtitulo(doc, y, margin, 'Total de todos os contratos', `${o.totaisDoPeriodo.length} relatório(s)`);
   y = tabela(doc, y, margin, colsTotais, o.perguntas.map((p) => ({ cells: [p.titulo, valorTotal(p, o.totaisDoPeriodo)] })));
 
-  for (const cc of o.grupos) {
+  // Situação de cada centro de custo na competência escolhida.
+  const situacao = o.grupos.map((cc) => ({ cc, ok: ccPreenchido(cc, o.noPeriodo) }));
+  if (situacao.length) {
+    const feitos = situacao.filter((s) => s.ok).length;
+    y = subtitulo(doc, y, margin, 'Preenchimento por centro de custo', `${feitos} de ${situacao.length} preenchidos`);
+    y = tabela(
+      doc,
+      y,
+      margin,
+      [{ label: 'Centro de custo', width: 70 }, { label: `Situação (${o.periodo})`, width: 20, align: 'center' }],
+      situacao.map((s) => ({ cells: [s.cc.label, s.ok ? 'Preenchido' : 'Não preenchido'] }))
+    );
+  }
+
+  for (const { cc, ok } of situacao) {
     y = garantir(doc, y, margin, 30);
-    y = subtitulo(doc, y, margin, cc.label);
+    y = subtitulo(doc, y, margin, cc.label, ok ? 'Preenchido' : 'Não preenchido');
     for (const ct of cc.contratos) {
       const doPeriodo = ct.relatorios.filter(o.noPeriodo);
       y = subtitulo(
@@ -291,6 +315,32 @@ function secaoObra(doc: jsPDF, y: number, margin: number, o: ControleGennesisPdf
   return y;
 }
 
+function secaoCombustivel(doc: jsPDF, y: number, margin: number, c: ControleGennesisPdfInput['combustivel']): number {
+  y = tituloSecao(doc, y, margin, 'Combustível', `${c.periodo} — abastecimentos concluídos (litros × preço do litro)`, true);
+  if (c.aviso) return aviso(doc, y, margin, c.aviso);
+  if (!c.linhas.length) return aviso(doc, y, margin, 'Nenhum abastecimento concluído nesse período.');
+  const litros = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} L`;
+  const preco = c.precoMedio.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 3, maximumFractionDigits: 3 });
+  y = subtitulo(doc, y, margin, 'Gasto por contrato', `${c.qtd} abastecimento(s) · preço médio ${preco}/L`);
+  const pct = (v: number) => `${(c.valor > 0 ? (v / c.valor) * 100 : 0).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  return tabela(
+    doc,
+    y,
+    margin,
+    [
+      { label: 'Contrato', width: 50 },
+      { label: 'Abastecimentos', width: 12, align: 'center' },
+      { label: 'Litros', width: 12, align: 'right' },
+      { label: 'Gasto', width: 16, align: 'right' },
+      { label: '% do total', width: 10, align: 'right' },
+    ],
+    [
+      ...c.linhas.map((l) => ({ cells: [l.contrato, String(l.qtd), litros(l.litros), brl(l.valor), pct(l.valor)] })),
+      { cells: ['Total', String(c.qtd), litros(c.litros), brl(c.valor), '100,0%'], estilo: 'total' as const },
+    ]
+  );
+}
+
 export async function exportControleGennesisPdf(input: ControleGennesisPdfInput): Promise<void> {
   const base: ExportControleGeralContratosPdfInput = input.custo.dados ?? {
     groups: [],
@@ -318,7 +368,8 @@ export async function exportControleGennesisPdf(input: ControleGennesisPdfInput)
     appendSections: (doc, y, margin) => {
       y = secaoFolha(doc, y, margin, input.folha);
       y = secaoBoletos(doc, y, margin, input.boletos);
-      return secaoObra(doc, y, margin, input.obra);
+      y = secaoObra(doc, y, margin, input.obra);
+      return secaoCombustivel(doc, y, margin, input.combustivel);
     },
   });
 }

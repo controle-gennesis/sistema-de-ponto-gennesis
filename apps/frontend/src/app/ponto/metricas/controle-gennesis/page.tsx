@@ -13,6 +13,9 @@ import {
   CalendarDays,
   Clock,
   Download,
+  Droplets,
+  Fuel,
+  Gauge,
   HardHat,
   LayoutDashboard,
   Loader2,
@@ -30,7 +33,6 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { Modal } from '@/components/ui/Modal';
 import { DatePickerField } from '@/components/ui/DatePickerField';
-import { FilterStatCard } from '@/components/ui/FilterStatCard';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
 import { MultiSelectSearchDropdown } from '@/components/ui/MultiSelectSearchDropdown';
 import { CadastroListEmpty, CadastroListLoading } from '@/components/ui/CadastroListSummary';
@@ -49,6 +51,7 @@ import { ResumoFolhaTabela } from '@/components/controladoria/ResumoFolhaTabela'
 import { agrupar as agruparBoletos, BoletosPorMes, brl, type Boleto } from '@/components/controladoria/BoletosViews';
 import {
   agrupar as agruparObra,
+  contarPreenchidos,
   PainelTotais,
   PrevisaoObraPorCc,
   qtdRelatorios,
@@ -83,6 +86,7 @@ type Filtros = {
   folha: Periodo & { polos: string[] };
   boletos: Periodo & { polo: string; centroCusto: string };
   obra: Periodo & { centroCusto: string };
+  combustivel: Periodo;
   /** Card do total do mês: um mês só (AAAA-MM). */
   total: { mes: string };
 };
@@ -136,6 +140,7 @@ function filtrosPadrao(): Filtros {
     folha: { ...periodoPadrao(), polos: ['DF', 'GO'] },
     boletos: { ...periodoPadrao(), polo: '', centroCusto: '' },
     obra: { ...periodoPadrao(), centroCusto: '' },
+    combustivel: periodoPadrao(),
     total: { mes: mesAtual() },
   };
 }
@@ -151,6 +156,7 @@ function lerFiltrosSalvos(): Filtros | null {
       folha: { ...padrao.folha, ...salvo.folha },
       boletos: { ...padrao.boletos, ...salvo.boletos },
       obra: { ...padrao.obra, ...salvo.obra },
+      combustivel: { ...padrao.combustivel, ...salvo.combustivel },
       total: { ...padrao.total, ...salvo.total },
     };
   } catch {
@@ -320,30 +326,107 @@ const Rotulo = ({ children }: { children: React.ReactNode }) => (
   <span className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">{children}</span>
 );
 
+// ---------- Cards ----------
+
+type Tom = 'sky' | 'emerald' | 'red' | 'violet' | 'amber' | 'orange' | 'teal' | 'rose';
+const TONS: Record<Tom, { faixa: string; icone: string; barra: string }> = {
+  sky: { faixa: 'from-sky-400 to-sky-600', icone: 'bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300', barra: 'bg-sky-500' },
+  emerald: { faixa: 'from-emerald-400 to-emerald-600', icone: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300', barra: 'bg-emerald-500' },
+  red: { faixa: 'from-red-400 to-red-600', icone: 'bg-red-100 text-red-600 dark:bg-red-500/15 dark:text-red-300', barra: 'bg-red-500' },
+  violet: { faixa: 'from-violet-400 to-violet-600', icone: 'bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300', barra: 'bg-violet-500' },
+  amber: { faixa: 'from-amber-300 to-amber-500', icone: 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300', barra: 'bg-amber-500' },
+  orange: { faixa: 'from-orange-400 to-orange-600', icone: 'bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-300', barra: 'bg-orange-500' },
+  teal: { faixa: 'from-teal-400 to-teal-600', icone: 'bg-teal-100 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300', barra: 'bg-teal-500' },
+  rose: { faixa: 'from-rose-400 to-rose-600', icone: 'bg-rose-100 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300', barra: 'bg-rose-500' },
+};
+
+/** Card de indicador: faixa colorida no topo, rótulo, valor em destaque e ícone. */
+function CardResumo({
+  rotulo,
+  valor,
+  detalhe,
+  icone: Icone,
+  tom,
+  carregando = false,
+  erro = false,
+  children,
+}: {
+  rotulo: string;
+  valor: React.ReactNode;
+  detalhe?: React.ReactNode;
+  icone: LucideIcon;
+  tom: Tom;
+  carregando?: boolean;
+  erro?: boolean;
+  children?: React.ReactNode;
+}) {
+  const t = TONS[tom];
+  return (
+    <div className="relative flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md dark:border-gray-700/80 dark:bg-gray-800/80 sm:p-5">
+      <div className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${t.faixa}`} aria-hidden />
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{rotulo}</p>
+          <div className="mt-2 text-2xl font-bold tabular-nums leading-tight text-gray-900 dark:text-gray-50">
+            {carregando ? (
+              <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
+            ) : erro ? (
+              <span className="text-base font-semibold text-red-600 dark:text-red-400">Não carregou</span>
+            ) : (
+              valor
+            )}
+          </div>
+          {detalhe ? <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{detalhe}</p> : null}
+        </div>
+        <div className={`shrink-0 rounded-xl p-2.5 ${t.icone}`}>
+          <Icone className="h-5 w-5" aria-hidden />
+        </div>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** Parcela do Total do mês: valor, % do total e barrinha de proporção. */
 function ParcelaTotal({
   titulo,
   valor,
+  total,
   detalhe,
+  icone,
+  tom,
   carregando,
   erro,
   children,
 }: {
   titulo: string;
   valor: number;
+  total: number;
   detalhe: string;
+  icone: LucideIcon;
+  tom: Tom;
   carregando: boolean;
   erro: boolean;
   children?: React.ReactNode;
 }) {
+  const pct = total > 0 ? Math.max(0, Math.min(100, (valor / total) * 100)) : 0;
   return (
-    <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900/60">
-      <p className="text-sm font-medium text-gray-600 dark:text-gray-300">{titulo}</p>
-      <p className="mt-1 text-xl font-bold tabular-nums text-gray-900 dark:text-gray-50">
-        {carregando ? <Loader2 className="h-5 w-5 animate-spin text-gray-400" /> : erro ? <span className="text-base text-red-600">Não carregou</span> : brl(valor)}
-      </p>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{detalhe}</p>
+    <CardResumo rotulo={titulo} valor={brl(valor)} detalhe={detalhe} icone={icone} tom={tom} carregando={carregando} erro={erro}>
+      {!carregando && !erro ? (
+        <div className="mt-3">
+          <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+            <span>do total do mês</span>
+            <span className="font-semibold tabular-nums text-gray-700 dark:text-gray-200">
+              {pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%
+            </span>
+          </div>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700">
+            <div className={`h-full rounded-full ${TONS[tom].barra}`} style={{ width: `${pct}%` }} />
+          </div>
+        </div>
+      ) : null}
       {children}
-    </div>
+    </CardResumo>
   );
 }
 
@@ -369,7 +452,66 @@ const SECOES: { id: string; titulo: string }[] = [
   { id: 'folha', titulo: 'Folha de Pagamento' },
   { id: 'boletos', titulo: 'Previsão de Custo Boletos' },
   { id: 'obra', titulo: 'Previsão de Custo em Obra' },
+  { id: 'combustivel', titulo: 'Combustível' },
 ];
+
+// ---------- Combustível ----------
+
+type Abastecimento = { id: string; data: string | null; contratoKey: string; contrato: string; litros: number; preco: number; valor: number };
+
+/** Nome curto do contrato, igual à Análise de Abastecimento ("123/2024 — NOME" → "NOME"). */
+function nomeCurtoContrato(raw: string): string {
+  const numero = raw.match(/^(\d+\/\d+)\s*[—–-]\s*(.+)$/);
+  if (numero?.[2]) return numero[2].trim();
+  const codigo = raw.match(/^([\d.]+)\s*[—–-]\s*(.+)$/);
+  if (codigo?.[2]) return codigo[2].trim();
+  return raw;
+}
+
+const litrosBr = (v: number) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} L`;
+const precoBr = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 3, maximumFractionDigits: 3 });
+
+const CORES_CONTRATO = ['bg-blue-500', 'bg-teal-500', 'bg-orange-500', 'bg-violet-500', 'bg-amber-500', 'bg-pink-500', 'bg-sky-500', 'bg-lime-600', 'bg-rose-500', 'bg-emerald-500'];
+
+/** Gasto por contrato: barras proporcionais ao maior gasto, com litros, abastecimentos e % do total. */
+function GastoPorContrato({ linhas, total }: { linhas: { contrato: string; valor: number; litros: number; qtd: number }[]; total: number }) {
+  const maior = Math.max(...linhas.map((l) => l.valor), 0);
+  return (
+    <div className="space-y-1">
+      <div className="hidden grid-cols-[minmax(0,14rem)_1fr_8rem_6rem_5rem_4rem] gap-3 px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 md:grid">
+        <span>Contrato</span>
+        <span />
+        <span className="text-right">Gasto</span>
+        <span className="text-right">Litros</span>
+        <span className="text-right">Abastec.</span>
+        <span className="text-right">%</span>
+      </div>
+      {linhas.map((l, i) => (
+        <div
+          key={l.contrato}
+          className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-2 hover:bg-gray-50 dark:hover:bg-gray-700/40 md:grid-cols-[minmax(0,14rem)_1fr_8rem_6rem_5rem_4rem]"
+        >
+          <span className="truncate text-sm font-medium text-gray-800 dark:text-gray-100" title={l.contrato}>
+            {l.contrato}
+          </span>
+          <span className="text-right text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-50 md:hidden">{brl(l.valor)}</span>
+          <div className="col-span-2 h-3 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-700/70 md:col-span-1">
+            <div
+              className={`h-full rounded-full ${CORES_CONTRATO[i % CORES_CONTRATO.length]}`}
+              style={{ width: `${maior > 0 ? Math.max(2, (l.valor / maior) * 100) : 0}%` }}
+            />
+          </div>
+          <span className="hidden text-right text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-50 md:block">{brl(l.valor)}</span>
+          <span className="hidden text-right text-sm tabular-nums text-gray-600 dark:text-gray-300 md:block">{litrosBr(l.litros)}</span>
+          <span className="hidden text-right text-sm tabular-nums text-gray-600 dark:text-gray-300 md:block">{l.qtd}</span>
+          <span className="hidden text-right text-sm tabular-nums text-gray-600 dark:text-gray-300 md:block">
+            {(total > 0 ? (l.valor / total) * 100 : 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 // ---------- Página ----------
 
@@ -431,6 +573,14 @@ export default function ControleGennesisPage() {
         )
       ).data.data,
     staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+
+  const combustivelQ = useQuery({
+    queryKey: ['controle-gennesis', 'combustivel'],
+    queryFn: async () =>
+      (await api.get<{ success: boolean; data: Abastecimento[] }>('/metricas/controle-gennesis/combustivel')).data.data,
+    staleTime: 60 * 1000,
     retry: 1,
   });
 
@@ -627,6 +777,8 @@ export default function ControleGennesisPage() {
 
   // ---- Obra ----
   const perguntasObra = useMemo(() => obraQ.data?.perguntas ?? [], [obraQ.data]);
+  /** No Controle Gennesis a Obra mostra só os custos: Material, Equipamentos, Veículos e Empreita. */
+  const perguntasObraCusto = useMemo(() => perguntasObra.filter((p) => p.key.startsWith('previsao de custo ')), [perguntasObra]);
   const ccsObra = useMemo(
     () => [...new Set((obraQ.data?.relatorios ?? []).map(rotuloCc))].sort((a, b) => a.localeCompare(b, 'pt-BR')),
     [obraQ.data]
@@ -642,8 +794,33 @@ export default function ControleGennesisPage() {
   );
   const relatoriosObraPeriodo = useMemo(() => relatoriosObra.filter(noPeriodoObra), [relatoriosObra, noPeriodoObra]);
   const gruposObra = useMemo(() => agruparObra(relatoriosObra), [relatoriosObra]);
+  const preenchidosObra = useMemo(() => contarPreenchidos(gruposObra, noPeriodoObra), [gruposObra, noPeriodoObra]);
 
-  // ---- Total do mês: folha + previsão de custo em obra + boletos (vencidos e a vencer no mês) ----
+  // ---- Combustível ----
+  const abastecimentos = useMemo(() => combustivelQ.data ?? [], [combustivelQ.data]);
+  const combustivel = useMemo(() => {
+    const { de, ate } = intervalo(filtros.combustivel);
+    const doPeriodo = abastecimentos.filter((a) => a.data && a.data >= de && a.data <= ate);
+    const porContrato = new Map<string, { contrato: string; valor: number; litros: number; qtd: number }>();
+    for (const a of doPeriodo) {
+      const c = porContrato.get(a.contratoKey) ?? { contrato: nomeCurtoContrato(a.contrato), valor: 0, litros: 0, qtd: 0 };
+      c.valor += a.valor;
+      c.litros += a.litros;
+      c.qtd += 1;
+      porContrato.set(a.contratoKey, c);
+    }
+    const valor = doPeriodo.reduce((s, a) => s + a.valor, 0);
+    const litros = doPeriodo.reduce((s, a) => s + a.litros, 0);
+    return {
+      valor,
+      litros,
+      qtd: doPeriodo.length,
+      precoMedio: litros > 0 ? valor / litros : 0,
+      linhas: [...porContrato.values()].sort((a, b) => b.valor - a.valor),
+    };
+  }, [abastecimentos, filtros.combustivel]);
+
+  // ---- Total do mês: folha + previsão de custo em obra + boletos (vencidos e a vencer no mês) + combustível ----
   const totalMes = useMemo(() => {
     const ym = filtros.total.mes;
     const polos = new Set(filtros.folha.polos);
@@ -674,6 +851,8 @@ export default function ControleGennesisPage() {
     const soma = (l: Boleto[]) => l.reduce((s, b) => s + b.valor, 0);
     const vencidos = soma(boletosFiltrados.filter((b) => b.status === 'VENCIDO'));
     const aVencer = soma(boletosFiltrados.filter((b) => b.status === 'A_VENCER' && b.vencimento?.slice(0, 7) === ym));
+    const doMesCombustivel = abastecimentos.filter((a) => a.data?.slice(0, 7) === ym);
+    const combustivelMes = doMesCombustivel.reduce((s, a) => s + a.valor, 0);
 
     return {
       mes: ym,
@@ -683,9 +862,11 @@ export default function ControleGennesisPage() {
       relatoriosObra: obraDoMes.length,
       vencidos,
       aVencer,
-      total: folha + obra + vencidos + aVencer,
+      combustivel: combustivelMes,
+      abastecimentos: doMesCombustivel.length,
+      total: folha + obra + vencidos + aVencer + combustivelMes,
     };
-  }, [filtros.total.mes, filtros.folha.polos, folhaRows, folhaCols, competenciaDaLinha, relatoriosObra, perguntasObra, boletosFiltrados]);
+  }, [filtros.total.mes, filtros.folha.polos, folhaRows, folhaCols, competenciaDaLinha, relatoriosObra, perguntasObra, boletosFiltrados, abastecimentos]);
 
   // ---- Selos ----
   const seloCusto = `${rotuloPeriodo(filtros.custo, false)}${filtros.custo.contrato ? ` · ${filtros.custo.contrato}` : ''}`;
@@ -694,6 +875,7 @@ export default function ControleGennesisPage() {
     filtros.boletos.centroCusto ? ` · ${filtros.boletos.centroCusto}` : ''
   }`;
   const seloObra = `Competência ${rotuloPeriodo(filtros.obra, true)}${filtros.obra.centroCusto ? ` · ${filtros.obra.centroCusto}` : ''}`;
+  const seloCombustivel = `${filtros.combustivel.modo === 'mes' ? 'Competência ' : ''}${rotuloPeriodo(filtros.combustivel, false)}`;
 
   const exportarPdf = async () => {
     setExportando(true);
@@ -707,6 +889,7 @@ export default function ControleGennesisPage() {
             ...totalMes.itensObra.map((i) => ({ rotulo: `Previsão de custo em obra — ${i.titulo}`, valor: i.valor })),
             { rotulo: `Boletos vencidos (até ${dataBr(hojeBoletos)})`, valor: totalMes.vencidos },
             { rotulo: `Boletos a vencer em ${rotuloMes(totalMes.mes)}`, valor: totalMes.aVencer },
+            { rotulo: 'Combustível (abastecimentos concluídos no mês)', valor: totalMes.combustivel },
           ],
           total: totalMes.total,
         },
@@ -728,11 +911,20 @@ export default function ControleGennesisPage() {
         },
         obra: {
           periodo: seloObra,
-          perguntas: perguntasObra,
+          perguntas: perguntasObraCusto,
           totaisDoPeriodo: relatoriosObraPeriodo,
           grupos: gruposObra,
           noPeriodo: noPeriodoObra,
           aviso: obraQ.isError ? 'Não foi possível carregar os relatórios mensais.' : undefined,
+        },
+        combustivel: {
+          periodo: seloCombustivel,
+          linhas: combustivel.linhas,
+          valor: combustivel.valor,
+          litros: combustivel.litros,
+          qtd: combustivel.qtd,
+          precoMedio: combustivel.precoMedio,
+          aviso: combustivelQ.isError ? 'Não foi possível carregar os abastecimentos.' : undefined,
         },
       });
       toast.success('PDF exportado.');
@@ -753,7 +945,7 @@ export default function ControleGennesisPage() {
     );
   }
   const user = userData?.data || { name: 'Usuário' };
-  const carregandoAlgo = folhaQ.isLoading || boletosQ.isLoading || obraQ.isLoading;
+  const carregandoAlgo = folhaQ.isLoading || boletosQ.isLoading || obraQ.isLoading || combustivelQ.isLoading;
 
   return (
     <ProtectedRoute route={ROUTE}>
@@ -762,7 +954,7 @@ export default function ControleGennesisPage() {
           <div className="flex w-full flex-col items-center text-center">
             <h1 className="w-full text-center text-2xl font-bold text-gray-900 dark:text-gray-100 sm:text-3xl">Controle Gennesis</h1>
             <p className="mt-2 w-full text-center text-sm text-gray-600 dark:text-gray-400 sm:text-base">
-              Custo e Faturamento, Folha de Pagamento e previsões de custo num só lugar
+              Custo e Faturamento, Folha de Pagamento, previsões de custo e combustível num só lugar
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <button type="button" onClick={abrirFiltros} className={`${btnBase} bg-red-600 text-white hover:bg-red-700`}>
@@ -790,7 +982,7 @@ export default function ControleGennesisPage() {
           </div>
 
           {/* ---------- Total do mês ---------- */}
-          <section className="rounded-2xl border-2 border-red-200 bg-gradient-to-br from-red-50 to-white p-5 shadow-sm dark:border-red-900/50 dark:from-red-950/30 dark:to-gray-900 sm:p-6">
+          <section className="rounded-3xl border border-red-200 bg-gradient-to-br from-red-50 via-white to-white p-5 shadow-sm dark:border-red-900/40 dark:from-red-950/30 dark:via-gray-900 dark:to-gray-900 sm:p-7">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-red-700 dark:text-red-300">
@@ -801,7 +993,7 @@ export default function ControleGennesisPage() {
                   {carregandoAlgo ? <Loader2 className="h-7 w-7 animate-spin text-gray-400" /> : brl(totalMes.total)}
                 </p>
                 <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                  Folha + previsão de custo em obra + boletos vencidos e a vencer no mês
+                  Folha + previsão de custo em obra + boletos vencidos e a vencer no mês + combustível
                 </p>
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-white px-3 py-1 text-sm font-semibold text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
@@ -809,26 +1001,32 @@ export default function ControleGennesisPage() {
                 Competência {rotuloMes(totalMes.mes)}
               </span>
             </div>
-            <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
               <ParcelaTotal
                 titulo="Folha de pagamento"
                 valor={totalMes.folha}
+                total={totalMes.total}
                 detalhe={filtros.folha.polos.length ? `Polos ${filtros.folha.polos.join(', ')}` : 'Todos os polos'}
+                icone={Wallet}
+                tom="violet"
                 carregando={folhaQ.isLoading}
                 erro={folhaQ.isError}
               />
               <ParcelaTotal
                 titulo="Previsão de custo em obra"
                 valor={totalMes.obra}
+                total={totalMes.total}
                 detalhe={qtdRelatorios(totalMes.relatoriosObra)}
+                icone={HardHat}
+                tom="red"
                 carregando={obraQ.isLoading}
                 erro={obraQ.isError}
               >
-                <ul className="mt-2 space-y-0.5 text-xs text-gray-600 dark:text-gray-300">
+                <ul className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-xs text-gray-600 dark:border-gray-700 dark:text-gray-300">
                   {totalMes.itensObra.map((i) => (
                     <li key={i.titulo} className="flex justify-between gap-2">
                       <span>{i.titulo}</span>
-                      <span className="tabular-nums">{brl(i.valor)}</span>
+                      <span className="font-medium tabular-nums">{brl(i.valor)}</span>
                     </li>
                   ))}
                 </ul>
@@ -836,16 +1034,32 @@ export default function ControleGennesisPage() {
               <ParcelaTotal
                 titulo="Boletos vencidos"
                 valor={totalMes.vencidos}
+                total={totalMes.total}
                 detalhe={`Em aberto até ${dataBr(hojeBoletos)}`}
+                icone={AlertTriangle}
+                tom="rose"
                 carregando={boletosQ.isLoading}
                 erro={boletosQ.isError}
               />
               <ParcelaTotal
                 titulo="Boletos a vencer no mês"
                 valor={totalMes.aVencer}
+                total={totalMes.total}
                 detalhe={`Vencimento em ${rotuloMes(totalMes.mes)}`}
+                icone={CalendarDays}
+                tom="amber"
                 carregando={boletosQ.isLoading}
                 erro={boletosQ.isError}
+              />
+              <ParcelaTotal
+                titulo="Combustível"
+                valor={totalMes.combustivel}
+                total={totalMes.total}
+                detalhe={`${totalMes.abastecimentos} abastecimento(s) no mês`}
+                icone={Fuel}
+                tom="teal"
+                carregando={combustivelQ.isLoading}
+                erro={combustivelQ.isError}
               />
             </div>
             {filtros.obra.centroCusto || filtros.boletos.polo || filtros.boletos.centroCusto ? (
@@ -913,39 +1127,23 @@ export default function ControleGennesisPage() {
               <Erro texto={mensagemErro(folhaQ.error, 'Não foi possível carregar a Folha de Pagamento.')} />
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                  <FilterStatCard
-                    label="Colaboradores"
-                    count={resumoFolha.empresa.colaboradores.toLocaleString('pt-BR')}
-                    icon={Users}
-                    iconBg="bg-sky-50 dark:bg-sky-950/40"
-                    iconColor="text-sky-600 dark:text-sky-400"
-                    loading={folhaQ.isLoading}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <CardResumo
+                    rotulo="Colaboradores"
+                    valor={resumoFolha.empresa.colaboradores.toLocaleString('pt-BR')}
+                    icone={Users}
+                    tom="sky"
+                    carregando={folhaQ.isLoading}
                   />
-                  <FilterStatCard
-                    label="Proventos"
-                    count={brl(folhaTotais.proventos)}
-                    icon={Wallet}
-                    iconBg="bg-emerald-50 dark:bg-emerald-950/40"
-                    iconColor="text-emerald-600 dark:text-emerald-400"
-                    loading={folhaQ.isLoading}
-                  />
-                  <FilterStatCard
-                    label="Descontos"
-                    count={brl(folhaTotais.descontos)}
-                    icon={Wallet}
-                    iconBg="bg-red-50 dark:bg-red-950/40"
-                    iconColor="text-red-600 dark:text-red-400"
-                    loading={folhaQ.isLoading}
-                  />
-                  <FilterStatCard
-                    label="Resultado da folha"
-                    count={brl(resumoFolha.empresa.resultado)}
-                    icon={Wallet}
-                    iconBg="bg-violet-50 dark:bg-violet-950/40"
-                    iconColor="text-violet-600 dark:text-violet-400"
-                    loading={folhaQ.isLoading}
-                    subtitle={folhaQ.data?.atualizadoEm ? `Leitura do TOTVS: ${new Date(folhaQ.data.atualizadoEm).toLocaleString('pt-BR')}` : undefined}
+                  <CardResumo rotulo="Proventos" valor={brl(folhaTotais.proventos)} icone={Wallet} tom="emerald" carregando={folhaQ.isLoading} />
+                  <CardResumo rotulo="Descontos" valor={brl(folhaTotais.descontos)} icone={Wallet} tom="red" carregando={folhaQ.isLoading} />
+                  <CardResumo
+                    rotulo="Resultado da folha"
+                    valor={brl(resumoFolha.empresa.resultado)}
+                    icone={Wallet}
+                    tom="violet"
+                    carregando={folhaQ.isLoading}
+                    detalhe={folhaQ.data?.atualizadoEm ? `Leitura do TOTVS: ${new Date(folhaQ.data.atualizadoEm).toLocaleString('pt-BR')}` : undefined}
                   />
                 </div>
                 <Caixa>
@@ -1003,42 +1201,38 @@ export default function ControleGennesisPage() {
               <Erro texto={mensagemErro(boletosQ.error, 'Não foi possível carregar os boletos.')} />
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                  <FilterStatCard
-                    label="Vencidos (até hoje)"
-                    count={brl(cartoesBoletos.vencidos.valor)}
-                    subtitle={`${cartoesBoletos.vencidos.qtd} boleto(s)`}
-                    icon={AlertTriangle}
-                    iconBg="bg-red-50 dark:bg-red-950/40"
-                    iconColor="text-red-600 dark:text-red-400"
-                    loading={boletosQ.isLoading}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <CardResumo
+                    rotulo="Vencidos (até hoje)"
+                    valor={brl(cartoesBoletos.vencidos.valor)}
+                    detalhe={`${cartoesBoletos.vencidos.qtd} boleto(s)`}
+                    icone={AlertTriangle}
+                    tom="rose"
+                    carregando={boletosQ.isLoading}
                   />
-                  <FilterStatCard
-                    label={`A vencer em ${rotuloPeriodo(filtros.boletos, false)}`}
-                    count={brl(cartoesBoletos.noPeriodo.valor)}
-                    subtitle={`${cartoesBoletos.noPeriodo.qtd} boleto(s)`}
-                    icon={CalendarDays}
-                    iconBg="bg-amber-50 dark:bg-amber-950/40"
-                    iconColor="text-amber-600 dark:text-amber-400"
-                    loading={boletosQ.isLoading}
+                  <CardResumo
+                    rotulo={`A vencer em ${rotuloPeriodo(filtros.boletos, false)}`}
+                    valor={brl(cartoesBoletos.noPeriodo.valor)}
+                    detalhe={`${cartoesBoletos.noPeriodo.qtd} boleto(s)`}
+                    icone={CalendarDays}
+                    tom="amber"
+                    carregando={boletosQ.isLoading}
                   />
-                  <FilterStatCard
-                    label="Vencem em 7 dias"
-                    count={brl(cartoesBoletos.em7.valor)}
-                    subtitle={`${cartoesBoletos.em7.qtd} boleto(s)`}
-                    icon={Clock}
-                    iconBg="bg-orange-50 dark:bg-orange-950/40"
-                    iconColor="text-orange-600 dark:text-orange-400"
-                    loading={boletosQ.isLoading}
+                  <CardResumo
+                    rotulo="Vencem em 7 dias"
+                    valor={brl(cartoesBoletos.em7.valor)}
+                    detalhe={`${cartoesBoletos.em7.qtd} boleto(s)`}
+                    icone={Clock}
+                    tom="orange"
+                    carregando={boletosQ.isLoading}
                   />
-                  <FilterStatCard
-                    label="Total em aberto"
-                    count={brl(cartoesBoletos.total.valor)}
-                    subtitle={`${cartoesBoletos.total.qtd} boleto(s)`}
-                    icon={CalendarClock}
-                    iconBg="bg-sky-50 dark:bg-sky-950/40"
-                    iconColor="text-sky-600 dark:text-sky-400"
-                    loading={boletosQ.isLoading}
+                  <CardResumo
+                    rotulo="Total em aberto"
+                    valor={brl(cartoesBoletos.total.valor)}
+                    detalhe={`${cartoesBoletos.total.qtd} boleto(s)`}
+                    icone={CalendarClock}
+                    tom="sky"
+                    carregando={boletosQ.isLoading}
                   />
                 </div>
                 <Caixa>
@@ -1058,7 +1252,7 @@ export default function ControleGennesisPage() {
           <Secao
             id="obra"
             titulo="Previsão de Custo em Obra"
-            descricao="Totais das perguntas na competência e as respostas por centro de custo"
+            descricao="Material, equipamentos, veículos e empreita na competência, por centro de custo"
             icone={HardHat}
             cor="bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400"
             selo={seloObra}
@@ -1079,13 +1273,14 @@ export default function ControleGennesisPage() {
                       titulo="Total de todos os contratos"
                       competencia={rotuloPeriodo(filtros.obra, true)}
                       subtitulo={qtdRelatorios(relatoriosObraPeriodo.length)}
-                      perguntas={perguntasObra}
+                      preenchidos={preenchidosObra}
+                      perguntas={perguntasObraCusto}
                       relatorios={relatoriosObraPeriodo}
                       destaque
                     />
                     <PrevisaoObraPorCc
                       grupos={gruposObra}
-                      perguntas={perguntasObra}
+                      perguntas={perguntasObraCusto}
                       noPeriodo={noPeriodoObra}
                       competencia={rotuloPeriodo(filtros.obra, true)}
                       abertos={abertosObra}
@@ -1094,6 +1289,48 @@ export default function ControleGennesisPage() {
                   </div>
                 )}
               </Caixa>
+            )}
+          </Secao>
+
+          {/* ---------- Combustível ---------- */}
+          <Secao
+            id="combustivel"
+            titulo="Combustível"
+            descricao="Gasto com abastecimentos concluídos por contrato (litros × preço do litro)"
+            icone={Fuel}
+            cor="bg-teal-50 text-teal-600 dark:bg-teal-950/40 dark:text-teal-400"
+            selo={seloCombustivel}
+            href="/ponto/metricas/analise-abastecimento"
+            podeAbrir={pode('/ponto/metricas/analise-abastecimento')}
+          >
+            {combustivelQ.isError ? (
+              <Erro texto={mensagemErro(combustivelQ.error, 'Não foi possível carregar os abastecimentos.')} />
+            ) : (
+              <>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <CardResumo rotulo="Gasto total" valor={brl(combustivel.valor)} icone={Wallet} tom="teal" carregando={combustivelQ.isLoading} />
+                  <CardResumo rotulo="Litros abastecidos" valor={litrosBr(combustivel.litros)} icone={Droplets} tom="sky" carregando={combustivelQ.isLoading} />
+                  <CardResumo rotulo="Preço médio do litro" valor={precoBr(combustivel.precoMedio)} icone={Gauge} tom="amber" carregando={combustivelQ.isLoading} />
+                  <CardResumo
+                    rotulo="Abastecimentos"
+                    valor={combustivel.qtd.toLocaleString('pt-BR')}
+                    detalhe={`${combustivel.linhas.length} contrato(s)`}
+                    icone={Fuel}
+                    tom="violet"
+                    carregando={combustivelQ.isLoading}
+                  />
+                </div>
+                <Caixa>
+                  <h3 className="mb-4 text-base font-semibold text-gray-900 dark:text-gray-100">Gasto por contrato</h3>
+                  {combustivelQ.isLoading ? (
+                    <CadastroListLoading message="Carregando abastecimentos..." />
+                  ) : combustivel.linhas.length === 0 ? (
+                    <CadastroListEmpty icon={Fuel} title="Nenhum abastecimento concluído nesse período" hint="Escolha outro mês em Filtros das seções." />
+                  ) : (
+                    <GastoPorContrato linhas={combustivel.linhas} total={combustivel.valor} />
+                  )}
+                </Caixa>
+              </>
             )}
           </Secao>
         </div>
@@ -1130,7 +1367,7 @@ export default function ControleGennesisPage() {
         >
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <div className="lg:col-span-2">
-              <SecaoFiltro titulo="Total do mês (folha + obra + boletos)" icone={Sigma}>
+              <SecaoFiltro titulo="Total do mês (folha + obra + boletos + combustível)" icone={Sigma}>
                 <div className="max-w-md">
                   <Rotulo>Competência</Rotulo>
                   <CampoMes valor={rascunho.total.mes} onChange={(mes) => mudar('total', { mes })} />
@@ -1220,6 +1457,11 @@ export default function ControleGennesisPage() {
                   emptyOptionsMessage="Nenhum centro de custo."
                 />
               </div>
+            </SecaoFiltro>
+
+            <SecaoFiltro titulo="Combustível" icone={Fuel}>
+              <CampoPeriodo valor={rascunho.combustivel} onChange={(p) => mudar('combustivel', { ...rascunho.combustivel, ...p })} competencia={false} />
+              <p className="text-xs text-gray-500 dark:text-gray-400">Vale a data do abastecimento.</p>
             </SecaoFiltro>
           </div>
         </Modal>
