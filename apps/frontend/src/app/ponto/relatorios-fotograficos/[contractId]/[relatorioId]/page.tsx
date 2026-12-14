@@ -2,21 +2,23 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { createPortal } from 'react-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Camera,
+  Columns3,
   FileImage,
   MapPin,
   Download,
   Plus,
-  Upload,
+  Images,
   ImagePlus,
   X,
-  Save,
 } from 'lucide-react';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import { Loading } from '@/components/ui/Loading';
+import { SkeletonBone } from '@/components/ui/PageSkeleton';
+import { EsqueletoRelatorio } from './EsqueletoRelatorio';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 import toast from 'react-hot-toast';
@@ -39,6 +41,11 @@ interface CamposData {
   solicitante: string;
   os2: string;
   lote: string;
+  descricao?: string;
+  /** Solicitação Emergencial (SE); vazio sai como N/A. */
+  se?: string;
+  /** Fotos por linha, na tela e no PDF. */
+  colunas?: number;
 }
 
 interface RelatorioData {
@@ -68,12 +75,30 @@ function fileToBase64(file: File): Promise<string> {
   });
 }
 
-const FOTOS_POR_PAGINA = 6;
+/** Cada opção de colunas: fotos por página, altura da imagem no PDF (mm) e a grade na tela. */
+const LAYOUTS_DE_FOTOS = {
+  1: { porPagina: 2, imgH: 112, grade: 'mx-auto w-full max-w-4xl grid-cols-1' },
+  2: { porPagina: 6, imgH: 60, grade: 'grid-cols-1 sm:grid-cols-2' },
+  3: { porPagina: 12, imgH: 45, grade: 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' },
+} as const;
+type Colunas = keyof typeof LAYOUTS_DE_FOTOS;
+const colunasDe = (n?: number): Colunas => (n === 1 || n === 3 ? n : 2);
 
+/** Como as células do orçamento: sem borda, o texto direto no quadro; o fundo só muda ao passar o mouse. */
 const inputFotoClasse =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none ' +
-  'placeholder:text-gray-400 focus:ring-2 focus:ring-red-500/20 focus:border-red-500/60 ' +
-  'dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-500';
+  'block w-full border-0 bg-transparent px-3 py-3 text-left text-sm text-gray-900 outline-none ring-0 transition-colors ' +
+  'placeholder:text-gray-400 hover:bg-gray-50 focus:outline-none focus:ring-0 ' +
+  'dark:text-gray-100 dark:placeholder:text-gray-500 dark:hover:bg-gray-700/40';
+
+/** Os três pontos que "correm" enquanto salva. */
+function Reticencias() {
+  const [pontos, setPontos] = useState(1);
+  useEffect(() => {
+    const id = window.setInterval(() => setPontos((n) => (n % 3) + 1), 300);
+    return () => window.clearInterval(id);
+  }, []);
+  return <span className="inline-block w-5 text-left">{'.'.repeat(pontos)}</span>;
+}
 
 export default function RelatorioFotograficoEditorPage() {
   const params = useParams();
@@ -99,9 +124,12 @@ export default function RelatorioFotograficoEditorPage() {
   const [localizacao, setLocalizacao] = useState<string | null>(null);
   const [fotos, setFotos] = useState<FotoItem[]>([]);
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const inputLoteFotosRef = useRef<HTMLInputElement>(null);
+  const [barraPronta, setBarraPronta] = useState(false);
+
 
   useEffect(() => {
     const style = document.createElement('style');
@@ -126,7 +154,7 @@ export default function RelatorioFotograficoEditorPage() {
         .relatorio-primeira-folha--empty { display: none !important; }
         .relatorio-grupo-pagina { page-break-before: always !important; padding: 20mm 10mm 0 !important; }
         .relatorio-grupo-pagina--first { page-break-before: auto !important; }
-        .relatorio-grade { gap: 4mm 4mm !important; grid-template-columns: 1fr 1fr !important; }
+        .relatorio-grade { gap: 4mm 4mm !important; grid-template-columns: repeat(var(--rel-colunas, 2), 1fr) !important; }
         .relatorio-foto-card { page-break-inside: avoid !important; border: 1px solid #bbb !important; border-radius: 0 !important; }
         .relatorio-foto-area { height: 48mm !important; aspect-ratio: unset !important; }
         .relatorio-bloco-img-area { height: 55mm !important; }
@@ -146,6 +174,33 @@ export default function RelatorioFotograficoEditorPage() {
     queryKey: ['user'],
     queryFn: async () => (await api.get('/auth/me')).data,
   });
+
+  // A barra de baixo começa onde o menu lateral termina (aberto ou recolhido), como em Orçamentos.
+  useEffect(() => {
+    setBarraPronta(true);
+    const root = document.documentElement;
+    let observado: Element | null = null;
+    const ro = new ResizeObserver(() => medir());
+    function medir() {
+      const menu = document.querySelector('[data-app-sidebar]');
+      if (menu && menu !== observado) {
+        observado = menu;
+        ro.observe(menu);
+      }
+      const w = menu?.getBoundingClientRect().width;
+      if (w) root.style.setProperty('--rel-barra-left', `${Math.round(w)}px`);
+    }
+    medir();
+    // O menu só aparece depois que o usuário carrega.
+    const tentativa = window.setTimeout(medir, 600);
+    window.addEventListener('resize', medir);
+    return () => {
+      window.clearTimeout(tentativa);
+      window.removeEventListener('resize', medir);
+      ro.disconnect();
+      root.style.removeProperty('--rel-barra-left');
+    };
+  }, [loadingUser]);
 
   const { data: contractData, isLoading: loadingContract } = useQuery({
     queryKey: ['contract', contractId],
@@ -181,7 +236,8 @@ export default function RelatorioFotograficoEditorPage() {
 
   useEffect(() => {
     const d = (relatorioResponse as { data?: RelatorioData } | undefined)?.data;
-    if (!d) return;
+    // Com alteração pendente, a resposta do servidor não passa por cima do que está na tela.
+    if (!d || dirtyRef.current) return;
     if (d.campos) setCampos(d.campos);
     setLogo(d.logo ?? null);
     setCroqui(d.croqui ?? null);
@@ -190,25 +246,79 @@ export default function RelatorioFotograficoEditorPage() {
     setDirty(false);
   }, [relatorioResponse]);
 
+  // O que está na tela agora e se falta salvar, para o salvamento automático.
+  const dadosRef = useRef<RelatorioData>({ campos, logo, croqui, localizacao, fotos });
+  dadosRef.current = { campos, logo, croqui, localizacao, fotos };
+  dirtyRef.current = dirty;
+  const carregado = !!(relatorioResponse as { data?: RelatorioData } | undefined)?.data;
+  const carregadoRef = useRef(carregado);
+  carregadoRef.current = carregado;
+  /** Versão que o servidor recusou: não insiste nela sozinho. */
+  const falhouRef = useRef<RelatorioData | null>(null);
+
+  const mesmaVersao = (a: RelatorioData, b: RelatorioData) =>
+    a.campos === b.campos && a.logo === b.logo && a.croqui === b.croqui && a.localizacao === b.localizacao && a.fotos === b.fotos;
+
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      const data: RelatorioData = { campos, logo, croqui, localizacao, fotos };
-      await api.put(`/relatorios-fotograficos/${contractId}/${relatorioId}`, { data });
+    mutationFn: async (data: RelatorioData) => {
+      // Espera mínima para o "Salvando..." dar para ver mesmo quando o servidor responde na hora.
+      await Promise.all([
+        api.put(`/relatorios-fotograficos/${contractId}/${relatorioId}`, { data }),
+        new Promise((resolve) => window.setTimeout(resolve, 900)),
+      ]);
     },
-    onSuccess: async () => {
-      setDirty(false);
-      await queryClient.invalidateQueries({ queryKey: ['relatorio-fotografico', contractId, relatorioId] });
+    onSuccess: async (_resposta, data) => {
+      falhouRef.current = null;
+      // Se algo mudou enquanto salvava, continua pendente e é salvo em seguida.
+      if (mesmaVersao(data, dadosRef.current)) {
+        dirtyRef.current = false;
+        setDirty(false);
+      }
+      queryClient.setQueryData(['relatorio-fotografico', contractId, relatorioId], (antes: unknown) => ({
+        ...((antes as object) ?? {}),
+        data,
+      }));
       await queryClient.invalidateQueries({ queryKey: ['relatorios-fotograficos'] });
-      toast.success('Relatório salvo!');
     },
-    onError: () => {
+    onError: (_erro, data) => {
+      falhouRef.current = data;
       toast.error('Erro ao salvar.');
     },
   });
 
   const handleSave = useCallback(() => {
-    saveMutation.mutate();
+    if (!saveMutation.isPending) saveMutation.mutate(dadosRef.current);
   }, [saveMutation]);
+
+  // Salva sozinho pouco depois da última alteração, como no orçamento.
+  useEffect(() => {
+    if (!dirty || !carregado || saveMutation.isPending) return;
+    if (falhouRef.current && mesmaVersao(falhouRef.current, dadosRef.current)) return;
+    const id = window.setTimeout(() => saveMutation.mutate(dadosRef.current), 1500);
+    return () => window.clearTimeout(id);
+  }, [dirty, carregado, campos, logo, croqui, localizacao, fotos, saveMutation.isPending]);
+
+  // Ao fechar a aba com algo pendente, o navegador pergunta; ao trocar de tela, salva antes de sair.
+  useEffect(() => {
+    const antesDeSair = (e: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', antesDeSair);
+    return () => {
+      window.removeEventListener('beforeunload', antesDeSair);
+      if (!dirtyRef.current || !carregadoRef.current) return;
+      const data = dadosRef.current;
+      queryClient.setQueryData(['relatorio-fotografico', contractId, relatorioId], (antes: unknown) => ({
+        ...((antes as object) ?? {}),
+        data,
+      }));
+      api
+        .put(`/relatorios-fotograficos/${contractId}/${relatorioId}`, { data })
+        .catch(() => toast.error('Não foi possível salvar o relatório.'));
+    };
+  }, [contractId, relatorioId, queryClient]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -221,7 +331,10 @@ export default function RelatorioFotograficoEditorPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [handleSave]);
 
-  const mark = () => setDirty(true);
+  const mark = () => {
+    dirtyRef.current = true;
+    setDirty(true);
+  };
 
   const setCampo = (key: keyof CamposData, val: string) => {
     setCampos((prev) => ({ ...prev, [key]: val }));
@@ -251,11 +364,6 @@ export default function RelatorioFotograficoEditorPage() {
 
   const setFotoTitulo = (id: string, titulo: string) => {
     setFotos((prev) => prev.map((f) => (f.id === id ? { ...f, titulo } : f)));
-    mark();
-  };
-
-  const setFotoDesc = (id: string, desc: string) => {
-    setFotos((prev) => prev.map((f) => (f.id === id ? { ...f, desc } : f)));
     mark();
   };
 
@@ -326,8 +434,8 @@ export default function RelatorioFotograficoEditorPage() {
         minute: '2-digit',
       });
       const headerTitleH = 8;
-      const headerMetaH = 5;
-      const headerTotalH = headerTitleH + headerMetaH;
+      // Um só espaçamento entre os blocos: faixa, dados, croqui, localização e fotos (mm).
+      const espaco = 4;
 
       const drawHeader = () => {
         // Barra principal do título
@@ -336,7 +444,7 @@ export default function RelatorioFotograficoEditorPage() {
         pdf.setTextColor(255, 255, 255);
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(11);
-        pdf.text('RELATORIO FOTOGRAFICO', margin + contentW / 2, margin + 5.3, { align: 'center' });
+        pdf.text('RELATÓRIO FOTOGRÁFICO', margin + contentW / 2, margin + 5.3, { align: 'center' });
         pdf.setTextColor(30, 30, 30);
       };
 
@@ -354,59 +462,126 @@ export default function RelatorioFotograficoEditorPage() {
         }
       };
 
+      // Marca no topo dos dados: o "G" da Gennesis seguido do resto do nome em texto.
+      // O logo.png tem muita margem em volta; só a área do "G" é recortada. Se não carregar, sai sem a marca.
+      const G = { x: 279, y: 245, w: 525, h: 593 };
+      const logoEmpresa = new Image();
+      logoEmpresa.src = '/logo.png';
+      const marcaG = await logoEmpresa.decode().then(
+        () => {
+          const tela = document.createElement('canvas');
+          tela.width = G.w;
+          tela.height = G.h;
+          const ctx = tela.getContext('2d');
+          if (!ctx) return null;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, G.w, G.h);
+          ctx.drawImage(logoEmpresa, G.x, G.y, G.w, G.h, 0, 0, G.w, G.h);
+          return tela.toDataURL('image/png');
+        },
+        () => null,
+      );
+
       const drawDadosRelatorioPage = () => {
         drawHeader();
-        const sectionTop = margin + headerTitleH + 5;
+        let sectionTop = margin + headerTitleH + espaco;
         const sectionHeaderH = 7;
-        pdf.setDrawColor(200, 200, 200);
-        pdf.setFillColor(245, 245, 245);
-        pdf.rect(margin, sectionTop, contentW, sectionHeaderH, 'FD');
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(8);
-        pdf.setTextColor(65, 65, 65);
-        pdf.text('DADOS DO RELATORIO', margin + contentW / 2, sectionTop + 4.5, { align: 'center' });
-
+        if (marcaG) {
+          const faixaH = 20;
+          const gH = 15;
+          const gW = (G.w / G.h) * gH;
+          const nome = 'ENNESIS ENGENHARIA E CONSULTORIA';
+          const vao = 0.8;
+          pdf.setFont('times', 'bold');
+          pdf.setFontSize(16);
+          pdf.setTextColor(0, 0, 0);
+          const inicio = margin + 3;
+          pdf.setDrawColor(200, 200, 200);
+          pdf.rect(margin, sectionTop, contentW, faixaH, 'S');
+          pdf.addImage(marcaG, 'PNG', inicio, sectionTop + (faixaH - gH) / 2, gW, gH);
+          pdf.text(nome, inicio + gW + vao, sectionTop + faixaH / 2 + 2.2);
+          sectionTop += faixaH;
+        }
+        // Contrato: "número - nome". O.S.: "OS código", sem o número da pasta que vem depois do " - ".
+        const contratoNome = campos.contrato?.trim() || contract?.name || '';
+        const contratoNumero = contract?.number?.trim() || '';
+        const osCodigo = (campos.os?.trim() || '').split(' - ')[0].replace(/^O\.?S\.?\s*/i, '');
         const rows: Array<{ label: string; value: string }> = [
-          { label: 'Contrato', value: campos.contrato?.trim() || '' },
-          { label: 'Ordem de Servico', value: campos.os?.trim() || '' },
-          { label: 'Unidade', value: campos.unidade?.trim() || '' },
-          { label: 'Tipo', value: campos.tipo?.trim() || '' },
-          { label: 'Solicitante', value: campos.solicitante?.trim() || '' },
-          { label: 'OS Secundaria', value: campos.os2?.trim() || '' },
-          { label: 'Lote', value: campos.lote?.trim() || '' },
+          { label: 'CONTRATO Nº', value: [contratoNumero, contratoNome].filter(Boolean).join(' - ') },
+          { label: 'ORDEM DE SERVIÇO Nº', value: osCodigo ? `OS ${osCodigo}` : '' },
+          { label: 'SOLICITAÇÃO EMERGENCIAL (SE)', value: campos.se?.trim() || 'N/A' },
+          { label: 'UNIDADE', value: campos.unidade?.trim() || '' },
+          { label: 'DESCRIÇÃO', value: campos.descricao?.trim() || '' },
+          { label: 'SOLICITANTE', value: campos.solicitante?.trim() || '' },
         ].filter((row) => row.value.length > 0);
 
-        let y = sectionTop + sectionHeaderH;
+        let y = sectionTop;
         const rowH = 9;
-        const labelW = 44;
-        const valueW = contentW - labelW;
-        rows.forEach((r) => {
-          pdf.setDrawColor(220, 220, 220);
-          pdf.setFillColor(248, 248, 248);
-          pdf.rect(margin, y, labelW, rowH, 'FD');
-          pdf.setFillColor(255, 255, 255);
-          pdf.rect(margin + labelW, y, valueW, rowH, 'FD');
-
+        // O título fica acima da descrição (ou do solicitante, quando não há descrição).
+        const primeiraDaExecucao = rows.findIndex((r) => r.label === 'DESCRIÇÃO' || r.label === 'SOLICITANTE');
+        // Dois quadros sem linhas por dentro: o do contrato (com O.S. e unidade) e o da execução (título e textos).
+        let inicioDoQuadro = y;
+        rows.forEach((r, i) => {
+          if (i === primeiraDaExecucao) {
+            inicioDoQuadro = y;
+            const tituloExecucao = 'RELATÓRIO FOTOGRÁFICO DE EXECUÇÃO';
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(8);
+            pdf.setTextColor(65, 65, 65);
+            pdf.text(tituloExecucao, margin + contentW / 2, y + 5, { align: 'center' });
+            const tituloW = pdf.getTextWidth(tituloExecucao);
+            pdf.setDrawColor(65, 65, 65);
+            pdf.line(margin + (contentW - tituloW) / 2, y + 6, margin + (contentW + tituloW) / 2, y + 6);
+            y += sectionHeaderH;
+          }
+          // "CAMPO: valor" numa célula só. A descrição continua nas linhas de baixo; os demais ficam em uma.
+          const rotulo = `${r.label}: `;
           pdf.setFont('helvetica', 'bold');
           pdf.setFontSize(8);
+          const rotuloW = pdf.getTextWidth(rotulo);
+          pdf.setFont('helvetica', 'normal');
+          const primeira: string = pdf.splitTextToSize(r.value, contentW - 4 - rotuloW)[0] ?? '';
+          const resto = r.value.slice(primeira.length).trim();
+          const seguintes: string[] =
+            r.label === 'DESCRIÇÃO' && resto ? pdf.splitTextToSize(resto, contentW - 4).slice(0, 7) : [];
+          const altura = rowH + seguintes.length * 3.6;
+          pdf.setFillColor(255, 255, 255);
+          pdf.rect(margin, y, contentW, altura, 'F');
+          // A unidade fica separada por uma linha em cima e outra embaixo (a de baixo é a borda do quadro).
+          if (r.label === 'UNIDADE') {
+            pdf.setDrawColor(220, 220, 220);
+            pdf.line(margin, y, margin + contentW, y);
+            pdf.line(margin, y + altura, margin + contentW, y + altura);
+          }
+
+          pdf.setFont('helvetica', 'bold');
           pdf.setTextColor(90, 90, 90);
-          pdf.text(r.label, margin + 2, y + 5.7);
+          pdf.text(rotulo, margin + 2, y + 5.7);
 
           pdf.setFont('helvetica', 'normal');
           pdf.setTextColor(35, 35, 35);
-          const line = pdf.splitTextToSize(r.value, valueW - 4).slice(0, 1);
-          pdf.text(line, margin + labelW + 2, y + 5.7);
-          y += rowH;
+          pdf.text(primeira, margin + 2 + rotuloW, y + 5.7);
+          if (seguintes.length) pdf.text(seguintes, margin + 2, y + 5.7 + 3.6);
+          y += altura;
+          // No último campo de cada quadro, a borda em volta dele.
+          if (i === primeiraDaExecucao - 1 || i === rows.length - 1) {
+            pdf.setDrawColor(220, 220, 220);
+            pdf.rect(margin, inicioDoQuadro, contentW, y - inicioDoQuadro, 'S');
+          }
         });
 
         // Croqui + localização também na primeira página (abaixo dos dados).
         if (hasCover) {
-          const coverStartY = y + 4;
+          const coverStartY = y + espaco;
           const available = pageH - margin - coverStartY;
-          const coverGap = 3;
-          const blockH = Math.max(36, Math.min(72, (available - coverGap) / 2));
-          drawCoverBlock('CROQUI DA UNIDADE', croqui, coverStartY, blockH);
-          drawCoverBlock('LOCALIZACAO', localizacao, coverStartY + blockH + coverGap, blockH);
+          const blockH = Math.max(36, Math.min(72, (available - espaco) / 2));
+          // Só entra o bloco que tem imagem; sem croqui, a localização sobe para o lugar dele.
+          [
+            { titulo: 'CROQUI DA UNIDADE', src: croqui },
+            { titulo: 'LOCALIZAÇÃO', src: localizacao },
+          ]
+            .filter((bloco) => !!bloco.src)
+            .forEach((bloco, n) => drawCoverBlock(bloco.titulo, bloco.src, coverStartY + n * (blockH + espaco), blockH));
         }
       };
 
@@ -414,25 +589,23 @@ export default function RelatorioFotograficoEditorPage() {
       drawDadosRelatorioPage();
 
       if (fotosValidas.length > 0) {
-        const porPagina = 6;
-        const gap = 4;
-        const colW = (contentW - gap) / 2;
-        const startY = margin + headerTotalH + 6;
+        const colunas = colunasDe(campos.colunas);
+        const { porPagina, imgH } = LAYOUTS_DE_FOTOS[colunas];
+        const colW = (contentW - espaco * (colunas - 1)) / colunas;
+        const startY = margin + headerTitleH + espaco;
         const headerH = 6;
-        const imgH = 48;
         const titleBoxH = 7.2;
-        const descBoxH = 12;
-        const cardH = headerH + imgH + titleBoxH + descBoxH;
+        const cardH = headerH + imgH + titleBoxH;
 
         for (let i = 0; i < fotosValidas.length; i += porPagina) {
           pdf.addPage();
           drawHeader();
           const pagina = fotosValidas.slice(i, i + porPagina);
           pagina.forEach((foto, idx) => {
-            const row = Math.floor(idx / 2);
-            const col = idx % 2;
-            const x = margin + col * (colW + gap);
-            const y = startY + row * (cardH + gap);
+            const row = Math.floor(idx / colunas);
+            const col = idx % colunas;
+            const x = margin + col * (colW + espaco);
+            const y = startY + row * (cardH + espaco);
             const blockBottom = y + cardH;
 
             // Bloco único com bordas retas
@@ -453,21 +626,17 @@ export default function RelatorioFotograficoEditorPage() {
             // Separadores internos (sem gaps entre seções)
             const imgTop = y + headerH;
             const titleTop = imgTop + imgH;
-            const descTop = titleTop + titleBoxH;
             pdf.setDrawColor(210, 210, 210);
             pdf.line(x, imgTop, x + colW, imgTop);
             pdf.line(x, titleTop, x + colW, titleTop);
-            pdf.line(x, descTop, x + colW, descTop);
 
             drawImageContained(foto.src!, x + 1.5, imgTop + 1.5, colW - 3, imgH - 3);
 
             const txtY = titleTop;
             const titulo = (foto.titulo || '').trim();
-            const desc = (foto.desc || '').trim();
             const boxPadX = 2;
             const boxW = colW;
             const titleLabelX = x + boxPadX;
-            const descLabelX = x + boxPadX;
             const labelGap = 1.2;
 
             // Título (dentro do bloco único)
@@ -484,23 +653,6 @@ export default function RelatorioFotograficoEditorPage() {
                 .splitTextToSize(titulo, boxW - (titleValueX - x) - boxPadX)
                 .slice(0, 1);
               pdf.text(tituloOneLine, titleValueX, txtY + 4.6);
-            }
-
-            // Descrição (dentro do bloco único)
-            const descY = txtY + titleBoxH;
-            pdf.setFont('helvetica', 'bold');
-            pdf.setFontSize(7);
-            pdf.setTextColor(120, 120, 120);
-            const descLabel = 'Descrição:';
-            const descValueX = descLabelX + pdf.getTextWidth(descLabel) + labelGap;
-            pdf.text(descLabel, descLabelX, descY + 4.5);
-            pdf.setTextColor(30, 30, 30);
-            pdf.setFont('helvetica', 'normal');
-            if (desc) {
-              const descLines = pdf
-                .splitTextToSize(desc, boxW - (descValueX - x) - boxPadX)
-                .slice(0, 2);
-              pdf.text(descLines, descValueX, descY + 4.5);
             }
           });
         }
@@ -527,18 +679,31 @@ export default function RelatorioFotograficoEditorPage() {
     } finally {
       setIsExportingPdf(false);
     }
-  }, [contract?.name, croqui, localizacao, fotos]);
+  }, [contract?.name, contract?.number, campos, croqui, localizacao, fotos]);
 
   const user = userData?.data || { name: 'Usuário', role: 'EMPLOYEE' };
 
+  // Enquanto o usuário carrega, o menu já aparece com o esqueleto da tela.
   if (!contractId || !relatorioId || loadingUser) {
-    return <Loading message="Carregando..." fullScreen size="lg" />;
+    return (
+      <MainLayout userRole="EMPLOYEE" userName="" onLogout={handleLogout}>
+        <PageStack className="w-full min-w-0 max-w-[100%]">
+          <div className="flex flex-col items-center gap-3" aria-hidden>
+            <SkeletonBone className="h-8 w-56" />
+            <SkeletonBone className="h-4 w-40" />
+          </div>
+          <EsqueletoRelatorio />
+        </PageStack>
+      </MainLayout>
+    );
   }
 
+  const colunas = colunasDe(campos.colunas);
+  const { porPagina: fotosPorPagina, grade } = LAYOUTS_DE_FOTOS[colunas];
   const gruposPagina: FotoItem[][] = [];
   if (!loadingRelatorio) {
-    for (let i = 0; i < fotos.length; i += FOTOS_POR_PAGINA) {
-      gruposPagina.push(fotos.slice(i, i + FOTOS_POR_PAGINA));
+    for (let i = 0; i < fotos.length; i += fotosPorPagina) {
+      gruposPagina.push(fotos.slice(i, i + fotosPorPagina));
     }
   }
   const gruposRender: { fotos: FotoItem[]; showAddSlot: boolean }[] = gruposPagina.map((grupo) => ({
@@ -548,7 +713,7 @@ export default function RelatorioFotograficoEditorPage() {
   const hasCoverContent = !!croqui || !!localizacao;
   if (gruposRender.length === 0) {
     gruposRender.push({ fotos: [], showAddSlot: true });
-  } else if (fotos.length % FOTOS_POR_PAGINA === 0) {
+  } else if (fotos.length % fotosPorPagina === 0) {
     gruposRender.push({ fotos: [], showAddSlot: true });
   } else {
     gruposRender[gruposRender.length - 1].showAddSlot = true;
@@ -557,7 +722,7 @@ export default function RelatorioFotograficoEditorPage() {
   return (
     <ProtectedRoute route="/ponto/relatorios-fotograficos" contractId={contractId}>
       <MainLayout userRole={user.role} userName={user.name} onLogout={handleLogout}>
-          <PageStack className="w-full min-w-0 max-w-[100%] pb-8">
+          <PageStack className="relatorio-com-barra w-full min-w-0 max-w-[100%]">
             <ListPageHeader
               title={tituloRelatorio || 'Relatório fotográfico'}
               description={
@@ -570,43 +735,92 @@ export default function RelatorioFotograficoEditorPage() {
             />
 
             {loadingRelatorio ? (
-              <Loading message="Carregando relatório…" size="lg" />
+              <EsqueletoRelatorio />
             ) : (
               <>
-            {/* Ações — só ícones, centralizadas, sem bloco de fundo */}
-            <div className="relatorio-toolbar flex items-center justify-center gap-2">
-              <label
-                className="relatorio-add-foto-btn inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                title="Fotos em lote"
-                aria-label="Fotos em lote"
-              >
-                <Upload className="h-4 w-4 shrink-0" />
-                <input ref={inputLoteFotosRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => handleLoteFotos(e.target.files)} />
-              </label>
-              <button
-                type="button"
-                onClick={() => void exportarPdfDireto()}
-                disabled={isExportingPdf}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                title={isExportingPdf ? 'Exportando...' : 'Exportar PDF'}
-                aria-label="Exportar PDF"
-              >
-                <Download className="h-4 w-4 shrink-0" />
-              </button>
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={saveMutation.isPending || !dirty}
-                className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-700 transition-colors hover:bg-red-100 active:bg-red-200/80 disabled:pointer-events-none disabled:opacity-50 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40"
-                title={saveMutation.isPending ? 'Salvando...' : dirty ? 'Salvar alterações' : 'Sem alterações pendentes'}
-                aria-label="Salvar"
-              >
-                <Save className="h-4 w-4 shrink-0" />
-                {dirty ? (
-                  <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-gray-900" />
-                ) : null}
-              </button>
-            </div>
+            {/* Barra fixa embaixo, no mesmo formato da de Orçamentos: informações à esquerda, ações à direita. */}
+            {barraPronta &&
+              createPortal(
+                <div
+                  data-barra-inferior
+                  className="relatorio-toolbar fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 lg:left-[var(--rel-barra-left,5rem)]"
+                  role="toolbar"
+                  aria-label="Ações do relatório"
+                >
+                  <div className="flex items-center gap-3 overflow-x-auto p-2 sm:gap-4">
+                    <div className="flex shrink-0 items-end gap-x-5 px-2 sm:gap-x-8">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Fotos</p>
+                        <p className="mt-0.5 text-sm font-bold tabular-nums text-gray-900 dark:text-gray-100 sm:text-base">
+                          {fotos.filter((f) => f.src).length}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Situação</p>
+                        <p
+                          role="status"
+                          className={`mt-0.5 whitespace-nowrap text-sm font-bold sm:text-base ${
+                            saveMutation.isError && !saveMutation.isPending && dirty
+                              ? 'text-red-600 dark:text-red-400'
+                              : saveMutation.isPending || dirty
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : 'text-green-600 dark:text-green-400'
+                          }`}
+                        >
+                          {saveMutation.isPending ? (
+                            <>
+                              Salvando
+                              <Reticencias />
+                            </>
+                          ) : saveMutation.isError && dirty ? (
+                            <button type="button" onClick={handleSave} className="font-bold underline">
+                              Erro ao salvar. Tentar de novo
+                            </button>
+                          ) : dirty ? (
+                            'Alterações não salvas'
+                          ) : (
+                            'Salvo'
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="ml-auto flex shrink-0 items-center gap-2">
+                      <div className="flex items-center gap-1 rounded-lg border border-gray-300 p-0.5 dark:border-gray-600" role="group" aria-label="Colunas de fotos">
+                        <Columns3 className="mx-1.5 hidden h-4 w-4 text-gray-500 dark:text-gray-400 sm:block" aria-hidden />
+                        {([1, 2, 3] as const).map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => {
+                              if (n === colunas) return;
+                              setCampos((prev) => ({ ...prev, colunas: n }));
+                              mark();
+                            }}
+                            aria-pressed={n === colunas}
+                            title={n === 1 ? '1 coluna' : `${n} colunas`}
+                            className={`h-8 w-8 rounded-md text-sm font-semibold tabular-nums transition-colors ${
+                              n === colunas
+                                ? 'bg-red-600 text-white'
+                                : 'text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                      <label className="relatorio-add-foto-btn inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white whitespace-nowrap px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 cursor-pointer">
+                        <Images className="h-4 w-4 shrink-0" />
+                        Fotos em lote
+                        <input ref={inputLoteFotosRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => handleLoteFotos(e.target.files)} />
+                      </label>
+                      <button type="button" onClick={() => void exportarPdfDireto()} disabled={isExportingPdf} title={isExportingPdf ? 'Exportando...' : 'Exportar PDF'} aria-label="Exportar PDF" className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
+                        <Download className="h-4 w-4 shrink-0" />
+                      </button>
+                    </div>
+                  </div>
+                </div>,
+                document.body,
+              )}
 
             {/* Documento (preview + impressão) — capa em card próprio, separada da barra e do bloco de croqui */}
             <div
@@ -615,24 +829,24 @@ export default function RelatorioFotograficoEditorPage() {
             >
               {/* Croqui + Localização */}
               <div
-                className={`relatorio-primeira-folha w-full overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 print:shadow-none print:max-w-none print:rounded-none ${
+                className={`relatorio-primeira-folha w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800 print:shadow-none print:max-w-none print:rounded-none ${
                   hasCoverContent ? '' : 'relatorio-primeira-folha--empty'
                 }`}
               >
-                <div className="flex items-center gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-700">
-                  <div className="rounded-lg bg-red-100 p-2 dark:bg-red-900/30">
-                    <MapPin className="h-4 w-4 text-red-600 dark:text-red-400" />
+                <div className="flex items-center gap-3 px-6 pt-6 sm:px-12 sm:pt-12">
+                  <div className="rounded-lg bg-red-100 p-3 dark:bg-red-900/30">
+                    <MapPin className="h-6 w-6 text-red-600 dark:text-red-400" />
                   </div>
                   <div>
-                    <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+                    <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
                       Croqui e Localização
                     </h3>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
                       Imagens de apoio que abrem o relatório
                     </p>
                   </div>
                 </div>
-                <div className="p-3 sm:p-4 space-y-4 sm:space-y-5">
+                <div className="grid grid-cols-1 gap-4 p-6 sm:px-12 sm:pb-12 lg:grid-cols-2 print:block print:p-4">
                   {(
                     [
                       {
@@ -651,7 +865,7 @@ export default function RelatorioFotograficoEditorPage() {
                   ).map(({ titulo, src, setter, placeholder }, idx) => (
                     <div
                       key={titulo}
-                      className={`relatorio-bloco-wrapper ${idx > 0 ? 'pt-2' : ''}`}
+                      className={`relatorio-bloco-wrapper ${idx > 0 ? 'print:pt-2' : ''}`}
                       data-empty={src ? 'false' : 'true'}
                     >
                       <div
@@ -714,32 +928,35 @@ export default function RelatorioFotograficoEditorPage() {
               {gruposRender.map((grupoRender, gi) => (
                 <div
                   key={gi}
-                  className={`relatorio-grupo-pagina w-full overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800 print:shadow-none print:rounded-none ${
+                  className={`relatorio-grupo-pagina w-full overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800 print:shadow-none print:rounded-none ${
                     gi === 0 ? 'relatorio-grupo-pagina--first' : ''
                   }`}
                 >
                   {/* Faixa título — edge-to-edge, sem padding extra, igual CROQUI DA UNIDADE */}
-                  <div className="flex items-center gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-700">
-                    <div className="rounded-lg bg-red-100 p-2 dark:bg-red-900/30">
-                      <Camera className="h-4 w-4 text-red-600 dark:text-red-400" />
+                  <div className="flex items-center gap-3 px-6 pt-6 sm:px-12 sm:pt-12">
+                    <div className="rounded-lg bg-red-100 p-3 dark:bg-red-900/30">
+                      <Camera className="h-6 w-6 text-red-600 dark:text-red-400" />
                     </div>
                     <div>
-                      <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+                      <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">
                         Registro Fotográfico
                       </h3>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                      <p className="text-sm text-gray-500 dark:text-gray-400">
                         Página {gi + 1} de {gruposRender.length}
                       </p>
                     </div>
                   </div>
-                  <div className="p-3 sm:p-4">
-                    <div className="relatorio-grade grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                  <div className="p-6 sm:px-12 sm:pb-12 print:p-4">
+                    <div
+                      className={`relatorio-grade grid gap-3 sm:gap-4 ${grade}`}
+                      style={{ '--rel-colunas': colunas } as React.CSSProperties}
+                    >
                       {grupoRender.fotos.map((foto, fi) => {
-                        const numGlobal = gi * FOTOS_POR_PAGINA + fi + 1;
+                        const numGlobal = gi * fotosPorPagina + fi + 1;
                         return (
                           <div
                             key={foto.id}
-                            className="relatorio-foto-card flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-600 dark:bg-gray-800 shadow-sm print:shadow-none"
+                            className="relatorio-foto-card flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-600 dark:bg-gray-800"
                           >
                             {/* Cabeçalho do card: número da foto centralizado + X para remover */}
                             <div className="relatorio-numero-foto flex items-center border-b border-gray-200 dark:border-gray-600 bg-gray-100 dark:bg-gray-700/80 px-2 py-1.5
@@ -806,21 +1023,14 @@ export default function RelatorioFotograficoEditorPage() {
                               )}
                             </div>
 
-                            {/* Inputs de título e descrição */}
-                            <div className="p-2.5 space-y-2 border-t border-gray-100 dark:border-gray-700">
+                            {/* Título da foto */}
+                            <div className="border-t border-gray-200 dark:border-gray-700">
                               <input
                                 type="text"
                                 placeholder="Título da foto..."
                                 value={foto.titulo}
                                 onChange={(e) => setFotoTitulo(foto.id, e.target.value)}
                                 className={inputFotoClasse}
-                              />
-                              <textarea
-                                placeholder="Descrição da imagem..."
-                                value={foto.desc}
-                                onChange={(e) => setFotoDesc(foto.id, e.target.value)}
-                                rows={2}
-                                className={inputFotoClasse + ' resize-none'}
                               />
                             </div>
                           </div>
@@ -831,17 +1041,25 @@ export default function RelatorioFotograficoEditorPage() {
                           type="button"
                           onClick={adicionarFoto}
                           className={
-                            'relatorio-add-foto-slot flex w-full flex-col items-center justify-center gap-2 self-stretch rounded-lg border-2 border-dashed border-gray-300 ' +
-                            'bg-gray-50 dark:bg-gray-900/40 py-10 text-sm font-medium text-gray-500 transition-colors ' +
+                            'relatorio-add-foto-slot flex w-full flex-col items-center justify-center self-stretch rounded-lg border-2 border-dashed border-gray-300 ' +
+                            'bg-gray-50 dark:bg-gray-900/40 text-sm font-medium text-gray-500 transition-colors ' +
                             'hover:border-red-400/80 hover:bg-gray-100 dark:hover:bg-gray-800/60 hover:text-red-700 ' +
                             'focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500/30 ' +
                             'dark:border-gray-500 dark:text-gray-400 dark:hover:border-red-400/55 dark:hover:bg-red-900/15 dark:hover:text-red-400 ' +
-                            'min-h-[22rem] h-full ' +
-                            (grupoRender.fotos.length === 0 ? 'sm:col-span-2 ' : '')
+                            (grupoRender.fotos.length === 0 ? 'col-span-full min-h-[22rem] ' : '')
                           }
                         >
-                          <Plus className="h-8 w-8 shrink-0" />
-                          Adicionar foto
+                          {/* Mesmas medidas do cartão de foto (faixa, imagem 16:9 e título), com ou sem cartão ao lado. */}
+                          {grupoRender.fotos.length ? <span className="h-[32px]" aria-hidden /> : null}
+                          <span
+                            className={`flex w-full flex-col items-center justify-center gap-2 ${
+                              grupoRender.fotos.length ? 'aspect-video' : ''
+                            }`}
+                          >
+                            <Plus className="h-8 w-8 shrink-0" />
+                            Adicionar foto
+                          </span>
+                          {grupoRender.fotos.length ? <span className="h-[43px]" aria-hidden /> : null}
                         </button>
                       )}
                     </div>

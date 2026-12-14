@@ -1,4 +1,5 @@
 import { Response, NextFunction } from 'express';
+import { criarPleitoComNumero } from '../lib/pleitoNumero';
 import { Prisma } from '@prisma/client';
 import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
@@ -276,7 +277,7 @@ export class PleitoController {
         linkedOrcamentoId: b.linkedOrcamentoId?.trim() || null
       };
 
-      const row = await prisma.pleito.create({ data });
+      const row = await criarPleitoComNumero(data);
 
       res.status(201).json({
         success: true,

@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import * as Location from 'expo-location';
-import MapView, { Marker } from 'react-native-maps';
 import { useQuery } from '@tanstack/react-query';
 import { ClipboardList, FileSpreadsheet, X } from 'lucide-react-native';
 import { fetchFdList } from '../services/approvals';
@@ -11,6 +9,7 @@ import { readApiJson } from '../services/http';
 import { rotuloStatusFicha, rotuloStatusOrcamento } from './referencias';
 import SheetModal, { SheetPrimaryButton } from '../components/SheetModal';
 import { useTheme } from '../context/ThemeContext';
+import EnviarLocalizacao from './EnviarLocalizacao';
 import ListaDeContatos from './ListaDeContatos';
 import type { NovoExtra } from './types';
 import { Campo, CampoBusca } from './ui';
@@ -284,62 +283,6 @@ function Orcamento({ enviando, onEnviar }: FormProps) {
 }
 
 
-function Localizacao({ enviando, onEnviar }: FormProps) {
-  const { colors } = useTheme();
-  const [onde, setOnde] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [falha, setFalha] = useState('');
-  const [endereco, setEndereco] = useState('');
-
-  useEffect(() => {
-    let aberta = true;
-    void (async () => {
-      try {
-        const permissao = await Location.requestForegroundPermissionsAsync();
-        if (permissao.status !== 'granted') {
-          setFalha('Libere a localização nas configurações do celular.');
-          return;
-        }
-        const posicao = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-        if (!aberta) return;
-        const { latitude, longitude } = posicao.coords;
-        setOnde({ latitude, longitude });
-        const [rua] = await Location.reverseGeocodeAsync({ latitude, longitude }).catch(() => []);
-        if (aberta && rua) {
-          setEndereco([rua.street || rua.name, rua.district, rua.city || rua.subregion].filter(Boolean).join(', '));
-        }
-      } catch {
-        if (aberta) setFalha('Não foi possível obter a localização. Confira se o GPS está ligado.');
-      }
-    })();
-    return () => {
-      aberta = false;
-    };
-  }, []);
-
-  return (
-    <View style={styles.form}>
-      <View style={[styles.mapa, styles.centro]}>
-        {onde ? (
-          <MapView style={StyleSheet.absoluteFill} initialRegion={{ ...onde, latitudeDelta: 0.005, longitudeDelta: 0.005 }}>
-            <Marker coordinate={onde} />
-          </MapView>
-        ) : falha ? (
-          <Text style={[styles.aviso, { color: colors.textSecondary }]}>{falha}</Text>
-        ) : (
-          <ActivityIndicator color={colors.primary} />
-        )}
-      </View>
-      <Campo value={endereco} onChangeText={setEndereco} placeholder="Nome do local (opcional)" maxLength={200} />
-      <SheetPrimaryButton
-        label="Enviar localização atual"
-        loading={enviando}
-        disabled={!onde}
-        onPress={() => onde && onEnviar({ type: 'location', lat: onde.latitude, lng: onde.longitude, label: endereco.trim() })}
-      />
-    </View>
-  );
-}
-
 function Comunicado({ enviando, onEnviar }: FormProps) {
   const { colors } = useTheme();
   const [aviso, setAviso] = useState('');
@@ -364,12 +307,11 @@ const TELAS = {
   poll: ['Nova enquete', Enquete],
   contact: ['Enviar contato', Contato],
   event: ['Novo evento', Evento],
-  location: ['Enviar localização', Localizacao],
   ficha: ['Enviar FD', Ficha],
   orcamento: ['Enviar orçamento', Orcamento],
 } as const;
 
-/** Janela de criação de enquete, contato, evento ou localização. */
+/** Janela de criação de enquete, contato, evento etc. A localização tem tela própria. */
 export default function CriarExtra({
   tipo,
   enviando,
@@ -377,25 +319,29 @@ export default function CriarExtra({
   onEnviar,
 }: FormProps & { tipo: TipoExtra | null; onClose: () => void }) {
   // Guarda o último tipo para o conteúdo não sumir enquanto a folha desce.
-  const [ultimo, setUltimo] = useState<TipoExtra>('poll');
+  const daFolha = tipo && tipo !== 'location' ? tipo : null;
+  const [ultimo, setUltimo] = useState<Exclude<TipoExtra, 'location'>>('poll');
   useEffect(() => {
-    if (tipo) setUltimo(tipo);
-  }, [tipo]);
-  const [titulo, Formulario] = TELAS[tipo ?? ultimo];
+    if (daFolha) setUltimo(daFolha);
+  }, [daFolha]);
+  const [titulo, Formulario] = TELAS[daFolha ?? ultimo];
   // O contato usa os mesmos blocos de "Nova conversa".
-  const emBlocos = (tipo ?? ultimo) === 'contact';
+  const emBlocos = (daFolha ?? ultimo) === 'contact';
 
   return (
+    <>
+    <EnviarLocalizacao visible={tipo === 'location'} enviando={enviando} onClose={onClose} onEnviar={onEnviar} />
     <SheetModal
-      visible={Boolean(tipo)}
+      visible={Boolean(daFolha)}
       onClose={onClose}
       title={titulo}
       size={emBlocos ? 'tall' : 'auto'}
       scroll={!emBlocos}
       tituloCentro={emBlocos}
     >
-      <Formulario key={tipo ?? ultimo} enviando={enviando} onEnviar={onEnviar} />
+      <Formulario key={daFolha ?? ultimo} enviando={enviando} onEnviar={onEnviar} />
     </SheetModal>
+    </>
   );
 }
 
@@ -406,8 +352,6 @@ const styles = StyleSheet.create({
   rotulo: { fontSize: 13, fontWeight: '700' },
   texto: { fontSize: 15.5 },
   data: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, backgroundColor: 'rgba(127,127,127,0.16)' },
-  mapa: { height: 220, borderRadius: 16, overflow: 'hidden', backgroundColor: 'rgba(127,127,127,0.12)' },
-  centro: { alignItems: 'center', justifyContent: 'center' },
   aviso: { textAlign: 'center', paddingHorizontal: 24 },
   listaFicha: { height: 360 },
   linhaFicha: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },

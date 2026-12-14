@@ -240,7 +240,7 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
       <View
         ref={linha}
         collapsable={false}
-        style={[styles.linha, destacada ? { backgroundColor: corDestaque } : null, minha ? styles.direita : styles.esquerda, reacao ? styles.comReacao : null]}
+        style={[styles.linha, destacada ? { backgroundColor: corDestaque } : null, comPonta && !novoDia ? styles.inicioDoGrupo : null, minha ? styles.direita : styles.esquerda, reacao ? styles.comReacao : null]}
       >
         <TouchableOpacity
           activeOpacity={0.85}
@@ -404,6 +404,8 @@ const styles = StyleSheet.create({
   pilulaTexto: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
   avisoTexto: { fontWeight: '400' },
   linha: { flexDirection: 'row', paddingHorizontal: 10, marginVertical: 2 },
+  // Troca de quem fala: mais espaço antes, para separar uma pessoa da outra.
+  inicioDoGrupo: { marginTop: 10 },
   direita: { justifyContent: 'flex-end' },
   esquerda: { justifyContent: 'flex-start' },
   comReacao: { marginBottom: 14 },

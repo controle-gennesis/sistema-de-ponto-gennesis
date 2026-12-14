@@ -14,6 +14,7 @@ import { CadastroListLoading } from '@/components/ui/CadastroListSummary';
 import { ListPagination } from '@/components/ui/ListPagination';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
 import { SingleSelectSearchDropdown } from '@/components/ui/SingleSelectSearchDropdown';
+import { SeletorOsDoOrcamento } from './SeletorOsDoOrcamento';
 import { toPersonSelectOptions } from '@/lib/personSelectOptions';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 import {
@@ -32,6 +33,8 @@ type RelatorioRow = {
   /** Chave única da linha (contrato + relatório), usada pelo menu de ações. */
   id: string;
   relatorioId: string;
+  /** ID sequencial (por ordem de criação, em todos os contratos), calculado no servidor. */
+  numero?: number;
   titulo: string;
   createdAt: string;
   updatedAt: string;
@@ -45,6 +48,7 @@ type ContractRow = {
   id: string;
   name?: string;
   number?: string;
+  costCenterId?: string;
 };
 
 type CamposData = {
@@ -55,6 +59,9 @@ type CamposData = {
   solicitante: string;
   os2: string;
   lote: string;
+  descricao?: string;
+  /** Solicitação Emergencial (SE); vazio sai como N/A. */
+  se?: string;
 };
 
 const ITEMS_PER_PAGE = 20;
@@ -67,6 +74,8 @@ const CAMPOS_VAZIOS: CamposData = {
   solicitante: '',
   os2: '',
   lote: '',
+  descricao: '',
+  se: '',
 };
 
 const inputClass =
@@ -299,7 +308,8 @@ export default function RelatoriosFotograficosPage() {
   const selecionarContrato = (id: string) => {
     setNovoContractId(id);
     const c = contratosLiberados.find((x) => x.id === id);
-    setNovoCampos((prev) => ({ ...prev, contrato: c?.name ?? '' }));
+    // Trocou de contrato: a O.S. escolhida era do anterior.
+    setNovoCampos((prev) => ({ ...prev, contrato: c?.name ?? '', os: '' }));
   };
 
   const confirmarCriacao = () => {
@@ -429,11 +439,12 @@ export default function RelatoriosFotograficosPage() {
                     <table className="w-full text-sm">
                       <thead className="border-b border-gray-200 dark:border-gray-700">
                         <tr>
+                          <th className={`${thClass} whitespace-nowrap text-center`}>ID</th>
                           <th className={`${thClass} min-w-[14rem] w-[26%]`}>Relatório</th>
-                          <th className={`${thClass} min-w-[10rem]`}>Contrato</th>
-                          <th className={`${thClass} whitespace-nowrap`}>O.S.</th>
-                          <th className={`${thClass} min-w-[8rem]`}>Unidade</th>
-                          <th className={`${thClass} min-w-[8rem]`}>Solicitante</th>
+                          <th className={`${thClass} min-w-[10rem] text-center`}>Contrato</th>
+                          <th className={`${thClass} whitespace-nowrap text-center`}>O.S.</th>
+                          <th className={`${thClass} min-w-[8rem] text-center`}>Unidade</th>
+                          <th className={`${thClass} min-w-[8rem] text-center`}>Solicitante</th>
                           <th className={`${thClass} text-center`}>Fotos</th>
                           <th className={`${thClass} text-center`}>Atualizado</th>
                           <th className={cadastroListClasses.thRight}>Ações</th>
@@ -447,23 +458,26 @@ export default function RelatoriosFotograficosPage() {
                             className={getListTableRowClassName(true)}
                             aria-label={`Abrir relatório ${r.titulo}`}
                           >
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
+                              {r.numero ?? '—'}
+                            </td>
                             <td className="min-w-[14rem] px-3 py-3 sm:px-6">
                               <ListRowNavigableLabel className="block whitespace-normal break-words font-medium">
                                 {r.titulo}
                               </ListRowNavigableLabel>
                             </td>
-                            <td className="min-w-[10rem] px-3 py-3 text-left sm:px-6">
+                            <td className="min-w-[10rem] px-3 py-3 text-center sm:px-6">
                               <span className="block whitespace-normal break-words text-sm text-gray-700 dark:text-gray-300">
                                 {r.contractName}
                               </span>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-700 dark:text-gray-300 sm:px-6">
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-6">
                               {r.resumo?.os || '—'}
                             </td>
-                            <td className="px-3 py-3 text-sm text-gray-700 dark:text-gray-300 sm:px-6">
+                            <td className="px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-6">
                               {r.resumo?.unidade || '—'}
                             </td>
-                            <td className="px-3 py-3 text-sm text-gray-700 dark:text-gray-300 sm:px-6">
+                            <td className="px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-6">
                               {r.resumo?.solicitante || '—'}
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-6">
@@ -574,7 +588,21 @@ export default function RelatoriosFotograficosPage() {
             <div className="space-y-4">
               <div>
                 <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Contrato *
+                  Título do relatório <span className="text-red-600 dark:text-red-400">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={novoTitulo}
+                  onChange={(e) => setNovoTitulo(e.target.value)}
+                  placeholder="Ex: Relatório Fotográfico - OS 001/2025"
+                  className={inputClass}
+                  disabled={criarMutation.isPending}
+                />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Contrato <span className="text-red-600 dark:text-red-400">*</span>
                 </label>
                 <StringSingleSelectDropdown
                   value={novoContractId}
@@ -589,35 +617,29 @@ export default function RelatoriosFotograficosPage() {
                 />
               </div>
 
-              <div>
-                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Título do relatório *
-                </label>
-                <input
-                  type="text"
-                  value={novoTitulo}
-                  onChange={(e) => setNovoTitulo(e.target.value)}
-                  placeholder="Ex: Relatório Fotográfico - OS 001/2025"
-                  className={inputClass}
-                  disabled={criarMutation.isPending}
-                />
-              </div>
-
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {(
                   [
                     { key: 'os' as const, label: 'Ordem de Serviço nº', placeholder: 'Ex: 123/2026' },
-                    { key: 'os2' as const, label: 'OS Secundária', placeholder: 'Ex: 124/2026' },
                     { key: 'unidade' as const, label: 'Unidade', placeholder: 'Ex: Taguatinga' },
-                    { key: 'lote' as const, label: 'Lote', placeholder: 'Ex: Lote 01' },
+                    { key: 'se' as const, label: 'Solicitação Emergencial (SE)', placeholder: 'N/A' },
                     { key: 'solicitante' as const, label: 'Solicitante', placeholder: 'Nome do solicitante' },
                   ] as const
                 ).map(({ key, label, placeholder }) => (
-                  <div key={key} className={key === 'solicitante' ? 'sm:col-span-2' : ''}>
+                  <div key={key} className={key === 'solicitante' || key === 'os' ? 'sm:col-span-2' : ''}>
                     <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                       {label}
                     </label>
-                    {key === 'solicitante' ? (
+                    {key === 'os' ? (
+                      <SeletorOsDoOrcamento
+                        costCenterId={contratosLiberados.find((c) => c.id === novoContractId)?.costCenterId}
+                        value={novoCampos.os}
+                        onChange={(os, unidade) =>
+                          setNovoCampos((prev) => ({ ...prev, os, unidade: unidade || prev.unidade }))
+                        }
+                        disabled={criarMutation.isPending}
+                      />
+                    ) : key === 'solicitante' ? (
                       <SingleSelectSearchDropdown
                         value={novoCampos.solicitante}
                         onChange={(v) => setNovoCampos((prev) => ({ ...prev, solicitante: v }))}
@@ -632,7 +654,7 @@ export default function RelatoriosFotograficosPage() {
                     ) : (
                       <input
                         type="text"
-                        value={novoCampos[key]}
+                        value={novoCampos[key] ?? ''}
                         placeholder={placeholder}
                         onChange={(e) => setNovoCampos((prev) => ({ ...prev, [key]: e.target.value }))}
                         className={inputClass}
@@ -641,6 +663,19 @@ export default function RelatoriosFotograficosPage() {
                     )}
                   </div>
                 ))}
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Descrição do relatório</label>
+                <textarea
+                  value={novoCampos.descricao ?? ''}
+                  onChange={(e) => setNovoCampos((prev) => ({ ...prev, descricao: e.target.value }))}
+                  rows={3}
+                  maxLength={600}
+                  placeholder="Ex: Registro dos serviços de impermeabilização da parede externa"
+                  className={`${inputClass} resize-none`}
+                  disabled={criarMutation.isPending}
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2 border-t border-gray-200 pt-4 dark:border-gray-700">
@@ -679,13 +714,7 @@ export default function RelatoriosFotograficosPage() {
               <div className="space-y-4">
                 <div>
                   <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Contrato
-                  </label>
-                  <input type="text" value={editTarget?.contractName ?? ''} disabled className={`${inputClass} opacity-70`} />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Título do relatório *
+                    Título do relatório <span className="text-red-600 dark:text-red-400">*</span>
                   </label>
                   <input
                     type="text"
@@ -696,21 +725,35 @@ export default function RelatoriosFotograficosPage() {
                     disabled={editarMutation.isPending}
                   />
                 </div>
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Contrato
+                  </label>
+                  <input type="text" value={editTarget?.contractName ?? ''} disabled className={`${inputClass} opacity-70`} />
+                </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {(
                     [
                       { key: 'os' as const, label: 'Ordem de Serviço nº', placeholder: 'Ex: 123/2026' },
-                      { key: 'os2' as const, label: 'OS Secundária', placeholder: 'Ex: 124/2026' },
                       { key: 'unidade' as const, label: 'Unidade', placeholder: 'Ex: Taguatinga' },
-                      { key: 'lote' as const, label: 'Lote', placeholder: 'Ex: Lote 01' },
+                      { key: 'se' as const, label: 'Solicitação Emergencial (SE)', placeholder: 'N/A' },
                       { key: 'solicitante' as const, label: 'Solicitante', placeholder: 'Nome do solicitante' },
                     ] as const
                   ).map(({ key, label, placeholder }) => (
-                    <div key={key} className={key === 'solicitante' ? 'sm:col-span-2' : ''}>
+                    <div key={key} className={key === 'solicitante' || key === 'os' ? 'sm:col-span-2' : ''}>
                       <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
                         {label}
                       </label>
-                      {key === 'solicitante' ? (
+                      {key === 'os' ? (
+                        <SeletorOsDoOrcamento
+                          costCenterId={contratosLiberados.find((c) => c.id === editTarget?.contractId)?.costCenterId}
+                          value={editCampos.os}
+                          onChange={(os, unidade) =>
+                            setEditCampos((prev) => ({ ...prev, os, unidade: unidade || prev.unidade }))
+                          }
+                          disabled={editarMutation.isPending}
+                        />
+                      ) : key === 'solicitante' ? (
                         <SingleSelectSearchDropdown
                           value={editCampos.solicitante}
                           onChange={(v) => setEditCampos((prev) => ({ ...prev, solicitante: v }))}
@@ -725,7 +768,7 @@ export default function RelatoriosFotograficosPage() {
                       ) : (
                         <input
                           type="text"
-                          value={editCampos[key]}
+                          value={editCampos[key] ?? ''}
                           placeholder={placeholder}
                           onChange={(e) => setEditCampos((prev) => ({ ...prev, [key]: e.target.value }))}
                           className={inputClass}
@@ -735,6 +778,19 @@ export default function RelatoriosFotograficosPage() {
                     </div>
                   ))}
                 </div>
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Descrição do relatório</label>
+                  <textarea
+                    value={editCampos.descricao ?? ''}
+                    onChange={(e) => setEditCampos((prev) => ({ ...prev, descricao: e.target.value }))}
+                    rows={3}
+                    maxLength={600}
+                    placeholder="Ex: Registro dos serviços de impermeabilização da parede externa"
+                    className={`${inputClass} resize-none`}
+                    disabled={editarMutation.isPending}
+                  />
+                </div>
+
                 <div className="flex items-center justify-end gap-2 border-t border-gray-200 pt-4 dark:border-gray-700">
                   <button
                     type="button"

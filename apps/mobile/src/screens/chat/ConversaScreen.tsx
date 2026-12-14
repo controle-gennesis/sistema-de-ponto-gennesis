@@ -76,6 +76,7 @@ import { RodapeDaBusca, TopoDaBusca } from '../../chat/BuscaNaConversa';
 import DataFlutuante, { PASSO_DA_DATA, type DataFlutuanteRef } from '../../chat/DataFlutuante';
 import { HeaderIconButton } from '../../components/AppHeader';
 import { useLigacoes } from '../../calls/CallProvider';
+import FaixaDaChamada from '../../calls/FaixaDaChamada';
 import SheetModal from '../../components/SheetModal';
 import { showAppToast } from '../../components/AppToast';
 import { dismissChatNotifications, setOpenChat } from '../../notifications/systemNotifications';
@@ -1238,6 +1239,21 @@ export default function ConversaScreen() {
           </View>
         ) : null}
 
+        {conversa?.chatType === 'GROUP' && pesquisa === null ? (
+          <FaixaDaChamada
+            chatId={chatId}
+            nomeDoGrupo={nomeDaConversa(conversa, userId)}
+            pessoas={[conversa.initiator, conversa.recipient, ...(conversa.participants ?? []).map((x) => x.user)].flatMap((x) =>
+              x ? [x] : [],
+            )}
+            meuId={userId}
+            corDoTexto={colors.text}
+            corDoApoio={colors.textSecondary}
+            corDaLinha={linha}
+            escuro={isDark}
+          />
+        ) : null}
+
         {fixada ? (
           // Tocar leva até a mensagem e mostra a próxima fixada; segurar oferece desafixar esta.
           <TouchableOpacity
@@ -1592,7 +1608,7 @@ export default function ConversaScreen() {
             folga={Platform.OS === 'ios' ? insets.bottom : 4}
             onEscolher={(origem) => {
               setPainel(false);
-              if (origem === 'galeria' || origem === 'camera' || origem === 'arquivo') void anexar(origem);
+              if (origem === 'galeria' || origem === 'arquivo') void anexar(origem);
               else if (origem === 'agendar') setFolha('agendar');
               else setCriando(origem);
             }}

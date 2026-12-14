@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
-  ImageBackground,
   Modal,
   PanResponder,
   Platform,
@@ -40,9 +39,8 @@ import { useLigacoes, type Pessoa, type Reacao } from './CallProvider';
 import { PainelAdicionar, PainelPessoas } from './PaineisDaLigacao';
 import { useAuth } from '../context/AuthContext';
 
-/** Mesmo fundo das conversas no tema escuro: cor lisa com os desenhos de engenharia por cima. */
-const FUNDO = '#111827';
-const DESENHOS = require('../../assets/backgrounds/padrao-engenharia-escuro.png');
+/** Fundo liso e bem escuro, como o do WhatsApp (sem o papel de parede das conversas). */
+const FUNDO = '#0b0c0e';
 const PAINEL = '#1c1d21';
 const BOTAO = '#2c2e33';
 const VERMELHO = '#e11d48';
@@ -92,6 +90,33 @@ function BotaoRedondo({
       <Text style={styles.botaoTexto} numberOfLines={1}>
         {rotulo}
       </Text>
+    </TouchableOpacity>
+  );
+}
+
+/** Botão da barra do iPhone (padrão do iOS): só o ícone, dentro de uma pílula. */
+function BotaoDaPilula({
+  icon: Icone,
+  rotulo,
+  onPress,
+  ligado,
+  cor,
+}: {
+  icon: LucideIcon;
+  rotulo: string;
+  onPress: () => void;
+  ligado?: boolean;
+  cor?: string;
+}) {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.7}
+      accessibilityLabel={rotulo}
+      accessibilityState={{ selected: ligado }}
+      style={[styles.botaoPilula, { backgroundColor: cor ?? (ligado ? '#ffffff' : 'rgba(255,255,255,0.16)') }]}
+    >
+      <Icone size={24} color={ligado && !cor ? '#111827' : '#ffffff'} strokeWidth={2} />
     </TouchableOpacity>
   );
 }
@@ -405,7 +430,9 @@ export default function TelaDeLigacao() {
   const temRemoto = emCurso && !grupo && mostraVideo(outro);
   // A câmera pode ter vindo ligada (vídeo) ou ter sido ligada no meio de uma ligação de voz.
   const cameraAberta = !!local && local.getVideoTracks().length > 0;
-  const temLocal = emCurso && cameraAberta && !semCamera;
+  const { compartilhandoTela } = chamada;
+  // Compartilhando, a trilha local é a própria tela: não mostro (viraria um espelho dentro do outro).
+  const temLocal = emCurso && cameraAberta && !semCamera && !compartilhandoTela;
   const lista = Object.entries(pessoas);
   const quadros = lista.length + 1;
   const colunas = quadros <= 2 ? 1 : 2;
@@ -414,6 +441,8 @@ export default function TelaDeLigacao() {
   // Enquanto o outro não aparece, a própria câmera ocupa a tela; depois ela vira a miniatura.
   const grande = temRemoto ? (trocado && temLocal ? local : remoto) : temLocal ? local : null;
   const pequeno = temRemoto && temLocal ? (trocado ? remoto : local) : null;
+  // No iPhone, a chamada de vídeo usa a barra do padrão do iOS: uma pílula só com os ícones.
+  const pilula = Platform.OS === 'ios' && (video || (cameraAberta && !compartilhandoTela));
   const semBotoesNoTopo = fase === 'recebendo' || fase === 'encerrada';
   const topoDosAvisos = insets.top + 128;
 
@@ -423,25 +452,40 @@ export default function TelaDeLigacao() {
   };
 
   const fecharMenu = () => setMais(false);
+  const compartilharTela = () => {
+    fecharMenu();
+    if (compartilhandoTela) void chamada.pararTela();
+    else if (fase === 'emCurso') void chamada.iniciarTela();
+    else setAviso('Aguarde a ligação conectar para compartilhar a tela');
+  };
+  const textoDaTela = compartilhandoTela ? 'Parar de compartilhar' : 'Compartilhar a tela';
+  const controlesDoDono =
+    grupo && chamada.souDono
+      ? {
+          trancada: chamada.trancada,
+          aguardando: chamada.aguardando,
+          onTrancar: chamada.trancar,
+          onSilenciar: chamada.silenciarPessoa,
+          onRemover: chamada.removerPessoa,
+          onAceitar: chamada.aceitarEntrada,
+        }
+      : undefined;
 
   const tela = (
     <View style={styles.tela}>
-      <ImageBackground
-        source={DESENHOS}
-        style={StyleSheet.absoluteFill}
-        imageStyle={{ opacity: 0.55 }}
-        resizeMode="repeat"
-        pointerEvents="none"
-      />
+      {/* O vídeo fica numa camada própria, por baixo de tudo (zIndex negativo): no iPhone a vista nativa
+          do vídeo podia ficar por cima dos botões, e na chamada de saída só a câmera aparecia. */}
       {RTCView && grande ? (
-        <RTCView
-          streamURL={grande.toURL()}
-          key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
-          style={StyleSheet.absoluteFill}
-          mirror={grande === local && cameraFrontal}
-          objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
-          zOrder={0}
-        />
+        <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
+          <RTCView
+            streamURL={grande.toURL()}
+            key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
+            style={StyleSheet.absoluteFill}
+            mirror={grande === local && cameraFrontal}
+            objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
+            zOrder={0}
+          />
+        </View>
       ) : null}
 
       <View style={[styles.topo, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
@@ -471,6 +515,7 @@ export default function TelaDeLigacao() {
               }}
             />
             <BotaoTopo icon={MessageCircle} rotulo="Abrir conversa" onPress={abrirConversa} />
+            {pilula && temLocal ? <BotaoTopo icon={SwitchCamera} rotulo="Virar câmera" onPress={chamada.virarCamera} /> : null}
           </View>
         )}
       </View>
@@ -479,7 +524,7 @@ export default function TelaDeLigacao() {
         <View style={styles.grade}>
           <Quadro
             nome="Você"
-            video={cameraAberta && local && !semCamera ? local.toURL() : null}
+            video={temLocal && local ? local.toURL() : null}
             mudo={mudo}
             mao={minhaMao}
             espelhar={cameraFrontal}
@@ -513,6 +558,30 @@ export default function TelaDeLigacao() {
             {maos.length ? `${maos[0]} levantou a mão` : 'Você levantou a mão'}
           </Text>
         </View>
+      ) : null}
+
+      {emCurso && compartilhandoTela ? (
+        <TouchableOpacity
+          style={[styles.faixa, { top: insets.top + 60 }]}
+          onPress={() => void chamada.pararTela()}
+          activeOpacity={0.8}
+        >
+          <ScreenShare size={16} color="#ffffff" />
+          <Text style={styles.faixaTexto}>Compartilhando a tela · Parar</Text>
+        </TouchableOpacity>
+      ) : emCurso && controlesDoDono?.aguardando.length ? (
+        <TouchableOpacity
+          style={[styles.faixa, { top: insets.top + 60 }]}
+          onPress={() => setPainel('pessoas')}
+          activeOpacity={0.8}
+        >
+          <Users size={16} color="#ffffff" />
+          <Text style={styles.faixaTexto}>
+            {controlesDoDono.aguardando.length === 1
+              ? `${controlesDoDono.aguardando[0].nome} quer entrar · Ver`
+              : `${controlesDoDono.aguardando.length} pessoas querem entrar · Ver`}
+          </Text>
+        </TouchableOpacity>
       ) : null}
 
       {aviso ? (
@@ -551,6 +620,17 @@ export default function TelaDeLigacao() {
         </View>
       ) : fase === 'encerrada' ? (
         <View style={{ height: insets.bottom }} />
+      ) : pilula ? (
+        <View
+          style={[styles.pilula, { marginBottom: insets.bottom + 8 }]}
+          onLayout={(e) => setAlturaPainel(e.nativeEvent.layout.height + insets.bottom + 8)}
+        >
+          <BotaoDaPilula icon={MoreHorizontal} rotulo="Mais" ligado={mais} onPress={() => setMais((v) => !v)} />
+          <BotaoDaPilula icon={Volume2} rotulo="Alto-falante" ligado={altoFalante} onPress={chamada.alternarAltoFalante} />
+          <BotaoDaPilula icon={temLocal ? Video : VideoOff} rotulo="Vídeo" ligado={temLocal} onPress={chamada.alternarCamera} />
+          <BotaoDaPilula icon={mudo ? MicOff : Mic} rotulo={mudo ? 'Ativar som' : 'Silenciar'} ligado={mudo} onPress={chamada.alternarMudo} />
+          <BotaoDaPilula icon={PhoneOff} rotulo="Encerrar" cor={VERMELHO} onPress={chamada.desligar} />
+        </View>
       ) : (
         <View
           style={[styles.painel, { marginBottom: insets.bottom + 12 }]}
@@ -576,11 +656,9 @@ export default function TelaDeLigacao() {
             <BotaoRedondo icon={PhoneOff} rotulo="Encerrar" cor={VERMELHO} onPress={chamada.desligar} />
             <BotaoRedondo
               icon={ScreenShare}
-              rotulo="Compartilhar"
-              onPress={() => {
-                fecharMenu();
-                setAviso('Compartilhar a tela pelo celular ainda não está disponível');
-              }}
+              rotulo={compartilhandoTela ? 'Parar tela' : 'Compartilhar'}
+              ligado={compartilhandoTela}
+              onPress={compartilharTela}
             />
           </View>
         </View>
@@ -629,7 +707,8 @@ export default function TelaDeLigacao() {
                 setPainel('pessoas');
               }}
             />
-            {temLocal ? (
+            {pilula ? <ItemDoMenu icon={ScreenShare} texto={textoDaTela} onPress={compartilharTela} /> : null}
+            {temLocal && !pilula ? (
               <ItemDoMenu
                 icon={SwitchCamera}
                 texto="Virar câmera"
@@ -645,6 +724,7 @@ export default function TelaDeLigacao() {
 
       {painel === 'pessoas' && emCurso ? (
         <PainelPessoas
+          dono={controlesDoDono}
           pessoas={[
             { id: user?.id ?? 'eu', nome: user?.name?.trim() || 'Você', foto: user?.profilePhotoUrl, mudo, mao: minhaMao, eu: true },
             ...lista.map(([id, p]) => ({ id, nome: p.nome, foto: p.foto, mudo: p.mudo, mao: p.mao })),
@@ -691,6 +771,20 @@ export default function TelaDeLigacao() {
 const sombra = { textShadowColor: 'rgba(0,0,0,0.55)', textShadowRadius: 6 } as const;
 
 const styles = StyleSheet.create({
+  faixa: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    maxWidth: '90%',
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 18,
+    backgroundColor: '#1a73e8',
+    zIndex: 5,
+  },
+  faixaTexto: { color: '#ffffff', fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
   tela: { flex: 1, backgroundColor: FUNDO },
   topo: { flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: 16, gap: 10 },
   vaga: { width: 52 },
@@ -726,6 +820,19 @@ const styles = StyleSheet.create({
     borderRadius: 32,
     backgroundColor: PAINEL,
   },
+  pilula: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    alignSelf: 'center',
+    marginHorizontal: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 10,
+    borderRadius: 40,
+    backgroundColor: 'rgba(38,38,42,0.82)',
+  },
+  botaoPilula: { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center' },
   fileira: { flexDirection: 'row', justifyContent: 'space-around' },
   botaoCaixa: { width: 96, alignItems: 'center', gap: 8 },
   botao: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },

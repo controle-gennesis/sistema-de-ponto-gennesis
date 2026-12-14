@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Hand, MicOff, Search, UserPlus, X } from 'lucide-react-native';
+import { Check, Hand, Lock, LockOpen, MicOff, Search, UserMinus, UserPlus, X } from 'lucide-react-native';
 import { ChatAvatar } from '../chat/ui';
 import { chatApi } from '../chat/api';
 
@@ -32,18 +32,32 @@ function Cabecalho({ titulo, onFechar }: { titulo: string; onFechar: () => void 
   );
 }
 
+/** Controles de quem criou a ligação em grupo (sem eles, o painel só mostra quem está). */
+export type ControlesDoDono = {
+  trancada: boolean;
+  aguardando: { id: string; nome: string; foto?: string | null }[];
+  onTrancar: (valor: boolean) => void;
+  onSilenciar: (id: string) => void;
+  onRemover: (id: string) => void;
+  onAceitar: (id: string) => void;
+};
+
 /** Quem está na ligação, com microfone e mão levantada; dá para chamar mais gente (igual ao site). */
 export function PainelPessoas({
   pessoas,
   onAdicionar,
   onFechar,
+  dono,
 }: {
+  dono?: ControlesDoDono;
   pessoas: PessoaDoPainel[];
   /** Sem valor, a ligação ainda não começou e não dá para chamar ninguém. */
   onAdicionar?: () => void;
   onFechar: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  // Remover pede um segundo toque (um alerta do sistema ficaria atrás da tela da ligação).
+  const [removendo, setRemovendo] = useState<string | null>(null);
   return (
     <View style={[styles.folha, { paddingBottom: insets.bottom + 12 }]}>
       <Cabecalho titulo="Pessoas" onFechar={onFechar} />
@@ -52,6 +66,28 @@ export function PainelPessoas({
           <UserPlus size={20} color={AZUL_ESCURO} />
           <Text style={styles.adicionarTexto}>Adicionar pessoas</Text>
         </TouchableOpacity>
+      ) : null}
+      {dono ? (
+        <TouchableOpacity style={styles.trancar} onPress={() => dono.onTrancar(!dono.trancada)} activeOpacity={0.8}>
+          {dono.trancada ? <LockOpen size={18} color="#ffffff" /> : <Lock size={18} color="#ffffff" />}
+          <Text style={styles.trancarTexto}>{dono.trancada ? 'Liberar novas entradas' : 'Bloquear novas entradas'}</Text>
+        </TouchableOpacity>
+      ) : null}
+      {dono?.aguardando.length ? (
+        <View>
+          <Text style={styles.secao}>Aguardando para entrar · {dono.aguardando.length}</Text>
+          {dono.aguardando.map((a) => (
+            <View key={a.id} style={styles.linha}>
+              <ChatAvatar uri={a.foto} size={40} />
+              <Text style={styles.nome} numberOfLines={1}>
+                {a.nome}
+              </Text>
+              <TouchableOpacity style={styles.aceitar} onPress={() => dono.onAceitar(a.id)}>
+                <Text style={styles.aceitarTexto}>Aceitar</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+        </View>
       ) : null}
       <Text style={styles.secao}>Na chamada · {pessoas.length}</Text>
       <FlatList
@@ -65,6 +101,34 @@ export function PainelPessoas({
             </Text>
             {item.mao ? <Hand size={18} color="#81c995" accessibilityLabel="Mão levantada" /> : null}
             {item.mudo ? <MicOff size={18} color="#f28b82" accessibilityLabel="Microfone desligado" /> : null}
+            {dono && !item.eu ? (
+              <>
+                {!item.mudo ? (
+                  <TouchableOpacity
+                    style={styles.acao}
+                    onPress={() => dono.onSilenciar(item.id)}
+                    accessibilityLabel={`Silenciar ${item.nome}`}
+                  >
+                    <MicOff size={17} color="#ffffff" />
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity
+                  style={[styles.acao, removendo === item.id && styles.acaoConfirmar]}
+                  onPress={() => {
+                    if (removendo !== item.id) return setRemovendo(item.id);
+                    setRemovendo(null);
+                    dono.onRemover(item.id);
+                  }}
+                  accessibilityLabel={`Remover ${item.nome} da chamada`}
+                >
+                  {removendo === item.id ? (
+                    <Text style={styles.acaoTexto}>Remover?</Text>
+                  ) : (
+                    <UserMinus size={17} color="#ffffff" />
+                  )}
+                </TouchableOpacity>
+              </>
+            ) : null}
           </View>
         )}
       />
@@ -198,6 +262,13 @@ const styles = StyleSheet.create({
     backgroundColor: AZUL,
     marginBottom: 14,
   },
+  trancar: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 44, paddingHorizontal: 14, borderRadius: 10, backgroundColor: LINHA, marginBottom: 14 },
+  trancarTexto: { color: '#ffffff', fontSize: 15, fontWeight: '600' },
+  aceitar: { height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: AZUL, justifyContent: 'center' },
+  aceitarTexto: { color: AZUL_ESCURO, fontSize: 14, fontWeight: '700' },
+  acao: { minWidth: 34, height: 34, paddingHorizontal: 8, borderRadius: 17, backgroundColor: LINHA, alignItems: 'center', justifyContent: 'center' },
+  acaoConfirmar: { backgroundColor: '#c5221f' },
+  acaoTexto: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
   adicionarTexto: { color: AZUL_ESCURO, fontSize: 15, fontWeight: '700' },
   secao: { color: '#9aa0a6', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', marginBottom: 6 },
   linha: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },

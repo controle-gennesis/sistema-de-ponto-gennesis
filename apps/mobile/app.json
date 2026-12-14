@@ -17,7 +17,18 @@
       },
       "supportsTablet": true,
       "bundleIdentifier": "br.com.gennesis.conecta",
+      "entitlements": {
+        "com.apple.developer.usernotifications.communication": true,
+        "com.apple.security.application-groups": [
+          "group.br.com.gennesis.conecta"
+        ]
+      },
       "infoPlist": {
+        "RTCAppGroupIdentifier": "group.br.com.gennesis.conecta",
+        "RTCScreenSharingExtension": "br.com.gennesis.conecta.tela",
+        "NSUserActivityTypes": [
+          "INSendMessageIntent"
+        ],
         "NSCameraUsageDescription": "Este app usa a câmera para fotos (ponto e chat) e chamadas de vídeo.",
         "NSMicrophoneUsageDescription": "Este app usa o microfone para mensagens de voz e ligações.",
         "UIBackgroundModes": [
@@ -28,7 +39,7 @@
         "NSFaceIDUsageDescription": "Use o Face ID para entrar no aplicativo com segurança após o primeiro acesso.",
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "9"
+      "buildNumber": "10"
     },
     "android": {
       "versionCode": 34,
@@ -47,6 +58,7 @@
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.RECORD_AUDIO",
         "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.VIBRATE",
         "android.permission.USE_BIOMETRIC",
@@ -63,6 +75,8 @@
     },
     "plugins": [
       "./plugins/withOptionalHardware",
+      "./plugins/withCompartilharTela",
+      "@bacons/apple-targets",
       [
         "@react-native-community/datetimepicker",
         {

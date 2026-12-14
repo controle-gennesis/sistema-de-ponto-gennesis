@@ -111,7 +111,7 @@ export const chatApi = {
   topicos: (chatId: string) => get<Topico[]>(`${BASE}/${chatId}/topics`),
   /** Chamada em grupo em andamento neste chat. */
   chamadaAtiva: (chatId: string) =>
-    get<{ active: boolean; callId?: string; video?: boolean }>(`${BASE}/${chatId}/active-native-call`),
+    get<{ active: boolean; callId?: string; video?: boolean; joinedUserIds?: string[] }>(`${BASE}/${chatId}/active-native-call`),
   criarTopico: (chatId: string, title: string) => post<Topico>(`${BASE}/${chatId}/topics`, { title }),
   renomearTopico: (chatId: string, topicId: string, title: string) =>
     patch<Topico>(`${BASE}/${chatId}/topics/${topicId}`, { title }),

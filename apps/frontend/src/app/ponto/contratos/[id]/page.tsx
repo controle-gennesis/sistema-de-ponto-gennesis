@@ -112,6 +112,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
   formatOsSePasta,
   formatOsSePastaOrDash,
+  stripOsSePrefix,
   folderForDivSe,
   enrichDivSeOptionsWithPleitos,
   compareOsSeNatural,
@@ -198,6 +199,8 @@ interface ContractBilling {
 interface ContractPleito {
   id: string;
   divSe: string | null;
+  /** Número sequencial da OS (coluna ID). */
+  displayNumber?: number | null;
   creationMonth: string | null;
   creationYear: number | null;
   startDate: string | null;
@@ -6183,8 +6186,12 @@ export default function ContractDetailPage() {
                             />
                           </div>
                         </th>
-                        <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>ID</th>
+                        <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>ID</th>
+                        <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>OS</th>
+                        <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Pasta</th>
                         <th className={`${cadastroListClasses.th} align-middle`}>Descrição</th>
+                        <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Local</th>
+                        <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Unidade</th>
                         <th className={`${cadastroListClasses.thNumeric} align-middle`}>Orçamento</th>
                         <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>% Pleiteado</th>
                         {/* <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>Pleito</th> */}
@@ -6193,7 +6200,7 @@ export default function ContractDetailPage() {
                         <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Restante a faturar</th>
                         <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>Status Pleito</th>
                         <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>Status Faturamento</th>
-                        <th className={`${listTableRowClasses.actionTh} align-middle sticky right-0 z-10 bg-white dark:bg-gray-800 shadow-[-4px_0_6px_-4px_rgba(0,0,0,0.1)] dark:shadow-[-4px_0_6px_-4px_rgba(0,0,0,0.3)]`}>Ação</th>
+                        <th className={`${listTableRowClasses.actionTh} align-middle`}>Ação</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
@@ -6268,8 +6275,14 @@ export default function ContractDetailPage() {
                               />
                             </div>
                           </td>
-                          <td className={`${cadastroListClasses.tdMono} align-middle`}>
-                            {formatOsSePastaOrDash(p.divSe, p.folderNumber)}
+                          <td className={`${cadastroListClasses.tdMono} text-center align-middle`}>
+                            {p.displayNumber != null ? p.displayNumber : '—'}
+                          </td>
+                          <td className={`${cadastroListClasses.tdMono} text-center align-middle`}>
+                            {stripOsSePrefix(p.divSe) || '—'}
+                          </td>
+                          <td className={`${cadastroListClasses.tdMono} text-center align-middle`}>
+                            {(p.folderNumber || '').trim() || '—'}
                           </td>
                           <td className={`${cadastroListClasses.tdTruncate} align-middle`} title={p.serviceDescription}>
                             <div className="flex items-center gap-2">
@@ -6281,6 +6294,8 @@ export default function ContractDetailPage() {
                               )}
                             </div>
                           </td>
+                          <td className={`${cadastroListClasses.td} align-middle`}>{(p.location || '').trim() || '—'}</td>
+                          <td className={`${cadastroListClasses.td} align-middle`}>{(p.unit || '').trim() || '—'}</td>
                           <td className={`${cadastroListClasses.tdNumeric} align-middle font-medium text-gray-900 dark:text-gray-100`}>
                             {p.budget ? formatCurrency(Number(p.budget)) : '-'}
                           </td>
@@ -6347,7 +6362,7 @@ export default function ContractDetailPage() {
                           <RowActionMenuCell
                             isOpen={isPleitoRowMenuOpen(p.id)}
                             onToggle={(e) => togglePleitoRowActionMenu(p.id, e.currentTarget)}
-                            className={`${listTableRowClasses.actionTd} text-right sticky right-0 z-[5] bg-white dark:bg-gray-800 group-hover:bg-gray-50 dark:group-hover:bg-gray-700/50 shadow-[-4px_0_6px_-4px_rgba(0,0,0,0.1)] dark:shadow-[-4px_0_6px_-4px_rgba(0,0,0,0.3)]`}
+                            className={`${listTableRowClasses.actionTd} text-right`}
                           />
                         </tr>
                         );
