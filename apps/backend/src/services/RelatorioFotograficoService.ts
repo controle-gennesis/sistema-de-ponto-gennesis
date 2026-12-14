@@ -20,6 +20,11 @@ export interface RelatorioFotograficoData {
     solicitante: string;
     os2: string;
     lote: string;
+    descricao?: string;
+    /** Solicitação Emergencial (SE). */
+    se?: string;
+    /** Fotos por linha, na tela e no PDF (1, 2 ou 3). */
+    colunas?: number;
   };
   logo: string | null;
   croqui: string | null;
@@ -69,6 +74,7 @@ const EMPTY_DATA: RelatorioFotograficoData = {
     solicitante: '',
     os2: '',
     lote: '',
+    descricao: '',
   },
   logo: null,
   croqui: null,

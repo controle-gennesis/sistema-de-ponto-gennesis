@@ -2783,6 +2783,11 @@ html.dark [data-chat-imagem] .app-theme-bg {
   overflow-y: hidden;
 }
 
+/* Relatório fotográfico: folga para a barra fixa de baixo não cobrir o fim da página. */
+.app-page-scroll:has(.relatorio-com-barra) {
+  padding-bottom: 5rem;
+}
+
 /* Rodapé com o CNPJ: some enquanto a tela mostra o esqueleto de carregamento (aria-busy). */
 .app-page-scroll:has([aria-busy='true']) .rodape-empresa {
   display: none;
