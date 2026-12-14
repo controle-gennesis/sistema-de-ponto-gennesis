@@ -5,6 +5,7 @@ import { ensureToolRentalRequestsSchema } from './ensureToolRentalRequestsSchema
 import { ensureCaixinhaAccountsTable } from './ensureCaixinhaAccounts';
 import { ensureTrilha2Schema } from './ensureTrilha2Schema';
 import { ensureTrilha1Schema } from './ensureTrilha1Schema';
+import { ensurePleitoNumeroSchema } from './ensurePleitoNumeroSchema';
 import { ensureFluigDatasetMirrorSchema, ensureFluigRequestLogTable } from './ensureFluigDatasetMirrorSchema';
 import { resolveOrcafascioClientIdForContractName } from './orcafascioClients';
 
@@ -3756,6 +3757,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensureGestaoOsSchema(prisma);
     await ensureTrilha1Schema(prisma);
     await ensureTrilha2Schema(prisma);
+    await ensurePleitoNumeroSchema(prisma);
     await ensurePunchPocColumns(prisma);
     await ensureSupportTicketsSchema(prisma);
     await ensureFluigDatasetMirrorSchema(prisma);

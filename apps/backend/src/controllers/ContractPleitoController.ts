@@ -1,4 +1,5 @@
 import { Response, NextFunction } from 'express';
+import { criarPleitoComNumero } from '../lib/pleitoNumero';
 import { createError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
@@ -281,7 +282,7 @@ export class ContractPleitoController {
         });
       }
 
-      const row = await prisma.pleito.create({ data });
+      const row = await criarPleitoComNumero(data);
       // Orçamento escolhido na OS: ele passa a mostrar esta OS.
       void levarOsParaOrcamento(row);
       return res.status(201).json({
@@ -621,7 +622,7 @@ export class ContractPleitoController {
         ...(orcIdForLink ? { linkedOrcamentoId: orcIdForLink } : {}),
       };
 
-      const row = await prisma.pleito.create({ data });
+      const row = await criarPleitoComNumero(data);
       if (tempAnterior && !osTemporaria) {
         await propagateOsChangeToDiarios(contractId, tempAnterior, row);
       }

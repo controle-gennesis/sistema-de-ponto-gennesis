@@ -1903,6 +1903,8 @@ model Pleito {
   reportsBilling     String? // CobranÃ§a laudos
   engineer           String? // Engenheiro
   supervisor         String? // Encarregado
+  /// Número sequencial exibido na lista de OS (1, 2, 3…), como o das FDs.
+  displayNumber      Int?      @unique
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
