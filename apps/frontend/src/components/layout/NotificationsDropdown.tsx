@@ -217,6 +217,19 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
     staleTime: 20_000,
   });
 
+  // Acompanhamento de demandas (req 39): providências minhas que ainda não têm aviso próprio.
+  const { data: demandAlerts } = useQuery({
+    queryKey: ['gestao-os-demonstrativo', 'alertas'],
+    queryFn: async () => {
+      const res = await api.get('/gestao-os/demonstrativo/alertas');
+      return (res.data?.data ?? null) as { count: number; overdue: number } | null;
+    },
+    enabled: canSeeGestaoOs && !permissionsLoading,
+    refetchInterval: () => visibleTabRefetchInterval(120_000),
+    refetchOnWindowFocus: true,
+    staleTime: 60_000,
+  });
+
   const { data: atendimentoContabilPendingCount = 0 } = useQuery({
     queryKey: ['dp-contabilidade-pending-count'],
     queryFn: async () => {
@@ -618,6 +631,16 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
         });
       }
     }
+    if (canSeeGestaoOs && demandAlerts && demandAlerts.count > 0) {
+      list.push({
+        id: 'gestao-os-demandas',
+        title: 'Demandas para você agir',
+        description: demandAlerts.overdue ? demandAlerts.overdue + ' com prazo vencido' : 'Elaborar orçamento ou autorizar execução',
+        count: demandAlerts.count,
+        href: '/ponto/sistema-gestao-os/demonstrativo?filtro=minhas',
+        Icon: FileText,
+      });
+    }
     if ((kanbanAssigned?.count ?? 0) > 0) {
       // Abre o card mais recente; ao abri-lo ele sai da contagem e o próximo clique leva ao seguinte.
       const unico = kanbanAssigned!.items[0];
@@ -781,6 +804,8 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
     budgetInbox,
     canSeeBudgetInbox,
     canSeeBudgetQueue,
+    canSeeGestaoOs,
+    demandAlerts,
   ]);
 
   const badgeTotal = useMemo(

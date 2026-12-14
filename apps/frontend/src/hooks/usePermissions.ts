@@ -878,6 +878,12 @@ export function useRoutePermission(route: string) {
     '/ponto/sistema-gestao-os': isAdministrator || can(pk('/ponto/sistema-gestao-os')),
     '/ponto/sistema-gestao-os/planos':
       isAdministrator || can(pk('/ponto/sistema-gestao-os/planos')),
+    '/ponto/sistema-gestao-os/demonstrativo':
+      isAdministrator ||
+      can(pk('/ponto/sistema-gestao-os')) ||
+      can(pk('/ponto/sistema-gestao-os/relatorios')) ||
+      can(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
+      can(pk('/ponto/controle/gestao-os-aprovar-orcamento')),
     '/ponto/sistema-gestao-os/relatorios':
       isAdministrator || can(pk('/ponto/sistema-gestao-os/relatorios')),
     '/ponto/sistema-gestao-os/locais':
