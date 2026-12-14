@@ -4,6 +4,11 @@ import { pathToModuleKey, PERMISSION_ACCESS_ACTION } from '@sistema-ponto/permis
 import { createError } from './errorHandler';
 import { prisma } from '../lib/prisma';
 import { runWithRequestContext } from '../lib/requestContext';
+import {
+  CREDENCIADA_BLOCKED_MESSAGE,
+  isCredenciadaAllowedApiPath,
+  loadUserAgent,
+} from '../lib/gestaoOsAgents';
 
 const PERMISOES_MODULE_KEY = pathToModuleKey('/ponto/permissoes');
 const CONTROLE_ALTERAR_PERMISSOES_KEY = pathToModuleKey('/ponto/controle/alterar-permissoes');
@@ -134,6 +139,15 @@ export const authenticate = async (
     }
 
     req.user = attachUserFromDecoded(decoded, user);
+
+    // Req 02: login de credenciada só acessa o Portal da Credenciada (e a própria sessão).
+    const agent = await loadUserAgent(user.id);
+    if (agent?.agentType === 'CREDENCIADA') {
+      if (!agent.isActive) throw createError('Acesso da credenciada desativado', 401);
+      if (!isCredenciadaAllowedApiPath(req.originalUrl)) {
+        throw createError(CREDENCIADA_BLOCKED_MESSAGE, 403);
+      }
+    }
 
     const forwarded = req.headers['x-forwarded-for'];
     const ipAddress =

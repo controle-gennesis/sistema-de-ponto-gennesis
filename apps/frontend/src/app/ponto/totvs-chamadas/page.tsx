@@ -14,7 +14,7 @@ const ROTULO_ORIGEM: Record<string, string> = {
   materiais: 'Cópia de materiais e serviços',
   condicoes_pagamento: 'Cópia de condições de pagamento',
   locais_estoque: 'Cópia de locais de estoque',
-  previa_folha: 'Prévia da Folha',
+  previa_folha: 'Folha de Pagamento',
   total_pago_contrato: 'Contrato: total pago',
   gastos_operacionais: 'Gastos operacionais',
   extrato_caixa: 'Extrato de caixa',

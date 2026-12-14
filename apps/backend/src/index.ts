@@ -85,6 +85,9 @@ import extratoCaixaRoutes from './routes/extratoCaixa';
 import ocsBoletoPixRoutes from './routes/ocsBoletoPix';
 import previaFolhaRoutes from './routes/previaFolha';
 import relatoriosMensaisRoutes from './routes/relatoriosMensais';
+import previsaoCustoObraRoutes from './routes/previsaoCustoObra';
+import previsaoCustoBoletosRoutes from './routes/previsaoCustoBoletos';
+import controleGennesisRoutes from './routes/controleGennesis';
 import controleNfsRoutes from './routes/controleNfs';
 import nfeRecebidasRoutes from './routes/nfeRecebidas';
 import controleGeralRoutes from './routes/controleGeral';
@@ -136,6 +139,7 @@ import fuelRefuelRequestRoutes from './routes/fuelRefuelRequests';
 import fuelGasStationRoutes from './routes/fuelGasStations';
 import logisticsDeliveryRequestRoutes from './routes/logisticsDeliveryRequests';
 import gestaoOsRoutes from './routes/gestaoOs';
+import gestaoOsPortalRoutes from './routes/gestaoOsPortal';
 import auditLogRoutes from './routes/auditLogs';
 import caixinhaRoutes from './routes/caixinha';
 import trainingRoutes from './routes/training';
@@ -521,9 +525,12 @@ app.use('/api/ocs-boleto-pix', ocsBoletoPixRoutes);
 /** Prévia da Folha (Métricas) — somente consulta à FOLPAG do TOTVS. */
 app.use('/api/metricas/previa-folha', previaFolhaRoutes);
 app.use('/api/metricas/relatorios-mensais', relatoriosMensaisRoutes);
+app.use('/api/metricas/previsao-custo-obra', previsaoCustoObraRoutes);
+app.use('/api/metricas/previsao-custo-boletos', previsaoCustoBoletosRoutes);
+app.use('/api/metricas/controle-gennesis', controleGennesisRoutes);
 app.use('/api/controle-nfs', controleNfsRoutes);
 app.use('/api/nfe-recebidas', nfeRecebidasRoutes);
-/** Teto orçamentário mensal (Controle Geral de Contratos). */
+/** Teto orçamentário mensal (Controle de Contratos). */
 app.use('/api/controle-geral', controleGeralRoutes);
 app.use('/api/suppliers', supplierRoutes);
 app.use('/api/responsaveis-tecnicos', responsaveisTecnicosRoutes);
@@ -571,6 +578,8 @@ app.use('/api/fuel-refuel-requests', fuelRefuelRequestRoutes);
 app.use('/api/fuel-gas-stations', fuelGasStationRoutes);
 app.use('/api/logistics-delivery-requests', logisticsDeliveryRequestRoutes);
 app.use('/api/gestao-os', gestaoOsRoutes);
+// Portal da Credenciada (POC 1.2, req 02)
+app.use('/api/gestao-os-portal', gestaoOsPortalRoutes);
 app.use('/api/audit-logs', auditLogRoutes);
 app.use('/api/caixinha', caixinhaRoutes);
 app.use('/api/training', trainingRoutes);

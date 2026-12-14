@@ -6,7 +6,7 @@ export type PrevisaoGastosColumn = {
 const STORAGE_KEY = 'controle-geral-previsao-gastos-columns-v1';
 
 export const DEFAULT_PREVISAO_GASTOS_COLUMNS: PrevisaoGastosColumn[] = [
-  { id: 'previa-folha', label: 'Prévia da Folha' },
+  { id: 'previa-folha', label: 'Folha de Pagamento' },
   { id: 'material', label: 'Material' },
   { id: 'empreita', label: 'Empreita' },
   { id: 'combustivel', label: 'Combustível' }

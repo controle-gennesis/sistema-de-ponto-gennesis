@@ -101,8 +101,8 @@ const RM_CARD_LIST_CONFIG: Record<
     Icon: ClipboardList
   },
   pending: {
-    title: 'Requisições pendentes',
-    subtitle: 'Aprove, envie para correção ou cancele a solicitação.',
+    title: 'Pendente aprovação RM',
+    subtitle: 'Aguardando a aprovação do gestor na tela Aprovações.',
     iconBg: 'bg-yellow-100 dark:bg-yellow-900/30',
     iconColor: 'text-yellow-600 dark:text-yellow-400',
     Icon: Clock

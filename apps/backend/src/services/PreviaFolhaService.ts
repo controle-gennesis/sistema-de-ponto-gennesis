@@ -86,7 +86,7 @@ async function consultarTotvs(trigger: 'cron' | 'manual', usuarioNome: string | 
   const rm = getTotvsRmRelatorioFinService();
   const auth = folpagAuth();
   if (!auth) {
-    const msg = 'Login da Prévia da Folha não configurado no servidor (TOTVS_RM_FOLPAG_USER / TOTVS_RM_FOLPAG_PASSWORD).';
+    const msg = 'Login da Folha de Pagamento não configurado no servidor (TOTVS_RM_FOLPAG_USER / TOTVS_RM_FOLPAG_PASSWORD).';
     await registrarErro(msg).catch(() => undefined);
     throw new Error(msg);
   }
@@ -116,7 +116,7 @@ async function consultarTotvs(trigger: 'cron' | 'manual', usuarioNome: string | 
     console.error(`[previa-folha] falha ao consultar FOLPAG (${trigger}):`, bruto);
     // Mensagem curta para a tela (o detalhe completo fica no log do servidor).
     const msg = /HTTP 401|FE005|senha inv/i.test(bruto)
-      ? 'O TOTVS recusou o login da Prévia da Folha (TOTVS_RM_FOLPAG_USER / TOTVS_RM_FOLPAG_PASSWORD). Confira usuário e senha antes de tentar de novo: tentativas com senha errada podem bloquear o usuário no TOTVS.'
+      ? 'O TOTVS recusou o login da Folha de Pagamento (TOTVS_RM_FOLPAG_USER / TOTVS_RM_FOLPAG_PASSWORD). Confira usuário e senha antes de tentar de novo: tentativas com senha errada podem bloquear o usuário no TOTVS.'
       : /HTTP 403/i.test(bruto)
         ? 'O usuário de integração do TOTVS não tem permissão para executar a consulta FOLPAG.'
         : /HTTP 404/i.test(bruto)

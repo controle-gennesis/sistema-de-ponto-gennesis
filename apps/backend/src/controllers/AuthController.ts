@@ -13,6 +13,7 @@ import { recordSuccessfulLogin, recordSuccessfulLogout } from './UserActivityCon
 import { recordAuditEvent } from '../lib/auditLog';
 import { getRequestContext } from '../lib/requestContext';
 import { encodeImpersonationSource } from '../lib/impersonationLoginEvents';
+import { loadUserAgent } from '../lib/gestaoOsAgents';
 
 const chatUploadService = new ChatService();
 
@@ -68,6 +69,20 @@ function maskEmail(email: string | null) {
   if (!domain) return null;
   const visible = local.slice(0, 2);
   return `${visible}${'*'.repeat(Math.max(local.length - 2, 1))}@${domain}`;
+}
+
+/** Tipo de agente (req 02) para o site: credenciada vai direto para o portal. */
+async function describeUserAgent(userId: string) {
+  const agent = await loadUserAgent(userId);
+  if (!agent) return { agentType: 'GERENCIADORA' as const, isActive: true, provider: null };
+  let provider: { id: string; name: string; tradeName: string | null } | null = null;
+  if (agent.providerId) {
+    provider = await prisma.gestaoOsProvider.findUnique({
+      where: { id: agent.providerId },
+      select: { id: true, name: true, tradeName: true },
+    });
+  }
+  return { agentType: agent.agentType, isActive: agent.isActive, provider };
 }
 
 const userMeSelect = {
@@ -236,6 +251,10 @@ export class AuthController {
       if (!user.isActive) {
         throw createError('Usuário inativo. Entre em contato com o administrador.', 401);
       }
+      const agent = await describeUserAgent(user.id);
+      if (agent?.agentType === 'CREDENCIADA' && !agent.isActive) {
+        throw createError('Acesso da credenciada desativado. Fale com a gerenciadora.', 401);
+      }
 
       // Verificar senha
       if (!user.password) {
@@ -269,6 +288,7 @@ export class AuthController {
         data: {
           user: {
             ...userWithoutPassword,
+            agent,
             lastLoginAt: new Date(),
             lastSeenAt: new Date(),
           },
@@ -304,11 +324,13 @@ export class AuthController {
       res.setHeader('Pragma', 'no-cache');
 
       const { tokenVersion: _tokenVersion, ...userWithoutTokenVersion } = user;
+      const agent = await describeUserAgent(user.id);
 
       return res.json({
         success: true,
         data: {
           ...userWithoutTokenVersion,
+          agent,
           impersonation: req.user?.impersonating
             ? {
                 active: true,

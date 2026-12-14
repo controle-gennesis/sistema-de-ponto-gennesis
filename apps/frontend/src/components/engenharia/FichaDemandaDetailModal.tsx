@@ -859,6 +859,8 @@ export function FichaDemandaDetailModal({
               <div className="p-4">{ordemCompraCards}</div>
             </div>
           ) : null}
+          {/* Fichas de demanda e Demais anexos lado a lado (menos rolagem vertical). */}
+          <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
           <div className="rounded-xl border border-gray-200 dark:border-gray-700">
             <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-700">
               <div className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
@@ -874,11 +876,11 @@ export function FichaDemandaDetailModal({
               ) : null}
             </div>
             {fdsDaFicha.length === 0 ? (
-              <div className="px-4 py-6 text-sm text-gray-500 dark:text-gray-400">
+              <div className="px-4 py-4 text-sm text-gray-500 dark:text-gray-400">
                 Nenhuma ficha de demanda.
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-3 p-3">
                 {fdsDaFicha.map((anexo, index) => {
                   const anexoKey = anexo.id || `${anexo.name}-${anexo.sourcePath || index}`;
                   const isPending = !anexo.url;
@@ -928,11 +930,11 @@ export function FichaDemandaDetailModal({
               ) : null}
             </div>
             {extras.length === 0 ? (
-              <div className="px-4 py-6 text-sm text-gray-500 dark:text-gray-400">
+              <div className="px-4 py-4 text-sm text-gray-500 dark:text-gray-400">
                 Nenhum anexo adicional.
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
+              <div className="grid grid-cols-2 gap-3 p-3">
                 {extras.map((anexo, index) => {
                   const anexoKey = anexo.id || `${anexo.name}-${anexo.sourcePath || index}`;
                   const isPending = !anexo.url;
@@ -960,6 +962,7 @@ export function FichaDemandaDetailModal({
                 })}
               </div>
             )}
+          </div>
           </div>
         </div>
 

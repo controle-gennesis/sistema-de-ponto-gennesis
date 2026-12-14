@@ -9,6 +9,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 import api from '@/lib/api';
+import { ProviderAccessesPanel } from '@/components/gestao-os/ProviderAccessesPanel';
 
 type Provider = {
   id: string;
@@ -94,6 +95,7 @@ export default function RedeCredenciadaPageClient() {
   const [newStatus, setNewStatus] = useState('');
   const [reason, setReason] = useState('');
   const [historyId, setHistoryId] = useState<string | null>(null);
+  const [accessesId, setAccessesId] = useState<string | null>(null);
 
   const { data: providers = [], isLoading } = useQuery({
     queryKey: ['gestao-os-providers', search, statusFilter],
@@ -349,6 +351,9 @@ export default function RedeCredenciadaPageClient() {
                             <button type="button" className={btnSecondary} onClick={() => setHistoryId((prev) => (prev === p.id ? null : p.id))}>
                               Histórico
                             </button>
+                            <button type="button" className={btnSecondary} onClick={() => setAccessesId((prev) => (prev === p.id ? null : p.id))}>
+                              Acessos
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -366,6 +371,13 @@ export default function RedeCredenciadaPageClient() {
                                 ))}
                               </ul>
                             )}
+                          </td>
+                        </tr>
+                      ) : null}
+                      {accessesId === p.id ? (
+                        <tr className="bg-gray-50 dark:bg-gray-800/50">
+                          <td colSpan={7} className="px-3 py-3">
+                            <ProviderAccessesPanel providerId={p.id} providerStatus={p.status} />
                           </td>
                         </tr>
                       ) : null}

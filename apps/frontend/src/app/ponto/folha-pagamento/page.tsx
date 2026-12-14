@@ -796,7 +796,7 @@ export default function FolhaPagamentoPage() {
     ws['!cols'] = colWidths;
 
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Folha de Pagamento');
+    XLSX.utils.book_append_sheet(wb, ws, 'Folha Salarial Conecta');
 
     // Gerar nome do arquivo
     const monthName = payrollData.period.monthName;
@@ -869,7 +869,7 @@ export default function FolhaPagamentoPage() {
     <ProtectedRoute route="/ponto/folha-pagamento">
       <MainLayout userRole={user.role} userName={user.name} onLogout={handleLogout}>
         <PageStack>
-          <ListPageHeader title="Folha de Pagamento" description="Gerencie e visualize informações salariais dos funcionários" />
+          <ListPageHeader title="Folha Salarial Conecta" description="Gerencie e visualize informações salariais dos funcionários" />
 
           <Card className={cadastroListClasses.card}>
             <CardHeader className={cadastroListClasses.cardHeader}>
@@ -879,7 +879,7 @@ export default function FolhaPagamentoPage() {
                     <FileSpreadsheet className="h-5 w-5 text-red-600 dark:text-red-400 sm:h-6 sm:w-6" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Folha de Pagamento</h3>
+                    <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Folha Salarial Conecta</h3>
                     <p className="text-sm text-gray-600 dark:text-gray-400">Dados de remuneração dos funcionários</p>
                   </div>
                 </div>
@@ -1223,7 +1223,7 @@ export default function FolhaPagamentoPage() {
           </Card>
         </PageStack>
 
-        <Modal isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} title="Filtros — Folha de Pagamento" size="md">
+        <Modal isOpen={isFiltersOpen} onClose={() => setIsFiltersOpen(false)} title="Filtros — Folha Salarial Conecta" size="md">
           <div className="space-y-4">
             <div>
               <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Mês</label>

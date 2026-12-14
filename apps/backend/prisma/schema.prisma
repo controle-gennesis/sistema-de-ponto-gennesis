@@ -6700,6 +6700,125 @@ model GestaoOsUserScope {
   @@map("gestao_os_user_scopes")
 }
 
+/// Tipo de agente do usuário (POC 1.2, req 02): ADMINISTRACAO ou CREDENCIADA (com providerId). Sem registro = Gerenciadora.
+model GestaoOsUserAgent {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  agentType     String
+  /// Empresa da Rede Credenciada (GestaoOsProvider.id), quando CREDENCIADA.
+  providerId    String?
+  isActive      Boolean  @default(true)
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  @@index([providerId])
+  @@index([agentType])
+  @@map("gestao_os_user_agents")
+}
+
+/// Autorização eletrônica de execução à credenciada (POC 1.4, req 25). Não se apaga: revoga com justificativa.
+model GestaoOsAuthorization {
+  id                String    @id @default(cuid())
+  /// Número da autorização (AUT-0001), sem repetir.
+  number            Int       @unique
+  workOrderId       String
+  workOrderNumber   Int?
+  /// Empresa da Rede Credenciada (GestaoOsProvider.id) e os dados dela no momento do ato.
+  providerId        String
+  providerName      String
+  providerDocument  String?
+  object            String    @db.Text
+  location          String?
+  amount            Decimal?  @db.Decimal(15, 2)
+  budgetId          String?
+  budgetNumber      Int?
+  deadlineAt        DateTime?
+  notes             String?   @db.Text
+  /// ACTIVE ou REVOKED.
+  status            String    @default("ACTIVE")
+  authorizedById    String
+  authorizedByName  String?
+  authorizedByRole  String?
+  authorizedAt      DateTime  @default(now())
+  revokedById       String?
+  revokedByName     String?
+  revokedAt         DateTime?
+  revokeReason      String?   @db.Text
+  /// Primeira vez que a credenciada abriu a autorização no portal (ciência).
+  firstViewedAt     DateTime?
+  firstViewedByName String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @default(now()) @updatedAt
+
+  @@index([workOrderId])
+  @@index([providerId])
+  @@index([status])
+  @@map("gestao_os_authorizations")
+}
+
+/// Pedido de proposta à rede credenciada (POC 1.5, req 14). Número COT-0001.
+model GestaoOsProposalRequest {
+  id              String    @id @default(cuid())
+  number          Int       @unique
+  workOrderId     String
+  workOrderNumber Int?
+  budgetId        String?
+  budgetNumber    Int?
+  object          String    @db.Text
+  location        String?
+  instructions    String?   @db.Text
+  dueAt           DateTime
+  /// Itens do orçamento no momento do envio, sem os preços internos.
+  items           Json
+  /// OPEN ou CANCELLED.
+  status          String    @default("OPEN")
+  createdById     String
+  createdByName   String?
+  createdAt       DateTime  @default(now())
+  cancelledById   String?
+  cancelledByName String?
+  cancelledAt     DateTime?
+  cancelReason    String?   @db.Text
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  @@index([workOrderId])
+  @@map("gestao_os_proposal_requests")
+}
+
+/// Convite a uma credenciada e a proposta dela (POC 1.5, req 15 e 17).
+model GestaoOsProposalInvite {
+  id               String    @id @default(cuid())
+  requestId        String
+  providerId       String
+  providerName     String
+  providerDocument String?
+  /// SENT, VIEWED, ANSWERED ou DECLINED.
+  status           String    @default("SENT")
+  sentAt           DateTime  @default(now())
+  viewedAt         DateTime?
+  viewedByName     String?
+  answeredAt       DateTime?
+  answeredByName   String?
+  items            Json?
+  total            Decimal?  @db.Decimal(15, 2)
+  executionDays    Int?
+  validityDays     Int?
+  notes            String?   @db.Text
+  declineReason    String?   @db.Text
+  attachments      Json?
+  /// Reaberta pela gerenciadora: novo prazo para a empresa responder.
+  reopenDueAt      DateTime?
+  /// Respostas anteriores (só acrescenta).
+  history          Json?
+  updatedAt        DateTime  @default(now()) @updatedAt
+
+  @@unique([requestId, providerId])
+  @@index([providerId])
+  @@map("gestao_os_proposal_invites")
+}
+
 // ===== Trilha 2 =====
 
 /// Empenho (nota de empenho) do contrato (POC 2.1, req 09). Saldo = original + reforços − anulações − consumos.

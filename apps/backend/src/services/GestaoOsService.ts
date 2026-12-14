@@ -1578,7 +1578,8 @@ export class GestaoOsService {
       isGestaoOsManager(access) ||
       current.requesterId === actorId ||
       current.assigneeId === actorId ||
-      (Array.isArray(team) && team.map(String).includes(actorId));
+      (Array.isArray(team) && team.map(String).includes(actorId)) ||
+      (!!access.executorProviderId && current.providerId === access.executorProviderId);
     if (!allowed) throw createError('Sem permissão para anexar arquivos nesta OS', 403);
 
     const incoming = (parseAttachments(value) ?? []).filter((file) =>
@@ -2176,7 +2177,8 @@ export class GestaoOsService {
     const allowed =
       isGestaoOsManager(access) ||
       current.assigneeId === actorId ||
-      (Array.isArray(team) && team.map(String).includes(actorId));
+      (Array.isArray(team) && team.map(String).includes(actorId)) ||
+      (!!access.executorProviderId && current.providerId === access.executorProviderId);
     if (!allowed) {
       throw createError('Só o técnico, a equipe ou o gestor registram andamento', 403);
     }
@@ -3357,6 +3359,101 @@ export class GestaoOsService {
           title: `Comentário de ${comment.author.name} excluído`,
           byName: comment.deletedById ? deleterName.get(comment.deletedById) : undefined
         });
+      }
+    }
+
+    // Autorização de execução à credenciada (POC 1.4, req 25)
+    const authorizations = await prisma.gestaoOsAuthorization.findMany({ where: { workOrderId: id } });
+    for (const a of authorizations) {
+      const code = `AUT-${String(a.number).padStart(4, '0')}`;
+      items.push({
+        id: `auth-${a.id}`,
+        at: a.authorizedAt.toISOString(),
+        kind: 'AUTHORIZATION',
+        title: `Execução autorizada para ${a.providerName} (${code})`,
+        detail: a.object,
+        byName: a.authorizedByName ?? undefined
+      });
+      if (a.firstViewedAt) {
+        items.push({
+          id: `auth-view-${a.id}`,
+          at: a.firstViewedAt.toISOString(),
+          kind: 'AUTHORIZATION_VIEWED',
+          title: `Credenciada abriu a autorização ${code}`,
+          byName: a.firstViewedByName ?? undefined
+        });
+      }
+      if (a.revokedAt) {
+        items.push({
+          id: `auth-rev-${a.id}`,
+          at: a.revokedAt.toISOString(),
+          kind: 'AUTHORIZATION_REVOKED',
+          title: `Autorização ${code} revogada`,
+          detail: a.revokeReason ?? undefined,
+          byName: a.revokedByName ?? undefined
+        });
+      }
+    }
+
+    // Pedidos de proposta (POC 1.5, req 14 e 15): sem valores, e nunca para a credenciada (há concorrentes).
+    if (!access.executorProviderId) {
+      const requests = await prisma.gestaoOsProposalRequest.findMany({ where: { workOrderId: id } });
+      const invites = requests.length
+        ? await prisma.gestaoOsProposalInvite.findMany({ where: { requestId: { in: requests.map((r) => r.id) } } })
+        : [];
+      for (const r of requests) {
+        const code = `COT-${String(r.number).padStart(4, '0')}`;
+        const own = invites.filter((i) => i.requestId === r.id);
+        items.push({
+          id: `prop-${r.id}`,
+          at: r.createdAt.toISOString(),
+          kind: 'PROPOSAL_REQUEST',
+          title: `Pedido de proposta ${code} enviado a ${own.length} empresa(s)`,
+          detail: own.map((i) => i.providerName).join(', '),
+          byName: r.createdByName ?? undefined
+        });
+        for (const i of own) {
+          if (i.viewedAt) {
+            items.push({
+              id: `prop-view-${i.id}`,
+              at: i.viewedAt.toISOString(),
+              kind: 'PROPOSAL_VIEWED',
+              title: `${i.providerName} abriu o pedido ${code}`,
+              byName: i.viewedByName ?? undefined
+            });
+          }
+          if (i.answeredAt) {
+            const declined = i.status === 'DECLINED';
+            items.push({
+              id: `prop-answer-${i.id}`,
+              at: i.answeredAt.toISOString(),
+              kind: declined ? 'PROPOSAL_DECLINED' : 'PROPOSAL_RECEIVED',
+              title: declined ? `${i.providerName} declinou o pedido ${code}` : `Proposta de ${i.providerName} recebida (${code})`,
+              detail: declined ? i.declineReason ?? undefined : undefined,
+              byName: i.answeredByName ?? undefined
+            });
+          }
+          for (const [index, h] of (Array.isArray(i.history) ? (i.history as any[]) : []).entries()) {
+            items.push({
+              id: `prop-reopen-${i.id}-${index}`,
+              at: String(h.reopenedAt),
+              kind: 'PROPOSAL_REOPENED',
+              title: `Resposta de ${i.providerName} reaberta (${code})`,
+              detail: h.reopenReason ?? undefined,
+              byName: h.reopenedByName ?? undefined
+            });
+          }
+        }
+        if (r.cancelledAt) {
+          items.push({
+            id: `prop-cancel-${r.id}`,
+            at: r.cancelledAt.toISOString(),
+            kind: 'PROPOSAL_CANCELLED',
+            title: `Pedido de proposta ${code} cancelado`,
+            detail: r.cancelReason ?? undefined,
+            byName: r.cancelledByName ?? undefined
+          });
+        }
       }
     }
 

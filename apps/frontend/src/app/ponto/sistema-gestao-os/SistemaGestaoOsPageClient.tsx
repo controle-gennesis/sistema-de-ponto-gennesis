@@ -1,8 +1,10 @@
 'use client';
 
+import { GestaoOsAuthorizationPanel } from '@/components/gestao-os/GestaoOsAuthorizationPanel';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GestaoOsScheduleTab } from '@/components/gestao-os/GestaoOsScheduleTab';
 import { GestaoOsBudgetTab } from '@/components/gestao-os/GestaoOsBudgetTab';
+import { GestaoOsProposalsPanel } from '@/components/gestao-os/GestaoOsProposalsPanel';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -1966,6 +1968,7 @@ export default function SistemaGestaoOsPageClient() {
                     ) : null}
                     <GestaoOsChamadoResumo detail={detail} formatDateTime={formatDateTime} />
                     <GestaoOsProviderField detail={detail} />
+                    <GestaoOsAuthorizationPanel workOrderId={detail.id} providerId={detail.provider?.id ?? detail.providerId ?? null} />
                   </div>
                 ) : null}
 
@@ -2503,7 +2506,12 @@ export default function SistemaGestaoOsPageClient() {
                 ) : null}
 
                 {detailTab === 'andamento' ? <GestaoOsProgressTab detail={detail} /> : null}
-                {detailTab === 'orcamento' ? <GestaoOsBudgetTab workOrderId={detail.id} /> : null}
+                {detailTab === 'orcamento' ? (
+                  <>
+                    <GestaoOsBudgetTab workOrderId={detail.id} />
+                    <GestaoOsProposalsPanel key={detail.id} workOrderId={detail.id} />
+                  </>
+                ) : null}
                 {detailTab === 'cronograma' ? <GestaoOsScheduleTab detail={detail} /> : null}
                 {detailTab === 'fiscalizacao' ? <GestaoOsInspectionTab detail={detail} /> : null}
 

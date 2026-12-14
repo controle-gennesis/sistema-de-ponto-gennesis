@@ -17,6 +17,33 @@ export async function userHasFuelSuppliesModuleAccess(userId: string): Promise<b
   return !!row;
 }
 
+/** Controladoria → Registro de Abastecimento: só consulta (mesma tela da análise do Suprimentos). */
+export const FUEL_ANALISES_CONTROLADORIA_MODULE_KEY = pathToModuleKey('/ponto/metricas/analise-abastecimento');
+
+/**
+ * Leitura dos abastecimentos (lista, saldos de cota e gráfico de urgências): quem tem a fila do
+ * Suprimentos ou o Registro de Abastecimento da Controladoria. As ações continuam só do Suprimentos.
+ */
+export async function userHasFuelAnalysesReadAccess(userId: string, isAdmin: boolean): Promise<boolean> {
+  if (isAdmin) return true;
+  const row = await prisma.userPermission.findFirst({
+    where: {
+      userId,
+      module: { in: [FUEL_SUPPLIES_MODULE_KEY, FUEL_ANALISES_CONTROLADORIA_MODULE_KEY] },
+      action: PERMISSION_ACCESS_ACTION,
+      allowed: true,
+    },
+    select: { id: true },
+  });
+  return !!row;
+}
+
+export async function assertUserHasFuelAnalysesReadAccess(userId: string, isAdmin: boolean): Promise<void> {
+  if (!(await userHasFuelAnalysesReadAccess(userId, isAdmin))) {
+    throw createError('Sem permissão para consultar os abastecimentos', 403);
+  }
+}
+
 export async function userHasFuelSuppliesAccess(userId: string, isAdmin: boolean): Promise<boolean> {
   if (isAdmin) return true;
   return userHasFuelSuppliesModuleAccess(userId);

@@ -997,7 +997,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
               canAccessModule(pk('/ponto/controle/alterar-permissoes'))
           },
           {
-            name: 'Folha de Pagamento',
+            name: 'Folha Salarial Conecta',
             section: 'Folha e Contabilidade',
             href: '/ponto/folha-pagamento',
             icon: FileSpreadsheet,
@@ -1178,9 +1178,10 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
         ],
       },
       {
+        // id mantido ('metricas') para não perder o estado aberto/fechado salvo.
         id: 'metricas',
-        name: 'Métricas',
-        icon: BarChart3,
+        name: 'Controladoria',
+        icon: ShieldCheck,
         items: [
           {
             name: 'Balanço Financeiro',
@@ -1208,12 +1209,52 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
               isAdministrator || can(pk('/ponto/financeiro/nfs-recebidas'))
           },
           {
-            name: 'Controle Geral de Contratos',
-            section: 'Contratos',
+            name: 'Controle Gennesis',
+            section: 'Controladoria',
+            href: '/ponto/metricas/controle-gennesis',
+            icon: LayoutGrid,
+            description: 'Resumo de Custo e Faturamento, Folha de Pagamento e previsões de custo',
+            permission: isAdministrator || can(pk('/ponto/metricas/controle-gennesis'))
+          },
+          {
+            name: 'Custo e Faturamento',
+            section: 'Controladoria',
             href: '/ponto/contratos/controle-geral',
             icon: LayoutDashboard,
             description: 'Visão consolidada de todos os contratos',
             permission: isAdministrator || can(pk('/ponto/contratos/controle-geral'))
+          },
+          {
+            name: 'Folha de Pagamento',
+            section: 'Controladoria',
+            href: '/ponto/metricas/previa-folha',
+            icon: Wallet,
+            description: 'Folha do TOTVS (consulta FOLPAG) — somente leitura',
+            permission: isAdministrator || can(pk('/ponto/metricas/previa-folha'))
+          },
+          {
+            name: 'Previsão de Custo em Obra',
+            section: 'Controladoria',
+            href: '/ponto/metricas/previsao-custo-obra',
+            icon: HardHat,
+            description: 'Faturamento e previsão de custo dos relatórios mensais, por centro de custo e mês',
+            permission: isAdministrator || can(pk('/ponto/metricas/previsao-custo-obra'))
+          },
+          {
+            name: 'Previsão de Custo Boletos',
+            section: 'Controladoria',
+            href: '/ponto/metricas/previsao-custo-boletos',
+            icon: Banknote,
+            description: 'Boletos vencidos e a vencer do Controle de Boletos, por mês de vencimento',
+            permission: isAdministrator || can(pk('/ponto/metricas/previsao-custo-boletos'))
+          },
+          {
+            name: 'Registro de Abastecimento',
+            section: 'Controladoria',
+            href: '/ponto/metricas/analise-abastecimento',
+            icon: Fuel,
+            description: 'Gasto com combustível por contrato, condutor e veículo (somente consulta)',
+            permission: isAdministrator || can(pk('/ponto/metricas/analise-abastecimento'))
           },
           {
             name: 'Contratos Sócios',
@@ -1232,14 +1273,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || can(pk('/ponto/contratos/gastos-operacionais'))
           },
           {
-            name: 'Relatórios de Contrato',
-            section: 'Contratos',
-            href: '/ponto/metricas/relatorios-contrato',
-            icon: FileText,
-            description: 'Reuniões quinzenais por contrato — acompanhamento interno',
-            permission: isAdministrator || canAccessRelatoriosContratoPage
-          },
-          {
             name: 'Relatórios mensais',
             section: 'Contratos',
             href: '/ponto/metricas/relatorios-mensais',
@@ -1255,14 +1288,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             icon: CreditCard,
             description: 'Ordens de compra do TOTVS (consulta OCSBOLETOPIX)',
             permission: isAdministrator || can(pk('/ponto/metricas/ocs-boleto-pix'))
-          },
-          {
-            name: 'Prévia da Folha',
-            section: 'Financeiro',
-            href: '/ponto/metricas/previa-folha',
-            icon: Wallet,
-            description: 'Folha do TOTVS (consulta FOLPAG) — somente leitura',
-            permission: isAdministrator || can(pk('/ponto/metricas/previa-folha'))
           },
         ]
       },
@@ -1797,6 +1822,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
               isAdministrator ||
               canAccessModule(pk('/ponto/espelho-nf/codigos-tributarios')),
             section: 'Nota Fiscal'
+          },
+          {
+            name: 'Relatórios de Contrato',
+            href: '/ponto/metricas/relatorios-contrato',
+            icon: FileText,
+            description: 'Reuniões quinzenais por contrato — acompanhamento interno',
+            permission: isAdministrator || canAccessRelatoriosContratoPage,
+            section: 'Geral'
           },
           {
             name: 'Formulários',

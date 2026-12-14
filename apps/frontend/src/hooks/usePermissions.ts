@@ -220,9 +220,10 @@ export function usePermissions() {
   );
 
   const empreiteirosKey = pk(EMPREITEIROS_PATH);
+  const isCredenciada = (user as { agent?: { agentType?: string } } | undefined)?.agent?.agentType === 'CREDENCIADA';
   const isLinkedEmpreiteiro =
     Boolean(user?.empreiteiro?.id) ||
-    Boolean(user?.id && !user?.employee && !isAdministrator);
+    Boolean(user?.id && !user?.employee && !isAdministrator && !isCredenciada);
 
   const can = (moduleKey: string) => {
     if (isLinkedEmpreiteiro) {
@@ -931,6 +932,10 @@ export function useRoutePermission(route: string) {
       isAdministrator || can(pk('/ponto/metricas/ocs-boleto-pix')),
     '/ponto/metricas/previa-folha': isAdministrator || can(pk('/ponto/metricas/previa-folha')),
     '/ponto/metricas/relatorios-mensais': isAdministrator || can(pk('/ponto/metricas/relatorios-mensais')),
+    '/ponto/metricas/previsao-custo-obra': isAdministrator || can(pk('/ponto/metricas/previsao-custo-obra')),
+    '/ponto/metricas/controle-gennesis': isAdministrator || can(pk('/ponto/metricas/controle-gennesis')),
+    '/ponto/metricas/analise-abastecimento': isAdministrator || can(pk('/ponto/metricas/analise-abastecimento')),
+    '/ponto/metricas/previsao-custo-boletos': isAdministrator || can(pk('/ponto/metricas/previsao-custo-boletos')),
     '/ponto/pleitos-gerados': isAdministrator || can(pk('/ponto/pleitos-gerados')),
     '/ponto/aprovacao-fds': isAdministrator || can(pk('/ponto/aprovacao-fds')),
     '/ponto/cronogramas': isAdministrator || can(pk('/ponto/cronogramas')),
