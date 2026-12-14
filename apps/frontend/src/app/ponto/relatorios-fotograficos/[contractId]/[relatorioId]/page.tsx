@@ -742,6 +742,7 @@ export default function RelatorioFotograficoEditorPage() {
             {barraPronta &&
               createPortal(
                 <div
+                  data-barra-inferior
                   className="relatorio-toolbar fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 lg:left-[var(--rel-barra-left,5rem)]"
                   role="toolbar"
                   aria-label="Ações do relatório"

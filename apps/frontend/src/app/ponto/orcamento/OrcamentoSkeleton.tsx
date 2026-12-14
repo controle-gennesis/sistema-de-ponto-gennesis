@@ -379,7 +379,7 @@ export function OrcamentoAbaSkeleton({ aba }: { aba: string }) {
 /** Barra fixa de baixo do orçamento: totais à esquerda, abas e botões à direita (como a de verdade). */
 function BarraDeBaixo() {
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 lg:left-[var(--orc-footer-left,5rem)]">
+    <div data-barra-inferior className="fixed bottom-0 left-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 lg:left-[var(--orc-footer-left,5rem)]">
       <div className="flex items-center gap-3 overflow-hidden p-2 sm:gap-4">
         <div className="flex min-w-0 shrink-0 items-end gap-x-5 sm:gap-x-8">
           {['w-32', 'w-36', 'w-28', 'w-24', 'w-32'].map((largura, i) => (

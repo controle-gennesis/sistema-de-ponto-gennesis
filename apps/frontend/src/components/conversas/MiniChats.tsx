@@ -996,6 +996,21 @@ export function MiniChats() {
     if (naTelaCheia) anterior.current = null;
   }, [naTelaCheia]);
 
+  // Telas com barra fixa embaixo (orçamento, relatório fotográfico) marcam a barra com
+  // data-barra-inferior: as janelas sobem a altura dela para não ficarem atrás.
+  const [alturaDaBarra, setAlturaDaBarra] = useState(0);
+  const temJanela = janelas.length > 0;
+  useEffect(() => {
+    if (!temJanela) return;
+    const medir = () =>
+      setAlturaDaBarra(
+        Math.max(0, ...Array.from(document.querySelectorAll<HTMLElement>('[data-barra-inferior]'), (el) => el.offsetHeight))
+      );
+    medir();
+    const id = window.setInterval(medir, 500);
+    return () => window.clearInterval(id);
+  }, [temJanela]);
+
   if (!pronto || naTelaCheia || !janelas.length) return null;
 
   const visiveis = janelas
@@ -1003,7 +1018,10 @@ export function MiniChats() {
     .filter((x): x is { j: Janela; chat: Chat } => Boolean(x.chat));
 
   return (
-    <div className="pointer-events-none fixed bottom-0 right-4 z-[55] hidden flex-row-reverse items-end gap-3 md:flex">
+    <div
+      className="pointer-events-none fixed right-4 z-[55] hidden flex-row-reverse items-end gap-3 md:flex"
+      style={{ bottom: alturaDaBarra }}
+    >
       {visiveis.map(({ j, chat }) => (
         <JanelaDeConversa
           key={j.id}

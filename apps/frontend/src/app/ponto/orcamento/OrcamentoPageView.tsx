@@ -24043,6 +24043,7 @@ export function OrcamentoPageView({
               );
             })()}
             <div
+              data-barra-inferior
               className="fixed bottom-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 left-0 lg:left-[var(--orc-footer-left,5rem)]"
               role="navigation"
               aria-label="Abas e totais do orçamento"
