@@ -157,6 +157,7 @@ export const CONTROLE_NFS_SHEET_TABS: ControleNfsSheetTab[] = [
   },
   { key: 'senac-df', label: 'SENAC DF', sheetName: 'SENAC DF' },
   { key: 'ses', label: 'SES', sheetName: 'SES' },
+  { key: 'ses-telhado', label: 'SES TELHADO', sheetName: 'SES TELHADO' },
   { key: 'stm', label: 'STM', sheetName: 'STM' },
   {
     key: 'tjgo-manutencao',

@@ -75,6 +75,7 @@ const CONTRACTS_BY_LOCALITY: Record<GastosOperacionaisLocality, readonly string[
     'CAPITANIA FLUVIAL - GO',
     'GO - ADM LOCAL',
     'JUSTIÇA FEDERAL GOIAS',
+    'MARINHA - 7º DISTRITO NAVAL - LOTE 4',
     'SEINFRA - APARECIDA',
     'SEMASDH - GO',
     'TJGO',
@@ -106,6 +107,7 @@ const CONTRACTS_BY_LOCALITY: Record<GastosOperacionaisLocality, readonly string[
     'SES - LOTE 12',
     'SES - LOTE 14',
     'SES - LOTE 17',
+    'SES GDF - TELHADO SOBRADINHO',
     'STM - DF',
     'FHE - DF',
     'MINISTÉRIO DA CULTURA - DF',
@@ -209,6 +211,16 @@ const GASTOS_OPERACIONAIS_CONTRACT_ALIASES: Readonly<Record<string, string>> = {
   [normalizeContractOrderKey('SES GDF - LOTE 12')]: 'SES - LOTE 12',
   [normalizeContractOrderKey('SES GDF - LOTE 14')]: 'SES - LOTE 14',
   [normalizeContractOrderKey('SES GDF - LOTE 17')]: 'SES - LOTE 17',
+  // Aba da planilha de NF's chama "SES TELHADO".
+  [normalizeContractOrderKey('SES - TELHADO SOBRADINHO')]: 'SES GDF - TELHADO SOBRADINHO',
+  [normalizeContractOrderKey('SES TELHADO')]: 'SES GDF - TELHADO SOBRADINHO',
+  // Variações de grafia do ordinal (º / ° / sem símbolo).
+  [normalizeContractOrderKey('MARINHA - 7° DISTRITO NAVAL - LOTE 4')]:
+    'MARINHA - 7º DISTRITO NAVAL - LOTE 4',
+  [normalizeContractOrderKey('MARINHA - 7 DISTRITO NAVAL - LOTE 4')]:
+    'MARINHA - 7º DISTRITO NAVAL - LOTE 4',
+  [normalizeContractOrderKey('MARINHA - 7o DISTRITO NAVAL - LOTE 4')]:
+    'MARINHA - 7º DISTRITO NAVAL - LOTE 4',
   // Cadastro/TOTVS usa "STM" ou o nome completo; o catálogo usa "STM - DF".
   [normalizeContractOrderKey('STM')]: 'STM - DF',
   [normalizeContractOrderKey('STM - SUPERIOR TRIBUNAL MILITAR')]: 'STM - DF',
@@ -263,6 +275,7 @@ export const GASTOS_OPERACIONAIS_CONTRACT_ORDER = [
   'CAPITANIA FLUVIAL - GO',
   'GO - ADM LOCAL',
   'JUSTIÇA FEDERAL GOIAS',
+  'MARINHA - 7º DISTRITO NAVAL - LOTE 4',
   'SEINFRA - APARECIDA',
   'SEMASDH - GO',
   'TJGO',
@@ -292,6 +305,7 @@ export const GASTOS_OPERACIONAIS_CONTRACT_ORDER = [
   'SES - LOTE 12',
   'SES - LOTE 14',
   'SES - LOTE 17',
+  'SES GDF - TELHADO SOBRADINHO',
   'STM - DF',
   'FHE - DF',
   'MINISTÉRIO DA CULTURA - DF',
@@ -418,7 +432,7 @@ export function inferContractLocalityFromHints(
   const haystack = normalizeContractOrderKey(
     [contract, costCenter?.name, costCenter?.code].filter(Boolean).join(' ')
   );
-  if (/\bDF\b|BRASILIA|DISTRITO FEDERAL/.test(haystack)) return 'DISTRITO_FEDERAL';
+  if (/\bDF\b|\bGDF\b|BRASILIA|DISTRITO FEDERAL/.test(haystack)) return 'DISTRITO_FEDERAL';
   if (
     /\bPB\b|PARAIBA|JOAO PESSOA|CAMPINA GRANDE|\bJP\b|SEECT|SEFAZ PB|ALPB/.test(haystack)
   ) {
