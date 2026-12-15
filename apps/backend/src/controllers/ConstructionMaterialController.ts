@@ -13,7 +13,7 @@ import {
 } from '../services/MaterialTotvsSyncService';
 import {
   ensureUnaccentExtension,
-  unaccentIlikeOr,
+  unaccentIlikeAllWords,
 } from '../lib/normalizeSearchText';
 
 const materialInclude = {
@@ -295,7 +295,7 @@ export class ConstructionMaterialController {
 
     if (search) {
       await ensureUnaccentExtension();
-      const pred = unaccentIlikeOr(
+      const pred = unaccentIlikeAllWords(
         [
           'cm.code',
           'cm.name',
