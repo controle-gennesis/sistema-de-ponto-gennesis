@@ -1,5 +1,5 @@
 import { API_BASE_URL } from './apiBaseUrl';
-import { getMediaToken, isProtectedUploadPath } from './mediaToken';
+import { addMediaToken } from './mediaToken';
 
 const FRONTEND_PUBLIC_ORIGIN =
   (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_APP_URL?.trim()) ||
@@ -7,14 +7,6 @@ const FRONTEND_PUBLIC_ORIGIN =
 
 /** Caminho no /public do Next (avatar da Gennecy/Luna). */
 export const GENNECY_BOT_AVATAR_PATH = '/Logo%20-%20Luna.png';
-
-/** Anexos de pastas protegidas só abrem com login: leva a chave temporária no endereço. */
-function withMediaToken(path: string): string {
-  if (!isProtectedUploadPath(path) || path.includes('mt=')) return path;
-  const mt = getMediaToken();
-  if (!mt) return path;
-  return `${path}${path.includes('?') ? '&' : '?'}mt=${encodeURIComponent(mt)}`;
-}
 
 function isBackendUploadPath(path: string): boolean {
   return path.startsWith('/uploads') || path.startsWith('/api/');
@@ -44,14 +36,14 @@ export function resolveApiMediaUrl(url: string | null | undefined): string | und
   if (url == null || String(url).trim() === '') return undefined;
   const u = String(url).trim();
   if (isGestaoOsMediaPlaceholder(u)) return undefined;
-  if (/^https?:\/\//i.test(u)) return u;
+  if (/^https?:\/\//i.test(u)) return addMediaToken(u);
   if (/^data:image\//i.test(u)) return u;
   // Arquivo local do navegador, mostrado enquanto envia.
   if (/^blob:/i.test(u)) return u;
   if (u.startsWith('/')) {
     if (isBackendUploadPath(u)) {
       const apiOrigin = API_BASE_URL.replace(/\/api\/?$/i, '').replace(/\/$/, '');
-      return `${apiOrigin}${withMediaToken(u)}`;
+      return addMediaToken(`${apiOrigin}${u}`);
     }
     const feOrigin =
       typeof window !== 'undefined'

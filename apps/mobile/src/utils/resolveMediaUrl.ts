@@ -2,27 +2,14 @@ import { API_CONFIG } from '../config/api';
 import api from '../services/api';
 
 /**
- * Anexos da Central de Chamados (`/uploads/gestao-os/`) só abrem com login. O <Image> não manda o
- * cabeçalho, então o endereço leva uma chave temporária (?mt=), pedida ao servidor e guardada aqui.
+ * Todo /uploads exige login (exceto as pastas públicas abaixo). O <Image> não manda o cabeçalho, então o
+ * endereço leva uma chave temporária (?mt=), pedida ao servidor e guardada aqui.
  */
-/** Pastas de /uploads que só abrem com login (espelha o servidor). */
-const PROTECTED_UPLOAD_FOLDERS = [
-  '/uploads/gestao-os/',
-  '/uploads/financial-control/',
-  '/uploads/caixinha-invoices/',
-  '/uploads/dp-request-files/',
-  '/uploads/aso/',
-  '/uploads/empreiteiro-files/',
-  '/uploads/purchase-orders/',
-  '/uploads/stock-invoices/',
-  '/uploads/stock-payment-slips/',
-  '/uploads/stock-withdrawal-sheets/',
-  '/uploads/material-delivery-receipts/',
-  '/uploads/construction-materials/',
-  '/uploads/orcamento/mapa-cotacao/',
-  '/uploads/quote-maps/',
-  '/uploads/material-request-items/',
-];
+const PUBLIC_UPLOAD_FOLDERS = ['/uploads/ponto/', '/uploads/vehicle-reservations/'];
+
+function isProtectedUploadPath(path: string): boolean {
+  return path.startsWith('/uploads/') && !PUBLIC_UPLOAD_FOLDERS.some((p) => path.startsWith(p));
+}
 
 let mediaToken: { token: string; expiresAt: number } | null = null;
 let inflight: Promise<void> | null = null;
@@ -53,23 +40,33 @@ export function clearMediaToken(): void {
   mediaToken = null;
 }
 
-function withMediaToken(path: string): string {
-  if (!PROTECTED_UPLOAD_FOLDERS.some((p) => path.startsWith(p)) || path.includes('mt=')) return path;
+/** Acrescenta a chave a um endereço de anexo protegido da própria API; outros endereços ficam como estão. */
+function withMediaToken(url: string): string {
+  if (url.includes('mt=')) return url;
+  const origin = API_CONFIG.BASE_URL.replace(/\/$/, '');
+  let path = url;
+  let prefix = '';
+  if (/^https?:\/\//i.test(url)) {
+    if (!url.startsWith(origin + '/')) return url;
+    prefix = origin;
+    path = url.slice(origin.length);
+  }
+  if (!isProtectedUploadPath(path.split(/[?#]/)[0])) return url;
   if (!mediaToken || mediaToken.expiresAt <= Date.now()) {
     void loadMediaToken();
-    return path;
+    return url;
   }
-  return `${path}${path.includes('?') ? '&' : '?'}mt=${encodeURIComponent(mediaToken.token)}`;
+  return `${prefix}${path}${path.includes('?') ? '&' : '?'}mt=${encodeURIComponent(mediaToken.token)}`;
 }
 
-/** URLs relativas `/uploads/...` → API; absolutas http(s) ficam como estão. */
+/** URLs relativas `/uploads/...` → API; absolutas http(s) ficam como estão (com a chave, se forem da API). */
 export function resolveMediaUrl(url: string | null | undefined): string | undefined {
   if (url == null || String(url).trim() === '') return undefined;
   const u = String(url).trim();
-  if (/^https?:\/\//i.test(u)) return u;
+  if (/^https?:\/\//i.test(u)) return withMediaToken(u);
   if (u.startsWith('/')) {
     const origin = API_CONFIG.BASE_URL.replace(/\/$/, '');
-    return `${origin}${withMediaToken(u)}`;
+    return withMediaToken(`${origin}${u}`);
   }
   return u;
 }

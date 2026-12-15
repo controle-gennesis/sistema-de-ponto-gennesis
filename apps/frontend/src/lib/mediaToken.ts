@@ -1,4 +1,5 @@
 import api from './api';
+import { API_BASE_URL } from './apiBaseUrl';
 
 /**
  * Chave temporária (poucas horas) para abrir anexos protegidos da Central de Chamados em <img>,
@@ -8,27 +9,47 @@ import api from './api';
 const KEY = 'gos_media_token';
 const MARGIN_MS = 30 * 60 * 1000;
 
-/** Pastas de /uploads que só abrem com login (espelha PROTECTED_UPLOAD_PREFIXES do servidor). */
-const PROTECTED_UPLOAD_FOLDERS = [
-  '/uploads/gestao-os/',
-  '/uploads/financial-control/',
-  '/uploads/caixinha-invoices/',
-  '/uploads/dp-request-files/',
-  '/uploads/aso/',
-  '/uploads/empreiteiro-files/',
-  '/uploads/purchase-orders/',
-  '/uploads/stock-invoices/',
-  '/uploads/stock-payment-slips/',
-  '/uploads/stock-withdrawal-sheets/',
-  '/uploads/material-delivery-receipts/',
-  '/uploads/construction-materials/',
-  '/uploads/orcamento/mapa-cotacao/',
-  '/uploads/quote-maps/',
-  '/uploads/material-request-items/',
-];
+/** Pastas de /uploads que seguem públicas (espelha PUBLIC_UPLOAD_PREFIXES do servidor). */
+const PUBLIC_UPLOAD_FOLDERS = ['/uploads/ponto/', '/uploads/vehicle-reservations/'];
 
+/** Todo /uploads exige login, exceto as pastas públicas. */
 export function isProtectedUploadPath(path: string): boolean {
-  return PROTECTED_UPLOAD_FOLDERS.some((p) => path.startsWith(p));
+  return path.startsWith('/uploads/') && !PUBLIC_UPLOAD_FOLDERS.some((p) => path.startsWith(p));
+}
+
+function apiOriginOnly(): string {
+  try {
+    return new URL(API_BASE_URL).origin;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Acrescenta a chave temporária a um endereço de anexo protegido. Aceita caminho relativo (/uploads/...)
+ * ou endereço completo da própria API; endereços de outros sites nunca recebem a chave.
+ */
+export function addMediaToken(url: string): string {
+  if (!url || url.includes('mt=')) return url;
+  let path = url;
+  let prefix = '';
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const u = new URL(url);
+      if (u.origin !== apiOriginOnly()) return url;
+      prefix = u.origin;
+      path = u.pathname + u.search + u.hash;
+    } catch {
+      return url;
+    }
+  }
+  const pure = path.split(/[?#]/)[0];
+  if (!isProtectedUploadPath(pure)) return url;
+  const mt = getMediaToken();
+  if (!mt) return url;
+  const hash = path.includes('#') ? path.slice(path.indexOf('#')) : '';
+  const noHash = hash ? path.slice(0, path.indexOf('#')) : path;
+  return `${prefix}${noHash}${noHash.includes('?') ? '&' : '?'}mt=${encodeURIComponent(mt)}${hash}`;
 }
 
 type Cached = { token: string; expiresAt: number };
