@@ -30,7 +30,10 @@ type Props = {
 
 const rodape =
   'w-full border-t border-black/10 pt-2 text-center text-sm font-semibold focus:outline-none focus-visible:underline dark:border-white/20';
-const bloco = 'rounded-[13px] bg-black/[0.05] p-2.5 dark:bg-black/20';
+/** Botão de rodapé do cartão: de ponta a ponta no fim do balão, com divisória e hover como o Salvar do anexo. */
+const rodapeFundo =
+  'w-full border-t border-black/10 py-2.5 text-center text-sm font-semibold transition-colors hover:bg-black/[0.05] focus:outline-none dark:border-white/20 dark:hover:bg-black/20 disabled:cursor-default disabled:hover:bg-transparent';
+const bloco = 'rounded-[9px] bg-black/[0.05] p-2.5 dark:bg-black/20';
 const selo = 'flex shrink-0 items-center justify-center bg-white/75 dark:bg-white/10';
 const horaNoBloco = 'absolute bottom-1 right-2 inline-flex items-center gap-1 text-[11px] leading-none';
 
@@ -135,7 +138,7 @@ export function CartaoExtra({
       else onResponder(tinha ? [] : [id]);
     };
     return (
-      <Caixa className="space-y-2 py-0.5">
+      <Caixa className="space-y-2 pt-0.5">
         <p className="text-[15px] font-bold leading-snug [overflow-wrap:anywhere]">{extra.question}</p>
         <p className="text-xs opacity-70">{extra.multiple ? 'Selecione uma ou mais opções' : 'Selecione uma opção'}</p>
         {extra.options.map((o) => {
@@ -166,7 +169,13 @@ export function CartaoExtra({
             </button>
           );
         })}
-        <button type="button" className={rodape} disabled={!pessoas} onClick={() => setVerQuem(true)}>
+        <div className="flex justify-end pr-0.5 text-[11px] leading-none empty:hidden">{meta}</div>
+        <button
+          type="button"
+          className={clsx(rodapeFundo, '-mx-2.5 !-mb-1.5 !w-[calc(100%+1.25rem)]')}
+          disabled={!pessoas}
+          onClick={() => setVerQuem(true)}
+        >
           {pessoas ? 'Ver votos' : 'Nenhum voto'}
         </button>
         <Quem
@@ -185,7 +194,7 @@ export function CartaoExtra({
     return (
       <Caixa className="space-y-2">
         <div className="space-y-[3px]">
-          <div className={clsx(bloco, 'flex items-center gap-2.5 pt-[9px]')}>
+          <div className={clsx(bloco, 'flex items-start gap-2.5 pt-[9px]')}>
             <span className="flex h-11 w-11 shrink-0 flex-col overflow-hidden rounded-[10px] bg-white text-center text-gray-900 shadow-sm">
               <span className="block bg-[#ce3736] text-[11px] font-bold uppercase leading-4 text-white">
                 {inicio.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')}
@@ -237,11 +246,14 @@ export function CartaoExtra({
             );
           })}
         </div>
-        <div className="px-1.5">
-          <button type="button" className={clsx(rodape, destaque.texto[de])} onClick={() => setVerQuem(true)}>
-            Ver respostas
-          </button>
-        </div>
+        <div className="flex justify-end pr-2 text-[11px] leading-none empty:hidden">{meta}</div>
+        <button
+          type="button"
+          className={clsx(rodapeFundo, destaque.texto[de], '-mx-[3px] !-mb-[3px] !w-[calc(100%+6px)]')}
+          onClick={() => setVerQuem(true)}
+        >
+          Ver respostas
+        </button>
         <Quem titulo="Respostas" aberta={verQuem} onFechar={() => setVerQuem(false)} grupos={PRESENCAS} respostas={respostas} />
       </Caixa>
     );
@@ -324,7 +336,7 @@ export function CartaoExtra({
         className="block space-y-[3px]"
         title="Abrir no Google Maps"
       >
-        <span className="pointer-events-none relative isolate z-0 block h-[140px] overflow-hidden rounded-[13px] bg-black/10">
+        <span className="pointer-events-none relative isolate z-0 block h-[140px] overflow-hidden rounded-[9px] bg-black/10">
           <MapaLocal lat={extra.lat} lng={extra.lng} />
         </span>
         <span className={clsx(bloco, 'relative flex items-center gap-2.5')}>

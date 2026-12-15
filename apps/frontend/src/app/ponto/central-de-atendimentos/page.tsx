@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import { ChatPdfAttachmentCard, ChatArquivoAcoes } from '@/components/conversas/ChatPdfAttachmentCard';
 import { MainLayout } from '@/components/layout/MainLayout';
 import {
   MessageSquare,
@@ -506,12 +507,14 @@ function ListaMensagens({
         const primeira = novoDia || messages[idx - 1].role !== m.role;
         const ehImg = mimeDe(m).startsWith('image/') && !!m.mediaUrl;
         const ehAudio = mimeDe(m).startsWith('audio/') && !!m.mediaUrl;
-        const ehArquivo = !ehAudio && !ehImg && (!!m.mediaUrl || m.content === '[Arquivo enviado]');
+        const texto = textoDe(m).trim();
+        const ehArquivo = !ehAudio && !ehImg && !!m.mediaUrl;
+        const soArquivo = ehArquivo && !texto;
+        const ehPdf = mimeDe(m) === 'application/pdf';
         const extArquivo = (() => {
           const e = (m.fileName || '').split('.').pop() || '';
-          return e && e.length <= 5 && e !== m.fileName ? e.toUpperCase() : '';
+          return e && e.length <= 5 && e !== m.fileName ? e.toUpperCase() : 'Arquivo';
         })();
-        const texto = textoDe(m).trim();
         const hora = format(dia, 'HH:mm', { locale: ptBR });
         return (
           <React.Fragment key={m.id}>
@@ -527,13 +530,33 @@ function ListaMensagens({
               className={`relative ${
                 ehImg
                   ? 'w-80 max-w-[75%] p-0'
-                  : `rounded-xl px-2.5 py-1.5 shadow-sm ${ehArquivo ? 'w-80 max-w-[75%]' : 'max-w-[75%] sm:max-w-[28rem]'} ${
+                  : `rounded-xl shadow-sm ${soArquivo ? 'w-[20rem] max-w-[75%] overflow-hidden p-0' : ehArquivo ? 'max-w-[75%] overflow-hidden p-2 sm:max-w-[28rem]' : 'max-w-[75%] px-2.5 py-1.5 sm:max-w-[28rem]'} ${
                       doCliente
                         ? `${incomingChatBubbleClass} ${primeira ? 'rounded-tl-[4px]' : ''}`
                         : `${ownChatBubbleClass} ${primeira ? 'rounded-tr-[4px]' : ''}`
                     }`
               }`}
             >
+              {ehArquivo && (
+                <ChatPdfAttachmentCard
+                  fileName={m.fileName || 'Arquivo enviado'}
+                  typeLabel={extArquivo}
+                  isOwn={!doCliente}
+                  preencher={soArquivo}
+                  acoesFora={!soArquivo}
+                  previaUrl={urlEstavel(m.id, absoluteUploadUrl(m.mediaUrl!))}
+                  meta={
+                    soArquivo ? (
+                      <>
+                        {hora}
+                        {!doCliente && <TiquesCentral status={m.deliveryStatus} />}
+                      </>
+                    ) : undefined
+                  }
+                  onOpen={ehPdf ? () => onPreviewAttachment(m.mediaUrl!, m.fileName) : undefined}
+                  onSave={() => onDownloadAttachment(m.mediaUrl!, m.fileName)}
+                />
+              )}
               <div
                 className={
                   ehImg
@@ -566,7 +589,7 @@ function ListaMensagens({
                 <p
                   className={`whitespace-pre-wrap break-words text-sm leading-5 ${
                     ehImg ? 'px-1.5 pb-0.5 pt-1.5' : ''
-                  }`}
+                  } ${ehArquivo ? 'mt-1.5' : ''}`}
                 >
                   {textoDe(m)}
                   <span
@@ -578,65 +601,15 @@ function ListaMensagens({
                 </p>
               )}
               </div>
-              {!ehAudio && !ehImg && (m.mediaUrl || m.content === '[Arquivo enviado]') && (
-                <div
-                  className={`${texto ? 'mt-1.5' : ''} flex w-full items-center gap-3 rounded-lg border p-2.5 ${
-                    doCliente
-                      ? 'border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40'
-                      : ownChatAttachmentCardClass
-                  }`}
-                >
-                  <span
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${
-                      doCliente ? 'bg-white text-red-600 dark:bg-gray-800 dark:text-red-400' : ownChatAttachmentIconClass
-                    }`}
-                  >
-                    <FileText className="h-6 w-6" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span
-                      title={m.fileName || undefined}
-                      className="line-clamp-2 break-words text-sm font-medium leading-snug"
-                    >
-                      {m.fileName || 'Arquivo enviado'}
-                    </span>
-                    {extArquivo && (
-                      <span className="mt-0.5 block text-[11px] font-medium uppercase tracking-wide opacity-60">{extArquivo}</span>
-                    )}
-                  </span>
-                  {m.mediaUrl && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onPreviewAttachment(m.mediaUrl!, m.fileName)}
-                        title="Ver arquivo"
-                        aria-label="Ver arquivo"
-                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
-                          doCliente
-                            ? 'text-red-600 hover:bg-black/[0.05] dark:text-red-400 dark:hover:bg-white/10'
-                            : ownChatActionClass
-                        }`}
-                      >
-                        <Eye className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDownloadAttachment(m.mediaUrl!, m.fileName)}
-                        title="Baixar arquivo"
-                        aria-label="Baixar arquivo"
-                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
-                          doCliente
-                            ? 'text-red-600 hover:bg-black/[0.05] dark:text-red-400 dark:hover:bg-white/10'
-                            : ownChatActionClass
-                        }`}
-                      >
-                        <Download className="h-4 w-4" />
-                      </button>
-                    </>
-                  )}
-                </div>
+              {ehArquivo && !soArquivo && (
+                <ChatArquivoAcoes
+                  isOwn={!doCliente}
+                  className="-mx-2 -mb-2 mt-1.5 !w-[calc(100%+1rem)]"
+                  onOpen={ehPdf ? () => onPreviewAttachment(m.mediaUrl!, m.fileName) : undefined}
+                  onSave={() => onDownloadAttachment(m.mediaUrl!, m.fileName)}
+                />
               )}
-              {!ehAudio && !ehImg && !texto && (
+              {!ehAudio && !ehImg && !texto && !ehArquivo && (
                 <span
                   className={`mt-1 flex items-center justify-end gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : ownChatMetaTextClass}`}
                 >

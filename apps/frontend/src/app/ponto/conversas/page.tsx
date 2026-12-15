@@ -68,7 +68,7 @@ import { CircularPhotoCropModal } from '@/components/conversas/CircularPhotoCrop
 import { FotoPessoa } from '@/components/conversas/FotoPessoa';
 import { ChatMentionPicker } from '@/components/conversas/ChatMentionPicker';
 import { ChatComposerField } from '@/components/conversas/ChatComposerField';
-import { ChatPdfAttachmentCard } from '@/components/conversas/ChatPdfAttachmentCard';
+import { ChatPdfAttachmentCard, ChatArquivoAcoes } from '@/components/conversas/ChatPdfAttachmentCard';
 import { ChatCallCard, parseCallContent } from '@/components/conversas/ChatCallCard';
 import { Pontinhos } from '@/components/conversas/Pontinhos';
 import { BotaoMidia, MidiaLinksDocs, totalDeMidia } from '@/components/conversas/MidiaLinksDocs';
@@ -1301,6 +1301,8 @@ function ConversasContent() {
   // Ao abrir, a conversa já aparece no fim; mensagens novas descem com animação.
   const chatRoladoRef = useRef<string | null>(null);
   const grudadoNoFimRef = useRef(true);
+  /** Última mensagem vista na rolagem automática: votar numa enquete minha não conta como mensagem nova. */
+  const ultimaRoladaRef = useRef<string | undefined>(undefined);
   /** Longe do fim da conversa (lendo mensagens antigas): mostra o botão de descer. */
   const [longeDoFim, setLongeDoFim] = useState(false);
   /** Mensagens que chegaram enquanto a pessoa lia mais para cima. */
@@ -1346,11 +1348,14 @@ function ConversasContent() {
       // Lendo mais para cima: não puxa para o fim (o botão de descer avisa das novas).
       // Mensagem minha sempre desce.
       const ultima = activeChat.messages[activeChat.messages.length - 1];
-      const minha = Boolean(currentUser?.id && ultima?.senderId === currentUser.id);
+      const ehNova = ultima?.id !== ultimaRoladaRef.current;
+      ultimaRoladaRef.current = ultima?.id;
+      const minha = ehNova && Boolean(currentUser?.id && ultima?.senderId === currentUser.id);
       if (grudadoNoFimRef.current || minha || pendentes.length) fim.scrollIntoView({ behavior: 'smooth' });
       return;
     }
     chatRoladoRef.current = selectedChatId;
+    ultimaRoladaRef.current = activeChat.messages[activeChat.messages.length - 1]?.id;
     grudadoNoFimRef.current = true;
     setLongeDoFim(false);
     setNovasAbaixo([]);
@@ -4423,6 +4428,8 @@ function ConversasContent() {
                       !msg.deletedAt &&
                       (msg.extra?.type === 'contact' ||
                         msg.extra?.type === 'location' ||
+                        msg.extra?.type === 'poll' ||
+                        msg.extra?.type === 'event' ||
                         msg.extra?.type === 'orcamento' ||
                         msg.extra?.type === 'ficha');
                     const isAudioOnly =
@@ -4597,7 +4604,7 @@ function ConversasContent() {
                               <div
                                 className={clsx(
                                   'relative inline-flex w-max min-w-0 max-w-full flex-col items-start overflow-hidden rounded-xl shadow-sm sm:max-w-[min(100%,28rem)]',
-                                  extraFino ? 'p-[3px]' : isImageBubble ? 'w-80 p-1' : isFileOnly ? 'w-[18rem] !max-w-full p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-2.5 py-1.5',
+                                  extraFino ? 'p-[3px]' : isImageBubble ? 'w-80 p-1' : isFileOnly ? 'w-[20rem] !max-w-full p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-2.5 py-1.5',
                                   msg.deletedAt
                                     ? isOwn
                                       ? ownChatBubbleDeletedClass
@@ -4789,6 +4796,7 @@ function ConversasContent() {
                                           typeLabel={typeLabel}
                                           isOwn={isOwn}
                                           preencher={isFileOnly}
+                                          acoesFora={hasVisibleText && !isFileOnly}
                                           previaUrl={resolvedFileUrl!}
                                           meta={isFileOnly ? metaItems : undefined}
                                           onOpen={
@@ -4886,6 +4894,20 @@ function ConversasContent() {
                                       </span>
                                     </p>
                                   )}
+                                {hasVisibleText && !isFileOnly && msg.attachments.map(att => {
+                                  const url = resolveApiMediaUrl(att.fileUrl ?? null);
+                                  if (!url || isImageMime(att.mimeType) || isAudioMime(att.mimeType)) return null;
+                                  const nome = normalizeAttachmentName(att.fileName);
+                                  return (
+                                    <ChatArquivoAcoes
+                                      key={`acoes-${att.id}`}
+                                      isOwn={isOwn}
+                                      className="-mx-2 -mb-2 mt-1.5 !w-[calc(100%+1rem)]"
+                                      onOpen={isPdfMime(att.mimeType, nome) ? () => setPdfViewer({ url, name: nome }) : undefined}
+                                      onSave={() => void downloadAttachmentFile(url, nome)}
+                                    />
+                                  );
+                                })}
                               </>
                             )}
                             {/* Time + read status + ícones de estado (com texto, ficam na linha dele) */}

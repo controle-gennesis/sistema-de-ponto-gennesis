@@ -20,6 +20,8 @@ type ChatPdfAttachmentCardProps = {
   /** Só para o que dá para ver na própria página (PDF). */
   onOpen?: () => void;
   onSave: () => void;
+  /** Os botões saem do cartão: quem usa os põe embaixo do texto da mensagem (ChatArquivoAcoes). */
+  acoesFora?: boolean;
 };
 
 export function ChatPdfAttachmentCard({
@@ -32,43 +34,36 @@ export function ChatPdfAttachmentCard({
   meta,
   onOpen,
   onSave,
+  acoesFora,
 }: ChatPdfAttachmentCardProps) {
-  const botao = clsx(
-    'flex-1 py-2.5 text-center text-sm font-semibold transition-colors',
-    isOwn
-      ? ownChatActionClass
-      : 'text-red-600 hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-700'
-  );
-  const divisoria = isOwn ? 'border-black/10 dark:border-white/15' : 'border-gray-200 dark:border-gray-700';
-
   return (
     <div
-      className={clsx('w-full overflow-hidden', !preencher && [previaUrl ? 'max-w-full rounded-lg border sm:w-[17rem]' : 'min-w-[16rem] rounded-lg border', divisoria])}
+      className={clsx('w-full overflow-hidden', !preencher && ['-mx-1 -mt-1 flex flex-col gap-1', previaUrl ? 'rounded-[9px] sm:w-[20.5rem]' : 'min-w-[18rem] rounded-[9px]'])}
       onDoubleClick={(e) => e.stopPropagation()}
     >
       {previaUrl ? (
-        <div className={clsx('empty:hidden', preencher ? 'px-1 pt-1' : 'p-1 pb-0')}>
+        <div className={clsx('empty:hidden min-w-0 max-w-full', preencher ? 'px-1 pt-1' : 'p-0')}>
           <ArquivoPrevia url={previaUrl} fileName={fileName} fileSize={fileSize} onOpen={onOpen} />
         </div>
       ) : null}
       {/* Dados do arquivo dentro de um bloco próprio, com a mesma folga em volta do ícone. */}
       <div
         className={clsx(
-          'relative flex items-center gap-3 rounded-lg p-3 pr-10',
+          'relative flex w-full min-w-0 items-start gap-3 rounded-[9px] p-3 pr-10',
           preencher && 'm-1',
           isOwn ? 'bg-black/[0.05] dark:bg-black/20' : 'bg-gray-100 dark:bg-gray-900/60'
         )}
       >
         <span
           className={clsx(
-            'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg',
+            'flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px]',
             isOwn ? ownChatAttachmentIconClass : 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-300'
           )}
         >
-          <FileText size={18} />
+          <FileText size={22} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold [overflow-wrap:anywhere]">{fileName}</p>
+          <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{fileName}</p>
           <p className={clsx('mt-0.5 text-xs', isOwn ? ownChatMetaTextClass : 'text-gray-500 dark:text-gray-400')}>
             {typeLabel}
             {fileSize ? ` • ${formatFileSize(fileSize)}` : ''}
@@ -86,16 +81,38 @@ export function ChatPdfAttachmentCard({
           </div>
         ) : null}
       </div>
-      <div className={clsx('flex border-t', divisoria)}>
-        {onOpen ? (
-          <button type="button" onClick={onOpen} className={botao}>
-            Ver
-          </button>
-        ) : null}
-        <button type="button" onClick={onSave} className={clsx(botao, onOpen && ['border-l', divisoria])}>
-          Salvar
+      {acoesFora ? null : <ChatArquivoAcoes isOwn={isOwn} onOpen={onOpen} onSave={onSave} />}
+    </div>
+  );
+}
+
+/** Ver / Salvar do arquivo, em linha própria com divisória em cima. */
+export function ChatArquivoAcoes({
+  isOwn,
+  onOpen,
+  onSave,
+  className,
+}: {
+  isOwn: boolean;
+  onOpen?: () => void;
+  onSave: () => void;
+  className?: string;
+}) {
+  const botao = clsx(
+    'flex-1 py-2.5 text-center text-sm font-semibold transition-colors',
+    isOwn ? ownChatActionClass : 'text-red-600 hover:bg-gray-100 dark:text-red-400 dark:hover:bg-gray-700'
+  );
+  const divisoria = isOwn ? 'border-black/10 dark:border-white/15' : 'border-gray-200 dark:border-gray-700';
+  return (
+    <div className={clsx('flex w-full border-t', divisoria, className)}>
+      {onOpen ? (
+        <button type="button" onClick={onOpen} className={botao}>
+          Ver
         </button>
-      </div>
+      ) : null}
+      <button type="button" onClick={onSave} className={clsx(botao, onOpen && ['border-l', divisoria])}>
+        Salvar
+      </button>
     </div>
   );
 }
