@@ -33,6 +33,8 @@ const rodape =
 /** Botão de rodapé do cartão: de ponta a ponta no fim do balão, com divisória e hover como o Salvar do anexo. */
 const rodapeFundo =
   'w-full border-t border-black/10 py-2.5 text-center text-sm font-semibold transition-colors hover:bg-black/[0.05] focus:outline-none dark:border-white/20 dark:hover:bg-black/20 disabled:cursor-default disabled:hover:bg-transparent';
+/** Mesmo bloco, sem o fundo mais escuro (enquete). */
+const blocoSemFundo = 'rounded-[9px] p-2.5';
 const bloco = 'rounded-[9px] bg-black/[0.05] p-2.5 dark:bg-black/20';
 const selo = 'flex shrink-0 items-center justify-center bg-white/75 dark:bg-white/10';
 const horaNoBloco = 'absolute bottom-1 right-2 inline-flex items-center gap-1 text-[11px] leading-none';
@@ -138,41 +140,45 @@ export function CartaoExtra({
       else onResponder(tinha ? [] : [id]);
     };
     return (
-      <Caixa className="space-y-2 pt-0.5">
-        <p className="text-[15px] font-bold leading-snug [overflow-wrap:anywhere]">{extra.question}</p>
-        <p className="text-xs opacity-70">{extra.multiple ? 'Selecione uma ou mais opções' : 'Selecione uma opção'}</p>
-        {extra.options.map((o) => {
-          const votos = respostas.filter((r) => r.value === o.id);
-          const minha = minhas.includes(o.id);
-          return (
-            <button key={o.id} type="button" onClick={() => votar(o.id)} className="flex w-full items-start gap-2 text-left">
-              <span
-                className={clsx(
-                  'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-2 border-current',
-                  !minha && 'opacity-50',
-                )}
-              >
-                {minha && <Check size={11} strokeWidth={4} />}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex justify-between gap-2">
-                  <span className="[overflow-wrap:anywhere]">{o.text}</span>
-                  <span className="font-semibold tabular-nums">{votos.length}</span>
+      <Caixa className="space-y-[3px]">
+        <div className={clsx(blocoSemFundo, 'space-y-0.5 !pb-1')}>
+          <p className="text-[15px] font-bold leading-snug [overflow-wrap:anywhere]">{extra.question}</p>
+          <p className="text-xs opacity-70">{extra.multiple ? 'Selecione uma ou mais opções' : 'Selecione uma opção'}</p>
+        </div>
+        <div className={clsx(blocoSemFundo, 'space-y-3 !pt-1.5')}>
+          {extra.options.map((o) => {
+            const votos = respostas.filter((r) => r.value === o.id);
+            const minha = minhas.includes(o.id);
+            return (
+              <button key={o.id} type="button" onClick={() => votar(o.id)} className="flex w-full items-start gap-2.5 text-left">
+                <span
+                  className={clsx(
+                    'mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2',
+                    minha ? destaque.cheio[de] : 'border-current opacity-40',
+                  )}
+                >
+                  {minha && <Check size={12} strokeWidth={3.5} />}
                 </span>
-                <span className="relative mt-1 block h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/20">
-                  <span
-                    className="absolute inset-y-0 left-0 rounded-full bg-current opacity-70"
-                    style={{ width: `${pessoas ? (votos.length / pessoas) * 100 : 0}%` }}
-                  />
+                <span className="min-w-0 flex-1">
+                  <span className="flex justify-between gap-2">
+                    <span className="[overflow-wrap:anywhere]">{o.text}</span>
+                    <span className="font-semibold tabular-nums">{votos.length}</span>
+                  </span>
+                  <span className="relative mt-1.5 block h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/20">
+                    <span
+                      className={clsx('absolute inset-y-0 left-0 rounded-full', destaque.cheio[de])}
+                      style={{ width: `${pessoas ? (votos.length / pessoas) * 100 : 0}%` }}
+                    />
+                  </span>
                 </span>
-              </span>
-            </button>
-          );
-        })}
-        <div className="flex justify-end pr-0.5 text-[11px] leading-none empty:hidden">{meta}</div>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex justify-end pr-2 text-[11px] leading-none empty:hidden">{meta}</div>
         <button
           type="button"
-          className={clsx(rodapeFundo, '-mx-2.5 !-mb-1.5 !w-[calc(100%+1.25rem)]')}
+          className={clsx(rodapeFundo, pessoas ? destaque.texto[de] : 'opacity-60', '-mx-[3px] !-mb-[3px] !w-[calc(100%+6px)]')}
           disabled={!pessoas}
           onClick={() => setVerQuem(true)}
         >

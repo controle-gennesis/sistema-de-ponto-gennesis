@@ -49,7 +49,7 @@ export function ChatPdfAttachmentCard({
       {/* Dados do arquivo dentro de um bloco próprio, com a mesma folga em volta do ícone. */}
       <div
         className={clsx(
-          'relative flex w-full min-w-0 items-start gap-3 rounded-[9px] p-3 pr-10',
+          'relative flex min-w-0 items-start gap-3 rounded-[9px] p-3 pr-10',
           preencher && 'm-1',
           isOwn ? 'bg-black/[0.05] dark:bg-black/20' : 'bg-gray-100 dark:bg-gray-900/60'
         )}
@@ -63,7 +63,7 @@ export function ChatPdfAttachmentCard({
           <FileText size={22} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{fileName}</p>
+          <p className="text-sm font-semibold leading-snug [overflow-wrap:anywhere]">{fileName.replace(/([_.\-])/g, "$1\u200b")}</p>
           <p className={clsx('mt-0.5 text-xs', isOwn ? ownChatMetaTextClass : 'text-gray-500 dark:text-gray-400')}>
             {typeLabel}
             {fileSize ? ` • ${formatFileSize(fileSize)}` : ''}

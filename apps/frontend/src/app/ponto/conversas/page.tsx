@@ -4422,7 +4422,7 @@ function ConversasContent() {
                     // Várias fotos viram uma grade só.
                     const emGrade = fotos.length > 1;
                     // Contato, evento e localização vão num balão de borda fina.
-                    const extraFino = !msg.deletedAt && !!msg.extra && msg.extra.type !== 'poll';
+                    const extraFino = !msg.deletedAt && !!msg.extra;
                     // No contato e na localização a hora fica dentro do bloco.
                     const horaNoCartao =
                       !msg.deletedAt &&
