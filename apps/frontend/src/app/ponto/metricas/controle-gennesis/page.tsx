@@ -1001,7 +1001,7 @@ export default function ControleGennesisPage() {
                 Competência {rotuloMes(totalMes.mes)}
               </span>
             </div>
-            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+            <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <ParcelaTotal
                 titulo="Folha de pagamento"
                 valor={totalMes.folha}
@@ -1032,25 +1032,32 @@ export default function ControleGennesisPage() {
                 </ul>
               </ParcelaTotal>
               <ParcelaTotal
-                titulo="Boletos vencidos"
-                valor={totalMes.vencidos}
+                titulo="Boletos"
+                valor={totalMes.vencidos + totalMes.aVencer}
                 total={totalMes.total}
-                detalhe={`Em aberto até ${dataBr(hojeBoletos)}`}
-                icone={AlertTriangle}
-                tom="rose"
-                carregando={boletosQ.isLoading}
-                erro={boletosQ.isError}
-              />
-              <ParcelaTotal
-                titulo="Boletos a vencer no mês"
-                valor={totalMes.aVencer}
-                total={totalMes.total}
-                detalhe={`Vencimento em ${rotuloMes(totalMes.mes)}`}
-                icone={CalendarDays}
+                detalhe="Vencidos e a vencer no mês"
+                icone={Banknote}
                 tom="amber"
                 carregando={boletosQ.isLoading}
                 erro={boletosQ.isError}
-              />
+              >
+                <ul className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-xs text-gray-600 dark:border-gray-700 dark:text-gray-300">
+                  <li className="flex justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 text-rose-500" aria-hidden />
+                      Vencidos (até {dataBr(hojeBoletos)})
+                    </span>
+                    <span className="font-medium tabular-nums">{brl(totalMes.vencidos)}</span>
+                  </li>
+                  <li className="flex justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5">
+                      <CalendarDays className="h-3.5 w-3.5 text-amber-500" aria-hidden />
+                      A vencer em {rotuloMes(totalMes.mes)}
+                    </span>
+                    <span className="font-medium tabular-nums">{brl(totalMes.aVencer)}</span>
+                  </li>
+                </ul>
+              </ParcelaTotal>
               <ParcelaTotal
                 titulo="Combustível"
                 valor={totalMes.combustivel}
