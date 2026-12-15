@@ -1,5 +1,6 @@
 'use client';
 
+import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -1027,7 +1028,7 @@ export default function RecebimentoEntregasPageClient() {
                   {confirmForm.receiptPdfUrl ? (
                     <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800/50">
                       <a
-                        href={confirmForm.receiptPdfUrl}
+                        href={resolveApiMediaUrl(confirmForm.receiptPdfUrl) || confirmForm.receiptPdfUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="min-w-0 flex-1 truncate text-blue-600 hover:underline dark:text-blue-400"
@@ -1067,7 +1068,7 @@ export default function RecebimentoEntregasPageClient() {
                   {confirmForm.receiptPhotoUrl ? (
                     <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800/50">
                       <a
-                        href={confirmForm.receiptPhotoUrl}
+                        href={resolveApiMediaUrl(confirmForm.receiptPhotoUrl) || confirmForm.receiptPhotoUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="min-w-0 flex-1 truncate text-blue-600 hover:underline dark:text-blue-400"

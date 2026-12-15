@@ -68,6 +68,7 @@ router.post(
 router.delete('/me/photo', authController.removeProfilePhoto);
 router.patch('/me/face-photo', uploadAvatar.single('facePhoto'), authController.uploadMyFacePhoto);
 router.put('/change-password', authController.changePassword);
+router.post('/media-token', authController.mediaToken);
 router.post(
   '/impersonate/:userId',
   requireAdministrator,
