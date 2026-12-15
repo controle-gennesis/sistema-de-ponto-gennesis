@@ -334,7 +334,13 @@ export async function getDpRequestUnreadMessages(req: AuthRequest, res: Response
       return;
     }
 
-    const rows = await prisma.dpRequest.findMany({ where: { id: { in: grouped.map((g) => g.requestId) } } });
+    // Solicitação concluída ou cancelada não pede mais ação: a conversa antiga não conta no sininho.
+    const rows = await prisma.dpRequest.findMany({
+      where: {
+        id: { in: grouped.map((g) => g.requestId) },
+        status: { notIn: ['CONCLUDED', 'CANCELLED'] },
+      },
+    });
     const items = rows
       .filter((r) => canAccess(mods, r))
       .map((r) => {
