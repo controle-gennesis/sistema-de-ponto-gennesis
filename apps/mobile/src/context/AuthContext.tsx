@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { clearMediaToken, loadMediaToken } from '../utils/resolveMediaUrl';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clearListCache } from '../lib/offlineListCache';
@@ -88,6 +89,12 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     setUnauthorizedHandler(() => setUser(null));
     return () => setUnauthorizedHandler(null);
   }, []);
+
+  // Chave temporária dos anexos protegidos: pedida ao entrar, descartada ao sair.
+  useEffect(() => {
+    if (user?.id) void loadMediaToken();
+    else clearMediaToken();
+  }, [user?.id]);
 
   // Guarda só o primeiro nome pra saudação da tela de login (o `user` é apagado no logout).
   useEffect(() => {

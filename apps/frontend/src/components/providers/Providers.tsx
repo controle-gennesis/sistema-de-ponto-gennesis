@@ -1,10 +1,11 @@
 'use client';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { PageTitleProvider } from '@/context/PageTitleContext';
 import { DocumentTitle } from '@/components/DocumentTitle';
+import { installUploadsGuard } from '@/lib/uploadsGuard';
 
 function queryRetry(failureCount: number, error: unknown): boolean {
   const status = (error as { response?: { status?: number } })?.response?.status;
@@ -26,6 +27,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
         },
       })
   );
+
+  useEffect(() => {
+    installUploadsGuard();
+  }, []);
 
   return (
     <ThemeProvider>

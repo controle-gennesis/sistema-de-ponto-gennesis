@@ -9,24 +9,22 @@ import { prisma } from './prisma';
  */
 const MEDIA_TOKEN_TTL_SECONDS = 4 * 60 * 60;
 
-/** Pastas de /uploads que só abrem com login (as demais seguem como antes). */
-export const PROTECTED_UPLOAD_PREFIXES = [
-  '/gestao-os/',
-  '/financial-control/',
-  '/caixinha-invoices/',
-  '/dp-request-files/',
-  '/aso/',
-  '/empreiteiro-files/',
-  '/purchase-orders/',
-  '/stock-invoices/',
-  '/stock-payment-slips/',
-  '/stock-withdrawal-sheets/',
-  '/material-delivery-receipts/',
-  '/construction-materials/',
-  '/orcamento/mapa-cotacao/',
-  '/quote-maps/',
-  '/material-request-items/',
-];
+/**
+ * Todo /uploads exige login, exceto estas pastas. São fotos de ponto e de reserva de veículo, que em produção
+ * ficam no armazenamento externo (S3) e aqui só existem como alternativa local de desenvolvimento.
+ */
+export const PUBLIC_UPLOAD_PREFIXES = ['/ponto/', '/vehicle-reservations/'];
+
+function isPublicUploadPath(path: string): boolean {
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return false;
+  }
+  if (decoded.includes('..') || decoded.includes('\\')) return false;
+  return PUBLIC_UPLOAD_PREFIXES.some((p) => decoded.startsWith(p));
+}
 
 function mediaSecret(): string {
   const base = process.env.JWT_SECRET;
@@ -85,11 +83,11 @@ function readClaims(req: Request): Claims | null {
   return null;
 }
 
-/** Bloqueia o acesso sem login às pastas protegidas de /uploads. */
+/** Bloqueia o acesso sem login a /uploads (salvo as pastas públicas acima). */
 export async function requireUploadAccess(req: Request, res: Response, next: NextFunction): Promise<void> {
   if (req.method === 'OPTIONS') return next();
   const path = req.path.startsWith('/') ? req.path : `/${req.path}`;
-  if (!PROTECTED_UPLOAD_PREFIXES.some((p) => path.startsWith(p))) return next();
+  if (isPublicUploadPath(path)) return next();
   try {
     const claims = readClaims(req);
     if (claims && (await isUserSessionValid(claims))) return next();
