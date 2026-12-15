@@ -21,6 +21,7 @@ import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 
 interface ServiceProviderRow {
   id: string;
+  displayNumber?: number | null;
   cnpj?: string;
   municipalRegistration?: string;
   stateRegistration?: string;
@@ -316,10 +317,10 @@ export default function PrestadoresEspelhoNfPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
-                        {providers.map((p, index) => (
+                        {providers.map((p) => (
                           <tr key={p.id} className={listTableRowClasses.tr}>
                             <td className={cadastroListClasses.tdMono}>
-                              {formatCadastroListId(null, index + 1)}
+                              {formatCadastroListId(null, p.displayNumber ?? undefined)}
                             </td>
                             <td className="min-w-0 px-3 py-4 sm:px-6">
                               <span className="text-sm text-gray-900 dark:text-gray-100 block truncate">

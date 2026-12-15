@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { isS3NoSuchKey, s3BodyToString } from '../lib/awsS3Compat';
+import { prisma } from '../lib/prisma';
 
 export interface FotoItem {
   id: string;
@@ -44,10 +45,17 @@ export interface RelatorioResumo {
 
 export interface RelatorioIndexEntry {
   id: string;
+  /** ID que aparece na lista: gravado na criação e nunca reaproveitado, mesmo se o relatório for apagado. */
+  numero?: number;
   titulo: string;
   createdAt: string;
   updatedAt: string;
   resumo?: RelatorioResumo;
+  /** Relatório criado junto com um orçamento (revisões compartilham o mesmo). */
+  orcamentoFamiliaId?: string;
+  fase?: 'RVI' | 'RVF';
+  /** O que o sistema preencheu, para não passar por cima do que alguém mudar. */
+  automatico?: { titulo: string; os: string; unidade: string };
 }
 
 function resumoDoRelatorio(
@@ -154,6 +162,62 @@ export class RelatorioFotograficoService {
     await this.s3!.send(new DeleteObjectCommand({ Bucket: this.bucketName, Key: key }));
   }
 
+  private travaDoContador: Promise<unknown> = Promise.resolve();
+
+  private comContador<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.travaDoContador.then(fn, fn);
+    this.travaDoContador = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * Contador único de todos os relatórios (arquivo no mesmo armazenamento dos relatórios).
+   * Na primeira vez, os relatórios que já existiam recebem o número da ordem de criação.
+   */
+  private async lerContador(): Promise<{ proximo: number }> {
+    const chave = 'relatorios-fotograficos/_contador.json';
+    const atual = await this.readJson<{ proximo?: number }>(chave);
+    if (atual && Number.isFinite(atual.proximo)) return { proximo: Number(atual.proximo) };
+
+    const contratos = await prisma.contract.findMany({ select: { id: true } });
+    const indices = new Map<string, RelatorioIndex>();
+    const todos: Array<{ contractId: string; entry: RelatorioIndexEntry; criado: number }> = [];
+    for (const c of contratos) {
+      const idx = await this.getIndex(c.id);
+      indices.set(c.id, idx);
+      for (const entry of idx.relatorios) {
+        const lido = new Date(entry.createdAt || entry.updatedAt || '').getTime();
+        todos.push({ contractId: c.id, entry, criado: Number.isNaN(lido) ? Number.MAX_SAFE_INTEGER : lido });
+      }
+    }
+    todos.sort((a, b) => a.criado - b.criado || a.entry.id.localeCompare(b.entry.id));
+    let n = todos.reduce((m, t) => Math.max(m, t.entry.numero ?? 0), 0);
+    const mudados = new Set<string>();
+    for (const t of todos) {
+      if (t.entry.numero) continue;
+      t.entry.numero = ++n;
+      mudados.add(t.contractId);
+    }
+    for (const contractId of mudados) await this.writeJson(this.getIndexKey(contractId), indices.get(contractId));
+    await this.writeJson(chave, { proximo: n + 1 });
+    return { proximo: n + 1 };
+  }
+
+  /** Numera os relatórios antigos (uma vez) e deixa o contador pronto. */
+  garantirNumeracao(): Promise<void> {
+    return this.comContador(async () => {
+      await this.lerContador();
+    });
+  }
+
+  private reservarNumero(): Promise<number> {
+    return this.comContador(async () => {
+      const { proximo } = await this.lerContador();
+      await this.writeJson('relatorios-fotograficos/_contador.json', { proximo: proximo + 1 });
+      return proximo;
+    });
+  }
+
   async getIndex(contractId: string): Promise<RelatorioIndex> {
     const idx = await this.readJson<RelatorioIndex>(this.getIndexKey(contractId));
     return idx ?? { relatorios: [] };
@@ -175,10 +239,12 @@ export class RelatorioFotograficoService {
   async createRelatorio(
     contractId: string,
     titulo: string,
-    initialCampos?: Partial<RelatorioCamposData>
+    initialCampos?: Partial<RelatorioCamposData>,
+    vinculo?: Pick<RelatorioIndexEntry, 'orcamentoFamiliaId' | 'fase' | 'automatico'>
   ): Promise<RelatorioIndexEntry> {
     const id = randomUUID();
     const now = new Date().toISOString();
+    const numero = await this.reservarNumero();
     const data: RelatorioFotograficoData = {
       ...EMPTY_DATA,
       campos: {
@@ -188,10 +254,12 @@ export class RelatorioFotograficoService {
     };
     const entry: RelatorioIndexEntry = {
       id,
+      numero,
       titulo,
       createdAt: now,
       updatedAt: now,
       resumo: resumoDoRelatorio(data),
+      ...(vinculo ?? {}),
     };
 
     const idx = await this.getIndex(contractId);
@@ -210,7 +278,8 @@ export class RelatorioFotograficoService {
     contractId: string,
     relatorioId: string,
     data: RelatorioFotograficoData,
-    titulo?: string
+    titulo?: string,
+    automatico?: RelatorioIndexEntry['automatico']
   ): Promise<void> {
     await this.writeJson(this.getRelatorioKey(contractId, relatorioId), data);
 
@@ -220,6 +289,7 @@ export class RelatorioFotograficoService {
       entry.updatedAt = new Date().toISOString();
       entry.resumo = resumoDoRelatorio(data);
       if (titulo !== undefined) entry.titulo = titulo;
+      if (automatico) entry.automatico = automatico;
       await this.writeJson(this.getIndexKey(contractId), idx);
     }
   }

@@ -122,6 +122,7 @@ function parseEquipmentAttachments(value: unknown): GestaoOsAttachment[] {
 
 type CatalogEquipment = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   manufacturer: string | null;
   model: string | null;
@@ -134,6 +135,7 @@ type CatalogEquipment = {
 
 type CatalogSubgroup = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   isActive: boolean;
   groupId: string;
@@ -142,14 +144,16 @@ type CatalogSubgroup = {
 
 type CatalogGroup = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   isActive: boolean;
   subgroups: CatalogSubgroup[];
 };
 
-type GroupRow = { id: string; name: string; isActive: boolean };
+type GroupRow = { id: string; displayNumber?: number | null; name: string; isActive: boolean };
 type SubgroupRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   isActive: boolean;
   groupId: string;
@@ -157,6 +161,7 @@ type SubgroupRow = {
 };
 type EquipmentRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   manufacturer: string | null;
   model: string | null;
@@ -176,10 +181,11 @@ function flattenCatalog(tree: CatalogGroup[]) {
   const subgroups: SubgroupRow[] = [];
   const equipments: EquipmentRow[] = [];
   for (const group of tree) {
-    groups.push({ id: group.id, name: group.name, isActive: group.isActive });
+    groups.push({ id: group.id, displayNumber: group.displayNumber ?? null, name: group.name, isActive: group.isActive });
     for (const subgroup of group.subgroups ?? []) {
       subgroups.push({
         id: subgroup.id,
+        displayNumber: subgroup.displayNumber ?? null,
         name: subgroup.name,
         isActive: subgroup.isActive,
         groupId: group.id,
@@ -188,6 +194,7 @@ function flattenCatalog(tree: CatalogGroup[]) {
       for (const equipment of subgroup.equipments ?? []) {
         equipments.push({
           id: equipment.id,
+          displayNumber: equipment.displayNumber ?? null,
           name: equipment.name,
           manufacturer: equipment.manufacturer,
           model: equipment.model,
@@ -764,7 +771,7 @@ export default function GestaoOsEquipamentosPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, row.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">
@@ -801,7 +808,7 @@ export default function GestaoOsEquipamentosPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, row.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">
@@ -839,7 +846,7 @@ export default function GestaoOsEquipamentosPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, row.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">

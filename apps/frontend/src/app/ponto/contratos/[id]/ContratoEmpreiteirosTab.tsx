@@ -57,6 +57,7 @@ type Servico = {
 
 type EmpreiteiroRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   tradeName?: string | null;
   documentKind?: string;
@@ -743,7 +744,7 @@ export function ContratoEmpreiteirosTab({ contractId, canManage }: { contractId:
                             onClick={() => setDetalheId(emp.id)}
                           >
                             <td className={cadastroListClasses.tdMono} style={{ width: '5rem' }}>
-                              {formatCadastroListId(undefined, index + 1)}
+                              {formatCadastroListId(undefined, emp.displayNumber ?? undefined)}
                             </td>
                             <td className="px-3 py-4 sm:px-6">
                               <ListRowNavigableLabel className="font-medium">{emp.name}</ListRowNavigableLabel>

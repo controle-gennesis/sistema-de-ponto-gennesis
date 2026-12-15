@@ -49,6 +49,7 @@ type TaxCodeApiBody = ReturnType<typeof wireTaxCodeSavePayload>;
 
 interface TaxCodeRow {
   id: string;
+  displayNumber?: number | null;
   /** API bootstrap mapeia `name` do Prisma para `cityName`; aceitamos os dois. */
   cityName?: string;
   name?: string;
@@ -79,6 +80,7 @@ function normalizeTaxCodeRow(raw: unknown): TaxCodeRow {
   const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   return {
     id: String(r.id ?? ''),
+    displayNumber: typeof r.displayNumber === 'number' ? r.displayNumber : null,
     cityName: String(r.cityName ?? r.name ?? '').trim(),
     abatesMaterial: Boolean(r.abatesMaterial),
     hasComplementaryWarranty: Boolean(r.hasComplementaryWarranty),
@@ -407,10 +409,10 @@ export default function CodigosTributariosEspelhoNfPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
-                        {rows.map((t, index) => (
+                        {rows.map((t) => (
                           <tr key={t.id} className={listTableRowClasses.tr}>
                             <td className={cadastroListClasses.tdMono}>
-                              {formatCadastroListId(null, index + 1)}
+                              {formatCadastroListId(null, t.displayNumber ?? undefined)}
                             </td>
                             <td className="min-w-0 px-3 py-4 sm:px-6">
                               <span className="text-sm text-gray-900 dark:text-gray-100 block truncate">

@@ -21,22 +21,19 @@ export class RelatorioFotograficoController {
       const access = await getLiberadoContractAccessForUser(req.user.id, req.user.isAdmin);
       if (access.filter === 'none') return res.json({ success: true, data: [] });
 
-      // Todos os contratos, para o ID ser o mesmo para qualquer usuário; só os liberados são devolvidos.
+      // O ID fica gravado em cada relatório; os antigos são numerados uma vez, pela ordem de criação.
+      await service.garantirNumeracao();
+      // Todos os contratos; só os liberados são devolvidos.
       const contracts = await prisma.contract.findMany({
         orderBy: { name: 'asc' },
         select: { id: true, name: true, number: true },
       });
       const liberados = access.filter === 'ids' ? new Set(access.ids) : null;
-      const todos: Array<{ chave: string; criado: number }> = [];
       const lists = await Promise.all(
         contracts.map(async (c) => {
           try {
             const liberado = !liberados || liberados.has(c.id);
             const idx = liberado ? await service.getIndexComResumo(c.id) : await service.getIndex(c.id);
-            for (const r of idx.relatorios) {
-              const lido = new Date(r.createdAt || r.updatedAt || '').getTime();
-              todos.push({ chave: `${c.id}:${r.id}`, criado: Number.isNaN(lido) ? Number.MAX_SAFE_INTEGER : lido });
-            }
             if (!liberado) return [];
             return idx.relatorios.map((r) => ({
               ...r,
@@ -49,12 +46,8 @@ export class RelatorioFotograficoController {
           }
         })
       );
-      // Mesma regra dos orçamentos: sequência única, por ordem de criação.
-      todos.sort((a, b) => a.criado - b.criado || a.chave.localeCompare(b.chave));
-      const numeros = new Map(todos.map((t, i) => [t.chave, i + 1]));
       const data = lists
         .flat()
-        .map((r) => ({ ...r, numero: numeros.get(`${r.contractId}:${r.id}`) }))
         .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
       return res.json({ success: true, data });
     } catch (err) {

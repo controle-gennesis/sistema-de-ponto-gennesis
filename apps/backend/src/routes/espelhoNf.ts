@@ -115,6 +115,7 @@ router.get('/bootstrap', requireEspelhoNfRead, async (_req, res, next) => {
         bankAccounts,
         taxCodes: taxCodes.map((t: any) => ({
           id: t.id,
+          displayNumber: t.displayNumber ?? null,
           cityName: t.name,
           abatesMaterial: t.abatesMaterial,
           hasComplementaryWarranty: Boolean(t.hasComplementaryWarranty),

@@ -43,6 +43,7 @@ export type TrainingQuestion = {
 /** Curso na listagem administrativa. */
 export type TrainingCourseAdminRow = {
   id: string;
+  displayNumber?: number | null;
   title: string;
   description: string | null;
   category: string | null;

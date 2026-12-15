@@ -56,6 +56,7 @@ import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 
 type LocationAdminTree = Array<{
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   isActive: boolean;
@@ -73,16 +74,19 @@ type LocationAdminTree = Array<{
   qrToken?: string | null;
   sectors: Array<{
     id: string;
+    displayNumber?: number | null;
     name: string;
     code: string | null;
     isActive: boolean;
     places: Array<{
       id: string;
+      displayNumber?: number | null;
       name: string;
       code: string | null;
       isActive: boolean;
       assets: Array<{
         id: string;
+        displayNumber?: number | null;
         name: string;
         code: string | null;
         category: string | null;
@@ -132,6 +136,7 @@ const EMPTY_ASSET_FORM = {
 type BuildingRow = {
   costCenterId?: string | null;
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   isActive: boolean;
@@ -148,6 +153,7 @@ type BuildingRow = {
 };
 type SectorRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   isActive: boolean;
@@ -156,6 +162,7 @@ type SectorRow = {
 };
 type PlaceRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   isActive: boolean;
@@ -165,6 +172,7 @@ type PlaceRow = {
 };
 type AssetRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   category: string | null;
@@ -185,6 +193,7 @@ function flattenTree(tree: LocationAdminTree) {
   for (const b of tree) {
     buildings.push({
       id: b.id,
+      displayNumber: b.displayNumber ?? null,
       name: b.name,
       code: b.code,
       isActive: b.isActive,
@@ -203,6 +212,7 @@ function flattenTree(tree: LocationAdminTree) {
     for (const s of b.sectors ?? []) {
       sectors.push({
         id: s.id,
+        displayNumber: s.displayNumber ?? null,
         name: s.name,
         code: s.code,
         isActive: s.isActive,
@@ -212,6 +222,7 @@ function flattenTree(tree: LocationAdminTree) {
       for (const p of s.places ?? []) {
         places.push({
           id: p.id,
+          displayNumber: p.displayNumber ?? null,
           name: p.name,
           code: p.code,
           isActive: p.isActive,
@@ -222,6 +233,7 @@ function flattenTree(tree: LocationAdminTree) {
         for (const a of p.assets ?? []) {
           assets.push({
             id: a.id,
+            displayNumber: a.displayNumber ?? null,
             name: a.name,
             code: a.code,
             category: a.category,
@@ -1088,7 +1100,7 @@ export default function GestaoOsLocaisPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">
@@ -1123,7 +1135,7 @@ export default function GestaoOsLocaisPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">
@@ -1161,7 +1173,7 @@ export default function GestaoOsLocaisPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">
@@ -1202,7 +1214,7 @@ export default function GestaoOsLocaisPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">

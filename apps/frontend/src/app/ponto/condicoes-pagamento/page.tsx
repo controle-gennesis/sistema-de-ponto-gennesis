@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { CreditCard, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
-import { CadastroListEmpty, CadastroListLoading, CadastroListSummary, formatCadastroListId } from '@/components/ui/CadastroListSummary';
+import { CadastroListEmpty, CadastroListLoading, CadastroListSummary } from '@/components/ui/CadastroListSummary';
 import { RowActionMenuCell, RowActionMenuPortal, cadastroListClasses, listTableRowClasses } from '@/components/ui/RowActionMenu';
 import { useRowActionMenu } from '@/hooks/useRowActionMenu';
 import { useCadastroCrudPermissions } from '@/hooks/useCadastroCrudPermissions';
@@ -413,7 +413,7 @@ export default function CondicoesPagamentoPage() {
                           className={listTableRowClasses.tr}
                         >
                           <td className={cadastroListClasses.tdMono}>
-                            {formatCadastroListId(r.code, startIndex + index + 1)}
+                            {r.code?.trim() || (r.displayNumber != null ? String(r.displayNumber) : '—')}
                           </td>
                           <td className="px-3 py-4 sm:px-6">
                             <span className="text-sm text-gray-900 dark:text-gray-100 font-medium">{r.label}</span>

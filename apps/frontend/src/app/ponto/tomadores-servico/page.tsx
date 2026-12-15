@@ -24,6 +24,7 @@ import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 
 interface ServiceTakerRow {
   id: string;
+  displayNumber?: number | null;
   name?: string;
   corporateName: string;
   cnpj?: string;
@@ -410,10 +411,10 @@ export default function TomadoresEspelhoNfPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
-                        {rows.map((t, index) => (
+                        {rows.map((t) => (
                           <tr key={t.id} className={listTableRowClasses.tr}>
                             <td className={cadastroListClasses.tdMono}>
-                              {formatCadastroListId(null, index + 1)}
+                              {formatCadastroListId(null, t.displayNumber ?? undefined)}
                             </td>
                             <td className="min-w-0 px-3 py-4 sm:px-6">
                               <span className="text-sm text-gray-900 dark:text-gray-100 block truncate">

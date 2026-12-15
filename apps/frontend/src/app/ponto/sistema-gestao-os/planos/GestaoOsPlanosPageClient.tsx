@@ -805,7 +805,7 @@ export default function GestaoOsPlanosPageClient() {
                                         aria-label={PLAN_BUCKET_LABEL[bucket]}
                                       />
                                     ) : null}
-                                    {formatCadastroListId(null, index + 1)}
+                                    {formatCadastroListId(null, plan.displayNumber ?? undefined)}
                                   </span>
                                 );
                               })()}

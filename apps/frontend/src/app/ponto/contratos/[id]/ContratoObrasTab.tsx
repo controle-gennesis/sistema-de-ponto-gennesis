@@ -12,7 +12,6 @@ import {
   CadastroListEmpty,
   CadastroListLoading,
   CadastroListSummary,
-  formatCadastroListId,
 } from '@/components/ui/CadastroListSummary';
 import {
   RowActionMenuCell,
@@ -24,6 +23,7 @@ import { useRowActionMenu } from '@/hooks/useRowActionMenu';
 
 type ObraRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   contratoId: string;
   address?: string | null;
@@ -218,7 +218,7 @@ export function ContratoObrasTab({ contractId, canManage }: { contractId: string
                         onClick={() => router.push(`/ponto/contratos/${contractId}/obras/${it.id}`)}
                       >
                         <td className={cadastroListClasses.tdMono} style={{ width: '5rem' }}>
-                          {formatCadastroListId(undefined, index + 1)}
+                          {it.displayNumber != null ? it.displayNumber : '—'}
                         </td>
                         <td className="px-3 py-4 sm:px-6">
                           <ListRowNavigableLabel className="font-medium">{it.name}</ListRowNavigableLabel>

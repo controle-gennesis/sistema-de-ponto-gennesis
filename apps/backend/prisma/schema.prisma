@@ -1432,6 +1432,8 @@ model EspelhoNfServiceProvider {
 
   @@index([corporateName])
   @@index([cnpj])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("espelho_nf_service_providers")
 }
 
@@ -1466,6 +1468,8 @@ model EspelhoNfTaxCode {
   mirrors EspelhoNfMirror[]
 
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("espelho_nf_tax_codes")
 }
 
@@ -1499,6 +1503,8 @@ model EspelhoNfServiceTaker {
   @@index([bankAccountId])
   @@index([corporateName])
   @@index([cnpj])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("espelho_nf_service_takers")
 }
 
@@ -1516,6 +1522,8 @@ model EspelhoNfBankAccount {
   mirrors EspelhoNfMirror[]
 
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("espelho_nf_bank_accounts")
 }
 
@@ -2319,6 +2327,8 @@ model PaymentCondition {
   updatedAt     DateTime @updatedAt
 
   @@index([paymentType, isActive])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("payment_conditions")
 }
 
@@ -2631,6 +2641,8 @@ model BudgetNature {
 
   @@index([code])
   @@index([isActive])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("budget_natures")
 }
 
@@ -2653,6 +2665,8 @@ model Obra {
   @@index([name])
   @@index([isActive])
   @@index([contratoId])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("obras")
 }
 
@@ -2732,6 +2746,8 @@ model Empreiteiro {
   @@index([isActive])
   @@index([contractId])
   @@index([specialty])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("empreiteiros")
 }
 
@@ -4803,6 +4819,8 @@ model ResponsavelTecnico {
   @@index([profissional])
   @@index([cpf])
   @@index([status])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("responsaveis_tecnicos")
 }
 
@@ -4829,6 +4847,8 @@ model ControleAnuidade {
   @@index([crea])
   @@index([cpfCnpj])
   @@index([status])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("controle_anuidades")
 }
 
@@ -4864,6 +4884,8 @@ model ControlePagamentoArt {
   @@index([art])
   @@index([profissional])
   @@index([status])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("controle_pagamentos_art")
 }
 
@@ -5336,6 +5358,8 @@ model GestaoOsServiceCategory {
   @@unique([companyId, name])
   @@index([companyId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_service_categories")
 }
 
@@ -5384,6 +5408,8 @@ model GestaoOsTeam {
   @@index([name])
   @@index([managerUserId])
   @@index([isActive])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_teams")
 }
 
@@ -5461,6 +5487,8 @@ model GestaoOsBuilding {
   @@index([companyId])
   @@index([branchId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_buildings")
 }
 
@@ -5480,6 +5508,8 @@ model GestaoOsSector {
 
   @@index([buildingId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_sectors")
 }
 
@@ -5499,6 +5529,8 @@ model GestaoOsPlace {
 
   @@index([sectorId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_places")
 }
 
@@ -5525,6 +5557,8 @@ model GestaoOsAsset {
 
   @@index([placeId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_assets")
 }
 
@@ -5539,6 +5573,8 @@ model GestaoOsEquipmentGroup {
   subgroups GestaoOsEquipmentSubgroup[]
 
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_equipment_groups")
 }
 
@@ -5556,6 +5592,8 @@ model GestaoOsEquipmentSubgroup {
 
   @@index([groupId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_equipment_subgroups")
 }
 
@@ -5581,6 +5619,8 @@ model GestaoOsEquipment {
 
   @@index([subgroupId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_equipments")
 }
 
@@ -5824,6 +5864,8 @@ model GestaoOsMaintenancePlan {
   @@index([nextDueAt])
   @@index([isActive])
   @@index([teamId])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_maintenance_plans")
 }
 
@@ -6120,6 +6162,8 @@ model TrainingCourse {
   @@index([category])
   @@index([isPublished])
   @@index([isActive])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("training_courses")
 }
 

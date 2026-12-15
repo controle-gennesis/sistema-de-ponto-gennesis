@@ -52,6 +52,7 @@ import { exportResponsaveisTecnicosPdf } from '@/lib/exportResponsaveisTecnicosP
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 
 interface ResponsavelTecnico {
+  displayNumber?: number | null;
   id: string;
   crea: string;
   uf: string;
@@ -738,7 +739,7 @@ function ResponsaveisTecnicosContent() {
                           />
                         </td>
                         <td className={cadastroListClasses.tdMono}>
-                          {(pageSafe - 1) * PAGE_SIZE + idx + 1}
+                          {r.displayNumber ?? '—'}
                         </td>
                         <td className={cadastroListClasses.tdCenter}>{cell(r.crea || r.uf)}</td>
                         <td className={`${cadastroListClasses.tdTruncate} min-w-[12rem]`}>

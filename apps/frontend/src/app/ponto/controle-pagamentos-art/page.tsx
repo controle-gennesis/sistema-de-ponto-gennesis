@@ -61,6 +61,7 @@ import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 
 interface ControlePagamentoArt {
   id: string;
+  displayNumber?: number | null;
   uf?: string | null;
   empresa?: string | null;
   contratante?: string | null;
@@ -929,7 +930,7 @@ function ControlePagamentoArtContent() {
                           />
                         </td>
                         <td className={cadastroListClasses.tdMono}>
-                          {(pageSafe - 1) * PAGE_SIZE + idx + 1}
+                          {r.displayNumber ?? '—'}
                         </td>
                         <td className={cadastroListClasses.tdCenter}>{cell(r.uf)}</td>
                         <td className={`${cadastroListClasses.tdTruncate} text-center`}>

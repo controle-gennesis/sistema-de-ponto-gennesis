@@ -1364,6 +1364,59 @@ export class OrcamentoService {
    * (o mais antigo é o 1). A revisão mantém o número da família. Chave: `centroCustoId::familiaId`.
    */
   async numeracaoGeral(centroCustoIds: string[]): Promise<Record<string, number>> {
+    const run = this.travaDaNumeracao.then(
+      () => this.numeracaoGeralSemTrava(centroCustoIds),
+      () => this.numeracaoGeralSemTrava(centroCustoIds)
+    );
+    this.travaDaNumeracao = run.catch(() => undefined);
+    return run;
+  }
+
+  private travaDaNumeracao: Promise<unknown> = Promise.resolve();
+
+  private async lerNumeracaoGravada(): Promise<{ proximo: number; numeros: Record<string, number> } | null> {
+    try {
+      let body: string;
+      if (this.useLocal || !this.s3) {
+        const filePath = path.join(this.localBasePath, 'numeracao-geral', 'data.json');
+        if (!fs.existsSync(filePath)) return null;
+        body = fs.readFileSync(filePath, 'utf-8');
+      } else {
+        const result = await this.sendS3(
+          new GetObjectCommand({ Bucket: this.bucketName, Key: 'orcamentos/numeracao-geral/data.json' })
+        );
+        if (!result.Body) return null;
+        body = await s3BodyToString(result.Body);
+      }
+      const dados = JSON.parse(body) as { proximo?: number; numeros?: Record<string, number> };
+      if (!dados || typeof dados.numeros !== 'object' || !Number.isFinite(dados.proximo)) return null;
+      return { proximo: Number(dados.proximo), numeros: dados.numeros as Record<string, number> };
+    } catch (err: unknown) {
+      if (isS3NoSuchKey(err)) return null;
+      // Falha de leitura não pode virar «arquivo não existe»: renumeraria tudo.
+      throw err;
+    }
+  }
+
+  private async gravarNumeracao(dados: { proximo: number; numeros: Record<string, number> }): Promise<void> {
+    const body = JSON.stringify(dados);
+    if (this.useLocal || !this.s3) {
+      const dir = path.join(this.localBasePath, 'numeracao-geral');
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'data.json'), body, 'utf-8');
+      return;
+    }
+    await this.sendS3(
+      new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: 'orcamentos/numeracao-geral/data.json',
+        Body: body,
+        ContentType: 'application/json'
+      })
+    );
+  }
+
+  private async numeracaoGeralSemTrava(centroCustoIds: string[]): Promise<Record<string, number>> {
     const criacao = new Map<string, number>();
     for (let i = 0; i < centroCustoIds.length; i += 10) {
       await Promise.all(
@@ -1379,8 +1432,18 @@ export class OrcamentoService {
         })
       );
     }
-    const ordenadas = Array.from(criacao.entries()).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
-    return Object.fromEntries(ordenadas.map(([chave], i) => [chave, i + 1]));
+    // O número fica gravado e nunca é reaproveitado: apagar um orçamento não muda o ID dos outros.
+    const gravada = (await this.lerNumeracaoGravada()) ?? { proximo: 1, numeros: {} };
+    const novas = Array.from(criacao.entries())
+      .filter(([chave]) => gravada.numeros[chave] === undefined)
+      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    if (novas.length > 0) {
+      for (const [chave] of novas) gravada.numeros[chave] = gravada.proximo++;
+      await this.gravarNumeracao(gravada);
+    }
+    const resultado: Record<string, number> = {};
+    for (const chave of criacao.keys()) resultado[chave] = gravada.numeros[chave];
+    return resultado;
   }
 
   async createOrcamento(centroCustoId: string, nome?: string): Promise<OrcamentoIndexEntry> {
