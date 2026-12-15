@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Filter, Pencil, Search, ChevronRight, Lock, Plus, Trash2, Unlock } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Filter, Pencil, Search, StickyNote, ChevronRight, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
@@ -172,11 +172,16 @@ export function OrcamentoMedicoesBoletimPainel({
   const medidoNoBoletim = (key: string, boletimId: string) => medicoes.qtd[key]?.[boletimId] ?? 0;
   const medidoAnterior = (key: string) => idsAnteriores.reduce((s, id) => s + medidoNoBoletim(key, id), 0);
 
-  const novoBoletim = () => {
+  /** `abrirJanela === true` (botão «+»): já abre a janela para dar nome, período e observação. */
+  const novoBoletim = (abrirJanela?: boolean) => {
     const numero = boletins.reduce((m, b) => Math.max(m, b.numero), 0) + 1;
     const id = `bm-${Date.now().toString(36)}`;
     onChange({ ...medicoes, boletins: [...boletins, { id, numero, periodo: '' }] });
     setAtivoId(id);
+    if (abrirJanela === true) {
+      setRascunho({ nome: '', inicio: '', fim: '', obs: '', periodoTexto: '' });
+      setEditandoId(id);
+    }
   };
 
   const mudarBoletim = (id: string, patch: Partial<BoletimMedicao>) =>
@@ -422,7 +427,7 @@ export function OrcamentoMedicoesBoletimPainel({
           {!somenteLeitura && (
             <button
               type="button"
-              onClick={novoBoletim}
+              onClick={() => novoBoletim()}
               className="mt-6 inline-flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-red-900/15 transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900"
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden />
@@ -564,7 +569,7 @@ export function OrcamentoMedicoesBoletimPainel({
         {!somenteLeitura && (
           <button
             type="button"
-            onClick={novoBoletim}
+            onClick={() => novoBoletim(true)}
             title="Novo boletim"
             className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-dashed border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
           >
@@ -575,17 +580,46 @@ export function OrcamentoMedicoesBoletimPainel({
           <>
             <span className="mx-1 hidden h-6 w-px bg-gray-200 sm:block dark:bg-gray-700" />
             {ativo.periodo.trim() || ativo.obs?.trim() ? (
-              <div
-                className="flex min-w-0 max-w-[28rem] items-center gap-2 text-sm text-gray-700 dark:text-gray-200"
-                title={[ativo.periodo.trim(), ativo.obs?.trim()].filter(Boolean).join(' — ')}
-              >
-                <CalendarDays className="h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" />
-                <span className="min-w-0 truncate">
-                  {ativo.periodo.trim() ? <span className="font-medium">{ativo.periodo.trim()}</span> : null}
-                  {ativo.periodo.trim() && ativo.obs?.trim() ? <span className="text-gray-400"> · </span> : null}
-                  {ativo.obs?.trim() ? <span className="text-gray-500 dark:text-gray-400">{ativo.obs.trim()}</span> : null}
-                </span>
-              </div>
+              (() => {
+                const item =
+                  'inline-flex h-10 min-w-0 items-center gap-2 text-sm text-gray-400 dark:text-gray-500';
+                const clicavel = bloqueado
+                  ? ''
+                  : ' cursor-pointer transition-colors hover:text-gray-600 dark:hover:text-gray-300';
+                const abrir = bloqueado ? undefined : () => abrirEdicao(ativo);
+                const Tag = bloqueado ? 'div' : 'button';
+                const temPeriodo = !!ativo.periodo.trim();
+                const temObs = !!ativo.obs?.trim();
+                return (
+                  <>
+                    {temPeriodo ? (
+                      <Tag
+                        {...(bloqueado ? {} : { type: 'button' as const })}
+                        onClick={abrir}
+                        title={bloqueado ? undefined : 'Editar período'}
+                        className={`${item}${clicavel} shrink-0 font-medium`}
+                      >
+                        <CalendarDays className="h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" />
+                        <span className="whitespace-nowrap">{ativo.periodo.trim()}</span>
+                      </Tag>
+                    ) : null}
+                    {temPeriodo && temObs ? (
+                      <span className="mx-1 hidden h-6 w-px bg-gray-200 sm:block dark:bg-gray-700" />
+                    ) : null}
+                    {temObs ? (
+                      <Tag
+                        {...(bloqueado ? {} : { type: 'button' as const })}
+                        onClick={abrir}
+                        title={ativo.obs!.trim()}
+                        className={`${item}${clicavel} max-w-[22rem] text-left`}
+                      >
+                        <StickyNote className="h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" />
+                        <span className="min-w-0 truncate">{ativo.obs!.trim()}</span>
+                      </Tag>
+                    ) : null}
+                  </>
+                );
+              })()
             ) : !bloqueado ? (
               <button
                 type="button"
