@@ -173,7 +173,9 @@ export class ContractPleitoController {
           costCenterId: contract.costCenterId,
           contractStartDate: contract.startDate,
           contractEndDate: contract.endDate
-        }
+        },
+        // O valor vem do orçamento vinculado; a OS pode ser criada sem ele e vinculada depois.
+        { allowZeroValor: true }
       );
       const data: Prisma.PleitoCreateInput = {
         mes: core.mes,

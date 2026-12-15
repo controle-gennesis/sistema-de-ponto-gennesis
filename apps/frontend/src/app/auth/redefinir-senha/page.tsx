@@ -57,8 +57,8 @@ function RedefinirSenhaContent() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 8) {
-      setError('A nova senha deve ter ao menos 8 caracteres.');
+    if (password.length < 10 || !/[A-Za-zÀ-ÿ]/.test(password) || !/\d/.test(password)) {
+      setError('A senha deve ter ao menos 10 caracteres, com letras e números.');
       return;
     }
     if (password !== confirmPassword) {
@@ -181,7 +181,7 @@ function RedefinirSenhaContent() {
         </div>
 
         <p className="text-sm text-gray-500 dark:text-gray-500">
-          Use ao menos 8 caracteres, combinando letras e números.
+          Use ao menos 10 caracteres, combinando letras e números.
         </p>
 
         {error ? (

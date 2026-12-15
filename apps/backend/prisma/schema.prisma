@@ -6915,6 +6915,11 @@ model GestaoOsBudgetItem {
   total         Decimal @db.Decimal(15, 2)
   /// Código de referência (ex.: SINAPI), para o req 16.
   referenceCode String?
+  /// Base (SINAPI, SBC...), mês, UF e preço de referência conferidos quando o item foi salvo (req 16).
+  referenceBase  String?
+  referenceMonth String?
+  referenceUf    String?
+  referencePrice Decimal? @db.Decimal(15, 4)
 
   budget GestaoOsBudget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
 
@@ -7001,4 +7006,37 @@ model AccessProfileMember {
 
   @@index([profileId])
   @@map("access_profile_members")
+}
+
+/// Preço de referência de uma base oficial ou contratada (SINAPI, SBC...), por mês e UF (POC 2.3, req 16).
+model PriceReference {
+  id          String  @id @default(cuid())
+  base        String
+  refMonth    String
+  uf          String
+  code        String
+  description String
+  unit        String?
+  price       Decimal @db.Decimal(15, 4)
+
+  @@unique([base, refMonth, uf, code])
+  @@index([base, uf, code])
+  @@map("price_references")
+}
+
+/// Cada importação de planilha de referência (mês e UF da base).
+model PriceReferenceImport {
+  id            String   @id @default(cuid())
+  base          String
+  refMonth      String
+  uf            String
+  fileName      String?
+  sheet         String?
+  rowCount      Int      @default(0)
+  createdById   String
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  @@unique([base, refMonth, uf])
+  @@map("price_reference_imports")
 }

@@ -44,7 +44,8 @@ const ACTION_LABEL: Record<string, string> = {
   UPDATE: 'Alteração',
   DELETE: 'Exclusão',
   APPROVE: 'Aprovação',
-  REJECT: 'Rejeição'
+  REJECT: 'Rejeição',
+  DENIED: 'Acesso negado'
 };
 
 /** Impersonações antigas foram gravadas como "criar funcionário"; aqui aparecem pelo que são. */

@@ -1,5 +1,6 @@
 'use client';
 
+import { RelatoriosTabs } from '../painel/RelatoriosTabs';
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
@@ -270,9 +271,10 @@ export default function GestaoOsRelatoriosPageClient() {
       <MainLayout userRole={user.role} userName={user.name} onLogout={handleLogout}>
         <PageStack>
           <ListPageHeader
-            title="Relatórios de Chamados"
+            title="Relatórios e Indicadores"
             description="Indicadores de backlog, atraso, MTTR, volume mensal, insumos e pendências."
           />
+          <RelatoriosTabs current="relatorios" />
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div>
