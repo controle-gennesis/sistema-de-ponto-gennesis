@@ -180,6 +180,9 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
       const res = await api.get('/gestao-os/inbox');
       return (res.data?.data ?? null) as {
         assignedCount: number;
+        /** OS com mensagem nova de credenciada (req 26). */
+        messagesCount?: number;
+        messagesPreview?: Array<{ company: string | null }>;
         slaOverdueCount: number;
         slaWarningCount: number;
         overduePlansCount: number;
@@ -693,6 +696,20 @@ export function NotificationsDropdown({ chatUnreadCount = 0 }: NotificationsDrop
     const osHomeHref = canSeeGestaoOs
       ? '/ponto/sistema-gestao-os'
       : '/ponto/meus-chamados';
+    const messagesCount = gestaoOsInbox?.messagesCount ?? 0;
+    if (messagesCount > 0) {
+      const companies = [
+        ...new Set((gestaoOsInbox?.messagesPreview ?? []).map((m) => m.company).filter(Boolean)),
+      ];
+      list.push({
+        id: 'gestao-os-messages',
+        title: 'Mensagem da credenciada',
+        description: companies.length ? `Resposta de ${companies.slice(0, 2).join(', ')} em suas OS` : 'Resposta da credenciada em suas OS',
+        count: messagesCount,
+        href: osHomeHref,
+        Icon: MessageCircle,
+      });
+    }
     if (assignedCount > 0) {
       list.push({
         id: 'gestao-os-assigned',
