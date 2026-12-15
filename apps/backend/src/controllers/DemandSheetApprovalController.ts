@@ -310,7 +310,6 @@ type FdItemPedido = {
   correcoes?: FdCorrecaoRegistro[];
 };
 
-const FD_QTD_EPS = 1e-6;
 
 function parseItensPedidos(raw: unknown): FdItemPedido[] {
   if (!Array.isArray(raw)) return [];
@@ -2718,22 +2717,14 @@ export class DemandSheetApprovalController {
         throw createError(`Itens da FD já solicitados em pedido anterior: ${repetidos.join(', ')}`, 409);
       }
 
-      // Item 1:1 na unidade da FD: a quantidade tem que ser a da FD (sem pedido parcial).
       // 1:N ou unidade alterada não dá para conferir — fica marcado para o gestor (alertas).
+      // A quantidade pode ficar acima ou abaixo da FD: abaixo, a tela só avisa (não trava o envio).
       const alertasPorItem = new Map<string, string[]>();
       for (const [key, it] of porItemFd) {
         const alertas: string[] = [];
         if (it.materiais.length > 1) alertas.push('1:N');
         if (it.materiais.some((m) => m.unit !== it.fdUnidade)) alertas.push('unidade');
         alertasPorItem.set(key, alertas);
-        if (alertas.length > 0 || it.fdQuantidade === undefined) continue;
-        // Pode pedir a mais que a FD; abaixo dela o item não é integral.
-        if (it.materiais[0].quantity < it.fdQuantidade - FD_QTD_EPS) {
-          throw createError(
-            `Item ${it.fdItem}: deve ser solicitado de forma integral (${it.fdQuantidade.toLocaleString('pt-BR')} ${it.fdUnidade}).`,
-            400
-          );
-        }
       }
 
 
