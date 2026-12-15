@@ -75,6 +75,7 @@ type OrcamentoStatusAprovacao =
 
 type OrcamentoListaRow = {
   id: string;
+  criadoPorNome?: string;
   contratoId?: string;
   nome: string;
   updatedAt: string;
@@ -106,6 +107,7 @@ type OrcamentoListItem = {
   localObra: string;
   numero?: number;
   codigo: string;
+  criadoPorNome?: string;
   updatedAt: string;
   status: OrcamentoStatusAprovacao;
   bdiPercentual?: number;
@@ -265,7 +267,7 @@ function formatBdiPct(value: number | undefined): string {
 
 type ColunaOrdem =
   | 'id' | 'os' | 'pasta' | 'descricao' | 'unidade' | 'local' | 'revisao' | 'contrato'
-  | 'encargos' | 'status' | 'bdi' | 'desconto' | 'total' | 'atualizado';
+  | 'encargos' | 'status' | 'bdi' | 'desconto' | 'total' | 'criadopor' | 'atualizado';
 
 /** `escolhida`: só mostra a seta depois que a pessoa clica num título. */
 type Ordem = { coluna: ColunaOrdem; crescente: boolean; escolhida: boolean };
@@ -289,6 +291,7 @@ function valorDaColuna(o: OrcamentoListItem, coluna: ColunaOrdem): string | numb
     case 'bdi': return o.bdiPercentual;
     case 'desconto': return o.descontoPercentual;
     case 'total': return o.totalComBdi;
+    case 'criadopor': return o.criadoPorNome || undefined;
     case 'atualizado': return o.updatedAt ? new Date(o.updatedAt).getTime() : undefined;
   }
 }
@@ -477,6 +480,7 @@ export default function OrcamentosPage() {
               unidade: typeof o.unidade === 'string' ? o.unidade.trim() : '',
               localObra: typeof o.localObra === 'string' ? o.localObra.trim() : '',
               codigo: codigoFromNomeOrcamento(o.nome),
+              criadoPorNome: typeof o.criadoPorNome === 'string' ? o.criadoPorNome.trim() : '',
               updatedAt: o.updatedAt || '',
               status: normalizarStatusAprovacao(o.statusAprovacao),
               bdiPercentual:
@@ -988,6 +992,11 @@ export default function OrcamentosPage() {
                               Total
                             </TituloOrdenavel>
                           </th>
+                          <th className="min-w-[9rem] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'criadopor' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="criadopor" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Criado por
+                            </TituloOrdenavel>
+                          </th>
                           <th className="w-[12%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'atualizado' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
                             <TituloOrdenavel coluna="atualizado" ordem={ordem} onClick={ordenarPor} className="justify-center">
                               Atualizado
@@ -1057,6 +1066,11 @@ export default function OrcamentosPage() {
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums font-medium text-gray-900 dark:text-gray-100 sm:px-4">
                               {formatCurrencyBrl(o.totalComBdi)}
+                            </td>
+                            <td className="min-w-[9rem] px-3 py-3 text-center sm:px-4">
+                              <span className="block whitespace-normal break-words text-sm text-gray-700 dark:text-gray-300">
+                                {o.criadoPorNome || '—'}
+                              </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-4">
                               {o.updatedAt

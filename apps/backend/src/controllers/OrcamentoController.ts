@@ -91,7 +91,10 @@ export class OrcamentoController {
       }
       const contratoId =
         typeof req.body?.contratoId === 'string' && req.body.contratoId.trim() ? req.body.contratoId.trim() : undefined;
-      const entry = await orcamentoService.createOrcamento(centroCustoId, nome, contratoId);
+      const criadoPorNome = req.user
+        ? (await prisma.user.findUnique({ where: { id: req.user.id }, select: { name: true } }))?.name ?? ''
+        : '';
+      const entry = await orcamentoService.createOrcamento(centroCustoId, nome, contratoId, criadoPorNome || undefined);
       return res.status(201).json(entry);
     } catch (err) {
       return next(err);

@@ -72,6 +72,8 @@ export interface OrcamentoIndexEntry {
   origemVersaoId?: string;
   /** Contrato escolhido ao criar/importar (o centro de custo pode ter mais de um contrato). */
   contratoId?: string;
+  /** Nome de quem criou o orçamento (coluna «Criado por» da lista). */
+  criadoPorNome?: string;
 }
 
 /** Normaliza campos de versão no índice (compat com orçamentos antigos). */
@@ -168,6 +170,21 @@ function extractCriadoEmFromMeta(meta: Record<string, unknown> | undefined, fall
   const primeiro = datas.sort((a, b) => a.em - b.em)[0];
   if (primeiro) return new Date(primeiro.em).toISOString();
   return fallback;
+}
+
+/** Quem criou, nos orçamentos antigos (o índice não guardava): usuário do 1º movimento de importação, senão do mais antigo. */
+function extractCriadoPorFromMeta(meta: Record<string, unknown> | undefined): string {
+  const movs = Array.isArray(meta?.historicoMovimentos) ? (meta!.historicoMovimentos as unknown[]) : [];
+  const itens: { tipo: string; em: number; usuario: string }[] = [];
+  for (const m of movs) {
+    if (!m || typeof m !== 'object') continue;
+    const usuario = String((m as { usuario?: unknown }).usuario ?? '').trim();
+    const em = Date.parse(String((m as { em?: unknown }).em ?? ''));
+    if (!usuario || !Number.isFinite(em)) continue;
+    itens.push({ tipo: String((m as { tipo?: unknown }).tipo ?? ''), em, usuario });
+  }
+  const imp = itens.filter((d) => d.tipo === 'importacao').sort((a, b) => a.em - b.em)[0];
+  return (imp ?? itens.sort((a, b) => a.em - b.em)[0])?.usuario ?? '';
 }
 
 /** Encargos do orçamento (campo "Encargos" em Dados): desonerado quando o OrçaFascio marca `exempt`. */
@@ -593,6 +610,9 @@ export class OrcamentoService {
           encargos: extractEncargosFromMeta(metaRaw),
           descontoPercentual: parseBdiPercentualPoints(metaRaw?.descontoPercentual) ?? 0,
           createdAt: o.createdAt || extractCriadoEmFromMeta(metaRaw, o.updatedAt),
+          ...((o.criadoPorNome || extractCriadoPorFromMeta(metaRaw))
+            ? { criadoPorNome: o.criadoPorNome || extractCriadoPorFromMeta(metaRaw) }
+            : {}),
           gastoEmpreita: gastoComEmpreita(file?.sessaoOrcamento),
         };
         if (
@@ -600,6 +620,7 @@ export class OrcamentoService {
           next.totalComBdi !== o.totalComBdi ||
           next.osCodigo !== o.osCodigo ||
           next.numeroPasta !== o.numeroPasta ||
+          next.criadoPorNome !== o.criadoPorNome ||
           (statusArquivo !== undefined && statusArquivo !== o.statusAprovacao)
         ) {
           changed = true;
@@ -1448,7 +1469,12 @@ export class OrcamentoService {
     return resultado;
   }
 
-  async createOrcamento(centroCustoId: string, nome?: string, contratoId?: string): Promise<OrcamentoIndexEntry> {
+  async createOrcamento(
+    centroCustoId: string,
+    nome?: string,
+    contratoId?: string,
+    criadoPorNome?: string
+  ): Promise<OrcamentoIndexEntry> {
     await this.migrateLegacyIfNeeded(centroCustoId);
     const id = randomUUID();
     const index = await this.getIndex(centroCustoId);
@@ -1464,6 +1490,7 @@ export class OrcamentoService {
       congelado: false,
       statusAprovacao: 'rascunho',
       ...(contratoId ? { contratoId } : {}),
+      ...(criadoPorNome ? { criadoPorNome } : {}),
     });
     await this.writeOrcamentoFileRaw(centroCustoId, id, {
       sessaoOrcamento: {
@@ -1613,6 +1640,7 @@ export class OrcamentoService {
       congelado: false,
       origemVersaoId: orcamentoId,
       ...(origemNorm.contratoId ? { contratoId: origemNorm.contratoId } : {}),
+      ...(origemNorm.criadoPorNome ? { criadoPorNome: origemNorm.criadoPorNome } : {}),
       statusAprovacao: statusNova,
       fichaDemandaPct: origemNorm.fichaDemandaPct,
       bdiPercentual: origemNorm.bdiPercentual,
