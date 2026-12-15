@@ -5696,6 +5696,16 @@ function KanbanPage() {
           showCompleteCheck
           completeCheckDisabled={boardReadOnly}
           canDeleteAttachments={!boardReadOnly}
+          onCopyCard={
+            cardModal.mode === 'detail' && !boardReadOnly
+              ? () => {
+                  const alvo = columns.flatMap((c) => c.cards.map((card) => ({ card, columnId: c.id }))).find((x) => x.card.id === cardModal.cardId);
+                  if (!alvo) return;
+                  setCardModal(null);
+                  openCopyCard(alvo.card, alvo.columnId);
+                }
+              : undefined
+          }
         />
       )}
 

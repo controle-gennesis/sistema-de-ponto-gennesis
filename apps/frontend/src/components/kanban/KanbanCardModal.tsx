@@ -23,6 +23,7 @@ import {
   Sparkles,
   Check,
   Palette,
+  Copy,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
@@ -420,6 +421,31 @@ export interface KanbanCardModalProps {
   completeCheckDisabled?: boolean;
   /** Permite remover anexos de outros usuários (quadro com escrita). */
   canDeleteAttachments?: boolean;
+  /** Mostra «Copiar» no topo do card aberto (o mesmo do menu do card no quadro). */
+  onCopyCard?: () => void;
+}
+
+/** Capa do cartão. Se o arquivo não carregar (apagado ou ausente), some em vez de mostrar a imagem quebrada. */
+function CapaDoCartao({ src }: { src: string }) {
+  const [falhou, setFalhou] = useState(false);
+  if (falhou) return null;
+  // A foto aparece inteira; as sobras laterais são a própria foto desfocada.
+  return (
+    <div className="relative h-28 overflow-hidden bg-gray-100 dark:bg-gray-900 sm:h-40">
+      <img
+        src={src}
+        alt=""
+        aria-hidden
+        className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-2xl"
+      />
+      <img
+        src={src}
+        alt="Capa do cartão"
+        onError={() => setFalhou(true)}
+        className="relative h-full w-full object-contain"
+      />
+    </div>
+  );
 }
 
 export function KanbanCardModal({
@@ -443,6 +469,7 @@ export function KanbanCardModal({
   showCompleteCheck = false,
   completeCheckDisabled = false,
   canDeleteAttachments = true,
+  onCopyCard,
 }: KanbanCardModalProps) {
   const queryClient = useQueryClient();
   const { fire: firePaperConfetti, host: paperConfettiHost } = usePaperConfetti();
@@ -1893,7 +1920,7 @@ export function KanbanCardModal({
     mode === 'create' ? (
       'Novo card'
     ) : (
-      <div className="flex w-full min-w-0 items-start gap-2.5">
+      <div className="flex w-full min-w-0 items-start gap-2.5 pt-[3px]">
         {showCompleteCheck ? (
           <button
             ref={completeCheckRef}
@@ -2160,20 +2187,12 @@ export function KanbanCardModal({
       onClose={handleClose}
       size={isCreate ? 'sm' : '5xl'}
       scrollContent={!isDetail}
+      headerClassName={isDetail ? 'items-start !pb-4' : undefined}
       title={modalTitle}
       banner={
         isDetail && (coverBannerSrc || coverBannerHex) ? (
           coverBannerSrc ? (
-            // A foto aparece inteira; as sobras laterais são a própria foto desfocada.
-            <div className="relative h-28 overflow-hidden bg-gray-100 dark:bg-gray-900 sm:h-40">
-              <img
-                src={coverBannerSrc}
-                alt=""
-                aria-hidden
-                className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-2xl"
-              />
-              <img src={coverBannerSrc} alt="Capa do cartão" className="relative h-full w-full object-contain" />
-            </div>
+            <CapaDoCartao key={coverBannerSrc} src={coverBannerSrc} />
           ) : (
             <div className="h-16" style={{ backgroundColor: coverBannerHex ?? undefined }} aria-hidden />
           )
@@ -2182,6 +2201,24 @@ export function KanbanCardModal({
       headerActions={
         isDetail ? (
           <div className="flex items-center gap-2 shrink-0">
+            {onCopyCard ? (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={onCopyCard}
+                title="Copiar cartão"
+                aria-label="Copiar cartão"
+                className={clsx(
+                  'inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-sm transition-colors',
+                  'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200',
+                  'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500',
+                  saving && 'opacity-50 pointer-events-none',
+                )}
+              >
+                <Copy className="w-4 h-4 text-gray-400 shrink-0" />
+                <span className="font-medium whitespace-nowrap">Copiar</span>
+              </button>
+            ) : null}
             <button
               type="button"
               disabled={saving}
