@@ -36,6 +36,15 @@ type OsSummary = {
   openedAt: string;
   percent: number | null;
   authorized?: boolean;
+  /** Mensagens da gerenciadora ainda não abertas por esta credenciada. */
+  unreadMessages?: number;
+};
+type Message = {
+  id: string;
+  kind?: 'comment' | 'system';
+  content: string;
+  createdAt: string;
+  author: { id: string; name: string; company?: string | null } | null;
 };
 type OsDetail = OsSummary & {
   suspended: boolean;
@@ -98,6 +107,7 @@ export default function PortalCredenciadaClient() {
     queryKey: ['portal-credenciada', 'os'],
     enabled: isCredenciada,
     queryFn: async () => ((await api.get('/gestao-os-portal/os')).data?.data ?? []) as OsSummary[],
+    refetchInterval: 30_000,
   });
 
   const logout = async () => {
@@ -168,7 +178,14 @@ export default function PortalCredenciadaClient() {
                   <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
                     {list.map((os) => (
                       <tr key={os.id} className="align-top">
-                        <td className="px-2 py-2 font-semibold tabular-nums">#{os.number}</td>
+                        <td className="px-2 py-2 font-semibold tabular-nums">
+                          #{os.number}
+                          {os.unreadMessages ? (
+                            <div className="mt-1 inline-block rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                              {os.unreadMessages === 1 ? 'Nova mensagem' : `${os.unreadMessages} novas mensagens`}
+                            </div>
+                          ) : null}
+                        </td>
                         <td className="px-2 py-2">
                           <div className="font-medium">{os.category}</div>
                           <div className="line-clamp-2 text-xs text-gray-500">{os.description}</div>
@@ -210,6 +227,19 @@ function OsDetailView({ id, onBack }: { id: string; onBack: () => void }) {
   const [percent, setPercent] = useState('');
   const [progressPhotos, setProgressPhotos] = useState<Uploaded[]>([]);
   const [message, setMessage] = useState('');
+  const { data: messages = [] } = useQuery({
+    queryKey: [...key, 'messages'],
+    queryFn: async () => ((await api.get(`/gestao-os-portal/os/${id}/messages`)).data?.data ?? []) as Message[],
+    refetchInterval: 20_000,
+  });
+  // Ao sair da OS, atualiza a lista para tirar o aviso de mensagem nova.
+  useEffect(
+    () => () => {
+      void queryClient.invalidateQueries({ queryKey: ['portal-credenciada', 'os'], exact: true });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
   const photosRef = useRef<HTMLInputElement>(null);
   const filesRef = useRef<HTMLInputElement>(null);
 
@@ -373,11 +403,41 @@ function OsDetailView({ id, onBack }: { id: string; onBack: () => void }) {
         </div>
 
         <div className={`${card} space-y-3`}>
-          <h2 className="text-sm font-semibold">Mensagem para a gerenciadora</h2>
+          <h2 className="text-sm font-semibold">Conversa com a gerenciadora</h2>
+          {messages.length === 0 ? (
+            <p className="text-xs text-gray-500">Nenhuma mensagem nesta OS ainda.</p>
+          ) : (
+            <ul className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              {messages.map((m) =>
+                m.kind === 'system' || !m.author ? (
+                  <li key={m.id} className="text-center text-[11px] text-gray-400">
+                    {m.content} · {when(m.createdAt)}
+                  </li>
+                ) : (
+                  <li
+                    key={m.id}
+                    className={`rounded-lg border p-2 text-sm ${
+                      m.author.company
+                        ? 'ml-6 border-red-200 bg-red-50 dark:border-red-900/50 dark:bg-red-950/20'
+                        : 'mr-6 border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-800'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-gray-500">
+                      <span className="font-semibold text-gray-700 dark:text-gray-200">
+                        {m.author.name} <span className="font-normal">· {m.author.company || 'Gerenciadora'}</span>
+                      </span>
+                      <span className="tabular-nums">{when(m.createdAt)}</span>
+                    </div>
+                    <p className="mt-1 whitespace-pre-wrap break-words">{m.content}</p>
+                  </li>
+                )
+              )}
+            </ul>
+          )}
           <textarea
             className={inputClass}
             rows={3}
-            placeholder="A mensagem fica registrada na OS, com seu nome, data e hora."
+            placeholder="A mensagem fica registrada na OS, com seu nome, empresa, data e hora."
             value={message}
             onChange={(e) => setMessage(e.target.value)}
           />

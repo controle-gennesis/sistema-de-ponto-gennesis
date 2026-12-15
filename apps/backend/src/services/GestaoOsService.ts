@@ -3342,14 +3342,20 @@ export class GestaoOsService {
       ? await prisma.user.findMany({ where: { id: { in: deleterIds } }, select: { id: true, name: true } })
       : [];
     const deleterName = new Map(deleters.map((u) => [u.id, u.name]));
+    // Req 26: comentário interno é só da equipe; a credenciada não o vê.
+    const hideInternal = Boolean(access.executorProviderId);
     for (const comment of row.comments) {
+      if (hideInternal && comment.internal) continue;
       items.push({
         id: `comment-${comment.id}`,
         at: comment.createdAt.toISOString(),
         kind: 'COMMENT',
-        title: 'Comentário registrado',
+        title: comment.internal ? 'Comentário interno' : 'Comentário registrado',
         detail: comment.deletedAt ? undefined : comment.content,
-        byName: comment.author.name
+        byName:
+          comment.authorCompany && !comment.author.name.includes(comment.authorCompany)
+            ? `${comment.author.name} (${comment.authorCompany})`
+            : comment.author.name
       });
       if (comment.deletedAt) {
         items.push({
@@ -3481,14 +3487,17 @@ export class GestaoOsService {
     if (!row) throw createError('Chamado não encontrado', 404);
     assertCanViewWorkOrder(access, row);
 
-    type Author = { id: string; name: string; profilePhotoUrl?: string | null };
+    type Author = { id: string; name: string; profilePhotoUrl?: string | null; company?: string | null };
     type FeedItem = {
       id: string;
       kind: 'comment' | 'system';
       content: string;
       createdAt: string;
       author: Author | null;
+      /** Comentário interno: a credenciada não vê. */
+      internal?: boolean;
     };
+    const isCredenciada = Boolean(access.executorProviderId);
 
     const feed: FeedItem[] = [];
 
@@ -3522,6 +3531,7 @@ export class GestaoOsService {
       : [];
     const deletedName = new Map(deletedBy.map((u) => [u.id, u.name]));
     for (const comment of row.comments) {
+      if (isCredenciada && comment.internal) continue;
       if (comment.deletedAt) {
         feed.push({
           id: comment.id,
@@ -3539,19 +3549,39 @@ export class GestaoOsService {
         kind: 'comment',
         content: comment.content,
         createdAt: comment.createdAt.toISOString(),
+        internal: comment.internal,
         author: {
           id: comment.author.id,
           name: comment.author.name,
-          profilePhotoUrl: comment.author.profilePhotoUrl
+          profilePhotoUrl: comment.author.profilePhotoUrl,
+          company: comment.authorCompany
         }
       });
     }
 
     feed.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    // Abrir a conversa conta como lida (aviso de mensagem nova).
+    await this.markCommentsRead(workOrderId, access.userId);
     return feed;
   }
 
-  async createComment(workOrderId: string, userId: string, content: string, access: GestaoOsAccessContext) {
+  /** Marca a conversa da OS como lida por este usuário, agora. */
+  async markCommentsRead(workOrderId: string, userId: string) {
+    const now = new Date();
+    await prisma.gestaoOsCommentRead.upsert({
+      where: { workOrderId_userId: { workOrderId, userId } },
+      create: { workOrderId, userId, readAt: now },
+      update: { readAt: now }
+    });
+  }
+
+  async createComment(
+    workOrderId: string,
+    userId: string,
+    content: string,
+    access: GestaoOsAccessContext,
+    opts: { internal?: boolean; company?: string | null } = {}
+  ) {
     const text = content.trim();
     if (!text) throw createError('Escreva um comentário', 400);
     if (text.length > 4000) throw createError('Comentário muito longo (máx. 4000 caracteres)', 400);
@@ -3563,11 +3593,15 @@ export class GestaoOsService {
     if (!row) throw createError('Chamado não encontrado', 404);
     assertCanViewWorkOrder(access, row);
 
+    // A credenciada nunca escreve comentário interno.
+    const internal = Boolean(opts.internal) && !access.executorProviderId;
     const comment = await prisma.gestaoOsWorkOrderComment.create({
       data: {
         workOrderId,
         userId,
-        content: text
+        content: text,
+        internal,
+        authorCompany: opts.company?.trim() || null
       },
       include: {
         author: { select: { id: true, name: true, profilePhotoUrl: true } }
@@ -3579,10 +3613,12 @@ export class GestaoOsService {
       kind: 'comment' as const,
       content: comment.content,
       createdAt: comment.createdAt.toISOString(),
+      internal: comment.internal,
       author: {
         id: comment.author.id,
         name: comment.author.name,
-        profilePhotoUrl: comment.author.profilePhotoUrl
+        profilePhotoUrl: comment.author.profilePhotoUrl,
+        company: comment.authorCompany
       }
     };
   }

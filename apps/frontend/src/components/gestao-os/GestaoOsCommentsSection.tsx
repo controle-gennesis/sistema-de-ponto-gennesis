@@ -16,7 +16,11 @@ export type GestaoOsFeedItem = {
     id: string;
     name: string;
     profilePhotoUrl?: string | null;
+    /** Empresa credenciada de quem escreveu (vazio = equipe). */
+    company?: string | null;
   } | null;
+  /** Comentário interno: a credenciada não vê. */
+  internal?: boolean;
 };
 
 function toLocalDayKey(iso: string): string {
@@ -73,6 +77,7 @@ export function GestaoOsCommentsSection({
 }: GestaoOsCommentsSectionProps) {
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
+  const [internal, setInternal] = useState(false);
   const queryKey = ['gestao-os-comments', workOrderId] as const;
 
   const { data: items = [], isLoading } = useQuery({
@@ -106,7 +111,7 @@ export function GestaoOsCommentsSection({
 
   const postMutation = useMutation({
     mutationFn: async (content: string) => {
-      const res = await api.post(`/gestao-os/${workOrderId}/comments`, { content });
+      const res = await api.post(`/gestao-os/${workOrderId}/comments`, { content, internal });
       return res.data.data as GestaoOsFeedItem;
     },
     onSuccess: (comment) => {
@@ -198,6 +203,16 @@ export function GestaoOsCommentsSection({
                         <div className="flex items-center gap-2">
                           <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight text-gray-900 dark:text-gray-100">
                             {author.name}
+                            {author.company ? (
+                              <span className="ml-1.5 rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">
+                                {author.company}
+                              </span>
+                            ) : null}
+                            {item.internal ? (
+                              <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                                Interno
+                              </span>
+                            ) : null}
                           </span>
                           <div className="relative flex h-6 min-w-[3.25rem] shrink-0 items-center justify-end">
                             <span
@@ -249,6 +264,13 @@ export function GestaoOsCommentsSection({
             }
           }}
         />
+        <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+          <input type="checkbox" checked={internal} onChange={(e) => setInternal(e.target.checked)} />
+          Comentário interno (a credenciada não vê)
+        </label>
+        {!internal ? (
+          <p className="text-[11px] text-gray-400">A empresa credenciada vinculada à OS vê este comentário no portal.</p>
+        ) : null}
         <button
           type="button"
           onClick={handlePost}

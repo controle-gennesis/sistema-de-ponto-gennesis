@@ -159,7 +159,34 @@ router.get('/os', async (req: PortalRequest, res: Response, next: NextFunction) 
         })
       ).map((a) => a.workOrderId)
     );
-    res.json({ success: true, data: rows.map((r) => ({ ...summarize(r), authorized: authorized.has(r.id) })) });
+    // Mensagens da gerenciadora que a credenciada ainda não abriu (req 26).
+    const reads = new Map(
+      (
+        await prisma.gestaoOsCommentRead.findMany({
+          where: { userId: req.user!.id, workOrderId: { in: rows.map((r) => r.id) } },
+          select: { workOrderId: true, readAt: true },
+        })
+      ).map((r) => [r.workOrderId, r.readAt])
+    );
+    const incoming = await prisma.gestaoOsWorkOrderComment.findMany({
+      where: {
+        workOrderId: { in: rows.map((r) => r.id) },
+        deletedAt: null,
+        internal: false,
+        authorCompany: null,
+        userId: { not: req.user!.id },
+      },
+      select: { workOrderId: true, createdAt: true },
+    });
+    const unread = new Map<string, number>();
+    for (const c of incoming) {
+      const readAt = reads.get(c.workOrderId);
+      if (!readAt || c.createdAt > readAt) unread.set(c.workOrderId, (unread.get(c.workOrderId) ?? 0) + 1);
+    }
+    res.json({
+      success: true,
+      data: rows.map((r) => ({ ...summarize(r), authorized: authorized.has(r.id), unreadMessages: unread.get(r.id) ?? 0 })),
+    });
   } catch (error) {
     next(error);
   }
@@ -179,6 +206,7 @@ router.get('/os/:id', async (req: PortalRequest, res: Response, next: NextFuncti
       });
     }
     const timeline = await gestaoOsService.getTimeline(row.id, access);
+    await gestaoOsService.markCommentsRead(row.id, req.user!.id);
     const attachments = (Array.isArray(row.attachments) ? row.attachments : []).map((a: any) => ({
       url: a?.url,
       name: a?.name,
@@ -229,13 +257,31 @@ router.post('/os/:id/attachments', async (req: PortalRequest, res: Response, nex
   }
 });
 
+/** Conversa da OS com a gerenciadora (sem comentários internos). Abrir conta como lida. */
+router.get('/os/:id/messages', async (req: PortalRequest, res: Response, next: NextFunction) => {
+  try {
+    const row = await loadOwnWorkOrder(req);
+    const access = credenciadaGestaoOsAccess(req.user!.id, req.credenciada!.providerId);
+    const feed = await gestaoOsService.listComments(row.id, access);
+    // Só a conversa: sem os avisos de mudança de situação da OS.
+    res.json({ success: true, data: feed.filter((i) => !i.id.startsWith('sys-event-')) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post('/os/:id/comments', async (req: PortalRequest, res: Response, next: NextFunction) => {
   try {
     const row = await loadOwnWorkOrder(req);
     await assertProviderCanWrite(req.credenciada!.providerId);
     const access = credenciadaGestaoOsAccess(req.user!.id, req.credenciada!.providerId);
     const content = typeof req.body?.content === 'string' ? req.body.content : '';
-    const data = await gestaoOsService.createComment(row.id, req.user!.id, content, access);
+    const provider = await prisma.gestaoOsProvider.findUnique({
+      where: { id: req.credenciada!.providerId },
+      select: { name: true, tradeName: true },
+    });
+    const company = provider?.tradeName || provider?.name || null;
+    const data = await gestaoOsService.createComment(row.id, req.user!.id, content, access, { company });
     res.status(201).json({ success: true, data });
   } catch (error) {
     next(error);

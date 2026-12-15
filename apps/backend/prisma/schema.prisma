@@ -5787,6 +5787,10 @@ model GestaoOsWorkOrderComment {
   /// Comentário excluído continua guardado: quem excluiu e quando.
   deletedAt   DateTime?
   deletedById String?
+  /// Comentário interno: só a equipe vê; a credenciada não.
+  internal      Boolean @default(false)
+  /// Empresa de quem escreveu (quando é a credenciada), guardada como estava na data.
+  authorCompany String?
 
   workOrder GestaoOsWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
   author    User              @relation("GestaoOsCommentAuthor", fields: [userId], references: [id], onDelete: Cascade)
@@ -7086,4 +7090,18 @@ model PriceReferenceImport {
 
   @@unique([base, refMonth, uf])
   @@map("price_reference_imports")
+}
+
+// ===== Trilha 1 =====
+
+/// Até onde cada usuário leu a conversa da OS (aviso de mensagem nova). Sem relação, só ids.
+model GestaoOsCommentRead {
+  id          String   @id @default(cuid())
+  workOrderId String
+  userId      String
+  readAt      DateTime @default(now())
+
+  @@unique([workOrderId, userId])
+  @@index([userId])
+  @@map("gestao_os_comment_reads")
 }
