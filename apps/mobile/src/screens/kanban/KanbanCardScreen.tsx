@@ -1409,7 +1409,7 @@ export default function KanbanCardScreen() {
                     {isKanbanLinkAttachment(att.mimeType) ? (
                       <LinkIcon size={16} color={colors.primary} />
                     ) : att.mimeType?.startsWith('image/') && /^https?:\/\//i.test(att.fileUrl) ? (
-                      <Image source={{ uri: att.fileUrl }} style={styles.attachThumb} resizeMode="cover" />
+                      <Image source={{ uri: resolveMediaUrl(att.fileUrl) || att.fileUrl }} style={styles.attachThumb} resizeMode="cover" />
                     ) : (
                       <Paperclip size={16} color={colors.primary} />
                     )}
