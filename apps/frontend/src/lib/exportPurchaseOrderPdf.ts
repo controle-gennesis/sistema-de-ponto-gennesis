@@ -138,6 +138,7 @@ type PoDetail = {
   paymentCondition?: string | null;
   paymentDetails?: string | null;
   freightAmount?: unknown;
+  discountAmount?: unknown;
   amountToPay?: unknown;
   notes?: string | null;
   supplier: {
@@ -479,10 +480,14 @@ export async function exportPurchaseOrderPdf(
       : order.amountToPay != null && order.amountToPay !== '' && Number.isFinite(Number(order.amountToPay))
         ? Math.max(0, Number(order.amountToPay) - total)
         : 0;
+  const discountNum =
+    order.discountAmount != null && order.discountAmount !== '' && Number.isFinite(Number(order.discountAmount))
+      ? Math.max(0, Number(order.discountAmount))
+      : 0;
   const grandTotal =
     order.amountToPay != null && order.amountToPay !== '' && Number.isFinite(Number(order.amountToPay))
       ? Number(order.amountToPay)
-      : total + freightNum;
+      : Math.max(0, total + freightNum - discountNum);
 
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(8);
@@ -490,6 +495,10 @@ export async function exportPurchaseOrderPdf(
   y += 4;
   pdf.text(`Frete: ${formatCurrency(freightNum)}`, margin + cw - 1, y, { align: 'right' });
   y += 4;
+  if (discountNum > 0) {
+    pdf.text(`Desconto: - ${formatCurrency(discountNum)}`, margin + cw - 1, y, { align: 'right' });
+    y += 4;
+  }
   pdf.setFont('helvetica', 'bold');
   pdf.setFontSize(9);
   pdf.text(`Total a pagar: ${formatCurrency(grandTotal)}`, margin + cw - 1, y, { align: 'right' });
