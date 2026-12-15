@@ -15,6 +15,7 @@ import { getRequestContext } from '../lib/requestContext';
 import { encodeImpersonationSource } from '../lib/impersonationLoginEvents';
 import { loadUserAgent } from '../lib/gestaoOsAgents';
 import { assertStrongPassword } from '../lib/passwordPolicy';
+import { signMediaToken } from '../lib/mediaToken';
 
 const chatUploadService = new ChatService();
 
@@ -176,6 +177,18 @@ async function recordImpersonationLoginEvent(
 }
 
 export class AuthController {
+  /** Chave temporária para abrir anexos protegidos (imagem/PDF no navegador). */
+  async mediaToken(req: Request, res: Response, next: NextFunction) {
+    try {
+      const user = (req as any).user as { id: string; tokenVersion: number } | undefined;
+      if (!user) throw createError('Não autenticado', 401);
+      const { token, expiresAt } = signMediaToken({ id: user.id, tokenVersion: user.tokenVersion });
+      res.json({ success: true, data: { token, expiresAt } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async register(req: Request, res: Response, next: NextFunction) {
     try {
       const { email, password, name, cpf, role = 'EMPLOYEE' } = req.body;
