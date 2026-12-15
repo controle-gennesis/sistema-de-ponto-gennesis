@@ -2,6 +2,7 @@ import { SupportTicketCategory } from '@prisma/client';
 import { notifyCentralWaiting } from '../lib/approvalWhatsAppNotify';
 import { montarAvisoCentral } from '../lib/avisoCentralAtendimento';
 import { findEmployeeByCpf, isValidCpf, onlyDigits } from '../lib/employeeCpfLookup';
+import { averageWaitMinutes, textoEsperaMedia } from '../lib/whatsappWaitStats';
 import {
   SUPPORT_CATEGORY_LABELS,
   supportTicketService,
@@ -41,15 +42,27 @@ function waButtons(body: string, extra?: Array<{ id: string; title: string }>): 
   };
 }
 
-const PERGUNTA_SISTEMA = 'Vou abrir um chamado com você. É sobre qual sistema?';
-const PERGUNTA_TIPO = 'E o que é?';
+const PERGUNTA_SISTEMA = '👋 Vamos abrir um chamado para a equipe de suporte.\n\nPrimeiro, *sobre qual sistema* é o seu problema?';
+const PERGUNTA_TIPO = 'Entendi. E *que tipo de pedido* é esse?';
+
+/** Botões Sim/Não para confirmar o chamado (os ids chegam em minúsculas e casam com YES_WORDS/NO_WORDS). */
+function botoesSimNao(body: string): SendAction {
+  return {
+    type: 'buttons',
+    body,
+    buttons: [
+      { id: 'SIM', title: 'Sim, está certo' },
+      { id: 'NAO', title: 'Não, cancelar' },
+    ],
+  };
+}
 
 const PEDIDO_DE_DETALHE: Record<TipoChamado, string> = {
-  ERRO: 'Conte o que você estava fazendo e o que apareceu (se tiver um print, pode mandar):',
-  ACESSO: 'Para quem é o acesso e o que precisa liberar? Se for senha, conte a situação:',
-  CADASTRO: 'O que precisa ser cadastrado? Mande os dados que você já tem:',
-  DUVIDA: 'Qual é a sua dúvida?',
-  SUGESTAO: 'Qual é a sua ideia ou sugestão?',
+  ERRO: '📝 Agora me conta *o que aconteceu*: o que você estava fazendo e o que apareceu na tela.\n\nSe tiver um print, pode mandar também.',
+  ACESSO: '📝 Me conta *o que você precisa*: para quem é o acesso e o que deve ser liberado. Se for senha, explique a situação.',
+  CADASTRO: '📝 Me conta *o que precisa ser cadastrado* e mande os dados que você já tem.',
+  DUVIDA: '📝 Qual é a sua *dúvida*? Escreva com o máximo de detalhes que puder.',
+  SUGESTAO: '📝 Qual é a sua *ideia ou sugestão*? Pode escrever à vontade.',
 };
 
 function listaDeSistemas(): SendAction {
@@ -95,19 +108,16 @@ function buildSummary(payload: Record<string, unknown>): string {
   const sistema = rotuloSistema(payload.supportSystem as string);
   const tipo = rotuloTipo(payload.supportType as string);
   const lines = [
-    'Confira o chamado de suporte:',
+    '✅ *Confere se está tudo certo:*',
     '',
-    `Assunto: ${sistema && tipo ? `${sistema} · ${tipo}` : label}`,
-    `Nome: ${payload.name || '—'}`,
-    `Descrição: ${payload.supportDescription || '—'}`,
+    `*Assunto:* ${sistema && tipo ? `${sistema}, ${tipo}` : label}`,
+    `*Nome:* ${payload.name || '—'}`,
+    `*O que aconteceu:* ${payload.supportDescription || '—'}`,
   ];
   if (payload.supportModuleHint) {
-    lines.push(`Tela/módulo: ${payload.supportModuleHint}`);
+    lines.push(`*Tela/módulo:* ${payload.supportModuleHint}`);
   }
-  if (payload.supportCpf) {
-    lines.push(`CPF: ${payload.supportCpf}`);
-  }
-  lines.push('', 'Responda SIM para abrir ou NÃO para cancelar.');
+  lines.push('', 'Posso abrir o chamado e te colocar na fila de atendimento?');
   return lines.join('\n');
 }
 
@@ -230,27 +240,21 @@ export async function processWhatsAppSupportFlow(params: {
         newPayload.supportType as TipoChamado | undefined,
         desc,
       );
-      const existingName = String(newPayload.name || '').trim();
-      if (existingName) {
-        if (newPayload.supportCategory === 'PASSWORD_RESET') {
-          return {
-            sendAction: {
-              type: 'text',
-              text: 'Informe seu CPF (somente números) para o chamado de senha:',
-            },
-            newStatus: 'SUPPORT_ASK_CPF',
-            newPayload,
-          };
-        }
+      // Já identificado nesta conversa (CPF conferido antes): vai direto para a confirmação.
+      if (newPayload.cpf && newPayload.requesterUserId && String(newPayload.name || '').trim()) {
+        newPayload.supportRequesterUserId = newPayload.requesterUserId;
+        newPayload.supportCpf = newPayload.cpf;
         return {
-          sendAction: waButtons(buildSummary(newPayload)),
+          sendAction: botoesSimNao(buildSummary(newPayload)),
           newStatus: 'SUPPORT_CONFIRM',
           newPayload,
         };
       }
       return {
-        sendAction: waButtons('Qual é seu nome completo?'),
-        newStatus: 'SUPPORT_ASK_NAME',
+        sendAction: waButtons(
+          'Perfeito! Para te encaminhar a um atendente, preciso confirmar seu cadastro. 🔒\n\nMe informe seu *CPF* (somente números).',
+        ),
+        newStatus: 'SUPPORT_ASK_CPF',
         newPayload,
       };
     }
@@ -265,18 +269,8 @@ export async function processWhatsAppSupportFlow(params: {
         };
       }
       newPayload.name = name.slice(0, 60);
-      if (newPayload.supportCategory === 'PASSWORD_RESET') {
-        return {
-          sendAction: {
-            type: 'text',
-            text: 'Informe seu CPF (somente números):',
-          },
-          newStatus: 'SUPPORT_ASK_CPF',
-          newPayload,
-        };
-      }
       return {
-        sendAction: waButtons(buildSummary(newPayload)),
+        sendAction: botoesSimNao(buildSummary(newPayload)),
         newStatus: 'SUPPORT_CONFIRM',
         newPayload,
       };
@@ -286,18 +280,30 @@ export async function processWhatsAppSupportFlow(params: {
       const cpf = onlyDigits(textRaw || '');
       if (!isValidCpf(cpf)) {
         return {
-          sendAction: waButtons('CPF inválido. Envie os 11 dígitos.'),
+          sendAction: waButtons('Esse CPF não parece válido. 🤔 Confere e me envie de novo, só os 11 números.'),
+          newStatus: 'SUPPORT_ASK_CPF',
+          newPayload,
+        };
+      }
+      const employee = await findEmployeeByCpf(cpf);
+      if (!employee?.userId) {
+        return {
+          sendAction: waButtons(
+            'Não encontrei esse CPF no cadastro. 😕 Confere os números e me envie de novo.',
+          ),
           newStatus: 'SUPPORT_ASK_CPF',
           newPayload,
         };
       }
       newPayload.supportCpf = cpf;
-      const employee = await findEmployeeByCpf(cpf);
-      if (employee?.userId) {
-        newPayload.supportRequesterUserId = employee.userId;
-      }
+      newPayload.supportRequesterUserId = employee.userId;
+      newPayload.name = employee.name;
+      newPayload.cpf = employee.cpfDigits;
+      newPayload.cpfMasked = employee.cpfMasked;
+      newPayload.requesterUserId = employee.userId;
+      newPayload.employeeId = employee.employeeId;
       return {
-        sendAction: waButtons(buildSummary(newPayload)),
+        sendAction: botoesSimNao(buildSummary(newPayload)),
         newStatus: 'SUPPORT_CONFIRM',
         newPayload,
       };
@@ -309,7 +315,7 @@ export async function processWhatsAppSupportFlow(params: {
       }
       if (!YES_WORDS.test(content)) {
         return {
-          sendAction: waButtons('Responda SIM para confirmar ou NÃO para cancelar.'),
+          sendAction: botoesSimNao('Toque em um dos botões: posso abrir o chamado?'),
           newStatus: 'SUPPORT_CONFIRM',
           newPayload,
         };
@@ -345,15 +351,17 @@ export async function processWhatsAppSupportFlow(params: {
         .catch(() => String(newPayload.name || phone))
         .then((texto) => notifyCentralWaiting(texto));
 
+      const espera = textoEsperaMedia(await averageWaitMinutes().catch(() => null));
+      const primeiroNome = String(newPayload.name || '').trim().split(/\s+/)[0] || '';
       return {
         sendAction: {
           type: 'text',
-          text: [
-            `Chamado de suporte #${ticket.displayNumber} registrado.`,
-            '',
-            'Encaminhei para a fila de atendimento humano — alguém da equipe vai responder por aqui em breve.',
-            'Aguarde nesta conversa.',
-          ].join('\n'),
+          text:
+            `Obrigado${primeiroNome ? `, ${primeiroNome}` : ''}! 🙌 Confirmei seu cadastro e já te coloquei na fila de atendimento.` +
+            (espera ? `\n${espera}` : ''),
+          then: [
+            'Enquanto isso, se lembrar de mais algum detalhe, pode me mandar aqui. Assim o atendente já chega sabendo e resolve mais rápido. 😊',
+          ],
         },
         newStatus: 'SUPPORT_COMPLETE',
         newPayload: {

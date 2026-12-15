@@ -22,10 +22,14 @@ async function main() {
   await passo('xyz'); ok(status === 'SUPPORT_ASK_SYSTEM', 'repete se não entender');
   await passo('3'); ok(payload.supportSystem === 'FLUIG', 'sistema Fluig');
   await passo('Erro'); ok(payload.supportType === 'ERRO' && status === 'SUPPORT_ASK_DESCRIPTION', 'tipo Erro');
-  await passo('Não abre a tela de aprovação, dá erro 500'); ok(status === 'SUPPORT_ASK_NAME', 'pede o nome');
-  const r = await passo('Fulano de Tal Teste'); ok(status === 'SUPPORT_CONFIRM', 'resumo');
+  await passo('Não abre a tela de aprovação, dá erro 500'); ok(status === 'SUPPORT_ASK_CPF', 'pede o CPF');
+  await passo('11111111111'); ok(status === 'SUPPORT_ASK_CPF', 'recusa CPF inválido');
+  // Usa o CPF de um funcionário do banco local (passe em CPF_TESTE).
+  const cpfTeste = process.env.CPF_TESTE || '';
+  const r = await passo(cpfTeste); ok(status === 'SUPPORT_CONFIRM', 'achou o cadastro e mostra o resumo');
   console.log((r.sendAction as any).body);
-  const fim = await passo('sim'); ok(status === 'SUPPORT_COMPLETE', 'abriu');
+  const fim = await passo('sim');
+  console.log((fim.sendAction as any).text); ok(status === 'SUPPORT_COMPLETE', 'abriu');
   const t = await prisma.supportTicket.findUnique({ where: { id: String(payload.supportTicketId) } });
   ok(t?.systemArea === 'FLUIG' && t?.requestType === 'ERRO' && t?.channel === 'WHATSAPP', 'gravou sistema/tipo/canal');
   if (t) await prisma.supportTicket.delete({ where: { id: t.id } });
