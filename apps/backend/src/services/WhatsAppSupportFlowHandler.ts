@@ -42,7 +42,7 @@ function waButtons(body: string, extra?: Array<{ id: string; title: string }>): 
   };
 }
 
-const PERGUNTA_SISTEMA = '👋 Vamos abrir um chamado para a equipe de suporte.\n\nPrimeiro, *sobre qual sistema* é o seu problema?';
+const PERGUNTA_SISTEMA = 'Vamos abrir um chamado para a equipe de suporte.\n\nPrimeiro, *sobre qual sistema* é o seu problema?';
 const PERGUNTA_TIPO = 'Entendi. E *que tipo de pedido* é esse?';
 
 /** Botões Sim/Não para confirmar o chamado (os ids chegam em minúsculas e casam com YES_WORDS/NO_WORDS). */
@@ -58,11 +58,11 @@ function botoesSimNao(body: string): SendAction {
 }
 
 const PEDIDO_DE_DETALHE: Record<TipoChamado, string> = {
-  ERRO: '📝 Agora me conta *o que aconteceu*: o que você estava fazendo e o que apareceu na tela.\n\nSe tiver um print, pode mandar também.',
-  ACESSO: '📝 Me conta *o que você precisa*: para quem é o acesso e o que deve ser liberado. Se for senha, explique a situação.',
-  CADASTRO: '📝 Me conta *o que precisa ser cadastrado* e mande os dados que você já tem.',
-  DUVIDA: '📝 Qual é a sua *dúvida*? Escreva com o máximo de detalhes que puder.',
-  SUGESTAO: '📝 Qual é a sua *ideia ou sugestão*? Pode escrever à vontade.',
+  ERRO: 'Agora me conta *o que aconteceu*: o que você estava fazendo e o que apareceu na tela.\n\nSe tiver um print, pode mandar também.',
+  ACESSO: 'Me conta *o que você precisa*: para quem é o acesso e o que deve ser liberado. Se for senha, explique a situação.',
+  CADASTRO: 'Me conta *o que precisa ser cadastrado* e mande os dados que você já tem.',
+  DUVIDA: 'Qual é a sua *dúvida*? Escreva com o máximo de detalhes que puder.',
+  SUGESTAO: 'Qual é a sua *ideia ou sugestão*? Pode escrever à vontade.',
 };
 
 function listaDeSistemas(): SendAction {

@@ -3,7 +3,7 @@ export const SISTEMAS_CHAMADO = [
   { id: 'CONECTA', rotulo: 'Conecta', palavras: /conecta/i },
   { id: 'TOTVS', rotulo: 'TOTVS', palavras: /totvs|\brm\b/i },
   { id: 'FLUIG', rotulo: 'Fluig', palavras: /fluig/i },
-  { id: 'OUTRO', rotulo: 'Outro (computador, e-mail, internet…)', palavras: /outr/i },
+  { id: 'OUTRO', rotulo: 'Outro', palavras: /outr/i },
 ] as const;
 
 export const TIPOS_CHAMADO = [
