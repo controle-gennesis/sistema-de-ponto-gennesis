@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Filter, Search, ChevronRight, Lock, Plus, Trash2, Unlock } from 'lucide-react';
+import { AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Filter, Pencil, Search, ChevronRight, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Modal } from '@/components/ui/Modal';
+import { Button } from '@/components/ui/Button';
+import { DatePickerField } from '@/components/ui/DatePickerField';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
 import {
   gradeTableCls,
@@ -20,8 +22,15 @@ export type BoletimMedicao = {
   id: string;
   /** Número do BM (1, 2, 3…). */
   numero: number;
-  /** Texto livre: período ou observação (ex.: «01/03 a 31/03»). */
+  /** Nome que a pessoa deu ao boletim; vazio = «BM {numero}». */
+  nome?: string;
+  /** Texto do período (legado, ou montado a partir das datas). */
   periodo: string;
+  /** Datas do período (AAAA-MM-DD). */
+  periodoInicio?: string;
+  periodoFim?: string;
+  /** Observação do boletim. */
+  obs?: string;
   /** Boletim fechado não aceita mais lançamentos. */
   fechado?: boolean;
   fechadoPor?: string;
@@ -42,6 +51,8 @@ export type MedicoesOrcamento = {
 /** Totais do boletim ativo — a página mostra na barra de baixo. */
 export type ResumoMedicao = {
   numero: number | null;
+  /** Nome do boletim, se foi renomeado. */
+  nome?: string | null;
   contratoBdi: number;
   nesteSemBdi: number;
   bdiNeste: number;
@@ -49,6 +60,20 @@ export type ResumoMedicao = {
   acumBdi: number;
   pctExecutado: number;
 };
+
+/** «01/03/2026 a 31/03/2026», «a partir de …» ou «até …». */
+export function textoPeriodo(inicio?: string, fim?: string): string {
+  const br = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('/') : '');
+  const i = br(inicio);
+  const f = br(fim);
+  if (i && f) return `${i} a ${f}`;
+  if (i) return `a partir de ${i}`;
+  if (f) return `até ${f}`;
+  return '';
+}
+
+/** Nome mostrado do boletim: o que a pessoa escreveu ou «BM n». */
+export const rotuloBoletim = (b: { numero: number; nome?: string }) => b.nome?.trim() || `BM ${b.numero}`;
 
 export const MEDICOES_VAZIAS: MedicoesOrcamento = { boletins: [], qtd: {}, tipo: {}, obs: {} };
 
@@ -133,6 +158,9 @@ export function OrcamentoMedicoesBoletimPainel({
   const [busca, setBusca] = useState('');
   const [ocultarAnteriores, setOcultarAnteriores] = useState(false);
   const [filtroAberto, setFiltroAberto] = useState(false);
+  /** Boletim aberto na janela de edição (nome, período e observação). */
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [rascunho, setRascunho] = useState({ nome: '', inicio: '', fim: '', obs: '', periodoTexto: '' });
   /** Campo de % ou quantidade em digitação (o outro campo e os valores acompanham ao vivo). */
   const [edicao, setEdicao] = useState<{ key: string; campo: 'pct' | 'qtd'; texto: string } | null>(null);
 
@@ -154,10 +182,41 @@ export function OrcamentoMedicoesBoletimPainel({
   const mudarBoletim = (id: string, patch: Partial<BoletimMedicao>) =>
     onChange({ ...medicoes, boletins: boletins.map((b) => (b.id === id ? { ...b, ...patch } : b)) });
 
+  const abrirEdicao = (b: BoletimMedicao) => {
+    if (somenteLeitura || b.fechado) return;
+    setAtivoId(b.id);
+    setRascunho({
+      nome: b.nome?.trim() || '',
+      inicio: b.periodoInicio ?? '',
+      fim: b.periodoFim ?? '',
+      obs: b.obs ?? '',
+      // Período escrito à mão em boletins antigos.
+      periodoTexto: b.periodoInicio || b.periodoFim ? '' : b.periodo,
+    });
+    setEditandoId(b.id);
+  };
+
+  const salvarEdicao = () => {
+    const b = boletins.find((x) => x.id === editandoId);
+    if (!b) return;
+    const texto = rascunho.nome.trim().slice(0, 40);
+    const nome = !texto || texto === `BM ${b.numero}` ? undefined : texto;
+    const inicio = rascunho.inicio || undefined;
+    const fim = rascunho.fim || undefined;
+    mudarBoletim(b.id, {
+      nome,
+      periodoInicio: inicio,
+      periodoFim: fim,
+      obs: rascunho.obs.trim() || undefined,
+      periodo: inicio || fim ? textoPeriodo(inicio, fim) : rascunho.periodoTexto.trim(),
+    });
+    setEditandoId(null);
+  };
+
   const excluirBoletim = (id: string) => {
     const b = boletins.find((x) => x.id === id);
     if (!b) return;
-    if (!window.confirm(`Excluir o BM ${b.numero} e tudo o que foi lançado nele?`)) return;
+    if (!window.confirm(`Excluir ${rotuloBoletim(b)} e tudo o que foi lançado nele?`)) return;
     const qtd: MedicoesOrcamento['qtd'] = {};
     for (const [k, porBm] of Object.entries(medicoes.qtd)) {
       const { [id]: _removido, ...resto } = porBm;
@@ -270,6 +329,7 @@ export function OrcamentoMedicoesBoletimPainel({
   useEffect(() => {
     onResumo?.({
       numero: ativo?.numero ?? null,
+      nome: ativo?.nome?.trim() || null,
       contratoBdi: totais.contratoBdi,
       nesteSemBdi: totais.nesteSemBdi,
       bdiNeste: totais.bdiNeste,
@@ -278,7 +338,7 @@ export function OrcamentoMedicoesBoletimPainel({
       pctExecutado: totais.pctExecutado,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totais, ativo?.numero]);
+  }, [totais, ativo?.numero, ativo?.nome]);
 
   const problemas = useMemo(() => linhas.filter((l) => l.excedeu), [linhas]);
 
@@ -388,6 +448,78 @@ export function OrcamentoMedicoesBoletimPainel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <Modal
+        isOpen={editandoId !== null}
+        onClose={() => setEditandoId(null)}
+        title="Editar boletim"
+        size="md"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="outline" onClick={() => setEditandoId(null)}>
+              Cancelar
+            </Button>
+            <Button variant="error" onClick={salvarEdicao}>
+              Salvar
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Nome</label>
+            <input
+              type="text"
+              value={rascunho.nome}
+              maxLength={40}
+              placeholder={(() => {
+                const b = boletins.find((x) => x.id === editandoId);
+                return b ? `BM ${b.numero}` : 'BM';
+              })()}
+              onChange={(e) => setRascunho((r) => ({ ...r, nome: e.target.value }))}
+              className={`${campo} w-full`}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Data inicial</label>
+              <DatePickerField
+                value={rascunho.inicio}
+                onChange={(v) => setRascunho((r) => ({ ...r, inicio: v }))}
+                placeholder="dd/mm/aaaa"
+                max={rascunho.fim || undefined}
+                aria-label="Data inicial"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Data final</label>
+              <DatePickerField
+                value={rascunho.fim}
+                onChange={(v) => setRascunho((r) => ({ ...r, fim: v }))}
+                placeholder="dd/mm/aaaa"
+                min={rascunho.inicio || undefined}
+                aria-label="Data final"
+              />
+            </div>
+          </div>
+          {rascunho.periodoTexto ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Período atual escrito à mão: {rascunho.periodoTexto}. Escolher as datas acima substitui esse texto.
+            </p>
+          ) : null}
+          <div>
+            <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Observação</label>
+            <textarea
+              value={rascunho.obs}
+              maxLength={300}
+              rows={3}
+              onChange={(e) => setRascunho((r) => ({ ...r, obs: e.target.value }))}
+              placeholder="Opcional"
+              className={`${campo} w-full`}
+            />
+          </div>
+        </div>
+      </Modal>
+
       {/* Boletins + ações numa linha só */}
       <div className="flex flex-wrap items-center gap-2">
         {boletins.map((b) => (
@@ -395,13 +527,38 @@ export function OrcamentoMedicoesBoletimPainel({
             key={b.id}
             type="button"
             onClick={() => setAtivoId(b.id)}
+            onDoubleClick={() => abrirEdicao(b)}
+            title={somenteLeitura || b.fechado ? undefined : 'Duplo clique para editar o boletim'}
             className={`inline-flex h-10 items-center gap-1.5 rounded-lg border px-4 text-sm font-semibold ${
+              ativo?.id === b.id && !somenteLeitura && !b.fechado ? '!pr-[5px]' : ''
+            } ${
               ativo?.id === b.id
                 ? 'border-red-600 bg-red-600 text-white'
                 : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200'
             }`}
           >
-            {b.fechado && <Lock className="h-3.5 w-3.5" />} BM {b.numero}
+            {b.fechado && <Lock className="h-3.5 w-3.5" />} {rotuloBoletim(b)}
+            {ativo?.id === b.id && !somenteLeitura && !b.fechado ? (
+              <span
+                role="button"
+                tabIndex={0}
+                aria-label="Editar boletim"
+                title="Editar nome, período e observação"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  abrirEdicao(b);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.stopPropagation();
+                    abrirEdicao(b);
+                  }
+                }}
+                className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded-md bg-white/20 text-white transition-colors hover:bg-white/30"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </span>
+            ) : null}
           </button>
         ))}
         {!somenteLeitura && (
@@ -417,18 +574,28 @@ export function OrcamentoMedicoesBoletimPainel({
         {ativo && (
           <>
             <span className="mx-1 hidden h-6 w-px bg-gray-200 sm:block dark:bg-gray-700" />
-            <div className="relative w-56">
-              <CalendarDays className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
-            <input
-              type="text"
-              value={ativo.periodo}
-              disabled={bloqueado}
-              onChange={(e) => mudarBoletim(ativo.id, { periodo: e.target.value })}
-              placeholder={`Período do BM ${ativo.numero}`}
-              title="Período / observação do boletim"
-              className="h-10 w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-3 text-sm font-medium text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-red-500 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
-            />
-            </div>
+            {ativo.periodo.trim() || ativo.obs?.trim() ? (
+              <div
+                className="flex min-w-0 max-w-[28rem] items-center gap-2 text-sm text-gray-700 dark:text-gray-200"
+                title={[ativo.periodo.trim(), ativo.obs?.trim()].filter(Boolean).join(' — ')}
+              >
+                <CalendarDays className="h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" />
+                <span className="min-w-0 truncate">
+                  {ativo.periodo.trim() ? <span className="font-medium">{ativo.periodo.trim()}</span> : null}
+                  {ativo.periodo.trim() && ativo.obs?.trim() ? <span className="text-gray-400"> · </span> : null}
+                  {ativo.obs?.trim() ? <span className="text-gray-500 dark:text-gray-400">{ativo.obs.trim()}</span> : null}
+                </span>
+              </div>
+            ) : !bloqueado ? (
+              <button
+                type="button"
+                onClick={() => abrirEdicao(ativo)}
+                className="inline-flex items-center gap-2 text-sm text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+              >
+                <CalendarDays className="h-4 w-4" />
+                Definir período
+              </button>
+            ) : null}
             <div className="ml-auto flex items-center gap-1.5">
               <div className="relative w-64">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
@@ -525,7 +692,7 @@ export function OrcamentoMedicoesBoletimPainel({
               <th className={th}>P.U. c/ desc. + BDI</th>
               {!ocultarAnteriores && <th className={th}>Qtd anterior</th>}
               <th className={th}>% BM</th>
-              <th className={th}>Qtd BM {ativo?.numero}</th>
+              <th className={th}>Qtd {ativo ? rotuloBoletim(ativo) : 'BM'}</th>
               <th className={th}>Valor s/ BDI</th>
               <th className={th}>Valor c/ BDI</th>
               <th className={th}>Acumulado</th>

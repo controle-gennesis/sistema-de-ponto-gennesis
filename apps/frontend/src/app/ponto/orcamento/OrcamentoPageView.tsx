@@ -4022,6 +4022,10 @@ function parseMedicoesOrcamento(raw: unknown): MedicoesOrcamento | undefined {
   };
 }
 
+          periodoInicio: typeof b.periodoInicio === 'string' && b.periodoInicio ? b.periodoInicio : undefined,
+          periodoFim: typeof b.periodoFim === 'string' && b.periodoFim ? b.periodoFim : undefined,
+          obs: typeof b.obs === 'string' && b.obs.trim() ? b.obs.slice(0, 300) : undefined,
+          nome: typeof b.nome === 'string' && b.nome.trim() ? b.nome.trim().slice(0, 40) : undefined,
 function draftAparenciaAbasFromMeta(meta: {
   aparencia?: AparenciaOrcamento;
   aparenciaAbas?: AparenciaAbasOrcamento;
@@ -24138,7 +24142,7 @@ export function OrcamentoPageView({
                     <>
                       {[
                         { t: 'Valor do orçamento', v: formatarBRLExport(resumoMedicao.contratoBdi), cls: 'text-gray-900 dark:text-gray-100' },
-                        { t: `BM ${resumoMedicao.numero ?? ''}`, v: formatarBRLExport(resumoMedicao.nesteBdi), cls: 'text-green-600 dark:text-green-400' },
+                        { t: resumoMedicao.nome || `BM ${resumoMedicao.numero ?? ''}`, v: formatarBRLExport(resumoMedicao.nesteBdi), cls: 'text-green-600 dark:text-green-400' },
                         { t: 'Executado', v: `${(resumoMedicao.pctExecutado * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% (${formatarBRLExport(resumoMedicao.acumBdi)})`, cls: 'text-gray-900 dark:text-gray-100' },
                       ].map((c) => (
                         <div key={c.t} className="shrink-0">
