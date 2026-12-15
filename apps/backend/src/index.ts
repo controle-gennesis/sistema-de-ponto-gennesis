@@ -49,6 +49,7 @@ import { createError, errorHandler } from './middleware/errorHandler';
 import { notFound } from './middleware/notFound';
 import { isTrustedOrigin } from './lib/trustedOrigin';
 import { backendUploadsRoot } from './lib/uploads';
+import { requireUploadAccess } from './lib/mediaToken';
 import { persistentUploadsS3Fallback } from './lib/persistentUpload';
 import authRoutes from './routes/auth';
 import userRoutes from './routes/users';
@@ -469,6 +470,7 @@ app.use('/uploads', (req, res, next) => {
   );
   next();
 });
+app.use('/uploads', requireUploadAccess);
 app.use('/uploads', express.static(backendUploadsRoot));
 app.use('/uploads', persistentUploadsS3Fallback());
 

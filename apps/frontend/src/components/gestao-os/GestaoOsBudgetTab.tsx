@@ -1,5 +1,6 @@
 'use client';
 
+import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -653,7 +654,7 @@ export function GestaoOsBudgetView({
         {budget.attachments.length ? (
           <div className="mt-3 flex flex-wrap gap-2">
             {budget.attachments.map((a) => (
-              <a key={a.url} href={a.url} target="_blank" rel="noreferrer" className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-blue-700 hover:underline dark:bg-gray-800 dark:text-blue-300">
+              <a key={a.url} href={resolveApiMediaUrl(a.url) || a.url} target="_blank" rel="noreferrer" className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-blue-700 hover:underline dark:bg-gray-800 dark:text-blue-300">
                 📎 {a.name}
               </a>
             ))}

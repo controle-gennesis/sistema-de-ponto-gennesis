@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Sharing from 'expo-sharing';
 import { Directory, File as FsFile, Paths } from 'expo-file-system';
 import { Download, Paperclip, X as XIcon } from 'lucide-react-native';
-import { resolveMediaUrl } from '../../utils/resolveMediaUrl';
+import { loadMediaToken, resolveMediaUrl } from '../../utils/resolveMediaUrl';
 import { useQuery } from '@tanstack/react-query';
 import SheetModal from '../SheetModal';
 import { showAppToast } from '../AppToast';
@@ -101,6 +101,10 @@ export default function ApprovalActionSheet({
   const fdRaw = tab === 'fd' && item ? (item.raw as FdApprovalRow) : null;
   const [anexoImagem, setAnexoImagem] = useState<{ href: string; nome: string } | null>(null);
   const [baixandoAnexo, setBaixandoAnexo] = useState<string | null>(null);
+  // Anexos de pastas protegidas abrem com uma chave temporária: pede já ao abrir a tela.
+  useEffect(() => {
+    void loadMediaToken();
+  }, []);
 
   /** Baixa o arquivo para o celular e abre o menu de compartilhar/salvar (Salvar em Arquivos, WhatsApp, etc.). */
   const baixarAnexo = async (href: string, nome: string) => {

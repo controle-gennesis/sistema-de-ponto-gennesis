@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '@/lib/apiBaseUrl';
+import { getMediaToken, isProtectedUploadPath } from '@/lib/mediaToken';
 
 /** Origem HTTP do backend sem sufixo `/api` (uploads e arquivos estáticos). */
 export function getApiOrigin(): string {
@@ -12,5 +13,11 @@ export function absoluteUploadUrl(relative: string): string {
   // Placeholders do app mobile (ex.: mobile:assinatura-tecnico) não são arquivos
   if (/^(mobile|app):/i.test(relative.trim())) return '';
   const origin = getApiOrigin();
-  return `${origin}${relative.startsWith('/') ? '' : '/'}${relative}`;
+  let path = `${relative.startsWith('/') ? '' : '/'}${relative}`;
+  // Anexos de pastas protegidas só abrem com login: leva a chave temporária no endereço.
+  if (isProtectedUploadPath(path) && !path.includes('mt=')) {
+    const mt = getMediaToken();
+    if (mt) path += `${path.includes('?') ? '&' : '?'}mt=${encodeURIComponent(mt)}`;
+  }
+  return `${origin}${path}`;
 }

@@ -45,6 +45,7 @@ class AuthService {
   }
 
   async login(credentials: LoginCredentials, rememberMe: boolean = true): Promise<AuthResponse> {
+    sessionStorage.removeItem('gos_media_token');
     let response: Response;
     try {
       response = await fetch(this.authUrl('/login'), {
@@ -238,6 +239,8 @@ class AuthService {
   }
 
   clearAuth(): void {
+    // Chave temporária dos anexos protegidos pertence à sessão que acabou.
+    sessionStorage.removeItem('gos_media_token');
     localStorage.removeItem(this.tokenKey);
     localStorage.removeItem(this.userKey);
     sessionStorage.removeItem(this.tokenKey);
