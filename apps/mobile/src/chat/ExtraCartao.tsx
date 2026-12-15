@@ -193,11 +193,15 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
       else onResponder(m, tinha ? [] : [id]);
     };
     return (
-      <View style={styles.cartao}>
+      <View style={styles.evento}>
+        <View style={styles.blocos}>
+        <View style={[styles.bloco, styles.pergunta]}>
         <Text style={[styles.titulo, { color: cores.texto }]}>{extra.question}</Text>
         <Text style={[styles.dica, { color: cores.suave }]}>
           {extra.multiple ? 'Selecione uma ou mais opções' : 'Selecione uma opção'}
         </Text>
+        </View>
+        <View style={[styles.bloco, styles.opcoes]}>
         {extra.options.map((o) => {
           const votos = respostas.filter((r) => r.value === o.id);
           const marcada = minhas.includes(o.id);
@@ -223,8 +227,10 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
             </TouchableOpacity>
           );
         })}
+        </View>
+        </View>
         {meta ? <View style={styles.horaAcima}>{meta}</View> : null}
-        <TouchableOpacity style={[styles.rodape, styles.rodapeEnquete, fio]} onPress={() => setVerQuem(true)} disabled={!pessoas}>
+        <TouchableOpacity style={[styles.rodape, styles.rodapeEvento, fio]} onPress={() => setVerQuem(true)} disabled={!pessoas}>
           <Text style={[styles.acao, { color: pessoas ? cores.destaque : cores.suave }]}>
             {pessoas ? 'Ver votos' : 'Nenhum voto'}
           </Text>
@@ -417,7 +423,9 @@ const styles = StyleSheet.create({
   recuo: { paddingHorizontal: 6 },
   // De ponta a ponta no fim do balão (que tem 3 de borda no evento e 10 / 7 de respiro na enquete).
   rodapeEvento: { marginHorizontal: -3, marginBottom: -3, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
-  rodapeEnquete: { marginHorizontal: -10, marginBottom: -7, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
+  // Enquete: dois blocos sem fundo, com o texto mais perto um do outro.
+  pergunta: { paddingBottom: 4, gap: 1 },
+  opcoes: { paddingTop: 6, gap: 12 },
   horaAcima: { alignSelf: 'flex-end', paddingRight: 8, marginBottom: -2 },
   cresce: { flex: 1, minWidth: 0 },
   cabeca: { flexDirection: 'row', alignItems: 'center', gap: 10 },

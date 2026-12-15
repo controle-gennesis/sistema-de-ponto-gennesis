@@ -220,8 +220,8 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
   const horaNoBloco = !apagada && ['contact', 'location', 'ficha', 'orcamento', 'poll', 'event'].includes(m.extra?.type ?? '');
   const metaNoCartao = Boolean(ligacao) || horaNoBloco || soAlbum || Boolean(unico && (fotoUnica || !ehImagem(unico.mimeType)));
   // Foto, arquivo, ligação e resposta: o balão vira só uma bordinha em volta do cartão (ou da citação).
-  // Evento, contato e mapa vão até a borda fina; a enquete ganha o respiro do texto.
-  const comBloco = Boolean(m.extra && m.extra.type !== 'poll');
+  // Evento, contato, mapa e enquete vão até a borda fina.
+  const comBloco = Boolean(m.extra);
   const bordaFina =
     !apagada &&
     (Boolean(ligacao) || Boolean(citada) || comBloco || m.attachments.some((a) => !ehAudio(a.mimeType)));
