@@ -632,8 +632,60 @@ export class GestaoOsOpsService {
       sacOpenCount = 0;
     }
 
+    // Mensagens novas de credenciada nas OS em que a pessoa é solicitante ou responsável (req 26).
+    let messagesCount = 0;
+    let messagesPreview: { id: string; displayNumber: number; osNumber: number | null; company: string | null }[] = [];
+    try {
+      const mine = await prisma.gestaoOsWorkOrder.findMany({
+        where: { ...visibility, OR: [{ assigneeId: access.userId }, { requesterId: access.userId }] },
+        select: { id: true, displayNumber: true },
+        take: 500
+      });
+      if (mine.length) {
+        const reads = new Map(
+          (
+            await prisma.gestaoOsCommentRead.findMany({
+              where: { userId: access.userId, workOrderId: { in: mine.map((m) => m.id) } },
+              select: { workOrderId: true, readAt: true }
+            })
+          ).map((r) => [r.workOrderId, r.readAt])
+        );
+        const incoming = await prisma.gestaoOsWorkOrderComment.findMany({
+          where: {
+            workOrderId: { in: mine.map((m) => m.id) },
+            deletedAt: null,
+            authorCompany: { not: null },
+            userId: { not: access.userId }
+          },
+          orderBy: { createdAt: 'desc' },
+          select: { workOrderId: true, createdAt: true, authorCompany: true }
+        });
+        const byOs = new Map<string, string | null>();
+        for (const c of incoming) {
+          const readAt = reads.get(c.workOrderId);
+          if (!readAt || c.createdAt > readAt) if (!byOs.has(c.workOrderId)) byOs.set(c.workOrderId, c.authorCompany);
+        }
+        messagesCount = byOs.size;
+        const nums = await loadOsNumbers([...byOs.keys()]);
+        messagesPreview = mine
+          .filter((m) => byOs.has(m.id))
+          .slice(0, 5)
+          .map((m) => ({
+            id: m.id,
+            displayNumber: m.displayNumber,
+            osNumber: nums.get(m.id) ?? null,
+            company: byOs.get(m.id) ?? null
+          }));
+      }
+    } catch {
+      messagesCount = 0;
+      messagesPreview = [];
+    }
+
     return {
       assignedCount: assigned.length,
+      messagesCount,
+      messagesPreview,
       slaOverdueCount,
       slaWarningCount,
       overduePlansCount,
