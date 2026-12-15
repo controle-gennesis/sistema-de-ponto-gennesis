@@ -70,8 +70,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
       return;
     }
 
-    if (formData.newPassword.length < 6) {
-      setError('A nova senha deve ter pelo menos 6 caracteres');
+    if (formData.newPassword.length < 10 || !/[A-Za-zÀ-ÿ]/.test(formData.newPassword) || !/\d/.test(formData.newPassword)) {
+      setError('A senha deve ter ao menos 10 caracteres, com letras e números');
       return;
     }
 
@@ -182,7 +182,7 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
                 name="newPassword"
                 value={formData.newPassword}
                 onChange={handleInputChange}
-                placeholder="Digite sua nova senha"
+                placeholder="Mín. 10 caracteres, com letras e números"
                 className="pr-10"
                 disabled={success}
               />

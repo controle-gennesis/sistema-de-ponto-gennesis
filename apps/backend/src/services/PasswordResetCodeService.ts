@@ -6,6 +6,7 @@ import { hashPassword } from '../lib/passwordHash';
 import { findUserByLoginIdentifier, normalizeLoginIdentifier } from '../lib/loginIdentifier';
 import { recordAuditEvent } from '../lib/auditLog';
 import { emailService } from './EmailService';
+import { assertStrongPassword } from '../lib/passwordPolicy';
 
 /**
  * Redefinição de senha por código de 6 dígitos enviado por e-mail (o usuário digita no app).
@@ -104,9 +105,7 @@ export async function resetPasswordWithCode(
   const code = digitsOnly(String(codeRaw ?? ''));
   const newPassword = String(newPasswordRaw ?? '');
 
-  if (newPassword.length < 8) {
-    throw createError('A nova senha deve ter ao menos 8 caracteres', 400);
-  }
+  assertStrongPassword(newPassword);
   const invalid = () => createError('Código inválido ou expirado. Solicite um novo.', 400);
   if (!identifier || code.length !== 6) throw invalid();
 

@@ -12,6 +12,7 @@ import {
 import { OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
 import { computeBalance, fmtMoney, normalizeContractStatus } from '../lib/contractCommitments';
 import { parseSchedule, type GestaoOsStage } from '../lib/gestaoOsSchedule';
+import { aboveReferenceMessage, attachReferences, itemsAboveReference } from '../lib/precoReferencia';
 import { aboveLimitMessage, effectiveApprovalLimit, limitCovers, limitLabel } from '../lib/approvalLimits';
 
 /**
@@ -54,7 +55,7 @@ export type BudgetAction =
   | 'CONTEST'
   | 'CANCEL';
 
-const ACTION_LABEL: Record<BudgetAction | 'CREATE' | 'EDIT' | 'GENERATE_SCHEDULE' | 'FORWARD', string> = {
+const ACTION_LABEL: Record<BudgetAction | 'CREATE' | 'EDIT' | 'GENERATE_SCHEDULE' | 'FORWARD' | 'PRICE_BLOCK', string> = {
   CREATE: 'Orçamento criado',
   EDIT: 'Orçamento alterado',
   SUBMIT: 'Enviado para validação técnica',
@@ -65,6 +66,7 @@ const ACTION_LABEL: Record<BudgetAction | 'CREATE' | 'EDIT' | 'GENERATE_SCHEDULE
   CONTEST: 'Contestação registrada',
   CANCEL: 'Orçamento cancelado',
   FORWARD: 'Acima da alçada: encaminhado à alçada superior',
+  PRICE_BLOCK: 'Aprovação bloqueada: item acima do preço de referência',
   GENERATE_SCHEDULE: 'Cronograma gerado a partir do orçamento'
 };
 
@@ -99,6 +101,8 @@ type ItemInput = {
   quantity?: unknown;
   unitPrice?: unknown;
   referenceCode?: unknown;
+  referenceBase?: unknown;
+  referenceUf?: unknown;
 };
 
 function normalizeItems(raw: unknown) {
@@ -123,7 +127,9 @@ function normalizeItems(raw: unknown) {
       quantity,
       unitPrice,
       total: round2(quantity * unitPrice),
-      referenceCode: String(it.referenceCode ?? '').trim().slice(0, 40) || null
+      referenceCode: String(it.referenceCode ?? '').trim().slice(0, 40) || null,
+      referenceBase: it.referenceBase,
+      referenceUf: it.referenceUf
     };
   });
 }
@@ -266,8 +272,14 @@ class GestaoOsBudgetService {
         quantity: num(it.quantity),
         unitPrice: num(it.unitPrice),
         total: num(it.total),
-        referenceCode: it.referenceCode
+        referenceCode: it.referenceCode,
+        referenceBase: it.referenceBase,
+        referenceMonth: it.referenceMonth,
+        referenceUf: it.referenceUf,
+        referencePrice: it.referencePrice === null ? null : num(it.referencePrice),
+        aboveReference: it.referencePrice !== null && num(it.unitPrice) > num(it.referencePrice) + 0.00001
       })),
+      itemsAboveReference: itemsAboveReference(b.items),
       events: b.events.map((e) => ({
         id: e.id,
         action: e.action,
@@ -385,7 +397,7 @@ class GestaoOsBudgetService {
     if (os.status === 'CLOSED' || os.status === 'CANCELLED') throw createError('A OS está encerrada', 400);
     const scope = String(input.scope ?? '').trim();
     if (scope.length < 5) throw createError('Descreva o escopo do orçamento', 400);
-    const items = normalizeItems(input.items);
+    const items = await attachReferences(normalizeItems(input.items));
     if (!items.length) throw createError('Inclua ao menos um item (serviço ou material)', 400);
     const who = await identity(access.userId);
     const links = await this.links(os);
@@ -450,7 +462,7 @@ class GestaoOsBudgetService {
     }
     const scope = String(input.scope ?? b.scope ?? '').trim();
     if (scope.length < 5) throw createError('Descreva o escopo do orçamento', 400);
-    const items = normalizeItems(input.items);
+    const items = await attachReferences(normalizeItems(input.items));
     if (!items.length) throw createError('Inclua ao menos um item (serviço ou material)', 400);
     const total = round2(items.reduce((a, it) => a + it.total, 0));
     const who = await identity(access.userId);
@@ -555,6 +567,22 @@ class GestaoOsBudgetService {
         }
         if (isCreator || b.validatedById === access.userId) {
           throw createError('A aprovação deve ser feita por pessoa diferente de quem elaborou e de quem validou', 403);
+        }
+        // Req 16: item acima do preço máximo da referência impede a aprovação e fica registrado.
+        const priceItems = await prisma.gestaoOsBudgetItem.findMany({ where: { budgetId }, orderBy: { position: 'asc' } });
+        const overPrice = itemsAboveReference(priceItems);
+        if (overPrice.length) {
+          const message = aboveReferenceMessage(overPrice);
+          await prisma.$transaction((tx) =>
+            this.addEvent(tx, budgetId, who, {
+              action: 'PRICE_BLOCK',
+              fromStatus: status,
+              toStatus: status,
+              role: 'Aprovador',
+              detail: message
+            })
+          );
+          throw createError(message, 400);
         }
         // Req 07: alçada de valor. Acima dela não conclui; fica registrado e segue para quem tem alçada.
         const limit = await effectiveApprovalLimit(access.userId, 'BUDGET');

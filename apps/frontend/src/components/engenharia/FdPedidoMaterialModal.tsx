@@ -273,7 +273,7 @@ export function FdPedidoMaterialModal({
       const multi = rows.length > 1;
       const unidadeAlterada = rows.some((r) => r.unidade.trim().toUpperCase() !== unidadeFd.toUpperCase());
       const alerta = !travado && (multi || unidadeAlterada);
-      // Pode pedir a mais que a FD; abaixo da quantidade da FD o item não é integral.
+      // Pode pedir a mais ou a menos que a FD; abaixo dela só mostra o aviso (não trava o envio).
       const quantidadeDiferente =
         !travado &&
         !alerta &&
@@ -285,11 +285,11 @@ export function FdPedidoMaterialModal({
     [insumoPorKey, mappings, pedidoPorKey],
   );
 
-  /** Item pronto: não pedido antes, ≥1 material, quantidades > 0 e integral quando é 1:1 na unidade da FD. */
+  /** Item pronto: não pedido antes, ≥1 material e quantidades > 0 (abaixo da FD só gera aviso). */
   const itemPronto = useCallback(
     (key: string) => {
       const a = analisarItem(key);
-      return !a.travado && a.rows.length > 0 && a.rows.every((r) => r.quantity > 0) && !a.quantidadeDiferente;
+      return !a.travado && a.rows.length > 0 && a.rows.every((r) => r.quantity > 0);
     },
     [analisarItem],
   );
@@ -305,10 +305,6 @@ export function FdPedidoMaterialModal({
         (ins) => !pedidoPorKey.has(ins.key) && linhasComMaterial(mappings[ins.key]).some((r) => r.quantity <= 0),
       ),
     [insumos, mappings, pedidoPorKey],
-  );
-  const itensNaoIntegrais = useMemo(
-    () => insumos.filter((ins) => analisarItem(ins.key).quantidadeDiferente),
-    [insumos, analisarItem],
   );
 
   const contagemPorTipo = useMemo(() => {
@@ -399,19 +395,12 @@ export function FdPedidoMaterialModal({
       toast.error(`Informe a quantidade dos materiais do item ${itensSemQuantidade[0].item}.`);
       return false;
     }
-    if (itensNaoIntegrais.length > 0) {
-      const ins = itensNaoIntegrais[0];
-      toast.error(
-        `Item ${ins.item}: deve ser solicitado de forma integral (no mínimo ${fmtQtd(ins.quantidade)} ${ins.unidade}).`,
-      );
-      return false;
-    }
     if (itensProntos.length === 0) {
       toast.error('Associe pelo menos um item da FD a um material.');
       return false;
     }
     return true;
-  }, [itensSemQuantidade, itensNaoIntegrais, itensProntos]);
+  }, [itensSemQuantidade, itensProntos]);
 
   /** Antes de enviar, pergunta se a engenharia quer deixar uma observação no pedido. */
   const [obsModalAberto, setObsModalAberto] = useState(false);
@@ -658,7 +647,7 @@ export function FdPedidoMaterialModal({
             ))}
             {analise.quantidadeDiferente && (
               <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
-                O item deve ser solicitado de forma integral: no mínimo {fmtQtd(ins.quantidade)} {ins.unidade}.
+                Pedindo abaixo da FD: {fmtQtd(analise.rows[0]?.quantity ?? 0)} de {fmtQtd(ins.quantidade)} {ins.unidade}.
               </p>
             )}
           </div>
@@ -690,7 +679,7 @@ export function FdPedidoMaterialModal({
             </p>
             <p className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
               <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              A FD pode ser solicitada parcialmente, mas os itens das etapas devem ser solicitados de forma integral.
+              A FD pode ser solicitada parcialmente. Cada item é pedido uma única vez; pedir abaixo da quantidade da FD é permitido, com aviso.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">

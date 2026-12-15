@@ -14,6 +14,7 @@ import { recordAuditEvent } from '../lib/auditLog';
 import { getRequestContext } from '../lib/requestContext';
 import { encodeImpersonationSource } from '../lib/impersonationLoginEvents';
 import { loadUserAgent } from '../lib/gestaoOsAgents';
+import { assertStrongPassword } from '../lib/passwordPolicy';
 
 const chatUploadService = new ChatService();
 
@@ -683,6 +684,8 @@ export class AuthController {
         throw createError('Senha atual incorreta', 400);
       }
 
+      assertStrongPassword(newPassword);
+
       // Criptografar nova senha
       const hashedNewPassword = await hashPassword(newPassword);
 
@@ -801,9 +804,7 @@ export class AuthController {
       const token = String(req.body?.token ?? '');
       const newPassword = String(req.body?.newPassword ?? '');
 
-      if (newPassword.length < 8) {
-        throw createError('A nova senha deve ter ao menos 8 caracteres', 400);
-      }
+      assertStrongPassword(newPassword);
 
       const record = await findValidResetToken(token);
       if (!record) {

@@ -27,6 +27,10 @@ type BudgetItem = {
   unitPrice: number;
   total: number;
   referenceCode?: string | null;
+  referenceBase?: string | null;
+  referenceMonth?: string | null;
+  referencePrice?: number | null;
+  aboveReference?: boolean;
 };
 type Attachment = { url: string; name: string; mimeType?: string };
 type BudgetEvent = {
@@ -72,6 +76,7 @@ export type Budget = {
   scheduleGeneratedAt: string | null;
   createdAt: string;
   items: BudgetItem[];
+  itemsAboveReference?: Array<{ position: number; description: string; base: string | null; month: string | null; unitPrice: number; referencePrice: number; overBy: number }>;
   events: BudgetEvent[];
 };
 export type BudgetRights = {
@@ -125,9 +130,23 @@ export function BudgetBadge({ status, label }: { status: BudgetStatus; label: st
 
 /* ---------- editor ---------- */
 
-type DraftItem = { kind: 'SERVICO' | 'MATERIAL'; description: string; unit: string; quantity: string; unitPrice: string; referenceCode: string };
+type RefInfo = { base: string; refMonth: string; code: string; description: string; unit: string | null; price: number };
+type DraftItem = {
+  kind: 'SERVICO' | 'MATERIAL';
+  description: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  referenceCode: string;
+  referenceBase: string;
+  /** Referência conferida: dados da base, 'none' se o código não existe, null se ainda não conferida. */
+  ref: RefInfo | 'none' | null;
+};
+const BASES = ['SINAPI', 'SBC'];
+const REF_UF = 'RN';
+const monthLabel = (m?: string | null) => (m ? `${m.slice(5, 7)}/${m.slice(0, 4)}` : '');
 const UNIDADES = ['un', 'm', 'm²', 'm³', 'kg', 't', 'L', 'h', 'dia', 'mês', 'vb', 'cj', 'pç', 'km'];
-const emptyItem = (): DraftItem => ({ kind: 'SERVICO', description: '', unit: '', quantity: '', unitPrice: '', referenceCode: '' });
+const emptyItem = (): DraftItem => ({ kind: 'SERVICO', description: '', unit: '', quantity: '', unitPrice: '', referenceCode: '', referenceBase: 'SINAPI', ref: null });
 const parseQty = (v: string) => {
   const n = Number(String(v).replace(/\./g, '').replace(',', '.'));
   return Number.isFinite(n) ? n : 0;
@@ -153,14 +172,67 @@ function BudgetEditor({
           unit: it.unit,
           quantity: qtyFmt(it.quantity),
           unitPrice: formatUnitPriceBr(it.unitPrice),
-          referenceCode: it.referenceCode ?? ''
+          referenceCode: it.referenceCode ?? '',
+          referenceBase: it.referenceBase || 'SINAPI',
+          ref:
+            it.referencePrice != null && it.referenceCode
+              ? { base: it.referenceBase || 'SINAPI', refMonth: it.referenceMonth ?? '', code: it.referenceCode, description: '', unit: null, price: it.referencePrice }
+              : null
         }))
       : [emptyItem()]
   );
   const [attachments, setAttachments] = useState<Attachment[]>(initial?.attachments ?? []);
   const [uploading, setUploading] = useState(false);
   const set = (i: number, k: keyof DraftItem, v: string) =>
-    setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)));
+    setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, [k]: v, ...(k === 'referenceCode' || k === 'referenceBase' ? { ref: null } : {}) } : it)));
+  const [searchFor, setSearchFor] = useState<number | null>(null);
+  const [searchText, setSearchText] = useState('');
+  const [searchRes, setSearchRes] = useState<RefInfo[]>([]);
+  const applyRef = (i: number, r: RefInfo) =>
+    setItems((prev) =>
+      prev.map((it, idx) =>
+        idx === i
+          ? {
+              ...it,
+              referenceCode: r.code,
+              referenceBase: r.base,
+              ref: r,
+              description: it.description || r.description,
+              unit: it.unit || r.unit || '',
+              unitPrice: it.unitPrice || formatUnitPriceBr(r.price)
+            }
+          : it
+      )
+    );
+  const lookup = async (i: number) => {
+    const it = items[i];
+    const code = it.referenceCode.trim();
+    if (!code) return;
+    try {
+      const res = await api.get('/gestao-os/referencias/lookup', { params: { base: it.referenceBase, uf: REF_UF, code } });
+      const d = res.data?.data as RefInfo | null;
+      if (d) applyRef(i, d);
+      else setItems((prev) => prev.map((x, idx) => (idx === i ? { ...x, ref: 'none' } : x)));
+    } catch {
+      /* sem conferência agora; o servidor confere ao salvar */
+    }
+  };
+  const runSearch = async (i: number, q: string) => {
+    setSearchText(q);
+    if (q.trim().length < 2) return setSearchRes([]);
+    try {
+      const res = await api.get('/gestao-os/referencias/search', { params: { base: items[i].referenceBase, uf: REF_UF, q } });
+      setSearchRes((res.data?.data ?? []) as RefInfo[]);
+    } catch {
+      setSearchRes([]);
+    }
+  };
+  const refPrice = (it: DraftItem) => (it.ref && it.ref !== 'none' ? it.ref.price : null);
+  const isAbove = (it: DraftItem) => {
+    const r = refPrice(it);
+    return r !== null && (parseUnitPriceInputBr(it.unitPrice) ?? 0) > r + 0.00001;
+  };
+  const aboveCount = items.filter(isAbove).length;
   const lineTotal = (it: DraftItem) => Math.round(parseQty(it.quantity) * (parseUnitPriceInputBr(it.unitPrice) ?? 0) * 100) / 100;
   const total = items.reduce((a, it) => a + lineTotal(it), 0);
 
@@ -189,7 +261,9 @@ function BudgetEditor({
         unit: it.unit,
         quantity: parseQty(it.quantity),
         unitPrice: parseUnitPriceInputBr(it.unitPrice) ?? 0,
-        referenceCode: it.referenceCode
+        referenceCode: it.referenceCode,
+        referenceBase: it.referenceBase,
+        referenceUf: REF_UF
       }))
     });
   };
@@ -230,7 +304,34 @@ function BudgetEditor({
                   </select>
                 </td>
                 <td className={td}><input className={inputCls} value={it.description} onChange={(e) => set(i, 'description', e.target.value)} /></td>
-                <td className={`${td} w-28`}><input className={inputCls} value={it.referenceCode} placeholder="SINAPI" onChange={(e) => set(i, 'referenceCode', e.target.value)} /></td>
+                <td className={`${td} w-52`}>
+                  <div className="flex gap-1">
+                    <select className={`${inputCls} w-24`} value={it.referenceBase} onChange={(e) => set(i, 'referenceBase', e.target.value)}>
+                      {BASES.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className={inputCls}
+                      value={it.referenceCode}
+                      placeholder="Código"
+                      onChange={(e) => set(i, 'referenceCode', e.target.value)}
+                      onBlur={() => it.ref === null && void lookup(i)}
+                    />
+                  </div>
+                  <button type="button" className="mt-1 text-[11px] text-blue-600 hover:underline dark:text-blue-400" onClick={() => { setSearchFor(searchFor === i ? null : i); setSearchText(''); setSearchRes([]); }}>
+                    Buscar na base
+                  </button>
+                  {it.ref === 'none' ? (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400">Código não encontrado na base {it.referenceBase}.</p>
+                  ) : it.ref ? (
+                    <p className={`text-[11px] ${isAbove(it) ? 'font-semibold text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
+                      {isAbove(it) ? 'Acima do máximo' : 'Dentro da referência'}: {money(it.ref.price)} ({it.ref.base} {monthLabel(it.ref.refMonth)})
+                    </p>
+                  ) : null}
+                </td>
                 <td className={`${td} w-24`}>
                   <select className={inputCls} value={it.unit} onChange={(e) => set(i, 'unit', e.target.value)}>
                     <option value="">—</option>
@@ -258,6 +359,35 @@ function BudgetEditor({
           </tbody>
         </table>
       </div>
+      {searchFor !== null && items[searchFor] ? (
+        <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 dark:border-blue-900 dark:bg-blue-950/30">
+          <label className="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">
+            Buscar na base {items[searchFor].referenceBase} ({REF_UF}) para o item {searchFor + 1}: digite o código ou parte da descrição
+          </label>
+          <input className={inputCls} autoFocus value={searchText} onChange={(e) => void runSearch(searchFor, e.target.value)} placeholder="Ex.: porta de madeira" />
+          {searchRes.length ? (
+            <ul className="mt-2 max-h-48 divide-y divide-gray-200 overflow-y-auto rounded border border-gray-200 bg-white text-xs dark:divide-gray-700 dark:border-gray-700 dark:bg-gray-900">
+              {searchRes.map((r) => (
+                <li key={r.code}>
+                  <button type="button" className="flex w-full items-center justify-between gap-3 px-2 py-1.5 text-left hover:bg-gray-50 dark:hover:bg-gray-800" onClick={() => { applyRef(searchFor, r); setSearchFor(null); }}>
+                    <span>
+                      <b>{r.code}</b> · {r.description}
+                    </span>
+                    <span className="whitespace-nowrap font-medium">{money(r.price)} / {r.unit || 'un'}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : searchText.trim().length >= 2 ? (
+            <p className="mt-2 text-xs text-gray-600 dark:text-gray-300">Nada encontrado. A base pode ainda não ter sido importada (Central de Chamados › Bases de preço).</p>
+          ) : null}
+        </div>
+      ) : null}
+      {aboveCount ? (
+        <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          {aboveCount === 1 ? '1 item está' : `${aboveCount} itens estão`} acima do preço máximo da referência. O orçamento pode ser salvo e enviado, mas a aprovação fica bloqueada até a correção.
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button type="button" className={btnSecondary} onClick={() => setItems((prev) => [...prev, emptyItem()])}>
           + Item
@@ -455,6 +585,20 @@ export function GestaoOsBudgetView({
         ) : null}
       </div>
 
+      {isActive && budget.itemsAboveReference?.length ? (
+        <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          <p className="font-semibold">Aprovação bloqueada: preço acima da referência</p>
+          <ul className="mt-1 list-disc pl-5">
+            {budget.itemsAboveReference.map((o) => (
+              <li key={o.position}>
+                Item {o.position} «{o.description}»: {money(o.unitPrice)} contra o máximo de {money(o.referencePrice)} ({o.base} {monthLabel(o.month)}), {money(o.overBy)} acima.
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs">Quem elabora precisa corrigir o preço ou a referência para o orçamento poder ser aprovado.</p>
+        </div>
+      ) : null}
+
       <div className={card}>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px]">
@@ -463,7 +607,7 @@ export function GestaoOsBudgetView({
                 <th className={th}>#</th>
                 <th className={th}>Tipo</th>
                 <th className={th}>Descrição</th>
-                <th className={th}>Cód. ref.</th>
+                <th className={th}>Referência</th>
                 <th className={th}>Un.</th>
                 <th className={th}>Qtd</th>
                 <th className={th}>Preço unit.</th>
@@ -476,7 +620,22 @@ export function GestaoOsBudgetView({
                   <td className={td}>{i + 1}</td>
                   <td className={td}>{it.kind === 'MATERIAL' ? 'Material' : 'Serviço'}</td>
                   <td className={td}>{it.description}</td>
-                  <td className={td}>{it.referenceCode || '—'}</td>
+                  <td className={td}>
+                    {it.referenceCode ? (
+                      <>
+                        <span>{it.referenceBase ? `${it.referenceBase} ` : ''}{it.referenceCode}</span>
+                        {it.referencePrice != null ? (
+                          <p className={`text-[11px] ${it.aboveReference ? 'font-semibold text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
+                            {it.aboveReference ? 'Acima do máximo' : 'Dentro da referência'}: {money(it.referencePrice)} ({monthLabel(it.referenceMonth)})
+                          </p>
+                        ) : (
+                          <p className="text-[11px] text-gray-500">Não conferido (base não importada)</p>
+                        )}
+                      </>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td className={td}>{it.unit}</td>
                   <td className={td}>{qtyFmt(it.quantity)}</td>
                   <td className={`${td} whitespace-nowrap`}>{money(it.unitPrice)}</td>

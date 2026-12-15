@@ -20,6 +20,7 @@ export const NFS_TAB_GASTOS_COST_CENTERS: Record<string, readonly string[]> = {
   'seinfra-aparecida': ['SEINFRA - APARECIDA'],
   'senac-df': ['SENAC - DF'],
   ses: ['SES - LOTE 10', 'SES - LOTE 12', 'SES - LOTE 14', 'SES - LOTE 17'],
+  'ses-telhado': ['SES GDF - TELHADO SOBRADINHO', 'SES - TELHADO SOBRADINHO'],
   stm: ['STM - DF', 'STM', 'STM - SUPERIOR TRIBUNAL MILITAR'],
   'tjgo-manutencao': [
     'TJ MANUTENÇÃO CALDAS NOVAS - CORRETIVA',

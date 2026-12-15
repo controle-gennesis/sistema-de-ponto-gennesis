@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Plus, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { useModalCloseConfirm } from '@/hooks/useModalCloseConfirm';
@@ -14,6 +14,8 @@ import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 import { FORM_FIELD_INPUT_CLS, FORM_FIELD_TEXTAREA_CLS } from '@/lib/formFieldUi';
 import {
   MESES,
+  STATUS_ORCAMENTO_OPCOES,
+  OUTRO_STATUS,
   STATUS_EXECUCAO_OPCOES,
   RVI_RVF_OPCOES,
   emptyForm,
@@ -21,9 +23,11 @@ import {
   formToPayload,
   getLatestBudgetFromForm,
   parseBudgetToNumber,
+  currencyChange,
   type PleitoFormData,
 } from '@/lib/pleitoForm';
-import { executionStatusPillClass } from '@/lib/pleitoStatusStyles';
+import { budgetStatusPillClass, executionStatusPillClass } from '@/lib/pleitoStatusStyles';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { ObraSelectField } from '@/components/engenharia/ObraSelectField';
 
@@ -39,6 +43,11 @@ const CREATION_YEAR_RANGE = Array.from({ length: 16 }, (_, i) => CREATION_YEAR_B
 const CREATION_YEAR_SELECT_OPTIONS = labeledToSelectOptions(
   CREATION_YEAR_RANGE.map((y) => ({ value: String(y), label: String(y) }))
 );
+const BUDGET_STATUS_SELECT_OPTIONS = labeledToSelectOptions([
+  { value: '', label: 'Selecione' },
+  ...STATUS_ORCAMENTO_OPCOES.map((op) => ({ value: op, label: op })),
+  { value: OUTRO_STATUS, label: 'Outro (cadastrar novo)' },
+]);
 /** «GARANTIA RESOLVIDA» → «Garantia resolvida»; «PD. EXECUÇÃO» → «Pd. execução». */
 function semMaiusculas(texto: string): string {
   const minusculo = texto.toLocaleLowerCase('pt-BR');
@@ -53,6 +62,20 @@ const RVI_RVF_SELECT_OPTIONS = labeledToSelectOptions([
   { value: '', label: 'Selecione' },
   ...RVI_RVF_OPCOES.map((op) => ({ value: op, label: op })),
 ]);
+
+const BUDGET_REVISION_FIELDS = [
+  { key: 'budgetAmount2', label: 'Orçamento R02' },
+  { key: 'budgetAmount3', label: 'Orçamento R03' },
+  { key: 'budgetAmount4', label: 'Orçamento R04' },
+] as const;
+
+function countFilledBudgetRevisions(f: Record<string, string>): number {
+  let lastFilled = 0;
+  for (let i = 0; i < BUDGET_REVISION_FIELDS.length; i++) {
+    if (parseBudgetToNumber(f[BUDGET_REVISION_FIELDS[i].key] || '') !== 0) lastFilled = i + 1;
+  }
+  return lastFilled;
+}
 
 function OsFormSection({
   title,
@@ -295,6 +318,10 @@ export function PleitoFormModal({
   const isEdit = !!pleitoToEdit;
   const [form, setForm] = useState(() => (pleitoToEdit ? pleitoToForm(pleitoToEdit) : emptyForm()));
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [visibleBudgetRevisions, setVisibleBudgetRevisions] = useState(() =>
+    countFilledBudgetRevisions(pleitoToEdit ? pleitoToForm(pleitoToEdit) : emptyForm())
+  );
+  const [confirmValorOs, setConfirmValorOs] = useState(() => pleitoToEdit?.budgetValueConfirmed === true);
   /** Orçamento escolhido, quando ele tem valor: o Orçamento R01 vem dele e não se digita. */
   const orcamentoVinculado = orcamentos.find((o) => o.id === form.linkedOrcamentoId);
   const vincularOrcamento = (id: string) => {
@@ -334,13 +361,17 @@ export function PleitoFormModal({
       toast.error('Descrição do serviço é obrigatória');
       return;
     }
+    const hasBudget = parseBudgetToNumber(getLatestBudgetFromForm(form)) > 0;
+    // Valor digitado à mão precisa ser confirmado; o que vem do orçamento vinculado já está conferido.
+    if (hasBudget && !orcamentoVinculado && !confirmValorOs) {
+      toast.error('Confirme o valor do orçamento na OS.');
+      return;
+    }
     setIsSubmitting(true);
     try {
-      // O valor vem do orçamento vinculado, então já está conferido; sem orçamento, mantém o que a OS tinha.
-      const hasBudget = parseBudgetToNumber(getLatestBudgetFromForm(form)) > 0;
       const payload = formToPayload(form, contractId, {
         budgetValueConfirmed: hasBudget
-          ? Boolean(orcamentoVinculado) || pleitoToEdit?.budgetValueConfirmed === true
+          ? Boolean(orcamentoVinculado) || confirmValorOs
           : false,
       });
       if (isEdit && pleitoToEdit) {
@@ -530,15 +561,115 @@ export function PleitoFormModal({
                   orcamento={orcamentoVinculado}
                   aoLadoDoValor={campoStatusExecucao}
                 />
-              ) : parseBudgetToNumber(getLatestBudgetFromForm(form)) > 0 ? (
-                // Sem orçamento: só o status de execução sai daqui; OS antiga mostra o valor que já tinha.
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Valor salvo na OS:{' '}
-                  <span className="font-semibold tabular-nums text-gray-900 dark:text-gray-100">
-                    R$ {getLatestBudgetFromForm(form)}
-                  </span>
-                </p>
-              ) : null}
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div>
+                      <label className={OS_FORM_LABEL_CLS}>Status orçamento</label>
+                      <StringSingleSelectDropdown
+                        value={form.budgetStatus || ''}
+                        onChange={(v) => setForm({ ...form, budgetStatus: v })}
+                        options={BUDGET_STATUS_SELECT_OPTIONS}
+                        allowEmpty={false}
+                        className={
+                          form.budgetStatus
+                            ? form.budgetStatus === OUTRO_STATUS
+                              ? budgetStatusPillClass(form.budgetStatusCustom || null)
+                              : budgetStatusPillClass(form.budgetStatus)
+                            : ''
+                        }
+                      />
+                      {form.budgetStatus === OUTRO_STATUS ? (
+                        <input
+                          type="text"
+                          value={form.budgetStatusCustom || ''}
+                          onChange={(e) => setForm({ ...form, budgetStatusCustom: e.target.value })}
+                          placeholder="Digite o novo status"
+                          className={`mt-2 ${FORM_FIELD_INPUT_CLS}`}
+                        />
+                      ) : null}
+                    </div>
+                    <div>
+                      <label className={OS_FORM_LABEL_CLS}>Status execução</label>
+                      {campoStatusExecucao}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className={OS_FORM_LABEL_CLS}>Orçamento R01</label>
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-500 dark:text-gray-400">
+                          R$
+                        </span>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={form.budgetAmount1 || ''}
+                          onChange={currencyChange(form, setForm, 'budgetAmount1')}
+                          placeholder="0,00"
+                          className={`${FORM_FIELD_INPUT_CLS} pl-10`}
+                        />
+                      </div>
+                    </div>
+
+                    {BUDGET_REVISION_FIELDS.slice(0, visibleBudgetRevisions).map(({ key, label }, index) => (
+                      <div key={key}>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <label className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</label>
+                          {index === visibleBudgetRevisions - 1 ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setForm((prev) => ({ ...prev, [key]: '' }));
+                                setVisibleBudgetRevisions((n) => Math.max(0, n - 1));
+                              }}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+                              aria-label={`Remover ${label}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Remover
+                            </button>
+                          ) : null}
+                        </div>
+                        <div className="relative">
+                          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-500 dark:text-gray-400">
+                            R$
+                          </span>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={form[key] || ''}
+                            onChange={currencyChange(form, setForm, key)}
+                            placeholder="0,00"
+                            className={`${FORM_FIELD_INPUT_CLS} pl-10`}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {visibleBudgetRevisions < BUDGET_REVISION_FIELDS.length ? (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleBudgetRevisions((n) => Math.min(BUDGET_REVISION_FIELDS.length, n + 1))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:border-gray-500 dark:hover:bg-gray-700/40"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Adicionar {BUDGET_REVISION_FIELDS[visibleBudgetRevisions].label}
+                    </button>
+                  ) : null}
+
+                  {parseBudgetToNumber(getLatestBudgetFromForm(form)) > 0 ? (
+                    <Checkbox
+                      checked={confirmValorOs}
+                      onChange={setConfirmValorOs}
+                      disabled={isSubmitting}
+                      label="Confirmo o valor do orçamento na OS"
+                    />
+                  ) : null}
+                </div>
+              )}
             </OsFormSection>
 
             <OsFormSection title="Equipe e relatórios">
