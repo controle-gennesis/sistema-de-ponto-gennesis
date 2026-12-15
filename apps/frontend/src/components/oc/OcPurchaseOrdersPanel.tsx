@@ -672,6 +672,12 @@ class ConferenciaTotvsPendente extends Error {
   }
 }
 
+/** Desconto da OC (R$), para mostrar junto de itens e frete. */
+function orderDiscountValue(o: Pick<PurchaseOrder, 'discountAmount'>): number {
+  const raw = o.discountAmount;
+  return raw != null && raw !== '' && Number.isFinite(Number(raw)) ? Math.max(0, Number(raw)) : 0;
+}
+
 function orderFreightValue(o: Pick<PurchaseOrder, 'freightAmount' | 'amountToPay' | 'items'>): number {
   const pricedItems = (o.items ?? []).filter((i) => {
     if (i.totalPrice == null) return false;
@@ -1589,6 +1595,20 @@ function OcOrderMaterialsTable({
             </td>
             {showActions ? <td className="w-[1%] pt-1.5 pl-2 pr-0" /> : null}
           </tr>
+          {orderDiscountValue(order) > 0 ? (
+            <tr>
+              <td
+                colSpan={showActions ? 6 : 5}
+                className="pt-1.5 pr-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400"
+              >
+                Desconto
+              </td>
+              <td className="pt-1.5 pl-2 text-right font-medium tabular-nums text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                − {formatCurrency(orderDiscountValue(order))}
+              </td>
+              {showActions ? <td className="w-[1%] pt-1.5 pl-2 pr-0" /> : null}
+            </tr>
+          ) : null}
           <tr>
             <td
               colSpan={showActions ? 6 : 5}
@@ -6154,7 +6174,7 @@ setReturnItemCancel(false);
                         </dl>
 
                         {showValues ? (
-                          <div className="grid grid-cols-3 gap-3 pt-4">
+                          <div className={`grid gap-3 pt-4 ${orderDiscountValue(selectedOrder) > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
                             <div className="rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-3.5">
                               <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
                                 Itens
@@ -6171,6 +6191,16 @@ setReturnItemCancel(false);
                                 {formatBrlCompact(orderFreightValue(selectedOrder))}
                               </p>
                             </div>
+                            {orderDiscountValue(selectedOrder) > 0 ? (
+                              <div className="rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-3.5">
+                                <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                                  Desconto
+                                </p>
+                                <p className="mt-1 text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                                  − {formatBrlCompact(orderDiscountValue(selectedOrder))}
+                                </p>
+                              </div>
+                            ) : null}
                             <div className="rounded-xl border border-gray-200 dark:border-gray-700 px-3 py-3.5">
                               <p className="text-[11px] font-medium text-red-600/80 dark:text-red-400/90">
                                 Total

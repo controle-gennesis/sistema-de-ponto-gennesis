@@ -207,6 +207,7 @@ function OcCard({
   const subtotal = itemsSubtotal(lines);
   const freight = orderFreightValue({ ...order, items: lines });
   const total = purchaseOrderGrandTotal({ ...order, items: lines });
+  const discount = Number(order.discountAmount) > 0 ? Number(order.discountAmount) : 0;
   const showBudgetPct = budgetTotal != null && budgetTotal > 0;
   const budgetPct = showBudgetPct ? (total / budgetTotal) * 100 : null;
   const orderClosed = order.status === 'REJECTED' || order.status === 'CANCELLED';
@@ -334,7 +335,7 @@ function OcCard({
 
           <div
             className={`mt-3 grid gap-2 ${
-              showBudgetPct ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+              showBudgetPct || discount > 0 ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
             }`}
           >
             <div className="rounded-lg border border-gray-200 px-2.5 py-2.5 dark:border-gray-700">
@@ -349,6 +350,14 @@ function OcCard({
                 {formatCurrency(freight)}
               </p>
             </div>
+            {discount > 0 ? (
+              <div className="rounded-lg border border-gray-200 px-2.5 py-2.5 dark:border-gray-700">
+                <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400">Desconto</p>
+                <p className="mt-0.5 text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  − {formatCurrency(discount)}
+                </p>
+              </div>
+            ) : null}
             <div className="rounded-lg border border-gray-200 px-2.5 py-2.5 dark:border-gray-700">
               <p className="text-[11px] font-medium text-red-600/80 dark:text-red-400/90">Total</p>
               <p className="mt-0.5 text-sm font-semibold tabular-nums text-red-700 dark:text-red-300">

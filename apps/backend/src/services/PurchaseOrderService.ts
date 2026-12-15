@@ -1739,6 +1739,7 @@ export class PurchaseOrderService {
       'Condição',
       'Valor itens',
       'Frete',
+      'Desconto',
       'Valor a pagar',
       'Criador',
       'Atualizado em'
@@ -1764,6 +1765,7 @@ export class PurchaseOrderService {
           esc(o.paymentCondition),
           esc(itemsTotal.toFixed(2).replace('.', ',')),
           esc(Number.isFinite(freightNum) ? freightNum.toFixed(2).replace('.', ',') : ''),
+          esc(o.discountAmount != null ? Number(o.discountAmount).toFixed(2).replace('.', ',') : '0,00'),
           esc(o.amountToPay != null ? Number(o.amountToPay).toFixed(2).replace('.', ',') : ''),
           esc(o.creator?.name),
           esc(o.updatedAt ? new Date(o.updatedAt).toLocaleString('pt-BR') : '')
