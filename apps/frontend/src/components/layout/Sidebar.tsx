@@ -1331,6 +1331,18 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
+            name: 'Bases de preço',
+            href: '/ponto/sistema-gestao-os/referencias',
+            icon: Scale,
+            description: 'SINAPI, SBC e outras referências para conferir o preço do orçamento',
+            permission:
+              isAdministrator ||
+              can(pk('/ponto/sistema-gestao-os')) ||
+              can(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
+              can(pk('/ponto/controle/gestao-os-aprovar-orcamento')),
+            section: 'Central de Chamados'
+          },
+          {
             name: 'Planos de Manutenção',
             href: '/ponto/sistema-gestao-os/planos',
             icon: CalendarRange,
