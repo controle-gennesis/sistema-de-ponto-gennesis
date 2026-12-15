@@ -5471,6 +5471,18 @@ model GestaoOsBuilding {
   phone             String?
   /// E-mail de contato da localidade.
   email             String?
+  /// Caracterização do imóvel (req 08): OWNED, RENTED, LOANED ou OTHER.
+  propertyType      String?
+  /// Área construída em m².
+  areaM2            Decimal? @db.Decimal(12, 2)
+  /// Endereço completo, em partes (o campo address segue como texto livre).
+  postalCode        String?
+  street            String?
+  streetNumber      String?
+  complement        String?
+  district          String?
+  city              String?
+  state             String?
   qrToken           String?  @unique
   isActive          Boolean  @default(true)
   createdAt         DateTime @default(now())
@@ -7104,4 +7116,20 @@ model GestaoOsCommentRead {
   @@unique([workOrderId, userId])
   @@index([userId])
   @@map("gestao_os_comment_reads")
+}
+
+/// Histórico de alterações do cadastro do imóvel: quem mudou, quando, e o que era antes e depois.
+model GestaoOsBuildingChange {
+  id         String   @id @default(cuid())
+  buildingId String
+  userId     String?
+  userName   String?
+  /// CREATE ou UPDATE.
+  kind       String   @default("UPDATE")
+  /// [{ field, label, from, to }]
+  changes    Json
+  createdAt  DateTime @default(now())
+
+  @@index([buildingId, createdAt])
+  @@map("gestao_os_building_changes")
 }

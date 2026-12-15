@@ -497,6 +497,9 @@ router.delete('/cadastros/assets/:id', (req, res, next) =>
 router.post('/cadastros/assets/qr-labels', (req, res, next) =>
   gestaoOsCadastrosController.assetQrLabels(req, res, next)
 );
+router.get('/cadastros/buildings/:id/ficha', (req, res, next) =>
+  gestaoOsCadastrosController.buildingFicha(req, res, next)
+);
 router.get('/cadastros/buildings/:id/close-qr', (req, res, next) =>
   gestaoOsCadastrosController.buildingCloseQr(req, res, next)
 );

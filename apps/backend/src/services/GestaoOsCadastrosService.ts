@@ -20,6 +20,41 @@ import {
   loadUnitBuildingIds
 } from '../lib/gestaoOsEdital';
 import { gestaoOsService } from './GestaoOsService';
+import {
+  PROPERTY_TYPES,
+  recordBuildingChange,
+  snapshotBuilding,
+  type BuildingActor
+} from '../lib/gestaoOsBuildingFicha';
+
+/** Campos de caracterização do imóvel (req 08), prontos para gravar. Só devolve o que veio no pedido. */
+function buildingCharacterization(input: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  const text = (v: unknown) => (v == null ? null : String(v).trim() || null);
+  for (const f of ['postalCode', 'street', 'streetNumber', 'complement', 'district', 'city'] as const) {
+    if (input[f] !== undefined) out[f] = text(input[f]);
+  }
+  if (input.state !== undefined) {
+    const uf = text(input.state)?.toUpperCase() ?? null;
+    if (uf && !/^[A-Z]{2}$/.test(uf)) throw createError('UF deve ter 2 letras', 400);
+    out.state = uf;
+  }
+  if (input.propertyType !== undefined) {
+    const t = text(input.propertyType)?.toUpperCase() ?? null;
+    if (t && !PROPERTY_TYPES[t]) throw createError('Tipo do imóvel inválido', 400);
+    out.propertyType = t;
+  }
+  if (input.areaM2 !== undefined) {
+    const raw = input.areaM2 == null ? '' : String(input.areaM2).trim().replace(',', '.');
+    if (raw === '') out.areaM2 = null;
+    else {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0) throw createError('Área inválida', 400);
+      out.areaM2 = n;
+    }
+  }
+  return out;
+}
 
 async function qrCodeToDataUrl(
   text: string,
@@ -344,7 +379,16 @@ export class GestaoOsCadastrosService {
     phone?: string | null;
     email?: string | null;
     costCenterId?: string | null;
-  }) {
+    propertyType?: string | null;
+    areaM2?: number | string | null;
+    postalCode?: string | null;
+    street?: string | null;
+    streetNumber?: string | null;
+    complement?: string | null;
+    district?: string | null;
+    city?: string | null;
+    state?: string | null;
+  }, actor?: BuildingActor) {
     const name = String(input.name ?? '').trim();
     if (!name) throw createError('Informe o nome do prédio', 400);
     const created = await prisma.gestaoOsBuilding.create({
@@ -353,7 +397,8 @@ export class GestaoOsCadastrosService {
         code: input.code?.trim() || null,
         companyId: input.companyId?.trim() || null,
         branchId: input.branchId?.trim() || null,
-        costCenterId: input.costCenterId?.trim() || null
+        costCenterId: input.costCenterId?.trim() || null,
+        ...buildingCharacterization(input as Record<string, unknown>)
       }
     });
     await persistBuildingEdital(created.id, {
@@ -369,6 +414,8 @@ export class GestaoOsCadastrosService {
       email: input.email?.trim() || null,
       qrToken: newQrToken()
     });
+    const afterCreate = await snapshotBuilding(created.id);
+    if (afterCreate) await recordBuildingChange(null, afterCreate, actor);
     return created;
   }
 
@@ -392,13 +439,25 @@ export class GestaoOsCadastrosService {
       email?: string | null;
       regenerateQr?: boolean;
       costCenterId?: string | null;
-    }
+      propertyType?: string | null;
+      areaM2?: number | string | null;
+      postalCode?: string | null;
+      street?: string | null;
+      streetNumber?: string | null;
+      complement?: string | null;
+      district?: string | null;
+      city?: string | null;
+      state?: string | null;
+    },
+    actor?: BuildingActor
   ) {
     const existing = await prisma.gestaoOsBuilding.findUnique({ where: { id } });
     if (!existing) throw createError('Prédio não encontrado', 404);
+    const before = await snapshotBuilding(id);
     const updated = await prisma.gestaoOsBuilding.update({
       where: { id },
       data: {
+        ...buildingCharacterization(input as Record<string, unknown>),
         ...(input.name != null ? { name: String(input.name).trim() || existing.name } : {}),
         ...(input.code !== undefined ? { code: input.code?.trim() || null } : {}),
         ...(input.companyId !== undefined ? { companyId: input.companyId?.trim() || null } : {}),
@@ -432,6 +491,9 @@ export class GestaoOsCadastrosService {
       ...(input.email !== undefined ? { email: input.email?.trim() || null } : {}),
       ...(input.regenerateQr ? { qrToken: newQrToken() } : {})
     });
+    // Histórico do cadastro (req 08): quem mudou, quando, e o que era antes e depois.
+    const afterUpdate = await snapshotBuilding(id);
+    if (afterUpdate) await recordBuildingChange(before, afterUpdate, actor);
     return updated;
   }
 
