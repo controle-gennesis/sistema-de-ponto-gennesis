@@ -255,6 +255,7 @@ export class WhatsAppController {
         attendantInProgressAt: ((c.payload as any)?.attendantInProgressAt as string | undefined) ?? null,
         attendantEndedAt: ((c.payload as any)?.attendantEndedAt as string | undefined) ?? null,
         supportTicketNumber: ((c.payload as any)?.supportTicketNumber as number | undefined) ?? null,
+        supportDescription: ((c.payload as any)?.supportDescription as string | undefined) ?? null,
         lastMessageRole: c.messages[0]?.role ?? null,
         updatedAt: c.updatedAt,
         createdAt: c.createdAt,
@@ -749,7 +750,7 @@ export class WhatsAppController {
         const primeiroNomeAtendente = actorName.split(/\s+/)[0];
         const aviso =
           `Olá${nomePessoa ? `, ${nomePessoa}` : ''}! 👋\n\n` +
-          `Aqui é ${primeiroNomeAtendente === 'alguém' ? 'da equipe de atendimento' : `${primeiroNomeAtendente}, da equipe de atendimento`} da Gennesis. ` +
+          `Aqui é ${primeiroNomeAtendente === 'alguém' ? 'do setor de projetos' : `${primeiroNomeAtendente}, do setor de projetos`} da Gennesis. ` +
           'Já estou com a sua conversa e vou te ajudar agora. 😊';
         // Em segundo plano: quem clicou em Atender não precisa esperar a Meta.
         void (async () => {
@@ -787,10 +788,15 @@ export class WhatsAppController {
     try {
       const rows = await prisma.employee.findMany({
         where: { department: { contains: 'projetos', mode: 'insensitive' }, user: { isActive: true } },
-        select: { userId: true, user: { select: { name: true } } },
+        select: { userId: true, user: { select: { name: true, cpf: true, profilePhotoUrl: true } } },
       });
       const atendentes = rows
-        .map((r) => ({ id: r.userId, name: (r.user?.name || '').trim() }))
+        .map((r) => ({
+          id: r.userId,
+          name: (r.user?.name || '').trim(),
+          cpf: r.user?.cpf ?? null,
+          photoUrl: r.user?.profilePhotoUrl ?? null,
+        }))
         .filter((r) => r.name)
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' }));
       res.json({ success: true, data: { pedirQuem: !!req.user?.isAdmin, atendentes } });

@@ -58,6 +58,7 @@ import {
 import { AnexosPreview } from '@/components/chat/AnexosPreview';
 import { SeletorEmojis } from '@/components/conversas/SeletorEmojis';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
+import { formatCpfInput } from '@/lib/cpf';
 import { format, isSameDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
@@ -82,6 +83,8 @@ interface ConversationSummary {
   attendantInProgressAt?: string | null;
   attendantEndedAt?: string | null;
   supportTicketNumber?: number | null;
+  /** O que a pessoa descreveu ao abrir o chamado pelo WhatsApp (aparece na lista enquanto não há mensagem). */
+  supportDescription?: string | null;
   /** 'user' = a pessoa falou por último (aguarda resposta); 'assistant' = respondemos. */
   lastMessageRole?: string | null;
   updatedAt: string;
@@ -420,7 +423,9 @@ function textoDe(m: { content: string; mediaUrl?: string | null }): string {
  * veio antes de pedir atendente não contam; sem nada visível aparece "Nenhuma mensagem ainda.".
  */
 function previaCentral(c: ConversationSummary): { texto: string; voce: boolean } {
-  const vazio = { texto: 'Nenhuma mensagem ainda.', voce: false };
+  // Sem mensagem na conversa, mostra o que a pessoa descreveu ao abrir o chamado.
+  const descricao = (c.supportDescription ?? '').replace(/\s+/g, ' ').trim();
+  const vazio = { texto: descricao || 'Nenhuma mensagem ainda.', voce: false };
   if (!c.lastMessage) return vazio;
   const quando = c.lastMessageAt ? new Date(c.lastMessageAt).getTime() : NaN;
   const inicio = c.attendantRequestedAt ? new Date(c.attendantRequestedAt).getTime() : NaN;
@@ -644,7 +649,7 @@ function ConversasWhatsAppPageContent() {
   const [escolhaAtendente, setEscolhaAtendente] = useState<{
     conversaId: string;
     force: boolean;
-    lista: Array<{ id: string; name: string }>;
+    lista: Array<{ id: string; name: string; cpf?: string | null; photoUrl?: string | null }>;
   } | null>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
   const [larguraLista, setLarguraLista] = useState(LISTA_PADRAO);
@@ -1075,7 +1080,7 @@ function ConversasWhatsAppPageContent() {
       // Conta de administrador: pergunta quem vai atender antes de assumir.
       if (!atendenteId) {
         const quem = await api.get('/whatsapp/atendentes');
-        const info = quem.data?.data as { pedirQuem: boolean; atendentes: Array<{ id: string; name: string }> } | undefined;
+        const info = quem.data?.data as { pedirQuem: boolean; atendentes: Array<{ id: string; name: string; cpf?: string | null; photoUrl?: string | null }> } | undefined;
         if (info?.pedirQuem) {
           setEscolhaAtendente({ conversaId: id, force, lista: info.atendentes ?? [] });
           setAcaoEmCurso(null);
@@ -2332,9 +2337,17 @@ function ConversasWhatsAppPageContent() {
                         setEscolhaAtendente(null);
                         void handleAtender(conversaId, force, a.id);
                       }}
-                      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-left text-sm font-medium text-gray-800 transition-colors hover:border-red-300 hover:bg-red-50 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-red-900/20"
+                      className="flex w-full items-center gap-3 rounded-lg border border-gray-200 px-3 py-2 text-left text-sm font-medium text-gray-800 transition-colors hover:border-red-300 hover:bg-red-50 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-red-900/20"
                     >
-                      {a.name}
+                      <Avatar nome={a.name} chave={a.id} size="lg" fotoUrl={a.photoUrl} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{a.name}</span>
+                        {a.cpf ? (
+                          <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">
+                            CPF {formatCpfInput(a.cpf)}
+                          </span>
+                        ) : null}
+                      </span>
                     </button>
                   ))
                 )}
