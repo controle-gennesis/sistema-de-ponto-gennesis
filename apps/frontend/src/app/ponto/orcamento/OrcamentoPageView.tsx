@@ -8374,34 +8374,69 @@ function IndicadorSalvamento({
   );
 }
 
-/** Pessoas que estão neste orçamento agora (foto com a cor delas e a aba em que estão). */
+/** Pessoas que estão neste orçamento agora (foto com a cor delas; o balão diz quem é e em que aba está). */
 function PresencaOrcamento({ usuarios }: { usuarios: OrcamentoPresenca[] }) {
+  const [balao, setBalao] = useState<{ texto: string; top: number; left: number; seta: number } | null>(null);
   if (usuarios.length === 0) return null;
   const visiveis = usuarios.slice(0, 4);
   const resto = usuarios.length - visiveis.length;
+  // Mesmo balão dos cards do Tasks: em cima da foto, sem sair da tela.
+  const mostrar = (alvo: HTMLElement, texto: string) => {
+    const rect = alvo.getBoundingClientRect();
+    const margem = 140; // metade da largura máxima do balão
+    const centro = rect.left + rect.width / 2;
+    const left = Math.min(Math.max(centro, margem), window.innerWidth - margem);
+    setBalao({ texto, top: rect.top - 10, left, seta: centro - left });
+  };
   return (
     <div className="mr-1 flex items-center -space-x-2" aria-label="Pessoas neste orçamento">
-      {visiveis.map((u) => (
-        <div
-          key={u.userId}
-          title={`${u.name} · ${ABA_ROTULO_PRESENCA[u.aba ?? ''] ?? 'Orçamento'}${u.editing ? ' (editando)' : ''}`}
-          className="rounded-full p-[2px]"
-          style={{ backgroundColor: u.color }}
-        >
-          <KanbanUserAvatar
-            name={u.name}
-            profilePhotoUrl={u.profilePhotoUrl}
-            colorKey={u.userId}
-            size="sm"
-            showNativeTitle={false}
-          />
-        </div>
-      ))}
+      {visiveis.map((u) => {
+        const texto = `${u.name} · ${ABA_ROTULO_PRESENCA[u.aba ?? ''] ?? 'Orçamento'}${u.editing ? ' (editando)' : ''}`;
+        return (
+          <div
+            key={u.userId}
+            aria-label={texto}
+            className="rounded-full p-[2px] transition-transform duration-150 hover:z-10 hover:scale-110"
+            style={{ backgroundColor: u.color }}
+            onMouseEnter={(e) => mostrar(e.currentTarget, texto)}
+            onMouseLeave={() => setBalao(null)}
+          >
+            <KanbanUserAvatar
+              name={u.name}
+              profilePhotoUrl={u.profilePhotoUrl}
+              colorKey={u.userId}
+              size="sm"
+              showNativeTitle={false}
+            />
+          </div>
+        );
+      })}
       {resto > 0 ? (
-        <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-gray-200 text-[10px] font-bold text-gray-700 ring-2 ring-white dark:bg-gray-600 dark:text-gray-200 dark:ring-gray-900">
+        <span
+          className="relative flex h-7 w-7 items-center justify-center rounded-full bg-gray-200 text-[10px] font-bold text-gray-700 ring-2 ring-white dark:bg-gray-600 dark:text-gray-200 dark:ring-gray-900"
+          onMouseEnter={(e) => mostrar(e.currentTarget, usuarios.slice(4).map((u) => u.name).join(', '))}
+          onMouseLeave={() => setBalao(null)}
+        >
           +{resto}
         </span>
       ) : null}
+      {balao && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              role="tooltip"
+              style={{ position: 'fixed', top: balao.top, left: balao.left, transform: 'translate(-50%, -100%)', zIndex: 9999 }}
+              className="pointer-events-none max-w-[17.5rem] whitespace-nowrap rounded-md border border-gray-200 bg-white px-2 py-1 text-[11px] font-medium text-gray-700 shadow-lg dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+            >
+              <span
+                aria-hidden
+                className="absolute top-full h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 border-b border-r border-gray-200 bg-white dark:border-gray-600 dark:bg-gray-800"
+                style={{ left: `calc(50% + ${balao.seta}px)` }}
+              />
+              {balao.texto}
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }
