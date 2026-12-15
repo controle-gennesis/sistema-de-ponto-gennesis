@@ -1,4 +1,6 @@
 import { SupportTicketCategory } from '@prisma/client';
+import { notifyCentralWaiting } from '../lib/approvalWhatsAppNotify';
+import { montarAvisoCentral } from '../lib/avisoCentralAtendimento';
 import { findEmployeeByCpf, isValidCpf, onlyDigits } from '../lib/employeeCpfLookup';
 import {
   SUPPORT_CATEGORY_LABELS,
@@ -117,6 +119,11 @@ export function isWhatsAppSupportMenuSelection(content: string): boolean {
   return (
     content === 'suporte_sistema' ||
     content.includes('suporte do sistema') ||
+    content.includes('abrir chamado') ||
+    // Central de Atendimentos (e pedir atendente): começa pelas perguntas do chamado e termina na fila.
+    content === 'central_atendimentos' ||
+    content.includes('central de atend') ||
+    ['atendente', 'atendimento', 'humano', 'falar'].includes(content) ||
     (content.includes('suporte') && !content.includes('combust')) ||
     content.includes('esqueci') ||
     content.includes('senha') ||
@@ -322,6 +329,21 @@ export async function processWhatsAppSupportFlow(params: {
         requesterCpf: String(newPayload.supportCpf || '') || null,
         whatsAppConversationId: conversationId,
       });
+
+      // Avisa quem atende a Central (push), já com os dados do chamado.
+      void montarAvisoCentral({
+        nome: String(newPayload.name || '').trim(),
+        phone,
+        requesterUserId: (newPayload.supportRequesterUserId || newPayload.requesterUserId) as string | undefined,
+        chamado: {
+          numero: ticket.displayNumber,
+          sistema: rotuloSistema(newPayload.supportSystem as string),
+          tipo: rotuloTipo(newPayload.supportType as string),
+          descricao: String(newPayload.supportDescription || ''),
+        },
+      })
+        .catch(() => String(newPayload.name || phone))
+        .then((texto) => notifyCentralWaiting(texto));
 
       return {
         sendAction: {
