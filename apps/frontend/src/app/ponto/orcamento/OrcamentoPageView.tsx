@@ -4007,6 +4007,10 @@ function parseMedicoesOrcamento(raw: unknown): MedicoesOrcamento | undefined {
           id: String(b.id),
           numero: typeof b.numero === 'number' ? b.numero : 1,
           periodo: typeof b.periodo === 'string' ? b.periodo : '',
+          periodoInicio: typeof b.periodoInicio === 'string' && b.periodoInicio ? b.periodoInicio : undefined,
+          periodoFim: typeof b.periodoFim === 'string' && b.periodoFim ? b.periodoFim : undefined,
+          obs: typeof b.obs === 'string' && b.obs.trim() ? b.obs.slice(0, 300) : undefined,
+          nome: typeof b.nome === 'string' && b.nome.trim() ? b.nome.trim().slice(0, 40) : undefined,
           fechado: b.fechado === true ? true : undefined,
           fechadoPor: typeof b.fechadoPor === 'string' ? b.fechadoPor : undefined,
           fechadoEm: typeof b.fechadoEm === 'string' ? b.fechadoEm : undefined,
@@ -4022,10 +4026,6 @@ function parseMedicoesOrcamento(raw: unknown): MedicoesOrcamento | undefined {
   };
 }
 
-          periodoInicio: typeof b.periodoInicio === 'string' && b.periodoInicio ? b.periodoInicio : undefined,
-          periodoFim: typeof b.periodoFim === 'string' && b.periodoFim ? b.periodoFim : undefined,
-          obs: typeof b.obs === 'string' && b.obs.trim() ? b.obs.slice(0, 300) : undefined,
-          nome: typeof b.nome === 'string' && b.nome.trim() ? b.nome.trim().slice(0, 40) : undefined,
 function draftAparenciaAbasFromMeta(meta: {
   aparencia?: AparenciaOrcamento;
   aparenciaAbas?: AparenciaAbasOrcamento;
