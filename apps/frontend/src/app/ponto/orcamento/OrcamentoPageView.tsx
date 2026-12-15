@@ -28,6 +28,7 @@ import {
   CheckCircle2,
   FileText,
   Table2,
+  Camera,
   ClipboardList,
   Pencil,
   ListPlus,
@@ -5859,6 +5860,9 @@ function temSalvamentoEmAndamento(orcamentoId: string): boolean {
   return filaDeSalvamento.has(orcamentoId);
 }
 
+/** Relatórios (RVI/RVF) que o servidor criou no último salvamento de cada orçamento; a tela lê ao finalizar. */
+const relatoriosCriadosNoSalvamento = new Map<string, string[]>();
+
 async function enviarOrcamentoParaApi(
   centroCustoId: string,
   orcamentoId: string,
@@ -5898,6 +5902,10 @@ async function enviarOrcamentoParaApi(
     throw err;
   }
   const revisao = (resposta.data as { revisao?: unknown } | undefined)?.revisao;
+  const criadosAgora = (resposta.data as { relatoriosCriados?: unknown } | undefined)?.relatoriosCriados;
+  if (Array.isArray(criadosAgora) && criadosAgora.length > 0) {
+    relatoriosCriadosNoSalvamento.set(orcamentoId, criadosAgora.map(String));
+  }
   if (typeof revisao === 'number') revisaoDoEstado.set(orcamentoId, revisao);
   assinaturaSincronizada.set(orcamentoId, assinatura);
   ultimoSalvamentoRealEm = Date.now();
@@ -19250,6 +19258,46 @@ export function OrcamentoPageView({
           ? 'Orçamento finalizado. O cronograma foi atualizado e o valor foi gravado na OS.'
           : 'Orçamento finalizado. O cronograma foi criado e o valor foi gravado na OS.'
       );
+      const relatoriosCriados = relatoriosCriadosNoSalvamento.get(orcamentoAtivoId) ?? [];
+      relatoriosCriadosNoSalvamento.delete(orcamentoAtivoId);
+      if (relatoriosCriados.length > 0) {
+        toast.custom(
+          (t) => (
+            <div
+              className={`flex max-w-md items-start gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-lg dark:border-gray-700 dark:bg-gray-800 ${
+                t.visible ? 'animate-enter' : 'animate-leave'
+              }`}
+            >
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                <Camera className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                  Relatórios fotográficos criados
+                </p>
+                <ul className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">
+                  {relatoriosCriados.map((titulo) => (
+                    <li key={titulo} className="truncate">
+                      {titulo}
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.dismiss(t.id);
+                    window.open('/ponto/relatorios-fotograficos', '_blank');
+                  }}
+                  className="mt-1.5 text-xs font-semibold text-primary-600 hover:underline dark:text-primary-400"
+                >
+                  Abrir relatórios fotográficos
+                </button>
+              </div>
+            </div>
+          ),
+          { duration: 12000 }
+        );
+      }
       if (sync.removidosComAndamento.length > 0) {
         const n = sync.removidosComAndamento.length;
         toast(
