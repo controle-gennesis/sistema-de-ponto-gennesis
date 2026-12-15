@@ -710,7 +710,19 @@ export class WhatsAppController {
         );
       }
 
-      const actorName = await resolveActorName(actorId);
+      // Conta compartilhada (administrador): quem clicou em Atender informa quem realmente atende.
+      let atendenteId = actorId;
+      if (req.user?.isAdmin) {
+        const escolhido = typeof req.body?.atendenteId === 'string' ? req.body.atendenteId.trim() : '';
+        if (!escolhido) throw createError('Informe quem vai atender esta conversa.', 400);
+        const ok = await prisma.employee.findFirst({
+          where: { userId: escolhido, department: { contains: 'projetos', mode: 'insensitive' }, user: { isActive: true } },
+          select: { userId: true },
+        });
+        if (!ok) throw createError('Essa pessoa não está na lista de quem atende.', 400);
+        atendenteId = escolhido;
+      }
+      const actorName = await resolveActorName(atendenteId);
       const jaEra = currentOwner === actorId;
 
       await prisma.whatsAppConversation.update({
@@ -734,9 +746,11 @@ export class WhatsAppController {
         const nomePessoa = String((payload as any)?.name || (payload as any)?.requesterName || '')
           .trim()
           .split(/\s+/)[0];
-        const aviso = nomePessoa
-          ? `Olá, ${nomePessoa}! Já estou com a sua conversa aqui e vou te ajudar agora 😊`
-          : 'Olá! Já estou com a sua conversa aqui e vou te ajudar agora 😊';
+        const primeiroNomeAtendente = actorName.split(/\s+/)[0];
+        const aviso =
+          `Olá${nomePessoa ? `, ${nomePessoa}` : ''}! 👋\n\n` +
+          `Aqui é ${primeiroNomeAtendente === 'alguém' ? 'da equipe de atendimento' : `${primeiroNomeAtendente}, da equipe de atendimento`} da Gennesis. ` +
+          'Já estou com a sua conversa e vou te ajudar agora. 😊';
         // Em segundo plano: quem clicou em Atender não precisa esperar a Meta.
         void (async () => {
           try {
@@ -760,6 +774,26 @@ export class WhatsAppController {
       whatsAppBot.scheduleInactivityTimeoutForConversation(conversation.id, conversation.phone);
 
       res.json({ success: true, message: 'Atendimento assumido' });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Quem pode atender a Central (mesmo grupo que recebe o aviso de atendimento pendente).
+   * `pedirQuem` é true na conta compartilhada de administrador: ali o nome é escolhido na hora de atender.
+   */
+  async listAtendentes(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const rows = await prisma.employee.findMany({
+        where: { department: { contains: 'projetos', mode: 'insensitive' }, user: { isActive: true } },
+        select: { userId: true, user: { select: { name: true } } },
+      });
+      const atendentes = rows
+        .map((r) => ({ id: r.userId, name: (r.user?.name || '').trim() }))
+        .filter((r) => r.name)
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { sensitivity: 'base' }));
+      res.json({ success: true, data: { pedirQuem: !!req.user?.isAdmin, atendentes } });
     } catch (error) {
       next(error);
     }

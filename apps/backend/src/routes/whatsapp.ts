@@ -57,6 +57,9 @@ router.post(
   uploadAnexo.single('file'),
   (req, res, next) => controller.sendAttachmentToConversation(req as any, res, next)
 );
+router.get('/atendentes', requireCentralAtendimentos, (req, res, next) =>
+  controller.listAtendentes(req as any, res, next)
+);
 router.post('/conversations/:id/claim', requireCentralAtendimentos, (req, res, next) =>
   controller.claimConversation(req as any, res, next)
 );
