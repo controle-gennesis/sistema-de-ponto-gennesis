@@ -582,40 +582,25 @@ export function OrcamentoMedicoesBoletimPainel({
             {ativo.periodo.trim() || ativo.obs?.trim() ? (
               (() => {
                 const item =
-                  'inline-flex h-10 min-w-0 items-center gap-2 text-sm text-gray-400 dark:text-gray-500';
-                const clicavel = bloqueado
-                  ? ''
-                  : ' cursor-pointer transition-colors hover:text-gray-600 dark:hover:text-gray-300';
-                const abrir = bloqueado ? undefined : () => abrirEdicao(ativo);
-                const Tag = bloqueado ? 'div' : 'button';
+                  'inline-flex h-10 min-w-0 items-center gap-2 text-sm text-gray-700 dark:text-gray-200';
                 const temPeriodo = !!ativo.periodo.trim();
                 const temObs = !!ativo.obs?.trim();
                 return (
                   <>
                     {temPeriodo ? (
-                      <Tag
-                        {...(bloqueado ? {} : { type: 'button' as const })}
-                        onClick={abrir}
-                        title={bloqueado ? undefined : 'Editar período'}
-                        className={`${item}${clicavel} shrink-0 font-medium`}
-                      >
-                        <CalendarDays className="h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" />
+                      <div className={`${item} shrink-0 font-medium`}>
+                        <CalendarDays className="h-4 w-4 shrink-0" />
                         <span className="whitespace-nowrap">{ativo.periodo.trim()}</span>
-                      </Tag>
+                      </div>
                     ) : null}
                     {temPeriodo && temObs ? (
                       <span className="mx-1 hidden h-6 w-px bg-gray-200 sm:block dark:bg-gray-700" />
                     ) : null}
                     {temObs ? (
-                      <Tag
-                        {...(bloqueado ? {} : { type: 'button' as const })}
-                        onClick={abrir}
-                        title={ativo.obs!.trim()}
-                        className={`${item}${clicavel} max-w-[22rem] text-left`}
-                      >
-                        <StickyNote className="h-4 w-4 shrink-0 text-gray-400 dark:text-gray-500" />
+                      <div className={`${item} max-w-[22rem]`} title={ativo.obs!.trim()}>
+                        <StickyNote className="h-4 w-4 shrink-0" />
                         <span className="min-w-0 truncate">{ativo.obs!.trim()}</span>
-                      </Tag>
+                      </div>
                     ) : null}
                   </>
                 );
