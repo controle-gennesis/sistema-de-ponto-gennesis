@@ -12650,11 +12650,11 @@ export function OrcamentoPageView({
     }
   };
 
+  // Só o orçamento importado do Orçafascio tem o que atualizar de lá (id do orçamento deles).
+  // Importado por planilha também grava `usarMemoriaCalculo`, por isso esse campo não serve de sinal.
   const orcamentoVeioOrcafascio = Boolean(
     meta.importadoPlanilha &&
-      (meta.orcafascioBudgetId ||
-        typeof meta.usarMemoriaCalculo === 'boolean' ||
-        /Importado do Orçafascio/i.test(meta.descricao || ''))
+      (meta.orcafascioBudgetId || /Importado do Orçafascio/i.test(meta.descricao || ''))
   );
 
   const orcafascioDadosExibicao = useMemo(() => {
