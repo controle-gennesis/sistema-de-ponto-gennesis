@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ClipboardList, Filter, Search, ChevronRight, Lock, Plus, Trash2, Unlock } from 'lucide-react';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Modal } from '@/components/ui/Modal';
@@ -337,6 +337,15 @@ export function OrcamentoMedicoesBoletimPainel({
     return Array.from(s);
   }, [medicoes.tipo]);
 
+  // O BM 1 já nasce criado: quem pode editar não precisa clicar em «Criar BM 1».
+  const criouBm1 = useRef(false);
+  useEffect(() => {
+    if (criouBm1.current || somenteLeitura || boletins.length > 0 || itens.length === 0) return;
+    criouBm1.current = true;
+    novoBoletim();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [somenteLeitura, boletins.length, itens.length]);
+
   if (boletins.length === 0) {
     return (
       <div className="flex h-full min-h-[60vh] w-full flex-1 items-center justify-center p-3 sm:p-4">
@@ -378,7 +387,7 @@ export function OrcamentoMedicoesBoletimPainel({
     'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-50';
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       {/* Boletins + ações numa linha só */}
       <div className="flex flex-wrap items-center gap-2">
         {boletins.map((b) => (
