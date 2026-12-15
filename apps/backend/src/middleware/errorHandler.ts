@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { isTrustedOrigin } from '../lib/trustedOrigin';
 import { Sentry } from '../lib/sentry';
+import { recordDeniedAttempt } from '../lib/auditLog';
 
 export interface AppError extends Error {
   statusCode?: number;
@@ -191,6 +192,12 @@ export const errorHandler = (
   // 🔸 Fallback — Erro genérico
   const statusCode = error.statusCode || 500;
   const message = error.message || 'Erro interno do servidor';
+
+  // 🔸 Tentativa de alterar dados sem permissão: fica no registro de auditoria (quem, quando, o quê).
+  if (statusCode === 403 && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    const userId = (req as Request & { user?: { id?: string } }).user?.id;
+    if (userId) recordDeniedAttempt({ userId, method: req.method, path: (req.originalUrl || req.path).split('?')[0], message });
+  }
 
   // 🔸 Só reporta ao Sentry falhas inesperadas (5xx) — 4xx é fluxo normal (validação, 401, etc.)
   if (statusCode >= 500) {

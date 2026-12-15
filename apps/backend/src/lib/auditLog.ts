@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { getRequestContext } from './requestContext';
 
-export type AuditAction = 'CREATE' | 'DELETE' | 'APPROVE' | 'REJECT' | 'UPDATE';
+export type AuditAction = 'CREATE' | 'DELETE' | 'APPROVE' | 'REJECT' | 'UPDATE' | 'DENIED';
 
 /** Models que não devem gerar eventos (ruído / recursão). */
 export const AUDIT_DENYLIST = new Set<string>([
@@ -139,6 +139,7 @@ export const AUDIT_ALLOWLIST = new Set<string>([
 ]);
 
 const ENTITY_LABELS: Record<string, string> = {
+  AcessoNegado: 'Acesso negado',
   GestaoOsWorkOrder: 'Ordem de serviço',
   PasswordResetToken: 'Redefinição de senha',
   GestaoOsProvider: 'Empresa credenciada',
@@ -240,6 +241,20 @@ let baseClient: PrismaClient | null = null;
 
 export function setAuditBaseClient(client: PrismaClient): void {
   baseClient = client;
+}
+
+/**
+ * Tentativa de alterar dados sem permissão (resposta 403). Só ações de alteração, de quem está logado;
+ * nunca derruba a requisição.
+ */
+export function recordDeniedAttempt(input: { userId: string; method: string; path: string; message: string }): void {
+  recordAuditEvent({
+    action: 'DENIED',
+    entity: 'AcessoNegado',
+    userId: input.userId,
+    summary: `Tentou ${input.method} ${input.path} e foi bloqueado: ${input.message}`.slice(0, 480),
+    newData: { method: input.method, path: input.path, message: input.message.slice(0, 300) }
+  });
 }
 
 export function entityLabel(entity: string): string {

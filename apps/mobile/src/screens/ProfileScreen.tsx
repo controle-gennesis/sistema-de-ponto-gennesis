@@ -227,8 +227,8 @@ export default function ProfileScreen() {
       Alert.alert('Senha', 'Preencha todos os campos.');
       return;
     }
-    if (pwdNew.length < 8) {
-      Alert.alert('Senha', 'A nova senha precisa ter pelo menos 8 caracteres.');
+    if (pwdNew.length < 10 || !/[A-Za-zÀ-ÿ]/.test(pwdNew) || !/\d/.test(pwdNew)) {
+      Alert.alert('Senha', 'A senha deve ter ao menos 10 caracteres, com letras e números.');
       return;
     }
     if (pwdNew !== pwdConfirm) {
@@ -542,7 +542,7 @@ export default function ProfileScreen() {
         <TextInput
           value={pwdNew}
           onChangeText={setPwdNew}
-          placeholder="Nova senha (mín. 8 caracteres)"
+          placeholder="Nova senha (mín. 10, com letras e números)"
           placeholderTextColor={colors.textSecondary}
           secureTextEntry
           style={styles.modalInput}
