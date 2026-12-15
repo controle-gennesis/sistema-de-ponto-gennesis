@@ -20,6 +20,10 @@ export type ConstructionMaterialSearchDropdownProps = {
   defaultOptionsLabel?: string;
   /** Lista só materiais vindos do TOTVS (oculta cadastros manuais). */
   onlyTotvs?: boolean;
+  /** Altura máxima da lista (px). */
+  listMaxPx?: number;
+  /** Abre sempre para baixo, mesmo que sobre mais espaço em cima. */
+  openDownOnly?: boolean;
 };
 
 export function ConstructionMaterialSearchDropdown({
@@ -35,6 +39,8 @@ export function ConstructionMaterialSearchDropdown({
   defaultOptions,
   defaultOptionsLabel,
   onlyTotvs,
+  listMaxPx,
+  openDownOnly,
 }: ConstructionMaterialSearchDropdownProps) {
   return (
     <AsyncSearchSelectDropdown<ConstructionMaterialListItem>
@@ -59,6 +65,8 @@ export function ConstructionMaterialSearchDropdown({
       showCheckbox={showCheckbox}
       defaultOptions={defaultOptions}
       defaultOptionsLabel={defaultOptionsLabel}
+      listMaxPx={listMaxPx}
+      openDownOnly={openDownOnly}
       renderOption={
         showCheckbox
           ? (m) => (

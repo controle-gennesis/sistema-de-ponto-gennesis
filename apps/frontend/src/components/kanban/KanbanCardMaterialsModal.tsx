@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { Package, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
@@ -174,6 +174,8 @@ export function KanbanCardMaterialsModal({
       contentOverflowVisible
       onClose={onClose}
       size="xl"
+      panelClassName="!h-[90vh]"
+      scrollContent={false}
       title="Materiais"
       footer={
         <div className="flex items-center justify-end gap-2">
@@ -186,7 +188,7 @@ export function KanbanCardMaterialsModal({
         </div>
       }
     >
-      <div className="space-y-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4">
         <div>
           <div className="mb-1 flex items-center justify-between gap-2">
             <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -208,15 +210,22 @@ export function KanbanCardMaterialsModal({
             defaultOptions={recents}
             defaultOptionsLabel="Recentes"
             noFocusRing
+            listMaxPx={640}
+            openDownOnly
           />
         </div>
 
         {rows.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-gray-300 py-8 text-center text-sm text-gray-500 dark:border-gray-600 dark:text-gray-400">
-            Busque e marque os materiais para adicioná-los à lista.
-          </p>
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-gray-300 px-6 text-center dark:border-gray-600">
+            <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-100 text-gray-400 dark:bg-gray-700/60 dark:text-gray-500">
+              <Package className="h-6 w-6" aria-hidden />
+            </span>
+            <p className="max-w-xs text-sm text-gray-500 dark:text-gray-400">
+              Busque e marque os materiais para adicioná-los à lista.
+            </p>
+          </div>
         ) : (
-          <div className="max-h-[45vh] overflow-auto rounded-lg border border-gray-200 dark:border-gray-700">
+          <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-gray-200 dark:border-gray-700">
             <table className="w-full text-sm">
               <thead className="sticky top-0 z-10 bg-gray-50 text-left text-xs uppercase text-gray-500 dark:bg-gray-900/40 dark:text-gray-400">
                 <tr>
