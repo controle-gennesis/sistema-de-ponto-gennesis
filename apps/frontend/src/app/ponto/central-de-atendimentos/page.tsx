@@ -530,7 +530,7 @@ function ListaMensagens({
               className={`relative ${
                 ehImg
                   ? 'w-80 max-w-[75%] p-0'
-                  : `rounded-xl shadow-sm ${soArquivo ? 'w-[20rem] max-w-[75%] overflow-hidden p-0' : ehArquivo ? 'max-w-[75%] overflow-hidden p-2 sm:max-w-[28rem]' : 'max-w-[75%] px-2.5 py-1.5 sm:max-w-[28rem]'} ${
+                  : `rounded-xl shadow-sm ${soArquivo ? 'w-[20rem] max-w-[75%] overflow-hidden p-0' : ehArquivo ? 'w-[21rem] max-w-[75%] overflow-hidden p-2' : 'max-w-[75%] px-2.5 py-1.5 sm:max-w-[28rem]'} ${
                       doCliente
                         ? `${incomingChatBubbleClass} ${primeira ? 'rounded-tl-[4px]' : ''}`
                         : `${ownChatBubbleClass} ${primeira ? 'rounded-tr-[4px]' : ''}`

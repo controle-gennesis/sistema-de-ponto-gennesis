@@ -38,7 +38,7 @@ export function ChatPdfAttachmentCard({
 }: ChatPdfAttachmentCardProps) {
   return (
     <div
-      className={clsx('w-full overflow-hidden', !preencher && ['-mx-1 -mt-1 flex flex-col gap-1', previaUrl ? 'rounded-[9px] sm:w-[20.5rem]' : 'min-w-[18rem] rounded-[9px]'])}
+      className={clsx('overflow-hidden', preencher ? 'w-full' : '-mx-1 -mt-1 flex w-[calc(100%+0.5rem)] flex-col gap-1 rounded-[9px]')}
       onDoubleClick={(e) => e.stopPropagation()}
     >
       {previaUrl ? (

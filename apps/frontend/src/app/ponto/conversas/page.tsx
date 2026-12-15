@@ -4604,7 +4604,7 @@ function ConversasContent() {
                               <div
                                 className={clsx(
                                   'relative inline-flex w-max min-w-0 max-w-full flex-col items-start overflow-hidden rounded-xl shadow-sm sm:max-w-[min(100%,28rem)]',
-                                  extraFino ? 'p-[3px]' : isImageBubble ? 'w-80 p-1' : isFileOnly ? 'w-[20rem] !max-w-full p-0' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-2.5 py-1.5',
+                                  extraFino ? 'p-[3px]' : isImageBubble ? 'w-80 p-1' : isFileOnly ? '!w-[20rem] !max-w-full p-0' : hasFileAttachment ? '!w-[21rem] !max-w-full p-2' : useTightMediaPadding && !isAudioOnly ? 'p-2' : 'px-2.5 py-1.5',
                                   msg.deletedAt
                                     ? isOwn
                                       ? ownChatBubbleDeletedClass
