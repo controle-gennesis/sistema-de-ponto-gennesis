@@ -5,10 +5,20 @@ import {
   supportTicketService,
 } from './SupportTicketService';
 import { PASSWORD_RESET_HELP } from './GennecySupportFlowService';
+import {
+  SISTEMAS_CHAMADO,
+  TIPOS_CHAMADO,
+  escolherOpcao,
+  rotuloSistema,
+  rotuloTipo,
+  type TipoChamado,
+} from '../lib/chamadoSuporteOpcoes';
 import type { SendAction } from './WhatsAppBotService';
 
 export type WhatsAppSupportFlowStatus =
   | 'SUPPORT_ASK_CATEGORY'
+  | 'SUPPORT_ASK_SYSTEM'
+  | 'SUPPORT_ASK_TYPE'
   | 'SUPPORT_ASK_DESCRIPTION'
   | 'SUPPORT_ASK_NAME'
   | 'SUPPORT_ASK_CPF'
@@ -29,31 +39,63 @@ function waButtons(body: string, extra?: Array<{ id: string; title: string }>): 
   };
 }
 
-function categoryFromInput(content: string): SupportTicketCategory | null {
-  const t = content.trim().toLowerCase();
-  if (
-    t === 'suporte_sistema' ||
-    t === 'suporte' ||
-    t === '1' ||
-    t.includes('senha') ||
-    t.includes('login')
-  ) {
-    return 'PASSWORD_RESET';
+const PERGUNTA_SISTEMA = 'Vou abrir um chamado com você. É sobre qual sistema?';
+const PERGUNTA_TIPO = 'E o que é?';
+
+const PEDIDO_DE_DETALHE: Record<TipoChamado, string> = {
+  ERRO: 'Conte o que você estava fazendo e o que apareceu (se tiver um print, pode mandar):',
+  ACESSO: 'Para quem é o acesso e o que precisa liberar? Se for senha, conte a situação:',
+  CADASTRO: 'O que precisa ser cadastrado? Mande os dados que você já tem:',
+  DUVIDA: 'Qual é a sua dúvida?',
+  SUGESTAO: 'Qual é a sua ideia ou sugestão?',
+};
+
+function listaDeSistemas(): SendAction {
+  return {
+    type: 'list',
+    body: PERGUNTA_SISTEMA,
+    buttonText: 'Escolher sistema',
+    sections: [
+      {
+        title: 'Sistema',
+        rows: SISTEMAS_CHAMADO.map((s, i) => ({ id: String(i + 1), title: s.rotulo.slice(0, 24) })),
+      },
+    ],
+  };
+}
+
+function listaDeTipos(): SendAction {
+  return {
+    type: 'list',
+    body: PERGUNTA_TIPO,
+    buttonText: 'Escolher tipo',
+    sections: [
+      {
+        title: 'Tipo',
+        rows: TIPOS_CHAMADO.map((t, i) => ({ id: String(i + 1), title: t.rotulo.slice(0, 24) })),
+      },
+    ],
+  };
+}
+
+function categoriaDoTipo(tipo: TipoChamado | undefined, descricao: string): SupportTicketCategory {
+  if (tipo === 'ERRO') return 'SYSTEM_ERROR';
+  if (tipo === 'ACESSO') {
+    return /senha|primeiro acesso|esqueci/i.test(descricao) ? 'PASSWORD_RESET' : 'PERMISSION';
   }
-  if (t === '2' || t.includes('erro') || t.includes('bug')) return 'SYSTEM_ERROR';
-  if (t === '3' || t.includes('permiss') || t.includes('menu')) return 'PERMISSION';
-  if (t === '4' || t.includes('outro')) return 'OTHER';
-  return null;
+  return 'OTHER';
 }
 
 function buildSummary(payload: Record<string, unknown>): string {
   const category = String(payload.supportCategory ?? 'OTHER') as SupportTicketCategory;
   const label =
     SUPPORT_CATEGORY_LABELS[category in SUPPORT_CATEGORY_LABELS ? category : 'OTHER'];
+  const sistema = rotuloSistema(payload.supportSystem as string);
+  const tipo = rotuloTipo(payload.supportType as string);
   const lines = [
     'Confira o chamado de suporte:',
     '',
-    `Assunto: ${label}`,
+    `Assunto: ${sistema && tipo ? `${sistema} · ${tipo}` : label}`,
     `Nome: ${payload.name || '—'}`,
     `Descrição: ${payload.supportDescription || '—'}`,
   ];
@@ -120,7 +162,7 @@ export async function processWhatsAppSupportFlow(params: {
 
   let newPayload = { ...payload };
   let newStatus: WhatsAppSupportFlowStatus | 'MENU' = startingFromMenu
-    ? 'SUPPORT_ASK_CATEGORY'
+    ? 'SUPPORT_ASK_SYSTEM'
     : (flowStatus as WhatsAppSupportFlowStatus);
 
   if (isEndRequest()) {
@@ -130,49 +172,37 @@ export async function processWhatsAppSupportFlow(params: {
     return { sendAction: resetToMenu(), newStatus: 'MENU', newPayload: {}, clearPayload: true };
   }
 
-  if (newStatus === 'SUPPORT_ASK_CATEGORY' && startingFromMenu && content === 'suporte_sistema') {
-    return {
-      sendAction: waButtons(
-        [
-          'Suporte ao sistema Gennesis — escolha o assunto:',
-          '',
-          '1 — Esqueci a senha / primeiro acesso',
-          '2 — Erro ou bug',
-          '3 — Sem permissão / menu',
-          '4 — Outro',
-        ].join('\n'),
-      ),
-      newStatus: 'SUPPORT_ASK_CATEGORY',
-      newPayload,
-    };
+  if (startingFromMenu) {
+    return { sendAction: listaDeSistemas(), newStatus: 'SUPPORT_ASK_SYSTEM', newPayload };
+  }
+
+  // Conversas que estavam na pergunta antiga recomeçam pela pergunta do sistema.
+  if (newStatus === 'SUPPORT_ASK_CATEGORY') {
+    return { sendAction: listaDeSistemas(), newStatus: 'SUPPORT_ASK_SYSTEM', newPayload };
   }
 
   switch (newStatus) {
-    case 'SUPPORT_ASK_CATEGORY': {
-      const category = categoryFromInput(content);
-      if (!category) {
-        return {
-          sendAction: waButtons('Digite 1, 2, 3 ou 4 para o tipo de problema.'),
-          newStatus: 'SUPPORT_ASK_CATEGORY',
-          newPayload,
-        };
+    case 'SUPPORT_ASK_SYSTEM': {
+      const sistema = escolherOpcao(SISTEMAS_CHAMADO, content);
+      if (!sistema) {
+        return { sendAction: listaDeSistemas(), newStatus: 'SUPPORT_ASK_SYSTEM', newPayload };
       }
-      newPayload.supportCategory = category;
+      newPayload.supportSystem = sistema.id;
       newPayload.supportFlow = 'SUPPORT';
-      if (category === 'PASSWORD_RESET') {
-        return {
-          sendAction: {
-            type: 'text',
-            text: `${PASSWORD_RESET_HELP}\n\nDescreva sua situação para abrirmos o chamado:`,
-          },
-          newStatus: 'SUPPORT_ASK_DESCRIPTION',
-          newPayload,
-        };
+      return { sendAction: listaDeTipos(), newStatus: 'SUPPORT_ASK_TYPE', newPayload };
+    }
+
+    case 'SUPPORT_ASK_TYPE': {
+      const tipo = escolherOpcao(TIPOS_CHAMADO, content);
+      if (!tipo) {
+        return { sendAction: listaDeTipos(), newStatus: 'SUPPORT_ASK_TYPE', newPayload };
       }
+      newPayload.supportType = tipo.id;
+      const pedido = PEDIDO_DE_DETALHE[tipo.id];
       return {
         sendAction: {
           type: 'text',
-          text: 'Descreva o problema com detalhes (o que você fez e o que apareceu):',
+          text: tipo.id === 'ACESSO' ? `${PASSWORD_RESET_HELP}\n\n${pedido}` : pedido,
         },
         newStatus: 'SUPPORT_ASK_DESCRIPTION',
         newPayload,
@@ -189,6 +219,10 @@ export async function processWhatsAppSupportFlow(params: {
         };
       }
       newPayload.supportDescription = desc.slice(0, 4000);
+      newPayload.supportCategory = categoriaDoTipo(
+        newPayload.supportType as TipoChamado | undefined,
+        desc,
+      );
       const existingName = String(newPayload.name || '').trim();
       if (existingName) {
         if (newPayload.supportCategory === 'PASSWORD_RESET') {
@@ -278,6 +312,8 @@ export async function processWhatsAppSupportFlow(params: {
       const ticket = await supportTicketService.create({
         category,
         channel: 'WHATSAPP',
+        systemArea: (newPayload.supportSystem as string) || null,
+        requestType: (newPayload.supportType as string) || null,
         description: String(newPayload.supportDescription || textRaw || 'Sem descrição'),
         moduleHint: String(newPayload.supportModuleHint || '') || null,
         requesterId: (newPayload.supportRequesterUserId as string) || null,

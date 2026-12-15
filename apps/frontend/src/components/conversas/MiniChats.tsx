@@ -39,6 +39,7 @@ import { CriarExtraModal, MenuAnexar } from './AnexarExtra';
 import { AgendarModal } from './RecursosDoChat';
 import type { NovoExtra, TipoExtra } from './chatExtras';
 import { isGennecyBotUser } from '@/lib/gennecyBot';
+import { OpcoesGennecy, separarOpcoesGennecy } from '@/components/conversas/OpcoesGennecy';
 import AvisoDeSistema from './AvisoDeSistema';
 
 /** Janelinhas de conversa no canto da tela (estilo MSN), para responder sem sair da página. */
@@ -269,6 +270,7 @@ function Bolha({
   chat,
   onResponder,
   onConversar,
+  onOpcao,
 }: {
   m: Mensagem;
   minha: boolean;
@@ -278,6 +280,8 @@ function Bolha({
   chat: Chat;
   onResponder: (m: Mensagem, valores: string[]) => void;
   onConversar: (userId: string) => void;
+  /** Só na última mensagem da Gennecy: as opções viram botões. */
+  onOpcao?: (valor: string) => void;
 }) {
   const metaClass = minha ? ownChatMetaTextClass : 'text-gray-500 dark:text-gray-400';
   const meta = (
@@ -316,6 +320,7 @@ function Bolha({
   const anexos = apagada ? [] : (m.attachments ?? []);
   // Enquete, contato, evento e localização já aparecem no cartão; o texto é só para a lista e apps antigos.
   const texto = !apagada && !m.extra && m.content && m.content !== '📎' && m.content !== '(anexo)' ? m.content : '';
+  const gennecy = onOpcao && texto ? separarOpcoesGennecy(texto.replace(/^🤖\s*Gennecy:\s*/i, '')) : null;
   const imagens = anexos.filter(ehImagem);
   const outros = anexos.filter((a) => !ehImagem(a) && resolveApiMediaUrl(a.fileUrl ?? null));
   const soImagens = anexos.length > 0 && imagens.length === anexos.length && !texto;
@@ -437,7 +442,8 @@ function Bolha({
                 );
               })}
 
-              {texto && <p className={clsx('whitespace-pre-wrap text-[13px] leading-snug [overflow-wrap:anywhere]', anexos.length > 0 && 'mt-1.5', imagens.length > 0 && 'px-1.5')}>{texto}</p>}
+              {texto && <p className={clsx('whitespace-pre-wrap text-[13px] leading-snug [overflow-wrap:anywhere]', anexos.length > 0 && 'mt-1.5', imagens.length > 0 && 'px-1.5')}>{gennecy?.texto ?? texto}</p>}
+              {gennecy?.opcoes.length && onOpcao ? <OpcoesGennecy opcoes={gennecy.opcoes} onEscolher={onOpcao} /> : null}
             </>
           )}
 
@@ -655,6 +661,20 @@ function JanelaDeConversa({
       .finally(() => queryClient.invalidateQueries({ queryKey: chave }));
   };
 
+  const responderGennecy = async (valor: string) => {
+    try {
+      const form = new FormData();
+      form.append('chatId', chat.id);
+      form.append('content', valor);
+      await api.post('/chats/direct/messages', form);
+      void queryClient.invalidateQueries({ queryKey: ['directChat', chat.id] });
+      // A resposta da Gennecy chega um instante depois.
+      window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['directChat', chat.id] }), 3500);
+    } catch {
+      toast.error('Não foi possível enviar.');
+    }
+  };
+
   const enviar = async (soArquivos?: File[], extra?: NovoExtra) => {
     const conteudo = soArquivos || extra ? '' : texto.trim();
     const lista = soArquivos ?? (extra ? [] : arquivos);
@@ -762,6 +782,7 @@ function JanelaDeConversa({
                     chat={chat}
                     onResponder={responder}
                     onConversar={onConversar}
+                    onOpcao={i === mensagens.length - 1 && isGennecyBotUser(m.sender as never) ? responderGennecy : undefined}
                   />
                 </div>
               );

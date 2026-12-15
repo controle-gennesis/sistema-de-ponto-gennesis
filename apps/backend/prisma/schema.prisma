@@ -6085,6 +6085,9 @@ model SupportTicket {
   subject                String
   description            String                @db.Text
   moduleHint             String?
+  /// Sistema (CONECTA, TOTVS, FLUIG, OUTRO) e tipo (ERRO, ACESSO…) que a pessoa escolheu.
+  systemArea             String?
+  requestType            String?
   requesterId            String?
   requester              User?                 @relation("SupportTicketRequester", fields: [requesterId], references: [id], onDelete: SetNull)
   requesterName          String?

@@ -33,6 +33,10 @@ import {
   Hand,
   Plus,
   Smile,
+  AlertTriangle,
+  KeyRound,
+  UserPlus,
+  Lightbulb,
 } from 'lucide-react';
 import { Loading } from '@/components/ui/Loading';
 import { useAudioRecorder } from '@/hooks/useAudioRecorder';
@@ -131,6 +135,9 @@ interface SupportTicketSummary {
   subject: string;
   description: string;
   moduleHint: string | null;
+  systemArea?: string | null;
+  requestType?: string | null;
+  attachmentUrl?: string | null;
   requesterName: string | null;
   requesterPhone: string | null;
   requesterCpf: string | null;
@@ -152,6 +159,45 @@ const SUPPORT_CATEGORY_LABELS: Record<string, string> = {
   PERMISSION: 'Permissão / menu',
   OTHER: 'Outro',
 };
+
+const SISTEMA_CHAMADO: Record<string, { rotulo: string; cor: string }> = {
+  CONECTA: { rotulo: 'Conecta', cor: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' },
+  TOTVS: { rotulo: 'TOTVS', cor: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' },
+  FLUIG: { rotulo: 'Fluig', cor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' },
+  OUTRO: { rotulo: 'Outro', cor: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' },
+};
+
+const TIPO_CHAMADO: Record<string, { rotulo: string; Icone: typeof HelpCircle; cor: string }> = {
+  ERRO: { rotulo: 'Erro', Icone: AlertTriangle, cor: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' },
+  ACESSO: { rotulo: 'Acesso ou senha', Icone: KeyRound, cor: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
+  CADASTRO: { rotulo: 'Cadastro', Icone: UserPlus, cor: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' },
+  DUVIDA: { rotulo: 'Dúvida', Icone: HelpCircle, cor: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300' },
+  SUGESTAO: { rotulo: 'Sugestão', Icone: Lightbulb, cor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' },
+};
+
+function SeloSistema({ id }: { id?: string | null }) {
+  const s = id ? SISTEMA_CHAMADO[id] : null;
+  return s ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${s.cor}`}>{s.rotulo}</span> : null;
+}
+
+/** Ícone redondo do tipo de chamado (os antigos, sem tipo, seguem com a interrogação). */
+function IconeChamado({ tipo, grande }: { tipo?: string | null; grande?: boolean }) {
+  const t = (tipo && TIPO_CHAMADO[tipo]) || null;
+  const Icone = t?.Icone ?? HelpCircle;
+  return (
+    <span
+      title={t?.rotulo}
+      className={`flex shrink-0 items-center justify-center rounded-full ${grande ? 'h-11 w-11' : 'h-10 w-10'} ${
+        t?.cor ?? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
+      }`}
+    >
+      <Icone className="h-5 w-5" />
+    </span>
+  );
+}
+
+const tituloDoChamado = (t: { requestType?: string | null; category: string; subject: string }) =>
+  (t.requestType && TIPO_CHAMADO[t.requestType]?.rotulo) || SUPPORT_CATEGORY_LABELS[t.category] || t.subject;
 
 const SUPPORT_CHANNEL_LABELS: Record<string, string> = {
   GENNECY_CHAT: 'Gennecy (chat)',
@@ -1402,20 +1448,21 @@ function ConversasWhatsAppPageContent() {
                               onClick={() => abrirChamado(t)}
                               className="flex min-w-0 flex-1 items-start gap-3 text-left"
                             >
-                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/40">
-                                <HelpCircle className="h-5 w-5 text-blue-700 dark:text-blue-300" />
-                              </span>
+                              <IconeChamado tipo={t.requestType} />
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-baseline justify-between gap-2">
                                   <span className="truncate font-medium text-gray-900 dark:text-gray-100">
-                                    #{t.displayNumber} · {SUPPORT_CATEGORY_LABELS[t.category] || t.subject}
+                                    #{t.displayNumber} · {tituloDoChamado(t)}
                                   </span>
                                   <span className="shrink-0 text-xs text-gray-400">
                                     {textoTempo(minutosDesde(t.createdAt, agora))}
                                   </span>
                                 </div>
-                                <p className="truncate text-sm text-gray-500 dark:text-gray-400">
-                                  {nome} · {SUPPORT_CHANNEL_LABELS[t.channel] || t.channel}
+                                <p className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+                                  <SeloSistema id={t.systemArea} />
+                                  <span className="truncate">
+                                    {nome} · {SUPPORT_CHANNEL_LABELS[t.channel] || t.channel}
+                                  </span>
                                 </p>
                                 <p className="mt-0.5 line-clamp-1 text-xs text-gray-400 dark:text-gray-500">
                                   {t.description}
@@ -1562,16 +1609,13 @@ function ConversasWhatsAppPageContent() {
                   >
                     <ArrowLeft className="h-5 w-5" />
                   </button>
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/40">
-                    <HelpCircle className="h-5 w-5 text-blue-700 dark:text-blue-300" />
-                  </span>
+                  <IconeChamado tipo={selectedSupport.requestType} grande />
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-gray-900 dark:text-gray-100">
                       Chamado #{selectedSupport.displayNumber}
                     </p>
                     <p className="truncate text-sm text-gray-500 dark:text-gray-400">
-                      {SUPPORT_CATEGORY_LABELS[selectedSupport.category]} ·{' '}
-                      {SUPPORT_CHANNEL_LABELS[selectedSupport.channel]}
+                      {tituloDoChamado(selectedSupport)} · {SUPPORT_CHANNEL_LABELS[selectedSupport.channel]}
                     </p>
                   </div>
                 </div>
@@ -1586,11 +1630,32 @@ function ConversasWhatsAppPageContent() {
                     ) : null}
                   </div>
                   <div>
-                    <p className="text-xs font-semibold uppercase text-gray-400">Problema</p>
+                    <p className="text-xs font-semibold uppercase text-gray-400">
+                      {selectedSupport.requestType === 'SUGESTAO' ? 'Sugestão' : 'Descrição'}
+                    </p>
                     <p className="whitespace-pre-wrap text-sm text-gray-900 dark:text-gray-100">
                       {selectedSupport.description}
                     </p>
                   </div>
+                  {selectedSupport.systemArea ? (
+                    <div>
+                      <p className="mb-1 text-xs font-semibold uppercase text-gray-400">Sistema</p>
+                      <SeloSistema id={selectedSupport.systemArea} />
+                    </div>
+                  ) : null}
+                  {selectedSupport.attachmentUrl ? (
+                    <div>
+                      <p className="mb-1 text-xs font-semibold uppercase text-gray-400">Anexo</p>
+                      <a
+                        href={resolveApiMediaUrl(selectedSupport.attachmentUrl) ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm font-medium text-red-600 hover:underline dark:text-red-400"
+                      >
+                        Abrir o anexo enviado
+                      </a>
+                    </div>
+                  ) : null}
                   {selectedSupport.moduleHint ? (
                     <div>
                       <p className="text-xs font-semibold uppercase text-gray-400">Tela / módulo</p>

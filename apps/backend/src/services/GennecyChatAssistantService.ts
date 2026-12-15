@@ -13,8 +13,6 @@ import {
 } from './GennecyFuelFlowService';
 import {
   gennecySupportFlowService,
-  messageHasSupportIntent,
-  messageStartsSupportMenu,
 } from './GennecySupportFlowService';
 import {
   gennecyFuelRefuelReportFlowService,
@@ -629,26 +627,14 @@ export class GennecyChatAssistantService {
     const inGennecyDm = await isDirectChatWithGennecyBot(params.chatId, params.senderId);
 
     try {
-      const supportActive = await gennecySupportFlowService.hasActiveFlow(
-        params.chatId,
-        params.senderId,
-      );
-      const supportTrigger =
-        supportActive ||
-        messageStartsSupportMenu(body) ||
-        (inGennecyDm && messageHasSupportIntent(body));
-
-      if (supportTrigger) {
-        const supportResult = await gennecySupportFlowService.processMessage({
-          chatId: params.chatId,
-          userId: params.senderId,
-          content: body || '(anexo)',
-          requesterName: requesterName,
-        });
-        if (supportResult.handled) {
-          await this.postGennecyReply(params.chatId, params.senderId, supportResult.reply);
-          return;
-        }
+      // Chamado de suporte não é aberto por aqui: só pelo WhatsApp.
+      if (inGennecyDm && /\b(chamado|abrir chamado|suporte)\b/i.test(body)) {
+        await this.postGennecyReply(
+          params.chatId,
+          params.senderId,
+          'Os chamados de suporte (Conecta, TOTVS, Fluig…) são abertos somente pelo WhatsApp. Chame o número de atendimento da Gennesis por lá.',
+        );
+        return;
       }
 
       const reportActive = await gennecyFuelRefuelReportFlowService.hasActiveFlow(

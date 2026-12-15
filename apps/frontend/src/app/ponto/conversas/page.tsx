@@ -122,6 +122,7 @@ import {
   isGennecyBotUser,
   isGennecyDirectChat,
 } from '@/lib/gennecyBot';
+import { OpcoesGennecy, separarOpcoesGennecy } from '@/components/conversas/OpcoesGennecy';
 import {
   applyMentionInsert,
   buildChatMentionOptions,
@@ -4369,6 +4370,11 @@ function ConversasContent() {
                         (msg.senderId === currentUser.id || msg.sender?.id === currentUser.id)
                     );
                     const isGennecyMsg = !isOwn && isGennecyBotUser(msg.sender);
+                    // Só a última pergunta da Gennecy vira botão; as antigas ficam como texto.
+                    const opcoesGennecy =
+                      isGennecyMsg && idx === mensagensNaTela.length - 1 && !msg.deletedAt
+                        ? separarOpcoesGennecy(formatGennecyMessageContent(msg.content))
+                        : null;
                     const isGroupChat =
                       activeChat?.chatType === 'GROUP' || activeChat?.chatType === 'GROUP_CALL';
                     const showSenderColumn =
@@ -4859,7 +4865,7 @@ function ConversasContent() {
                                         }}
                                         text={
                                           isGennecyMsg
-                                            ? formatGennecyMessageContent(msg.content)
+                                            ? (opcoesGennecy?.texto ?? formatGennecyMessageContent(msg.content))
                                             : msg.content
                                         }
                                         mentionClassName={
@@ -4869,6 +4875,12 @@ function ConversasContent() {
                                         }
                                         myHandle={currentUser?.name ? mentionHandleFromName(currentUser.name) : undefined}
                                       />
+                                      {opcoesGennecy?.opcoes.length ? (
+                                        <OpcoesGennecy
+                                          opcoes={opcoesGennecy.opcoes}
+                                          onEscolher={(valor) => enviarNaHora({ chatId: msg.chatId, content: valor }, null)}
+                                        />
+                                      ) : null}
                                       <span className={clsx('float-right ml-3 mt-2 inline-flex items-center gap-1 text-[11px] leading-none', metaClass)}>
                                         {metaItems}
                                       </span>
