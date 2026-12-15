@@ -75,6 +75,7 @@ type OrcamentoStatusAprovacao =
 
 type OrcamentoListaRow = {
   id: string;
+  contratoId?: string;
   nome: string;
   updatedAt: string;
   statusAprovacao?: string;
@@ -453,7 +454,13 @@ export default function OrcamentosPage() {
           const orcs = (Array.isArray(res.data?.orcamentos)
             ? res.data.orcamentos
             : []) as OrcamentoListaRow[];
-          return orcs.map((o): OrcamentoListItem => {
+          const contratosDoCentro = contractsComOrcamento.filter(
+            (x) => String(x.costCenterId) === String(c.costCenterId)
+          );
+          return orcs
+            // Centro de custo com mais de um contrato: o orçamento fica no contrato escolhido ao criá-lo/importá-lo.
+            .filter((o) => !o.contratoId || o.contratoId === c.id || !contratosDoCentro.some((x) => x.id === o.contratoId))
+            .map((o): OrcamentoListItem => {
             const versaoRaw = Number(o.versao);
             const versao = Number.isFinite(versaoRaw) && versaoRaw >= 1 ? Math.floor(versaoRaw) : 1;
             const familiaId =

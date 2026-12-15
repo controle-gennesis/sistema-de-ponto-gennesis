@@ -111,6 +111,7 @@ import {
   type FdMaterialMap,
 } from '@/components/engenharia/FdPedidoMaterialModal';
 import { FdResultadoPorOcModal } from '@/components/engenharia/FdResultadoPorOcModal';
+import { ImportacaoPendenciasModal, mostrarPendenciasDaImportacao } from './ImportacaoPendenciasModal';
 import type { ItemResumo } from '@/components/engenharia/FdPedidosResumoModal';
 import { FdStatusBadges } from '@/components/engenharia/FdStatusBadges';
 import {
@@ -5945,9 +5946,10 @@ async function saveOrcamentoToApi(
 
 async function criarOrcamentoApi(
   centroCustoId: string,
-  nome?: string
+  nome?: string,
+  contratoId?: string | null
 ): Promise<OrcamentoListaEntry> {
-  const res = await api.post(`/orcamento/${centroCustoId}/orcamentos`, { nome }, {
+  const res = await api.post(`/orcamento/${centroCustoId}/orcamentos`, { nome, ...(contratoId ? { contratoId } : {}) }, {
     timeout: ORCAMENTO_API_WRITE_TIMEOUT_MS,
   });
   const criado = normalizeListaVersaoFields(res.data as OrcamentoListaEntry);
@@ -10738,7 +10740,7 @@ export function OrcamentoPageView({
     }
     try {
       setIsCreatingOrcamento(true);
-      const entry = normalizeListaVersaoFields(await criarOrcamentoApi(centroCustoId, nomeTrim));
+      const entry = normalizeListaVersaoFields(await criarOrcamentoApi(centroCustoId, nomeTrim, contractId));
       setListaOrcamentos(prev => [entry, ...prev.filter(o => o.id !== entry.id)]);
       setNomeOrcamentoRascunho(entry.nome);
       setOrcamentoAtivoId(entry.id);
@@ -12038,13 +12040,10 @@ export function OrcamentoPageView({
         }
       }
       const nomeBase = (file.name.replace(/\.[^/.]+$/, '') || 'Planilha').trim().slice(0, 100);
-      const nomeLista = (
-        parsed.metaPlanilha.osNumeroPasta && parsed.metaPlanilha.descricao
-          ? `${parsed.metaPlanilha.descricao} (${parsed.metaPlanilha.osNumeroPasta})`
-          : parsed.metaPlanilha.descricao || parsed.metaPlanilha.osNumeroPasta || `Importado — ${nomeBase}`
-      ).slice(0, 120);
+      // O nome do orçamento é o nome do arquivo importado (a descrição da planilha segue na OS).
+      const nomeLista = nomeBase.slice(0, 120);
 
-      const entry = await criarOrcamentoApi(ccId, nomeLista);
+      const entry = await criarOrcamentoApi(ccId, nomeLista, importContractIdRaw || importContractId);
       const subtitulosNoOrcamento: string[] = [];
       const quantidadesPorItem: Record<string, number> = {};
       const dimensoesPorItemImport: Record<string, DimensoesItem> = {};
@@ -12213,8 +12212,8 @@ export function OrcamentoPageView({
           parsed.temMemorial ? ' Memória de cálculo importada.' : ''
         }${temAnaliticoImport ? ' Analítico preenchido pelas composições.' : ''}`
       );
-      // Divergências encontradas na própria planilha: ficam na tela até fechar.
-      cpu?.avisos.forEach((aviso) => toast(aviso, { icon: '⚠️', duration: 30000 }));
+      // Divergências encontradas na própria planilha: janela explicativa que fica até a pessoa fechar.
+      mostrarPendenciasDaImportacao(cpu?.pendencias);
       return true;
     } catch (err) {
       toast.dismiss('analitico-planilha');
@@ -12369,7 +12368,7 @@ export function OrcamentoPageView({
         codigoOrigem ? `${nomeOrigem} (${codigoOrigem})` : `Orçafascio — ${nomeOrigem}`
       ).slice(0, 120);
 
-      const entry = await criarOrcamentoApi(ccId, nomeLista);
+      const entry = await criarOrcamentoApi(ccId, nomeLista, importContractIdRaw || importContractId);
       // CONFEA 508 e 516: o orçamento sai no mesmo padrão da importação por planilha.
       const nomeContratoImp =
         (importContractOptions ?? []).find((c) => c.id === importContractIdRaw || c.id === importContractId)?.label ||
@@ -24523,6 +24522,8 @@ export function OrcamentoPageView({
         aviso="Ao lançar, o orçamento e a FD ficam trancados: ninguém altera mais. Só o administrador ou quem tem autorização no centro de custo pode destrancar. O pedido de material é liberado logo após o lançamento."
         textoSalvar="Lançar"
       />
+
+      <ImportacaoPendenciasModal />
 
       <FdResultadoPorOcModal
         isOpen={resultadoPorOcOpen}

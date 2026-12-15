@@ -70,6 +70,8 @@ export interface OrcamentoIndexEntry {
   congelado?: boolean;
   /** Id da versão de onde esta foi clonada. */
   origemVersaoId?: string;
+  /** Contrato escolhido ao criar/importar (o centro de custo pode ter mais de um contrato). */
+  contratoId?: string;
 }
 
 /** Normaliza campos de versão no índice (compat com orçamentos antigos). */
@@ -1446,7 +1448,7 @@ export class OrcamentoService {
     return resultado;
   }
 
-  async createOrcamento(centroCustoId: string, nome?: string): Promise<OrcamentoIndexEntry> {
+  async createOrcamento(centroCustoId: string, nome?: string, contratoId?: string): Promise<OrcamentoIndexEntry> {
     await this.migrateLegacyIfNeeded(centroCustoId);
     const id = randomUUID();
     const index = await this.getIndex(centroCustoId);
@@ -1461,6 +1463,7 @@ export class OrcamentoService {
       versao: 1,
       congelado: false,
       statusAprovacao: 'rascunho',
+      ...(contratoId ? { contratoId } : {}),
     });
     await this.writeOrcamentoFileRaw(centroCustoId, id, {
       sessaoOrcamento: {
@@ -1609,6 +1612,7 @@ export class OrcamentoService {
       versao: novaVersao,
       congelado: false,
       origemVersaoId: orcamentoId,
+      ...(origemNorm.contratoId ? { contratoId: origemNorm.contratoId } : {}),
       statusAprovacao: statusNova,
       fichaDemandaPct: origemNorm.fichaDemandaPct,
       bdiPercentual: origemNorm.bdiPercentual,

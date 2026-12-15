@@ -88,7 +88,9 @@ export class OrcamentoController {
       if (!centroCustoId) {
         return res.status(400).json({ message: 'centroCustoId é obrigatório' });
       }
-      const entry = await orcamentoService.createOrcamento(centroCustoId, nome);
+      const contratoId =
+        typeof req.body?.contratoId === 'string' && req.body.contratoId.trim() ? req.body.contratoId.trim() : undefined;
+      const entry = await orcamentoService.createOrcamento(centroCustoId, nome, contratoId);
       return res.status(201).json(entry);
     } catch (err) {
       return next(err);

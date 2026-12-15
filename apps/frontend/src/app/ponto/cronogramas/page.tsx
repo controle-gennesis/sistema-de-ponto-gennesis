@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CalendarRange, CheckCircle, Filter, Layers, PlayCircle, Search, X } from 'lucide-react';
+import { AlertTriangle, CalendarRange, CheckCircle, Layers, PlayCircle, Search, X } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -11,7 +11,6 @@ import { Loading } from '@/components/ui/Loading';
 import { CadastroListLoading, formatCadastroListId } from '@/components/ui/CadastroListSummary';
 import { ListPagination } from '@/components/ui/ListPagination';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
-import { Modal } from '@/components/ui/Modal';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
 import { ListPageHeader, PageStack, pageStatCardsGridClass } from '@/components/ui/pageLayout';
 import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
@@ -36,6 +35,7 @@ type ContractRow = {
 
 type OrcamentoListaRow = {
   id: string;
+  contratoId?: string;
   nome: string;
   updatedAt: string;
   createdAt?: string;
@@ -138,7 +138,6 @@ export default function CronogramasPage() {
   const contratoFromUrl = (searchParams?.get('contrato') || '').trim();
   const [searchTerm, setSearchTerm] = useState('');
   const [contratoFiltro, setContratoFiltro] = useState(contratoFromUrl);
-  const [isFiltersModalOpen, setIsFiltersModalOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [statusCard, setStatusCard] = useState<StatusCard>('all');
   const { canAccessContract, isAdministrator, isLoading: loadingPermissions } = usePermissions();
@@ -187,51 +186,14 @@ export default function CronogramasPage() {
       );
   }, [contractsData, isAdministrator, canAccessContract]);
 
-  /** Centros de custo dos contratos liberados, em ordem alfabética (como na tela de Orçamentos). */
-  const ccOptions = useMemo(() => {
-    const porId = new Map<string, string>();
-    for (const c of contractsLiberados) {
-      const id = String(c.costCenterId || '');
-      if (!id || porId.has(id)) continue;
-      const nome = (c.costCenter?.name || '').trim();
-      const codigo = (c.costCenter?.code || '').trim();
-      porId.set(id, nome || codigo || (c.name || c.number || id).trim());
-    }
-    return Array.from(porId.entries())
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }));
-  }, [contractsLiberados]);
+  // Como em Orçamentos: lista todos os contratos liberados e o filtro é só por contrato.
+  const contractsDoCc = contractsLiberados;
 
-  const [ccFiltroEscolhido, setCcFiltroEscolhido] = useState('');
-  const ccFiltro = ccOptions.some((o) => o.value === ccFiltroEscolhido)
-    ? ccFiltroEscolhido
-    : ccOptions[0]?.value ?? '';
-
-  const contractsDoCc = useMemo(
-    () =>
-      ccFiltro
-        ? contractsLiberados.filter((c) => String(c.costCenterId) === ccFiltro)
-        : contractsLiberados,
-    [contractsLiberados, ccFiltro]
-  );
-
-  // Contrato do filtro fora do centro escolhido: o que veio pela URL leva ao centro dele; o resto é limpo.
+  // Contrato do filtro que a pessoa não pode ver é limpo.
   useEffect(() => {
     if (!contratoFiltro || loadingContracts) return;
-    if (contractsDoCc.some((c) => c.id === contratoFiltro)) return;
-    const contrato = contractsLiberados.find((c) => c.id === contratoFiltro);
-    if (contrato && contratoFiltro === contratoFromUrl) {
-      setCcFiltroEscolhido(String(contrato.costCenterId));
-      return;
-    }
-    setContratoFiltro('');
-  }, [contratoFiltro, contractsDoCc, contractsLiberados, contratoFromUrl, loadingContracts]);
-
-  const escolherCc = (valor: string) => {
-    setCcFiltroEscolhido(valor);
-    setContratoFiltro('');
-    setCurrentPage(1);
-  };
+    if (!contractsLiberados.some((c) => c.id === contratoFiltro)) setContratoFiltro('');
+  }, [contratoFiltro, contractsLiberados, loadingContracts]);
 
   const contratoFilterOptions = useMemo(
     () =>
@@ -260,7 +222,12 @@ export default function CronogramasPage() {
           const orcs = (Array.isArray(res.data?.orcamentos)
             ? res.data.orcamentos
             : []) as OrcamentoListaRow[];
+          const contratosDoCentro = contractsLiberados.filter(
+            (x) => String(x.costCenterId) === String(c.costCenterId)
+          );
           return orcs
+            // Centro de custo com mais de um contrato: o orçamento fica no contrato escolhido ao criá-lo/importá-lo.
+            .filter((o) => !o.contratoId || o.contratoId === c.id || !contratosDoCentro.some((x) => x.id === o.contratoId))
             .filter((o) => {
               const status = String(o.statusAprovacao || '').trim().toLowerCase();
               const versao = Number(o.versao);
@@ -343,7 +310,7 @@ export default function CronogramasPage() {
 
   const stats = useMemo(() => {
     const list = (Array.isArray(cronogramasData) ? cronogramasData : []).filter(
-      (o) => (!ccFiltro || o.costCenterId === ccFiltro) && (!contratoFiltro || o.contractId === contratoFiltro)
+      (o) => !contratoFiltro || o.contractId === contratoFiltro
     );
     return {
       total: list.length,
@@ -351,7 +318,7 @@ export default function CronogramasPage() {
       atrasados: list.filter((o) => matchesStatusCard(o, 'atrasados')).length,
       concluidos: list.filter((o) => matchesStatusCard(o, 'concluidos')).length,
     };
-  }, [cronogramasData, ccFiltro, contratoFiltro]);
+  }, [cronogramasData, contratoFiltro]);
 
   const listHeader = STATUS_LIST_HEADER[statusCard];
   const ListHeaderIcon = listHeader.Icon;
@@ -360,7 +327,6 @@ export default function CronogramasPage() {
     const list = Array.isArray(cronogramasData) ? cronogramasData : [];
     const q = searchTerm.trim().toLowerCase();
     const filtrados = list.filter((o) => {
-      if (ccFiltro && o.costCenterId !== ccFiltro) return false;
       if (contratoFiltro && o.contractId !== contratoFiltro) return false;
       if (!matchesStatusCard(o, statusCard)) return false;
       if (!q) return true;
@@ -375,7 +341,7 @@ export default function CronogramasPage() {
         a.contractName.localeCompare(b.contractName, 'pt-BR', { sensitivity: 'base' }) ||
         (b.numero ?? 0) - (a.numero ?? 0),
     );
-  }, [cronogramasData, searchTerm, ccFiltro, contratoFiltro, statusCard]);
+  }, [cronogramasData, searchTerm, contratoFiltro, statusCard]);
 
   const totalFiltered = cronogramas.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / ITEMS_PER_PAGE));
@@ -498,36 +464,22 @@ export default function CronogramasPage() {
                       </button>
                     ) : null}
                   </div>
-                  {ccOptions.length > 0 ? (
-                    <div className="w-full sm:w-80">
+                  <div className="w-full sm:w-56">
                     <StringSingleSelectDropdown
-                      value={ccFiltro}
-                      onChange={escolherCc}
-                      options={ccOptions}
-                      allowEmpty={false}
-                      placeholder="Selecione o centro de custo"
-                      searchPlaceholder="Pesquisar centro de custo..."
-                      emptyOptionsMessage="Nenhum centro de custo disponível."
-                      className="w-full sm:w-80"
+                      value={contratoFiltro}
+                      onChange={(value) => {
+                        setContratoFiltro(value);
+                        setCurrentPage(1);
+                      }}
+                      options={contratoFilterOptions}
+                      allowEmpty
+                      emptyOptionLabel="Todos os contratos"
+                      placeholder="Todos os contratos"
+                      searchPlaceholder="Pesquisar contrato..."
+                      emptyOptionsMessage="Nenhum contrato disponível."
+                      className="w-full sm:w-56"
                     />
-                    </div>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => setIsFiltersModalOpen(true)}
-                    className={`relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                      hasActiveFilters
-                        ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40'
-                        : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
-                    }`}
-                    aria-label="Abrir filtro"
-                    title={hasActiveFilters ? 'Filtro (contrato ativo)' : 'Filtro'}
-                  >
-                    <Filter className="h-4 w-4" />
-                    {hasActiveFilters ? (
-                      <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
-                    ) : null}
-                  </button>
+                  </div>
                 </div>
               </div>
             </CardHeader>
@@ -655,53 +607,6 @@ export default function CronogramasPage() {
             </CardContent>
           </Card>
 
-          <Modal
-            isOpen={isFiltersModalOpen}
-            onClose={() => setIsFiltersModalOpen(false)}
-            title="Filtros"
-            size="md"
-          >
-            <div className="space-y-4">
-              <div>
-                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Contrato
-                </label>
-                <StringSingleSelectDropdown
-                  value={contratoFiltro}
-                  onChange={(value) => {
-                    setContratoFiltro(value);
-                    setCurrentPage(1);
-                  }}
-                  options={contratoFilterOptions}
-                  allowEmpty
-                  emptyOptionLabel="Todos os contratos"
-                  placeholder="Todos os contratos"
-                  searchPlaceholder="Pesquisar contrato..."
-                  emptyOptionsMessage="Nenhum contrato disponível."
-                  className="w-full"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 border-t border-gray-200 pt-4 dark:border-gray-700">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setContratoFiltro('');
-                    setCurrentPage(1);
-                  }}
-                  className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                >
-                  Limpar filtros
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsFiltersModalOpen(false)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40"
-                >
-                  Aplicar
-                </button>
-              </div>
-            </div>
-          </Modal>
         </PageStack>
       </MainLayout>
     </ProtectedRoute>
