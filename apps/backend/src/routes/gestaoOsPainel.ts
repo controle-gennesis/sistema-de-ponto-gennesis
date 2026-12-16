@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { isGestaoOsManager, resolveGestaoOsAccessAllowPersonal } from '../lib/gestaoOsAccess';
 import { gestaoOsBudgetService } from '../services/GestaoOsBudgetService';
 import { buildPainel } from '../lib/gestaoOsPainel';
+import { buildDespesas, DESPESA_GROUPS, type DespesaGroupBy } from '../lib/gestaoOsDespesas';
 
 /**
  * Painel operacional e financeiro (req 40). Montado em /gestao-os/painel (já autenticado).
@@ -16,8 +17,9 @@ const router = Router();
 const REPORTS_KEY = pathToModuleKey('/ponto/sistema-gestao-os/relatorios');
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
-  try {
+/** Acesso e filtros do painel; a consolidação das despesas usa os mesmos, para os totais baterem. */
+async function painelContext(req: AuthRequest) {
+  {
     if (!req.user) throw createError('Usuário não autenticado', 401);
     const access = await resolveGestaoOsAccessAllowPersonal({ userId: req.user.id, isAdmin: !!req.user.isAdmin });
     let allowed = isGestaoOsManager(access) || access.canViewAll;
@@ -43,9 +45,9 @@ router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
       throw createError('Período inválido: a data inicial deve ser anterior à final', 400);
     }
 
-    res.json({
-      success: true,
-      data: await buildPainel(access, {
+    return {
+      access,
+      filters: {
         from,
         to,
         unitId: text('unitId'),
@@ -54,8 +56,27 @@ router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
         buildingId: text('buildingId'),
         providerId: text('providerId'),
         status: text('status'),
-      }),
-    });
+      },
+    };
+  }
+}
+
+router.get('/', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const { access, filters } = await painelContext(req);
+    res.json({ success: true, data: await buildPainel(access, filters) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/** Consolidação das despesas (req 11): por contrato, empenho, centro de custo ou imóvel. */
+router.get('/despesas', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    const { access, filters } = await painelContext(req);
+    const groupBy = String(req.query.groupBy ?? 'CONTRATO').toUpperCase() as DespesaGroupBy;
+    if (!DESPESA_GROUPS.includes(groupBy)) throw createError('Agrupamento inválido', 400);
+    res.json({ success: true, data: await buildDespesas(access, filters, groupBy) });
   } catch (error) {
     next(error);
   }

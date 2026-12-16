@@ -4,7 +4,8 @@ import { createError } from '../middleware/errorHandler';
 import { gestaoOsCadastrosService } from '../services/GestaoOsCadastrosService';
 import { PERMISSION_ACCESS_ACTION } from '@sistema-ponto/permission-modules';
 import { prisma } from '../lib/prisma';
-import { GESTAO_OS_CREDENCIADAS_KEY } from '../lib/gestaoOsAccess';
+import { GESTAO_OS_CREDENCIADAS_KEY, resolveGestaoOsAccess } from '../lib/gestaoOsAccess';
+import { loadBuildingFicha } from '../lib/gestaoOsBuildingFicha';
 
 /** Incluir, alterar e mudar a situação da credenciada: administrador ou quem tem a página Rede Credenciada. */
 async function assertCanManageProviders(req: AuthRequest) {
@@ -107,7 +108,7 @@ export class GestaoOsCadastrosController {
   async createBuilding(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
-      const data = await gestaoOsCadastrosService.createBuilding(req.body ?? {});
+      const data = await gestaoOsCadastrosService.createBuilding(req.body ?? {}, { id: req.user.id });
       res.status(201).json({ success: true, data });
     } catch (error) {
       next(error);
@@ -117,7 +118,19 @@ export class GestaoOsCadastrosController {
   async updateBuilding(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
-      const data = await gestaoOsCadastrosService.updateBuilding(req.params.id, req.body ?? {});
+      const data = await gestaoOsCadastrosService.updateBuilding(req.params.id, req.body ?? {}, { id: req.user.id });
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** Ficha do imóvel (req 08): dados, histórico de alterações e OS ligadas. */
+  async buildingFicha(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const access = await resolveGestaoOsAccess({ userId: req.user.id, isAdmin: !!req.user.isAdmin });
+      const data = await loadBuildingFicha(req.params.id, access);
       res.json({ success: true, data });
     } catch (error) {
       next(error);

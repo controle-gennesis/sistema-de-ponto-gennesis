@@ -413,6 +413,25 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
   await prisma.$executeRawUnsafe(
     `ALTER TABLE IF EXISTS "gestao_os_work_order_comments" ADD COLUMN IF NOT EXISTS "deletedAt" TIMESTAMP(3), ADD COLUMN IF NOT EXISTS "deletedById" TEXT;`
   );
+  // POC 1.9 (req 08): ficha do imóvel
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE IF EXISTS "gestao_os_buildings" ADD COLUMN IF NOT EXISTS "propertyType" TEXT, ADD COLUMN IF NOT EXISTS "areaM2" DECIMAL(12,2), ADD COLUMN IF NOT EXISTS "postalCode" TEXT, ADD COLUMN IF NOT EXISTS "street" TEXT, ADD COLUMN IF NOT EXISTS "streetNumber" TEXT, ADD COLUMN IF NOT EXISTS "complement" TEXT, ADD COLUMN IF NOT EXISTS "district" TEXT, ADD COLUMN IF NOT EXISTS "city" TEXT, ADD COLUMN IF NOT EXISTS "state" TEXT;`
+  );
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "gestao_os_building_changes" (
+      "id" TEXT NOT NULL,
+      "buildingId" TEXT NOT NULL,
+      "userId" TEXT,
+      "userName" TEXT,
+      "kind" TEXT NOT NULL DEFAULT 'UPDATE',
+      "changes" JSONB NOT NULL,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "gestao_os_building_changes_pkey" PRIMARY KEY ("id")
+    );
+  `);
+  await prisma.$executeRawUnsafe(
+    `CREATE INDEX IF NOT EXISTS "gestao_os_building_changes_buildingId_createdAt_idx" ON "gestao_os_building_changes"("buildingId", "createdAt");`
+  );
   // POC 1.6 (req 26): conversa com a credenciada
   await prisma.$executeRawUnsafe(
     `ALTER TABLE IF EXISTS "gestao_os_work_order_comments" ADD COLUMN IF NOT EXISTS "internal" BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS "authorCompany" TEXT;`
