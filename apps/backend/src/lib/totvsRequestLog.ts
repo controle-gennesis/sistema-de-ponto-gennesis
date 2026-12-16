@@ -10,6 +10,7 @@ export type OrigemChamadaTotvs =
   | 'condicoes_pagamento'
   | 'locais_estoque'
   | 'previa_folha'
+  | 'agenda_pagamentos' // Agenda de Pagamentos: consulta CONTASAPAGAR (só leitura)
   | 'total_pago_contrato' // ficha do contrato: total pago
   | 'gastos_operacionais'
   | 'extrato_caixa'
@@ -40,6 +41,7 @@ function origemPelaRota(url: string): OrigemChamadaTotvs | undefined {
   if (caminho.startsWith('/api/extrato-caixa')) return 'extrato_caixa';
   if (caminho.startsWith('/api/ocs-boleto-pix')) return 'ocs_boleto_pix';
   if (caminho.startsWith('/api/metricas/previa-folha')) return 'previa_folha';
+  if (caminho.startsWith('/api/metricas/agenda-pagamentos')) return 'agenda_pagamentos';
   if (caminho.startsWith('/api/construction-materials/totvs/produtos-ativos')) return 'produtos_ativos';
   return undefined;
 }

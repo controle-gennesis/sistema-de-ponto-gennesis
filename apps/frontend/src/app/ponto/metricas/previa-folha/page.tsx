@@ -54,7 +54,7 @@ import { ResumoFolhaTabela } from '@/components/controladoria/ResumoFolhaTabela'
 
 /**
  * Prévia da Folha — SOMENTE CONSULTA da consulta FOLPAG do TOTVS.
- * Nada aqui grava, edita ou exclui na folha do TOTVS. O TOTVS é lido 1x ao dia (03:30)
+ * Nada aqui grava, edita ou exclui na folha do TOTVS. O TOTVS é lido 2x ao dia (03:30 e 13:15)
  * ou quando o usuário clica em Atualizar; a tela mostra a última leitura guardada no Conecta.
  */
 const ROUTE = '/ponto/metricas/previa-folha';
@@ -353,7 +353,7 @@ export default function PreviaFolhaPage() {
     refetchOnWindowFocus: false,
   });
 
-  // Única ação que consulta o TOTVS (leitura da FOLPAG), além da leitura diária das 03:30.
+  // Única ação que consulta o TOTVS (leitura da FOLPAG), além das leituras das 03:30 e 13:15.
   const atualizar = useMutation({
     mutationFn: async () => {
       const res = await api.post<{ success: boolean; data: Snapshot }>(
@@ -849,7 +849,7 @@ export default function PreviaFolhaPage() {
                   title={rows.length === 0 ? 'Nenhuma leitura da folha ainda' : 'Nenhum registro encontrado'}
                   hint={
                     rows.length === 0
-                      ? 'Clique em Atualizar para consultar a folha no TOTVS, ou aguarde a leitura das 03:30.'
+                      ? 'Clique em Atualizar para consultar a folha no TOTVS, ou aguarde a leitura das 03:30 ou das 13:15.'
                       : 'Tente ajustar a busca ou os filtros.'
                   }
                 />

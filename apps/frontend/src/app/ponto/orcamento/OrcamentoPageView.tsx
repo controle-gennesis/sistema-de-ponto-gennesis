@@ -24709,6 +24709,9 @@ export function OrcamentoPageView({
         itensPedidos={fdAprovadaRecord?.itensPedidos ?? []}
         onDraftChange={(map) => setMeta((prev) => ({ ...prev, fdMaterialMap: map }))}
         serviceOrderId={undefined}
+        onItensPedidosChange={(itensPedidos) =>
+          setFdAprovadaRecord((prev) => (prev ? { ...prev, itensPedidos } : prev))
+        }
         onSuccess={(itensPedidos) => {
           setPedidoMaterialModalOpen(false);
           setFdAprovadaRecord((prev) => (prev ? { ...prev, itensPedidos } : prev));

@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   Plus,
+  RotateCcw,
   Search,
   Trash2,
   X,
@@ -95,7 +96,15 @@ export interface FdItemPedido {
   emCorrecao?: boolean;
   /** Histórico das correções feitas na RM para este item. */
   correcoes?: CorrecaoRegistro[];
+  /** Item reaberto pelo administrador/gestor: este pedido não trava mais o item (complemento em nova RM). */
+  reaberto?: FdItemReabertura;
+  /** Pedido feito depois de o item ser reaberto (complemento). */
+  complemento?: FdItemReabertura;
 }
+
+export type FdItemReabertura = { por: string; porNome: string; em: string; motivo: string };
+
+const MOTIVO_REABERTURA_MAX = 500;
 
 /** Tolerância de arredondamento ao comparar com a quantidade da FD. */
 const QTD_EPS = 1e-6;
@@ -136,6 +145,8 @@ interface Props {
   onDraftChange: (map: FdMaterialMap | undefined) => void;
   serviceOrderId?: string;
   onSuccess: (itensPedidos: FdItemPedido[]) => void;
+  /** Itens pedidos mudaram sem fechar o modal (ex.: item reaberto pelo gestor). */
+  onItensPedidosChange?: (itensPedidos: FdItemPedido[]) => void;
 }
 
 /** Tipos sempre exibidos no filtro; outros códigos presentes na FD entram depois. */
@@ -208,11 +219,60 @@ export function FdPedidoMaterialModal({
   fdApprovalId,
   insumos,
   initialMap,
-  itensPedidos,
+  itensPedidos: itensPedidosProp,
   onDraftChange,
   serviceOrderId,
   onSuccess,
+  onItensPedidosChange,
 }: Props) {
+  // Cópia local: reabrir um item atualiza a tela na hora, sem fechar o modal.
+  const [itensPedidos, setItensPedidos] = useState<FdItemPedido[]>(itensPedidosProp);
+  useEffect(() => {
+    setItensPedidos(itensPedidosProp);
+  }, [itensPedidosProp]);
+
+  /** Administrador ou gestor do contrato pode reabrir item travado (urgência). */
+  const [podeReabrir, setPodeReabrir] = useState(false);
+  useEffect(() => {
+    if (!isOpen || !fdApprovalId) return;
+    let ativo = true;
+    api
+      .get(`/demand-sheet-approvals/${fdApprovalId}/pode-reabrir-item`)
+      .then((res) => {
+        if (ativo) setPodeReabrir(!!res.data?.data?.podeReabrir);
+      })
+      .catch(() => {
+        if (ativo) setPodeReabrir(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [isOpen, fdApprovalId]);
+  const [reabrirItem, setReabrirItem] = useState<FdInsumoLine | null>(null);
+  const [motivoReabertura, setMotivoReabertura] = useState('');
+  const [reabrindo, setReabrindo] = useState(false);
+  const confirmarReabertura = useCallback(async () => {
+    if (!reabrirItem || !motivoReabertura.trim()) return;
+    setReabrindo(true);
+    try {
+      const res = await api.post(`/demand-sheet-approvals/${fdApprovalId}/reabrir-item`, {
+        fdItemKey: reabrirItem.key,
+        motivo: motivoReabertura.trim(),
+      });
+      const novos = res.data?.data?.itensPedidos;
+      if (Array.isArray(novos)) {
+        setItensPedidos(novos);
+        onItensPedidosChange?.(novos);
+      }
+      toast.success(`Item ${reabrirItem.item} reaberto: o engenheiro pode complementar em uma nova RM.`);
+      setReabrirItem(null);
+      setMotivoReabertura('');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Erro ao reabrir o item');
+    } finally {
+      setReabrindo(false);
+    }
+  }, [reabrirItem, motivoReabertura, fdApprovalId, onItensPedidosChange]);
   const [mappings, setMappings] = useState<FdMaterialMap>({});
   const [busca, setBusca] = useState('');
   /** Tipos desmarcados no filtro (os demais aparecem, inclusive tipos novos). */
@@ -242,8 +302,21 @@ export function FdPedidoMaterialModal({
   const pedidoPorKey = useMemo(() => {
     const m = new Map<string, FdItemPedido[]>();
     for (const p of itensPedidos) {
-      if (p.emCorrecao) continue;
+      // Em correção ou reaberto pelo gestor: não trava o item.
+      if (p.emCorrecao || p.reaberto) continue;
       m.set(p.fdItemKey, [...(m.get(p.fdItemKey) || []), p]);
+    }
+    return m;
+  }, [itensPedidos]);
+  /** Última reabertura de cada item (mostra quem reabriu e o motivo enquanto o complemento não sai). */
+  const reaberturaPorKey = useMemo(() => {
+    const m = new Map<string, { reaberto: FdItemReabertura; rms: string[] }>();
+    for (const p of itensPedidos) {
+      if (!p.reaberto || p.emCorrecao) continue;
+      const atual = m.get(p.fdItemKey);
+      const rms = [...new Set([...(atual?.rms ?? []), p.requestNumber].filter(Boolean))];
+      const reaberto = !atual || p.reaberto.em > atual.reaberto.em ? p.reaberto : atual.reaberto;
+      m.set(p.fdItemKey, { reaberto, rms });
     }
     return m;
   }, [itensPedidos]);
@@ -460,6 +533,7 @@ export function FdPedidoMaterialModal({
     const pedidos = pedidoPorKey.get(ins.key) ?? [];
     const rmsDoItem = [...new Set(pedidos.map((p) => p.requestNumber).filter(Boolean))];
     const rmsEmCorrecao = correcaoPorKey.get(ins.key) ?? [];
+    const reabertura = pedidos.length === 0 ? reaberturaPorKey.get(ins.key) : undefined;
     const historicoItem = itensPedidos
       .filter((p) => p.fdItemKey === ins.key)
       .flatMap((p) => p.correcoes ?? [])
@@ -521,6 +595,27 @@ export function FdPedidoMaterialModal({
                 Solicitado · {rmsDoItem.join(', ')}
               </span>
             )}
+            {analise.travado && podeReabrir && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMotivoReabertura('');
+                  setReabrirItem(ins);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-orange-300 bg-orange-50 px-2 py-1 text-xs font-medium text-orange-700 hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-950/40 dark:text-orange-300 dark:hover:bg-orange-950/60"
+                title="Reabrir o item para o engenheiro complementar o pedido em uma nova RM (urgência)"
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden /> Reabrir item
+              </button>
+            )}
+            {reabertura && (
+              <span
+                className="rounded-md bg-orange-100 px-2 py-1 text-xs font-medium text-orange-800 dark:bg-orange-900/40 dark:text-orange-200"
+                title={`Reaberto por ${reabertura.reaberto.porNome || 'gestor'}: ${reabertura.reaberto.motivo}`}
+              >
+                Reaberto para complemento{reabertura.rms.length ? ` · ${reabertura.rms.join(', ')}` : ''}
+              </span>
+            )}
             {rmsDoItem.length === 0 && rmsEmCorrecao.length > 0 && (
               <span
                 className="rounded-md bg-amber-100 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
@@ -542,6 +637,13 @@ export function FdPedidoMaterialModal({
           </div>
         </div>
 
+        {reabertura ? (
+          <p className="mt-1 pl-6 text-xs text-orange-700 dark:text-orange-300">
+            Reaberto por {reabertura.reaberto.porNome || 'gestor'}
+            {reabertura.reaberto.em ? ` em ${new Date(reabertura.reaberto.em).toLocaleDateString('pt-BR')}` : ''}:{' '}
+            <span className="italic">{reabertura.reaberto.motivo}</span>
+          </p>
+        ) : null}
         {/* Histórico das correções feitas na RM para este item (quem, quando, o que mudou). */}
         {historicoItem.length > 0 ? (
           <div className="pl-6">
@@ -943,6 +1045,79 @@ export function FdPedidoMaterialModal({
               >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                 Enviar com observação
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {reabrirItem ? (
+        <div
+          className="fixed inset-0 z-[2100] flex items-center justify-center bg-black/50 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !reabrindo) setReabrirItem(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="fd-reabrir-item-titulo"
+            className="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 id="fd-reabrir-item-titulo" className="text-base font-semibold text-gray-900 dark:text-gray-100">
+                  Reabrir item {reabrirItem.item}
+                </h3>
+                <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">{reabrirItem.descricao}</p>
+                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                  Use só em caso de urgência, quando o material pedido não foi suficiente. O engenheiro poderá
+                  complementar o pedido em uma nova RM; a RM anterior não muda. Depois do complemento o item volta a
+                  travar.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReabrirItem(null)}
+                disabled={reabrindo}
+                className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+                aria-label="Cancelar"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <label className="mt-4 block text-sm font-medium text-gray-700 dark:text-gray-300" htmlFor="fd-reabrir-motivo">
+              Motivo (obrigatório)
+            </label>
+            <textarea
+              id="fd-reabrir-motivo"
+              value={motivoReabertura}
+              onChange={(e) => setMotivoReabertura(e.target.value.slice(0, MOTIVO_REABERTURA_MAX))}
+              maxLength={MOTIVO_REABERTURA_MAX}
+              rows={4}
+              autoFocus
+              placeholder="Ex.: material não foi suficiente para concluir o serviço na obra"
+              className="mt-1 w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-orange-500 focus:outline-none focus:ring-1 focus:ring-orange-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+            />
+            <p className="mt-1 text-right text-xs text-gray-500 dark:text-gray-400">
+              {motivoReabertura.length}/{MOTIVO_REABERTURA_MAX}
+            </p>
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReabrirItem(null)}
+                disabled={reabrindo}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmarReabertura()}
+                disabled={reabrindo || !motivoReabertura.trim()}
+                className="inline-flex items-center gap-2 rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-orange-700 disabled:opacity-50"
+              >
+                {reabrindo ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+                Reabrir item
               </button>
             </div>
           </div>

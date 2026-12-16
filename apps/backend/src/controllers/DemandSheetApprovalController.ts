@@ -308,7 +308,25 @@ type FdItemPedido = {
   custoEstimado40?: number | null;
   /** Histórico das correções feitas na RM para este item (quem, quando e o que mudou). */
   correcoes?: FdCorrecaoRegistro[];
+  /**
+   * Item reaberto pelo administrador/gestor do contrato (urgência: material não foi suficiente).
+   * Este pedido deixa de travar o item; o engenheiro complementa em uma nova RM.
+   */
+  reaberto?: FdItemReabertura;
+  /** Pedido feito depois de o item ser reaberto (complemento de um pedido anterior). */
+  complemento?: FdItemReabertura;
 };
+
+type FdItemReabertura = { por: string; porNome: string; em: string; motivo: string };
+
+function parseReabertura(raw: unknown): FdItemReabertura | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const o = raw as Record<string, unknown>;
+  const motivo = String(o.motivo || '').trim();
+  const em = String(o.em || '').trim();
+  if (!motivo && !em) return undefined;
+  return { por: String(o.por || ''), porNome: String(o.porNome || ''), em, motivo };
+}
 
 
 function parseItensPedidos(raw: unknown): FdItemPedido[] {
@@ -348,8 +366,20 @@ function parseItensPedidos(raw: unknown): FdItemPedido[] {
       ...(Array.isArray(r.correcoes) && r.correcoes.length > 0
         ? { correcoes: r.correcoes as FdCorrecaoRegistro[] }
         : {}),
+      ...(parseReabertura(r.reaberto) ? { reaberto: parseReabertura(r.reaberto) } : {}),
+      ...(parseReabertura(r.complemento) ? { complemento: parseReabertura(r.complemento) } : {}),
     }))
     .filter((r) => r.fdItemKey);
+}
+
+/** Reabrir um item travado da FD: administrador ou gestor do contrato (mesma regra de reabrir pedidos). */
+async function podeReabrirItemFd(userId: string, isAdmin: boolean, contratoId: string): Promise<boolean> {
+  if (isAdmin) return true;
+  const acesso = await prisma.userContractPermission.findFirst({
+    where: { userId, contractId: contratoId, accessLiberado: true },
+    select: { id: true },
+  });
+  return !!acesso;
 }
 
 /**
@@ -2330,6 +2360,91 @@ export class DemandSheetApprovalController {
     }
   }
 
+  /** Se o usuário pode reabrir itens travados desta FD (administrador ou gestor do contrato). Só leitura. */
+  async getPodeReabrirItem(req: AuthRequest, res: Response) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const fd = await prisma.demandSheetApproval.findUnique({
+        where: { id: String(req.params.id || '').trim() },
+        select: { contratoId: true },
+      });
+      if (!fd) throw createError('Ficha de demanda não encontrada', 404);
+      const podeReabrir = await podeReabrirItemFd(req.user.id, req.user.isAdmin, fd.contratoId);
+      return res.json({ success: true, data: { podeReabrir } });
+    } catch (e: unknown) {
+      const err = e as { statusCode?: number; message?: string };
+      if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message || 'Erro' });
+      return res.status(500).json({ error: 'Erro ao verificar permissão para reabrir item' });
+    }
+  }
+
+  /**
+   * Reabre um item já pedido da FD para o engenheiro complementar em uma nova RM (urgência:
+   * o material não foi suficiente). Só administrador ou gestor do contrato, com motivo.
+   * Não mexe na RM anterior nem no TOTVS: só marca o pedido do item como reaberto.
+   */
+  async reabrirItem(req: AuthRequest, res: Response) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const id = String(req.params.id || '').trim();
+      const body = (req.body ?? {}) as { fdItemKey?: unknown; motivo?: unknown };
+      const fdItemKey = String(body.fdItemKey || '').trim();
+      const motivo = String(body.motivo || '').trim().slice(0, 500);
+      if (!id || !fdItemKey) throw createError('Item inválido', 400);
+      if (!motivo) throw createError('Informe o motivo da reabertura do item.', 400);
+
+      const row = await prisma.demandSheetApproval.findUnique({
+        where: { id },
+        select: { id: true, contratoId: true, status: true, purchaseStatus: true, itensPedidos: true },
+      });
+      if (!row) throw createError('Ficha de demanda não encontrada', 404);
+      if (row.status === 'CANCELLED' || row.purchaseStatus === 'CANCELLED') {
+        throw createError('Ficha de demanda cancelada: não é possível reabrir itens.', 400);
+      }
+      if (!(await podeReabrirItemFd(req.user.id, req.user.isAdmin, row.contratoId))) {
+        throw createError('Apenas o administrador ou o gestor do contrato pode reabrir itens da FD.', 403);
+      }
+
+      const itens = parseItensPedidos(row.itensPedidos);
+      const emCorrecao = await indicesPedidosEmCorrecao(itens);
+      const alvos = new Set(
+        itens
+          .map((p, idx) => ({ p, idx }))
+          .filter(({ p, idx }) => p.fdItemKey === fdItemKey && !p.reaberto && !emCorrecao.has(idx))
+          .map(({ idx }) => idx)
+      );
+      if (alvos.size === 0) {
+        throw createError('Este item não está travado: já pode ser pedido pela FD.', 400);
+      }
+
+      const reaberto: FdItemReabertura = {
+        por: req.user.id,
+        porNome: await resolveActorName(req.user.id),
+        em: new Date().toISOString(),
+        motivo,
+      };
+      // Mantém os registros brutos (campos extras preservados) e só marca os pedidos do item.
+      const brutos = Array.isArray(row.itensPedidos) ? (row.itensPedidos as unknown[]) : [];
+      let idxParsed = -1;
+      const atualizados = brutos.map((r) => {
+        if (!r || typeof r !== 'object' || !String((r as { fdItemKey?: unknown }).fdItemKey || '')) return r;
+        idxParsed += 1;
+        return alvos.has(idxParsed) ? { ...(r as Record<string, unknown>), reaberto } : r;
+      });
+
+      await prisma.demandSheetApproval.update({
+        where: { id },
+        data: { itensPedidos: atualizados as Prisma.InputJsonValue },
+      });
+
+      return res.json({ success: true, data: { itensPedidos: await itensPedidosComCorrecao(atualizados) } });
+    } catch (e: unknown) {
+      const err = e as { statusCode?: number; message?: string };
+      if (err?.statusCode) return res.status(err.statusCode).json({ error: err.message || 'Erro' });
+      return res.status(500).json({ error: 'Erro ao reabrir item da FD' });
+    }
+  }
+
   async importMany(req: AuthRequest, res: Response) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
@@ -2711,7 +2826,17 @@ export class DemandSheetApprovalController {
       // A FD pode ser pedida em partes, mas cada item é pedido de forma integral, uma única vez.
       // Pedido de RM enviada para correção não conta: o item pode ser pedido de novo pela FD.
       const emCorrecao = await indicesPedidosEmCorrecao(itensPedidos);
-      const jaPedidos = new Set(itensPedidos.filter((_, idx) => !emCorrecao.has(idx)).map((p) => p.fdItemKey));
+      // Pedido de item reaberto pelo gestor também não trava: o item pode ser complementado em nova RM.
+      const jaPedidos = new Set(
+        itensPedidos.filter((p, idx) => !emCorrecao.has(idx) && !p.reaberto).map((p) => p.fdItemKey)
+      );
+      // Última reabertura de cada item: o pedido novo fica marcado como complemento.
+      const reaberturaPorKey = new Map<string, FdItemReabertura>();
+      for (const p of itensPedidos) {
+        if (!p.reaberto) continue;
+        const atual = reaberturaPorKey.get(p.fdItemKey);
+        if (!atual || p.reaberto.em > atual.em) reaberturaPorKey.set(p.fdItemKey, p.reaberto);
+      }
       const repetidos = [...porItemFd.entries()].filter(([key]) => jaPedidos.has(key)).map(([, it]) => it.fdItem);
       if (repetidos.length > 0) {
         throw createError(`Itens da FD já solicitados em pedido anterior: ${repetidos.join(', ')}`, 409);
@@ -2815,6 +2940,7 @@ export class DemandSheetApprovalController {
             .reduce((acc, m) => acc + m.quantity, 0),
           materiais: it.materiais,
           alertas: alertasPorItem.get(key) ?? [],
+          ...(reaberturaPorKey.has(key) ? { complemento: reaberturaPorKey.get(key) } : {}),
           ...(it.fdCustoEstimado40 != null ? { custoEstimado40: Math.round(it.fdCustoEstimado40 * 100) / 100 } : {}),
         });
       }

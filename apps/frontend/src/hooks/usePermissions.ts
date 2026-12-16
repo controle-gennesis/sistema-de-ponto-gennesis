@@ -952,6 +952,7 @@ export function useRoutePermission(route: string) {
     '/ponto/metricas/previsao-custo-obra': isAdministrator || can(pk('/ponto/metricas/previsao-custo-obra')),
     '/ponto/metricas/controle-gennesis': isAdministrator || can(pk('/ponto/metricas/controle-gennesis')),
     '/ponto/metricas/analise-abastecimento': isAdministrator || can(pk('/ponto/metricas/analise-abastecimento')),
+    '/ponto/metricas/agenda-pagamentos': isAdministrator || can(pk('/ponto/metricas/agenda-pagamentos')),
     '/ponto/metricas/previsao-custo-boletos': isAdministrator || can(pk('/ponto/metricas/previsao-custo-boletos')),
     '/ponto/pleitos-gerados': isAdministrator || can(pk('/ponto/pleitos-gerados')),
     '/ponto/aprovacao-fds': isAdministrator || can(pk('/ponto/aprovacao-fds')),

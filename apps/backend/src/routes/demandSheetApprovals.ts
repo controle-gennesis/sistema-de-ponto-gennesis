@@ -146,6 +146,9 @@ router.get('/:id/custos-reais', controller.getCustosReais.bind(controller));
 router.get('/:id/orcamento', controller.getOrcamentoDaFd.bind(controller));
 // Cancelar FD: só administrador ou gestor do contrato — só leitura.
 router.get('/:id/pode-cancelar', controller.getPodeCancelar.bind(controller));
+// Reabrir item travado da FD: só administrador ou gestor do contrato (conferido no controller).
+router.get('/:id/pode-reabrir-item', controller.getPodeReabrirItem.bind(controller));
+router.post('/:id/reabrir-item', controller.reabrirItem.bind(controller));
 router.get(
   '/aprovadas-compras',
   requireModuleAccess(fdsAprovadasModule),

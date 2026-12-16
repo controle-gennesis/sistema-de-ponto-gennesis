@@ -7,7 +7,8 @@ import {
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { prisma } from '../lib/prisma';
-import { obterPreviaFolha } from '../services/PreviaFolhaService';
+import { atualizarPreviaFolha, obterPreviaFolha } from '../services/PreviaFolhaService';
+import { atualizarAgendaPagamentos, obterAgendaPagamentos } from '../services/AgendaPagamentosService';
 import { carregarBoletosEmAberto } from './previsaoCustoBoletos';
 import { carregarPrevisaoCustoObra } from './previsaoCustoObra';
 
@@ -15,7 +16,7 @@ import { carregarPrevisaoCustoObra } from './previsaoCustoObra';
  * Controladoria → Controle Gennesis: resumo dos módulos da Controladoria (Custo e Faturamento,
  * Folha de Pagamento, Previsão de Custo Boletos, Previsão de Custo em Obra e Combustível). Somente leitura.
  * Permissão própria: quem tem o Controle Gennesis vê os resumos mesmo sem a permissão de cada módulo.
- * A Folha usa a cópia já guardada no Conecta — nenhuma consulta nova ao TOTVS.
+ * A Folha e a Agenda de Pagamentos usam a cópia já guardada no Conecta — nenhuma consulta nova ao TOTVS.
  */
 export const CONTROLE_GENNESIS_MODULE_KEY = pathToModuleKey('/ponto/metricas/controle-gennesis');
 
@@ -44,6 +45,67 @@ router.get('/folha', async (req: AuthRequest, res: Response, next: NextFunction)
     // Mesma cópia guardada que a tela da Folha lê (o resumo é montado na tela, igual ao módulo).
     const snap = await obterPreviaFolha();
     return res.json({ success: true, data: { atualizadoEm: snap.fetchedAt, rows: snap.rows || [] } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/** Agenda de Pagamentos: última leitura guardada da consulta CONTASAPAGAR. */
+router.get('/agenda-pagamentos', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    await assertAcesso(req);
+    const snap = await obterAgendaPagamentos();
+    return res.json({
+      success: true,
+      data: { fetchedAt: snap.fetchedAt, rows: snap.rows || [], canceladosOcultos: snap.canceladosOcultos ?? 0 },
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+type ResultadoLeitura = { ok: boolean; fetchedAt: string | null; rowCount: number; erro: string | null; pulado?: boolean };
+
+/**
+ * Botão "Atualizar tudo": lê de novo no TOTVS, uma de cada vez, a Agenda de Pagamentos e a Folha.
+ * SOMENTE LEITURA (GET das consultas CONTASAPAGAR e FOLPAG) — nada é gravado no TOTVS.
+ * Se o TOTVS recusar o login na primeira, a segunda não é tentada (tentativas com senha errada bloqueiam o usuário).
+ * Os demais quadros (planilha, boletos, obra, combustível) são recarregados pela própria tela.
+ */
+router.post('/atualizar', async (req: AuthRequest, res: Response, next: NextFunction) => {
+  try {
+    await assertAcesso(req);
+    const usuario = await prisma.user.findUnique({ where: { id: req.user!.id }, select: { name: true } });
+    const nome = usuario?.name ?? null;
+    const detalhe = 'Controle Gennesis';
+    const loginRecusado = (msg: string | null) => !!msg && /recusou o login/i.test(msg);
+    // Botão de cada seção: alvo "agenda" ou "folha" lê só aquela consulta; sem alvo, lê as duas.
+    const alvo = String(req.body?.alvo ?? '').trim();
+    if (alvo && alvo !== 'agenda' && alvo !== 'folha') throw createError('Consulta desconhecida', 400);
+    const lerAgenda = !alvo || alvo === 'agenda';
+    const lerFolha = !alvo || alvo === 'folha';
+
+    const agenda: ResultadoLeitura | null = !lerAgenda
+      ? null
+      : await atualizarAgendaPagamentos('manual', nome, detalhe)
+          .then((snap) => ({ ok: true, fetchedAt: snap.fetchedAt, rowCount: snap.rowCount, erro: null }))
+          .catch((e: unknown) => ({ ok: false, fetchedAt: null, rowCount: 0, erro: e instanceof Error ? e.message : String(e) }));
+
+    const folha: ResultadoLeitura | null = !lerFolha
+      ? null
+      : loginRecusado(agenda?.erro ?? null)
+      ? {
+          ok: false,
+          fetchedAt: null,
+          rowCount: 0,
+          erro: 'Não tentada: o TOTVS recusou o login da Agenda de Pagamentos. Confira os logins antes de tentar de novo.',
+          pulado: true,
+        }
+      : await atualizarPreviaFolha('manual', nome, detalhe)
+          .then((snap) => ({ ok: true, fetchedAt: snap.fetchedAt, rowCount: snap.rowCount, erro: null }))
+          .catch((e: unknown) => ({ ok: false, fetchedAt: null, rowCount: 0, erro: e instanceof Error ? e.message : String(e) }));
+
+    return res.json({ success: true, data: { agenda, folha } });
   } catch (error) {
     return next(error);
   }

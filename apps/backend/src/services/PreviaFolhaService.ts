@@ -14,6 +14,8 @@ import { comOrigemTotvs } from '../lib/totvsRequestLog';
  */
 const FOLPAG_PATH_PADRAO = '/api/framework/v1/consultaSQLServer/RealizaConsulta/FOLPAG/1/G';
 const HORARIO_MADRUGADA = '30 3 * * *';
+/** Segunda leitura do dia, 15 min depois da Agenda de Pagamentos (13:00) para não consultar o TOTVS junto. */
+const HORARIO_TARDE = '15 13 * * *';
 const SNAPSHOT_ID = 'latest';
 
 export type PreviaFolhaSnapshot = {
@@ -82,7 +84,11 @@ async function registrarErro(mensagem: string): Promise<void> {
   );
 }
 
-async function consultarTotvs(trigger: 'cron' | 'manual', usuarioNome: string | null): Promise<PreviaFolhaSnapshot> {
+async function consultarTotvs(
+  trigger: 'cron' | 'manual',
+  usuarioNome: string | null,
+  detalhe?: string
+): Promise<PreviaFolhaSnapshot> {
   const rm = getTotvsRmRelatorioFinService();
   const auth = folpagAuth();
   if (!auth) {
@@ -93,7 +99,7 @@ async function consultarTotvs(trigger: 'cron' | 'manual', usuarioNome: string | 
   if (!(process.env.TOTVS_RM_BASE_URL || '').trim()) throw new Error('TOTVS RM não configurado no servidor.');
   try {
     // Leitura única (GET) da consulta FOLPAG com o login próprio da folha — nenhuma escrita no TOTVS.
-    const rows = await comOrigemTotvs({ origem: 'previa_folha', detalhe: trigger }, () =>
+    const rows = await comOrigemTotvs({ origem: 'previa_folha', detalhe: detalhe || trigger }, () =>
       rm.fetchRowsForPath(folpagPath(), auth)
     );
     await prisma.$executeRawUnsafe(
@@ -128,9 +134,14 @@ async function consultarTotvs(trigger: 'cron' | 'manual', usuarioNome: string | 
 }
 
 /** Atualiza a prévia lendo o TOTVS. Cliques simultâneos aproveitam a mesma consulta em andamento. */
-export function atualizarPreviaFolha(trigger: 'cron' | 'manual', usuarioNome: string | null): Promise<PreviaFolhaSnapshot> {
+export function atualizarPreviaFolha(
+  trigger: 'cron' | 'manual',
+  usuarioNome: string | null,
+  /** Onde o pedido nasceu, para o registro de chamadas ao TOTVS (ex.: "Controle Gennesis"). */
+  detalhe?: string
+): Promise<PreviaFolhaSnapshot> {
   if (emAndamento) return emAndamento;
-  emAndamento = consultarTotvs(trigger, usuarioNome).finally(() => {
+  emAndamento = consultarTotvs(trigger, usuarioNome, detalhe).finally(() => {
     emAndamento = null;
   });
   return emAndamento;
@@ -140,7 +151,7 @@ export function previaFolhaAtualizando(): boolean {
   return emAndamento !== null;
 }
 
-/** Agenda a leitura diária de madrugada (03:30). Fora disso, só o botão Atualizar consulta o TOTVS. */
+/** Agenda as leituras das 03:30 e das 13:15. Fora disso, só o botão Atualizar consulta o TOTVS. */
 export function startPreviaFolhaScheduler(): void {
   if (agendado) return;
   const flag = (process.env.PREVIA_FOLHA_SYNC_ENABLED || '').trim().toLowerCase();
@@ -154,14 +165,16 @@ export function startPreviaFolhaScheduler(): void {
   }
   agendado = true;
   const tz = process.env.TZ || 'America/Sao_Paulo';
-  cron.schedule(
-    HORARIO_MADRUGADA,
-    () => {
-      void atualizarPreviaFolha('cron', null).catch(() => {
-        /* já logado */
-      });
-    },
-    { timezone: tz }
-  );
-  console.log(`[previa-folha] leitura diária agendada: 03:30 (${tz}) — fora disso, só pelo botão Atualizar`);
+  for (const horario of [HORARIO_MADRUGADA, HORARIO_TARDE]) {
+    cron.schedule(
+      horario,
+      () => {
+        void atualizarPreviaFolha('cron', null).catch(() => {
+          /* já logado */
+        });
+      },
+      { timezone: tz }
+    );
+  }
+  console.log(`[previa-folha] leitura agendada: 03:30 e 13:15 (${tz}) — fora disso, só pelo botão Atualizar`);
 }

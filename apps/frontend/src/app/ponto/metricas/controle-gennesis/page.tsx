@@ -2,13 +2,14 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { toast } from 'react-hot-toast';
 import {
   AlertTriangle,
   ArrowUpRight,
   Banknote,
+  CalendarRange,
   CalendarClock,
   CalendarDays,
   Clock,
@@ -19,6 +20,7 @@ import {
   HardHat,
   LayoutDashboard,
   Loader2,
+  RefreshCw,
   RotateCcw,
   Search,
   Sigma,
@@ -62,6 +64,7 @@ import {
 } from '@/components/controladoria/PrevisaoObraViews';
 import { ControleGeralGastosOperacionaisPanel } from '../../contratos/controle-geral/ControleGeralGastosOperacionaisPanel';
 import { useCustoFaturamentoDados } from '../../contratos/controle-geral/useCustoFaturamentoDados';
+import { AgendaPagamentosView, fmtDataHora } from '@/components/metricas/AgendaPagamentosView';
 import {
   CONTROLE_GERAL_EXTRA_CONTRACTS,
   CONTROLE_GERAL_GASTOS_VISIBLE_LOCALITIES,
@@ -197,6 +200,10 @@ function Secao({
   selo,
   href,
   podeAbrir,
+  onAtualizar,
+  atualizando = false,
+  atualizarDesabilitado = false,
+  atualizarTitulo = 'Atualizar esta seção',
   children,
 }: {
   id: string;
@@ -207,6 +214,11 @@ function Secao({
   selo: string;
   href: string;
   podeAbrir: boolean;
+  /** Botão "Atualizar" da seção: atualiza só este quadro. */
+  onAtualizar?: () => void;
+  atualizando?: boolean;
+  atualizarDesabilitado?: boolean;
+  atualizarTitulo?: string;
   children: React.ReactNode;
 }) {
   return (
@@ -223,6 +235,18 @@ function Secao({
           <CalendarDays className="h-4 w-4" aria-hidden />
           {selo}
         </span>
+        {onAtualizar ? (
+          <button
+            type="button"
+            onClick={onAtualizar}
+            disabled={atualizando || atualizarDesabilitado}
+            title={atualizarTitulo}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+          >
+            <RefreshCw className={`h-4 w-4 ${atualizando ? 'animate-spin' : ''}`} aria-hidden />
+            {atualizando ? 'Atualizando…' : 'Atualizar'}
+          </button>
+        ) : null}
         {podeAbrir ? (
           <Link
             href={href}
@@ -449,6 +473,7 @@ function CampoMes({ valor, onChange }: { valor: string; onChange: (ym: string) =
 
 const SECOES: { id: string; titulo: string }[] = [
   { id: 'custo-faturamento', titulo: 'Custo e Faturamento' },
+  { id: 'agenda-pagamentos', titulo: 'Agenda de Pagamentos' },
   { id: 'folha', titulo: 'Folha de Pagamento' },
   { id: 'boletos', titulo: 'Previsão de Custo Boletos' },
   { id: 'obra', titulo: 'Previsão de Custo em Obra' },
@@ -571,6 +596,80 @@ export default function ControleGennesisPage() {
           '/metricas/controle-gennesis/obra',
           { timeout: 180_000 }
         )
+      ).data.data,
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+
+  // Botão "Atualizar Consultas": lê de novo no TOTVS a Agenda e a Folha (uma de cada vez, no servidor)
+  // e recarrega os demais quadros (planilha de Custo e Faturamento sem a cópia de 5 min, boletos, obra, combustível).
+  const queryClient = useQueryClient();
+  type ResultadoLeitura = { ok: boolean; fetchedAt: string | null; rowCount: number; erro: string | null; pulado?: boolean };
+  const atualizarTudo = useMutation({
+    mutationFn: async () =>
+      (
+        await api.post<{ success: boolean; data: { agenda: ResultadoLeitura | null; folha: ResultadoLeitura | null } }>(
+          '/metricas/controle-gennesis/atualizar',
+          {},
+          { timeout: 600_000 }
+        )
+      ).data.data,
+    onSettled: () => {
+      custoDados.retry();
+      void queryClient.invalidateQueries({ queryKey: ['controle-gennesis'] });
+    },
+    onSuccess: ({ agenda, folha }) => {
+      const falhas = [
+        agenda && !agenda.ok ? `Agenda de Pagamentos: ${agenda.erro}` : null,
+        folha && !folha.ok ? `Folha de Pagamento: ${folha.erro}` : null,
+      ].filter(Boolean);
+      if (falhas.length === 0) toast.success('Tudo atualizado: Agenda e Folha lidas de novo no TOTVS, demais quadros recarregados.');
+      else toast.error(`Atualizado com falhas — ${falhas.join(' · ')}`, { duration: 10_000 });
+    },
+    onError: (err: { response?: { data?: { message?: string } }; message?: string }) => {
+      toast.error(err?.response?.data?.message || err?.message || 'Erro ao atualizar as consultas.');
+    },
+  });
+
+  // Botão "Atualizar" da seção Agenda ou Folha: lê de novo no TOTVS só aquela consulta.
+  type AlvoTotvs = 'agenda' | 'folha';
+  const NOME_ALVO: Record<AlvoTotvs, string> = { agenda: 'Agenda de Pagamentos', folha: 'Folha de Pagamento' };
+  const atualizarUma = useMutation({
+    mutationFn: async (alvo: AlvoTotvs) =>
+      (
+        await api.post<{ success: boolean; data: { agenda: ResultadoLeitura | null; folha: ResultadoLeitura | null } }>(
+          '/metricas/controle-gennesis/atualizar',
+          { alvo },
+          { timeout: 600_000 }
+        )
+      ).data.data,
+    onSettled: (_d, _e, alvo) => {
+      void queryClient.invalidateQueries({
+        queryKey: ['controle-gennesis', alvo === 'agenda' ? 'agenda-pagamentos' : 'folha-v2'],
+      });
+    },
+    onSuccess: (data, alvo) => {
+      const r = data[alvo];
+      if (r?.ok) toast.success(`${NOME_ALVO[alvo]} atualizada: ${r.rowCount.toLocaleString('pt-BR')} linha(s) lidas do TOTVS.`);
+      else toast.error(`${NOME_ALVO[alvo]}: ${r?.erro || 'não foi possível atualizar.'}`, { duration: 10_000 });
+    },
+    onError: (err: { response?: { data?: { message?: string } }; message?: string }, alvo) => {
+      toast.error(err?.response?.data?.message || err?.message || `Erro ao atualizar ${NOME_ALVO[alvo]}.`);
+    },
+  });
+  /** Uma leitura do TOTVS por vez (mesmo login): enquanto uma roda, os outros botões do TOTVS ficam desabilitados. */
+  const totvsOcupado = atualizarTudo.isPending || atualizarUma.isPending;
+  const atualizandoAlvo = (alvo: AlvoTotvs) => atualizarTudo.isPending || (atualizarUma.isPending && atualizarUma.variables === alvo);
+
+  // Agenda de Pagamentos: última leitura guardada da CONTASAPAGAR (não chama o TOTVS).
+  const agendaQ = useQuery({
+    queryKey: ['controle-gennesis', 'agenda-pagamentos'],
+    queryFn: async () =>
+      (
+        await api.get<{
+          success: boolean;
+          data: { fetchedAt: string | null; rows: Record<string, unknown>[]; canceladosOcultos: number };
+        }>('/metricas/controle-gennesis/agenda-pagamentos', { timeout: 120_000 })
       ).data.data,
     staleTime: 5 * 60 * 1000,
     retry: 1,
@@ -951,7 +1050,20 @@ export default function ControleGennesisPage() {
     <ProtectedRoute route={ROUTE}>
       <MainLayout userRole="EMPLOYEE" userName={user.name || 'Usuário'} onLogout={handleLogout}>
         <div className="space-y-10">
-          <div className="flex w-full flex-col items-center text-center">
+          <div className="relative flex w-full flex-col items-center text-center">
+            {/* Atualizar Consultas: no canto direito do cabeçalho (no celular, acima do título). */}
+            <div className="mb-3 flex w-full justify-end sm:absolute sm:right-0 sm:top-0 sm:mb-0 sm:w-auto">
+              <button
+                type="button"
+                onClick={() => atualizarTudo.mutate()}
+                disabled={totvsOcupado}
+                title="Lê de novo no TOTVS a Agenda de Pagamentos e a Folha e recarrega os demais quadros"
+                className={`${btnBase} border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-60 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40`}
+              >
+                <RefreshCw className={`h-4 w-4 ${atualizarTudo.isPending ? 'animate-spin' : ''}`} />
+                {atualizarTudo.isPending ? 'Atualizando…' : 'Atualizar Consultas'}
+              </button>
+            </div>
             <h1 className="w-full text-center text-2xl font-bold text-gray-900 dark:text-gray-100 sm:text-3xl">Controle Gennesis</h1>
             <p className="mt-2 w-full text-center text-sm text-gray-600 dark:text-gray-400 sm:text-base">
               Custo e Faturamento, Folha de Pagamento, previsões de custo e combustível num só lugar
@@ -1086,6 +1198,9 @@ export default function ControleGennesisPage() {
             selo={seloCusto}
             href="/ponto/contratos/controle-geral"
             podeAbrir={pode('/ponto/contratos/controle-geral')}
+            onAtualizar={custoDados.retry}
+            atualizando={atualizarTudo.isPending || custoDados.loadingGastos || custoDados.refreshingGastos}
+            atualizarTitulo="Recarregar a planilha de Custo e Faturamento"
           >
             <ControleGeralGastosOperacionaisPanel
               detailRows={custoDados.gastosDetailRows}
@@ -1119,16 +1234,52 @@ export default function ControleGennesisPage() {
             />
           </Secao>
 
+          {/* ---------- Agenda de Pagamentos ---------- */}
+          <Secao
+            id="agenda-pagamentos"
+            titulo="Agenda de Pagamentos"
+            descricao="Contas a pagar do TOTVS por dia, com os títulos e o rateio — somente consulta"
+            icone={CalendarRange}
+            cor="bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400"
+            selo={`Leitura de ${fmtDataHora(agendaQ.data?.fetchedAt ?? null)}`}
+            href="/ponto/metricas/agenda-pagamentos"
+            podeAbrir={pode('/ponto/metricas/agenda-pagamentos')}
+            onAtualizar={() => atualizarUma.mutate('agenda')}
+            atualizando={atualizandoAlvo('agenda')}
+            atualizarDesabilitado={totvsOcupado}
+            atualizarTitulo="Ler de novo a consulta de contas a pagar no TOTVS"
+          >
+            {agendaQ.isError ? (
+              <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <p>Não foi possível carregar a Agenda de Pagamentos.</p>
+              </div>
+            ) : (
+              <AgendaPagamentosView
+                rows={agendaQ.data?.rows}
+                isLoading={agendaQ.isLoading}
+                canceladosOcultos={agendaQ.data?.canceladosOcultos ?? 0}
+                diagnostico={false}
+              />
+            )}
+          </Secao>
+
           {/* ---------- Folha de Pagamento ---------- */}
           <Secao
             id="folha"
             titulo="Folha de Pagamento"
-            descricao="Resultado da folha por empresa, polo e centro de custo — clique na linha para ver os eventos"
+            descricao={`Resultado da folha por empresa, polo e centro de custo — clique na linha para ver os eventos · Leitura do TOTVS: ${fmtDataHora(
+              folhaQ.data?.atualizadoEm ?? null
+            )}`}
             icone={Wallet}
             cor="bg-violet-50 text-violet-600 dark:bg-violet-950/40 dark:text-violet-400"
             selo={seloFolha}
             href="/ponto/metricas/previa-folha"
             podeAbrir={pode('/ponto/metricas/previa-folha')}
+            onAtualizar={() => atualizarUma.mutate('folha')}
+            atualizando={atualizandoAlvo('folha')}
+            atualizarDesabilitado={totvsOcupado}
+            atualizarTitulo="Ler de novo a Prévia da Folha no TOTVS"
           >
             {folhaQ.isError ? (
               <Erro texto={mensagemErro(folhaQ.error, 'Não foi possível carregar a Folha de Pagamento.')} />
@@ -1203,6 +1354,9 @@ export default function ControleGennesisPage() {
             selo={seloBoletos}
             href="/ponto/metricas/previsao-custo-boletos"
             podeAbrir={pode('/ponto/metricas/previsao-custo-boletos')}
+            onAtualizar={() => void boletosQ.refetch()}
+            atualizando={atualizarTudo.isPending || boletosQ.isFetching}
+            atualizarTitulo="Recarregar do Conecta"
           >
             {boletosQ.isError ? (
               <Erro texto={mensagemErro(boletosQ.error, 'Não foi possível carregar os boletos.')} />
@@ -1265,6 +1419,9 @@ export default function ControleGennesisPage() {
             selo={seloObra}
             href="/ponto/metricas/previsao-custo-obra"
             podeAbrir={pode('/ponto/metricas/previsao-custo-obra')}
+            onAtualizar={() => void obraQ.refetch()}
+            atualizando={atualizarTudo.isPending || obraQ.isFetching}
+            atualizarTitulo="Recarregar do Conecta"
           >
             {obraQ.isError ? (
               <Erro texto={mensagemErro(obraQ.error, 'Não foi possível carregar os relatórios mensais.')} />
@@ -1309,6 +1466,9 @@ export default function ControleGennesisPage() {
             selo={seloCombustivel}
             href="/ponto/metricas/analise-abastecimento"
             podeAbrir={pode('/ponto/metricas/analise-abastecimento')}
+            onAtualizar={() => void combustivelQ.refetch()}
+            atualizando={atualizarTudo.isPending || combustivelQ.isFetching}
+            atualizarTitulo="Recarregar do Conecta"
           >
             {combustivelQ.isError ? (
               <Erro texto={mensagemErro(combustivelQ.error, 'Não foi possível carregar os abastecimentos.')} />
