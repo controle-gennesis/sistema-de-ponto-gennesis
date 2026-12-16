@@ -201,6 +201,9 @@ export function OsPleitoBillingImportModal({
             pleitoId: pleito.id,
             grossValue: row.grossValue,
             netValue: row.netValue,
+            measurementCode: row.measurementCode,
+            measurementStart: row.measurementStart,
+            measurementEnd: row.measurementEnd,
           });
           createdBillings += 1;
         } catch (err) {

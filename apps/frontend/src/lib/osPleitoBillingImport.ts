@@ -40,6 +40,10 @@ export type FaturamentoImportRow = {
   invoiceNumber: string;
   grossValue: number;
   netValue: number;
+  /** Medição do faturamento: o sistema exige código e período. */
+  measurementCode: string;
+  measurementStart: string;
+  measurementEnd: string;
 };
 
 export type OsImportSkipped = { sheet: string; line: number; reasons: string[]; preview: string };
@@ -82,6 +86,9 @@ const FATURAMENTO_HEADERS = [
   'Número da NF',
   'Valor bruto',
   'Valor líquido',
+  'Código da medição',
+  'Início da medição',
+  'Fim da medição',
 ] as const;
 
 function cell(row: Record<string, unknown>, ...keys: string[]): string {
@@ -327,7 +334,7 @@ export function downloadOsPleitoBillingTemplate(): void {
   const pleitoExample = [[...PLEITO_HEADERS], ['AD-725', '5000,00']];
   const fatExample = [
     [...FATURAMENTO_HEADERS],
-    ['AD-725', '15/08/2026', 'NF-12345', '5000,00', ''],
+    ['AD-725', '15/08/2026', 'NF-12345', '5000,00', '', 'MED-01', '01/08/2026', '31/08/2026'],
   ];
 
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(osExample), 'OS');
@@ -444,12 +451,24 @@ export async function parseOsPleitoBillingWorkbook(file: File): Promise<OsImport
     const grossValue = parseMoney(cell(row, 'Valor bruto', 'Bruto'));
     const netRaw = cell(row, 'Valor líquido', 'Valor liquido', 'Líquido');
     const netValue = netRaw ? parseMoney(netRaw) : grossValue;
+    const measurementCode = cell(row, 'Código da medição', 'Codigo da medição', 'Codigo da medicao', 'Medição', 'Medicao');
+    const medIniRaw =
+      row['Início da medição'] ?? row['Inicio da medição'] ?? row['Inicio da medicao'] ?? cell(row, 'Início da medição', 'Inicio da medição');
+    const medFimRaw = row['Fim da medição'] ?? row['Fim da medicao'] ?? cell(row, 'Fim da medição', 'Fim da medicao');
+    const measurementStart = parseImportDate(medIniRaw);
+    const measurementEnd = parseImportDate(medFimRaw);
     if (!divSe && !issueDate && !invoiceNumber && grossValue <= 0) return;
     const reasons: string[] = [];
     if (!divSe) reasons.push('Informe OS / SE');
     if (!issueDate) reasons.push('Informe a data de emissão');
     if (!invoiceNumber) reasons.push('Informe o número da NF');
     if (grossValue <= 0) reasons.push('Informe o valor bruto');
+    if (!measurementCode) reasons.push('Informe o código da medição');
+    if (!measurementStart) reasons.push('Informe o início da medição');
+    if (!measurementEnd) reasons.push('Informe o fim da medição');
+    if (measurementStart && measurementEnd && measurementEnd < measurementStart) {
+      reasons.push('O fim da medição não pode ser antes do início');
+    }
     if (reasons.length) {
       skipped.push({ sheet: 'Faturamento', line, reasons, preview: rowPreview(row) });
       return;
@@ -461,6 +480,9 @@ export async function parseOsPleitoBillingWorkbook(file: File): Promise<OsImport
       invoiceNumber,
       grossValue,
       netValue: netValue > 0 ? netValue : grossValue,
+      measurementCode,
+      measurementStart,
+      measurementEnd,
     });
   });
 
