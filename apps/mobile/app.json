@@ -42,7 +42,7 @@
       "buildNumber": "12"
     },
     "android": {
-      "versionCode": 34,
+      "versionCode": 35,
       "icon": "./assets/logo-android.png",
       "adaptiveIcon": {
         "foregroundImage": "./assets/logo-android.png",
