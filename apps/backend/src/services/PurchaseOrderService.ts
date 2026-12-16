@@ -4473,6 +4473,28 @@ export class PurchaseOrderService {
       for (const r of placeholders) r.amount = each;
     }
 
+    // O pagamento segue a ordem da lista (sequencial): com boletos de notas diferentes, as parcelas
+    // ainda não pagas ficam em ordem de vencimento, para o financeiro não pagar um boleto mais novo
+    // antes de um que vence antes. Parcelas pagas ou aguardando pagamento não mudam de lugar.
+    if (changed) {
+      const movable: number[] = [];
+      rows.forEach((r, i) => {
+        const st = rowStatus(r);
+        if (st !== 'PAID' && st !== 'AWAITING_PAYMENT') movable.push(i);
+      });
+      const sorted = movable
+        .map((i, order) => ({ row: rows[i], order }))
+        .sort((a, b) => {
+          const da = /^\d{4}-\d{2}-\d{2}/.test(a.row.dueDate || '') ? a.row.dueDate.slice(0, 10) : '9999-12-31';
+          const db = /^\d{4}-\d{2}-\d{2}/.test(b.row.dueDate || '') ? b.row.dueDate.slice(0, 10) : '9999-12-31';
+          return da === db ? a.order - b.order : da < db ? -1 : 1;
+        })
+        .map((x) => x.row);
+      movable.forEach((idx, k) => {
+        rows[idx] = sorted[k];
+      });
+    }
+
     for (const r of rows) {
       if (!r.stockPartial) {
         r.stockPartial = true;
