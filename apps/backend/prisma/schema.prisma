@@ -1606,6 +1606,8 @@ model EspelhoNfMirror {
 // Modelo de Contrato (Engenharia)
 model Contract {
   id               String   @id @default(cuid())
+  /// ID fixo da lista: gravado na criação e nunca reaproveitado.
+  displayNumber    Int?     @unique
   name             String // Nome do contrato
   number           String   @unique // NÃºmero do contrato
   startDate        DateTime // InÃ­cio da vigÃªncia

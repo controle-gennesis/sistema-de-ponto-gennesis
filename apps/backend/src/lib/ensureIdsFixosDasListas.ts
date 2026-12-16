@@ -26,7 +26,8 @@ const TABELAS_COM_ID_FIXO = [
   "empreiteiros",
   "gestao_os_equipment_groups",
   "gestao_os_equipment_subgroups",
-  "responsaveis_tecnicos"
+  "responsaveis_tecnicos",
+  "contracts"
 ] as const;
 
 export async function ensureIdsFixosDasListas(prisma: PrismaClient): Promise<void> {

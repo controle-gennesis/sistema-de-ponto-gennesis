@@ -61,6 +61,7 @@ interface CostCenter {
 
 interface Contract {
   id: string;
+  displayNumber?: number | null;
   name: string;
   number: string;
   startDate: string;
@@ -364,7 +365,7 @@ export default function ContratosPage() {
     [router]
   );
 
-  const tableColSpan = showActionsColumn ? 8 : 7;
+  const tableColSpan = showActionsColumn ? 9 : 8;
 
   const { costCenters, isLoading: loadingCostCenters } = useCostCenters();
   const costCentersList = (Array.isArray(costCenters) ? costCenters : []) as CostCenter[];
@@ -645,9 +646,13 @@ export default function ContratosPage() {
       : loadingPermissions || allowedContractIds.length === 0
         ? []
         : list.filter((c) => canAccessContract(c.id));
-    return [...visible].sort((a, b) =>
-      (a.name || '').localeCompare(b.name || '', 'pt-BR', { sensitivity: 'base' })
-    );
+    // Do maior ID para o menor (os sem ID, se houver, vão para o fim, em ordem alfabética).
+    return [...visible].sort((a, b) => {
+      const ia = a.displayNumber ?? -1;
+      const ib = b.displayNumber ?? -1;
+      if (ia !== ib) return ib - ia;
+      return (a.name || '').localeCompare(b.name || '', 'pt-BR', { sensitivity: 'base' });
+    });
   }, [contractsData?.data, isElevatedUser, loadingPermissions, allowedContractIds, canAccessContract]);
   const user = userData?.data || { name: 'Usuário', role: 'EMPLOYEE' };
   const totalFiltered = contracts.length;
@@ -967,7 +972,10 @@ export default function ContratosPage() {
                 <table className="w-full table-fixed text-sm">
                   <thead className="border-b border-gray-200 dark:border-gray-700">
                     <tr>
-                      <th className="px-3 sm:px-6 py-4 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider text-left w-[26%] min-w-[200px]">
+                      <th className="px-3 sm:px-6 py-4 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider text-center w-[5%]">
+                        ID
+                      </th>
+                      <th className="px-3 sm:px-6 py-4 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider text-left w-[21%] min-w-[200px]">
                         Contrato
                       </th>
                       <th className="px-3 sm:px-6 py-4 text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider text-center w-[10%]">
@@ -1021,6 +1029,9 @@ export default function ContratosPage() {
                           className={getListTableRowClassName(true)}
                           aria-label={`Abrir detalhes do contrato ${c.name}`}
                         >
+                          <td className="whitespace-nowrap px-3 py-3 text-center align-middle text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
+                            {c.displayNumber ?? '—'}
+                          </td>
                           <td className="min-w-0 overflow-hidden px-3 py-3 align-middle text-left sm:px-6">
                             <div className="flex min-w-0 items-stretch gap-3">
                               {/^#[0-9a-f]{6}$/i.test(c.defaultTituloFundo ?? '') ? (
