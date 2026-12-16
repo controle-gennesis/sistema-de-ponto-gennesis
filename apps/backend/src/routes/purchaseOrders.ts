@@ -780,6 +780,34 @@ router.patch('/:id/payment-discount', async (req: AuthRequest, res: Response, ne
 });
 
 router.patch(
+  '/:id/boleto-parcel-count',
+  requireAdministrator,
+  async (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+      if (!req.user?.id) throw createError('Usuário não autenticado', 401);
+      const count = Number((req.body as { count?: unknown })?.count);
+      const order = await service.setBoletoParcelCount(req.params.id, count, req.user.id);
+      res.json({
+        success: true,
+        data: order,
+        message: `OC ajustada para ${count} boleto(s)`,
+      });
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        /Ordem de compra não encontrada|Só é possível|Não é possível|Total da OC|Informe uma quantidade|Remova os boletos|Usuário não autenticado/.test(
+          error.message
+        )
+      ) {
+        res.status(400).json({ success: false, message: error.message });
+        return;
+      }
+      next(error);
+    }
+  }
+);
+
+router.patch(
   '/:id/force-single-boleto-parcel',
   requireAdministrator,
   async (req: AuthRequest, res: Response, next: NextFunction) => {

@@ -72,6 +72,8 @@ function BoletoParcelasListInner({
   const [rows, setRows] = useState<RowDraft[]>(() => buildInitialRows(order));
   const [saving, setSaving] = useState(false);
   const [forcingSingle, setForcingSingle] = useState(false);
+  const [countInput, setCountInput] = useState('');
+  const [settingCount, setSettingCount] = useState(false);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [discountInput, setDiscountInput] = useState('');
   const [applyingDiscount, setApplyingDiscount] = useState(false);
@@ -277,6 +279,47 @@ function BoletoParcelasListInner({
     order.paymentBoletoPhaseReleased !== true &&
     !financeHasCurrentParcel;
 
+  const canSetParcelCount =
+    isAdministrator &&
+    editable &&
+    order.paymentBoletoPhaseReleased !== true &&
+    !financeHasCurrentParcel;
+
+  const handleSetParcelCount = async () => {
+    const count = Number(countInput);
+    if (!canSetParcelCount || settingCount) return;
+    if (!Number.isInteger(count) || count < 1 || count > 12) {
+      toast.error('Informe uma quantidade de 1 a 12 parcelas.');
+      return;
+    }
+    if (count === n) {
+      toast('A OC já está com ' + count + ' parcela(s).');
+      return;
+    }
+    const ok = window.confirm(
+      `Dividir esta OC em ${count} boleto(s) de valor igual, com vencimentos de 30 em 30 dias? ` +
+        'Os valores e datas atuais das parcelas serão refeitos. Somente Administrador pode fazer isso.'
+    );
+    if (!ok) return;
+    setSettingCount(true);
+    try {
+      const res = await api.patch(`/purchase-orders/${order.id}/boleto-parcel-count`, { count });
+      const updated = (res.data as { data?: BoletoParcelasOrderFields & { id: string } })?.data;
+      if (updated) setPersistedOrder(updated);
+      onSaved?.(res.data);
+      setCountInput('');
+      toast.success(`OC dividida em ${count} boleto(s).`);
+    } catch (e: unknown) {
+      const msg =
+        e && typeof e === 'object' && 'response' in e
+          ? (e as { response?: { data?: { message?: string } } }).response?.data?.message
+          : null;
+      toast.error(msg || 'Erro ao alterar a quantidade de parcelas');
+    } finally {
+      setSettingCount(false);
+    }
+  };
+
   const handleForceSingleParcel = async () => {
     if (!canForceSingleParcel || forcingSingle) return;
     const ok = window.confirm(
@@ -368,6 +411,46 @@ function BoletoParcelasListInner({
           vêm com a próxima entrega (o Estoque registra a nova nota e os novos boletos). A OC só conclui o
           pagamento quando os boletos cobrirem o total.
         </p>
+      ) : null}
+      {canSetParcelCount ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="number"
+            min={1}
+            max={12}
+            inputMode="numeric"
+            value={countInput}
+            onChange={(e) => setCountInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSetParcelCount();
+              }
+            }}
+            placeholder={String(n)}
+            disabled={settingCount || saving || releasePending}
+            aria-label="Quantidade de parcelas"
+            className="h-8 w-16 rounded-lg border border-gray-300 bg-white px-2 text-center text-xs text-gray-900 outline-none focus:border-red-400 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-100"
+          />
+          <button
+            type="button"
+            disabled={settingCount || saving || releasePending || !countInput.trim()}
+            onClick={() => void handleSetParcelCount()}
+            className="inline-flex items-center justify-center rounded-lg border border-amber-500/50 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-100 dark:hover:bg-amber-950/70"
+          >
+            {settingCount ? (
+              <>
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                Dividindo…
+              </>
+            ) : (
+              'Dividir em N parcelas (admin)'
+            )}
+          </button>
+          <span className="text-[11px] text-gray-500 dark:text-gray-400">
+            Divide o total em partes iguais (até 12), vencendo de 30 em 30 dias.
+          </span>
+        </div>
       ) : null}
       {canForceSingleParcel ? (
         <div className="flex flex-wrap items-center gap-2">
