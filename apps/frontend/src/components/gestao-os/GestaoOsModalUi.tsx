@@ -14,6 +14,12 @@ import { AppModalTabButton } from '@/components/ui/AppTabButton';
 import { useModalRequestClose } from '@/components/ui/Modal';
 import type { MultiSelectSearchOption } from '@/components/ui/MultiSelectSearchDropdown';
 import { OcAttachmentActions } from '@/components/oc/OcAttachmentActions';
+import {
+  GestaoOsFileAccessButton,
+  RestrictedBadge,
+  hasFileAccessControl,
+  useGestaoOsFileAccess,
+} from '@/components/gestao-os/GestaoOsFileAccess';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
 import { cadastroListClasses } from '@/components/ui/RowActionMenu';
@@ -505,6 +511,8 @@ function GestaoOsDocumentItem({
 }) {
   const [busy, setBusy] = useState<'view' | 'download' | null>(null);
   const trimmedUrl = (url || '').trim();
+  const fileAccess = useGestaoOsFileAccess(trimmedUrl);
+  const blockedByAccess = fileAccess.restricted && !fileAccess.canOpen;
   const hasGeneratedActions = Boolean(onView || onDownload);
   const canOpenUrl = isOpenableMediaUrl(trimmedUrl);
   const isPending = pending || (!hasGeneratedActions && !canOpenUrl);
@@ -578,12 +586,17 @@ function GestaoOsDocumentItem({
               </button>
             ) : null}
           </>
+        ) : blockedByAccess ? (
+          <RestrictedBadge />
         ) : canOpenUrl ? (
           <OcAttachmentActions
             url={trimmedUrl}
             fileName={fileName || label}
             variant="buttons"
           />
+        ) : null}
+        {hasFileAccessControl(trimmedUrl) ? (
+          <GestaoOsFileAccessButton url={trimmedUrl} status={fileAccess} />
         ) : null}
         {onRemove ? (
           <button

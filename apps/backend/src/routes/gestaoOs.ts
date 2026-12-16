@@ -29,6 +29,7 @@ import gestaoOsAuthorizationsRouter from './gestaoOsAuthorizations';
 import gestaoOsProposalsRouter from './gestaoOsProposals';
 import gestaoOsDemonstrativoRouter from './gestaoOsDemonstrativo';
 import painelRoutes from './gestaoOsPainel';
+import fileAccessRoutes from './gestaoOsFileAccess';
 import referenciasRoutes from './gestaoOsReferencias';
 import { loadUserScopeBuildingIds, OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
 
@@ -123,6 +124,8 @@ router.use('/autorizacoes', gestaoOsAuthorizationsRouter);
 router.use('/propostas', gestaoOsProposalsRouter);
 router.use('/demonstrativo', gestaoOsDemonstrativoRouter);
 router.use('/painel', painelRoutes);
+// Nível de acesso por arquivo (POC 1.10, req 32).
+router.use('/file-access', fileAccessRoutes);
 router.use('/referencias', referenciasRoutes);
 router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next));
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));

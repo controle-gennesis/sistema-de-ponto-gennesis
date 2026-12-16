@@ -7133,3 +7133,25 @@ model GestaoOsBuildingChange {
   @@index([buildingId, createdAt])
   @@map("gestao_os_building_changes")
 }
+
+/// Nível de acesso por arquivo (POC 1.10, req 32). Sem registro = quem vê a OS/imóvel abre o arquivo.
+/// Restrito: só abre quem está liberado (usuário, cargo ou unidade), quem restringiu, o administrador e o gestor.
+model GestaoOsFileAccess {
+  id               String   @id @default(cuid())
+  /// Endereço do arquivo, ex.: /uploads/gestao-os/arquivo.pdf
+  fileUrl          String   @unique
+  restricted       Boolean  @default(true)
+  allowedUserIds   Json     @default("[]")
+  /// Cargos (position do funcionário) liberados.
+  allowedPositions Json     @default("[]")
+  /// Unidades (GestaoOsBranch.id) liberadas: vale para quem tem abrangência que alcança a unidade.
+  allowedBranchIds Json     @default("[]")
+  createdById      String?
+  createdByName    String?
+  /// [{ at, byId, byName, action, summary }]
+  history          Json     @default("[]")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("gestao_os_file_access")
+}
