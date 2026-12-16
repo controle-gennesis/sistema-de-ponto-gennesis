@@ -19969,8 +19969,8 @@ export function OrcamentoPageView({
           {/* Teste: título e subtítulo da página ocultos temporariamente */}
 
           {orcamentoAtivoId && !cronogramaOnly && (
-            // Compensa a barra de cima (mais baixa que a de baixo): a planilha fica à mesma distância das duas.
-            <div className="h-[3.25rem] shrink-0" aria-hidden />
+            // Mesma altura da barra de cima (3rem): a planilha fica à mesma distância dela que a margem das laterais.
+            <div className="h-12 shrink-0" aria-hidden />
           )}
 
           {orcamentoAtivoId &&
@@ -24097,8 +24097,8 @@ export function OrcamentoPageView({
               </CardContent>
             </Card>
             {orcamentoAtivoId && (
-              // Do tamanho da barra de baixo: a planilha termina à mesma distância dela que fica da barra de cima.
-              <div className="h-16 shrink-0" aria-hidden />
+              // Mesma altura da barra de baixo (~57px): a planilha termina à mesma distância dela que a margem das laterais.
+              <div className="h-[3.5625rem] shrink-0" aria-hidden />
             )}
             </div>
           )}
