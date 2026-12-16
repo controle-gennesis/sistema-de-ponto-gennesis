@@ -194,6 +194,7 @@ import {
   type ResumoMedicao,
   type MedicoesOrcamento,
 } from './OrcamentoMedicoesBoletimPainel';
+import { OrcamentoMedicoesMemorialPainel } from './OrcamentoMedicoesMemorialPainel';
 import { TabelaJanelaSpacer, useOrcamentoTabelaJanela } from './useOrcamentoTabelaJanela';
 import {
   CotacaoEmpreitaPainel,
@@ -8753,6 +8754,7 @@ export function OrcamentoPageView({
     | 'eap'
     | 'cronograma'
     | 'medicoes'
+    | 'medicoesMemorial'
   >(cronogramaOnly ? 'cronograma' : fichaDemandaOnly ? 'planilhaAnalitica' : 'montagem');
 
   useEffect(() => {
@@ -18096,6 +18098,7 @@ export function OrcamentoPageView({
         ? [{ value: 'mapaCotacao' as const, label: 'Mapa de Cotação' }]
         : []),
       ...(rodapeConfea ? [{ value: 'medicoes' as const, label: 'Medições' }] : []),
+      ...(rodapeConfea ? [{ value: 'medicoesMemorial' as const, label: 'Memória de Medições' }] : []),
       ...(analiticoDisponivel
         ? [
             { value: 'analitico' as const, label: 'Analítico' },
@@ -19058,13 +19061,15 @@ export function OrcamentoPageView({
   };
 
   /** Pacote: Orçamento + Memória de cálculo + Mapa de Cotação + Analítico no mesmo .xlsx (a Ficha de demanda tem exportação própria). */
-  const exportarOrcamentoCompleto = async () => {
-    const sheetMemoria = montarSheetMemoriaCalculo();
+  /** Abas que podem ir na planilha; a pessoa escolhe quais exportar. */
+  type AbaExportavel = 'orcamento' | 'memoria' | 'mapa' | 'analitico';
+  const exportarOrcamentoCompleto = async (escolhidas?: AbaExportavel[]) => {
+    const quer = (a: AbaExportavel) => !escolhidas || escolhidas.includes(a);
     const sheets = [
-      montarSheetOrcamentoDetalhado({ vincularMemoria: true }),
-      sheetMemoria,
-      montarSheetMapaCotacao(),
-      montarSheetOrcamentoAnalitico(),
+      quer('orcamento') ? montarSheetOrcamentoDetalhado({ vincularMemoria: true }) : null,
+      quer('memoria') ? montarSheetMemoriaCalculo() : null,
+      quer('mapa') ? montarSheetMapaCotacao() : null,
+      quer('analitico') ? montarSheetOrcamentoAnalitico() : null,
     ].filter((sheet): sheet is OrcamentoExcelSheetSpec => !!sheet);
     if (!sheets.length) {
       toast.error('Não há dados para exportar.');
@@ -19077,11 +19082,21 @@ export function OrcamentoPageView({
       aparencia: aparenciaMontagem,
     });
     toast.success(
-      mapaCotacaoDisponivel
-        ? 'Orçamento exportado (Orçamento, Memória de cálculo, Mapa de Cotação e Analítico).'
-        : 'Orçamento exportado (Orçamento, Memória de cálculo e Analítico).'
+      escolhidas
+        ? `Orçamento exportado (${sheets.length} ${sheets.length === 1 ? 'aba' : 'abas'}).`
+        : mapaCotacaoDisponivel
+          ? 'Orçamento exportado (Orçamento, Memória de cálculo, Mapa de Cotação e Analítico).'
+          : 'Orçamento exportado (Orçamento, Memória de cálculo e Analítico).'
     );
   };
+
+  const [exportarAbasAberto, setExportarAbasAberto] = useState(false);
+  const [exportarAbasEscolha, setExportarAbasEscolha] = useState<AbaExportavel[]>([
+    'orcamento',
+    'memoria',
+    'mapa',
+    'analitico',
+  ]);
 
   /** Linhas e cores do cronograma, iguais às da tela (usadas no Excel e no PDF). */
   const montarDadosExportCronograma = () => {
@@ -21152,6 +21167,22 @@ export function OrcamentoPageView({
                       somenteLeitura={versaoCongelada || meta.congelado === true}
                       usuarioNome={currentUserName}
                       onResumo={setResumoMedicao}
+                      estiloTitulo={{
+                        className: clsTituloOrc(aparenciaMontagem),
+                        style: estiloLinhaTituloOrc(aparenciaMontagem, isDark)
+                      }}
+                      estiloSubtitulo={{
+                        className: clsSubtituloOrc(aparenciaMontagem),
+                        style: estiloLinhaSubtituloOrc(aparenciaMontagem, isDark)
+                      }}
+                    />
+                  </div>
+                )}
+                {!loadingFromApi && orcamentoViewTab === 'medicoesMemorial' && rodapeConfea && (
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <OrcamentoMedicoesMemorialPainel
+                      itens={itensMedicao}
+                      medicoes={meta.medicoes ?? MEDICOES_VAZIAS}
                       estiloTitulo={{
                         className: clsTituloOrc(aparenciaMontagem),
                         style: estiloLinhaTituloOrc(aparenciaMontagem, isDark)
@@ -24195,11 +24226,26 @@ export function OrcamentoPageView({
                     <>
                   {naMedicao && resumoMedicao && (
                     <>
-                      {[
-                        { t: 'Valor do orçamento', v: formatarBRLExport(resumoMedicao.contratoBdi), cls: 'text-gray-900 dark:text-gray-100' },
-                        { t: resumoMedicao.nome || `BM ${resumoMedicao.numero ?? ''}`, v: formatarBRLExport(resumoMedicao.nesteBdi), cls: 'text-green-600 dark:text-green-400' },
-                        { t: 'Executado', v: `${(resumoMedicao.pctExecutado * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% (${formatarBRLExport(resumoMedicao.acumBdi)})`, cls: 'text-gray-900 dark:text-gray-100' },
-                      ].map((c) => (
+                      {(() => {
+                        const pctFmt = (n: number) =>
+                          `${(n * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+                        const totalMedido = resumoMedicao.totalMedidoBdi ?? resumoMedicao.acumBdi;
+                        const saldo = resumoMedicao.saldoBdi ?? resumoMedicao.contratoBdi - totalMedido;
+                        const pctTotal = resumoMedicao.contratoBdi > 0 ? totalMedido / resumoMedicao.contratoBdi : 0;
+                        const lista = resumoMedicao.boletins ?? [];
+                        return [
+                          { t: 'Valor do orçamento', v: formatarBRLExport(resumoMedicao.contratoBdi), cls: 'text-gray-900 dark:text-gray-100' },
+                          ...(lista.length > 0
+                            ? lista.map((b) => ({
+                                t: b.rotulo,
+                                v: formatarBRLExport(b.valorBdi),
+                                cls: b.ativo ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-gray-100',
+                              }))
+                            : [{ t: resumoMedicao.nome || `BM ${resumoMedicao.numero ?? ''}`, v: formatarBRLExport(resumoMedicao.nesteBdi), cls: 'text-green-600 dark:text-green-400' }]),
+                          { t: 'Total medido', v: `${pctFmt(pctTotal)} (${formatarBRLExport(totalMedido)})`, cls: 'text-gray-900 dark:text-gray-100' },
+                          { t: 'Saldo a medir', v: formatarBRLExport(saldo), cls: saldo < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-gray-100' },
+                        ];
+                      })().map((c) => (
                         <div key={c.t} className="shrink-0">
                           <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{c.t}</p>
                           <p className={`mt-0.5 text-sm font-bold tabular-nums tracking-tight sm:text-base whitespace-nowrap ${c.cls}`}>{c.v}</p>
@@ -27724,7 +27770,7 @@ export function OrcamentoPageView({
               type="button"
               onClick={() => {
                 setMenuAcoesGrade(null);
-                exportarOrcamentoCompleto();
+                setExportarAbasAberto(true);
               }}
               className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-gray-700 transition-colors hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:text-gray-200 dark:hover:bg-gray-700"
               title="Exportar Orçamento"
@@ -27735,6 +27781,58 @@ export function OrcamentoPageView({
           </div>
         </ActionMenuOverlay>
       )}
+
+      <Modal
+        isOpen={exportarAbasAberto}
+        onClose={() => setExportarAbasAberto(false)}
+        title="Exportar orçamento"
+        size="md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600 dark:text-gray-400">Escolha o que vai na planilha. Pode ser uma aba ou várias.</p>
+          <div className="space-y-3">
+            {(
+              [
+                { id: 'orcamento', label: 'Orçamento' },
+                { id: 'memoria', label: 'Memória de cálculo' },
+                ...(mapaCotacaoDisponivel ? [{ id: 'mapa', label: 'Mapa de cotação' }] : []),
+                { id: 'analitico', label: 'Analítico' },
+              ] as { id: AbaExportavel; label: string }[]
+            ).map((op) => (
+              <Checkbox
+                key={op.id}
+                checked={exportarAbasEscolha.includes(op.id)}
+                onChange={(marcado) =>
+                  setExportarAbasEscolha((atual) =>
+                    marcado ? (atual.includes(op.id) ? atual : [...atual, op.id]) : atual.filter((x) => x !== op.id)
+                  )
+                }
+                label={op.label}
+              />
+            ))}
+          </div>
+          <div className="flex justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
+            <button
+              type="button"
+              onClick={() => setExportarAbasAberto(false)}
+              className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={exportarAbasEscolha.filter((x) => x !== 'mapa' || mapaCotacaoDisponivel).length === 0}
+              onClick={() => {
+                setExportarAbasAberto(false);
+                void exportarOrcamentoCompleto(exportarAbasEscolha);
+              }}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Exportar
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {menuColunasMontagem && (
         <ActionMenuOverlay

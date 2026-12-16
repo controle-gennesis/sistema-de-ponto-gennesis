@@ -59,6 +59,11 @@ export type ResumoMedicao = {
   nesteBdi: number;
   acumBdi: number;
   pctExecutado: number;
+  /** Valor com BDI medido em cada boletim (todos, na ordem), para a barra de baixo da página. */
+  boletins?: { id: string; rotulo: string; valorBdi: number; ativo: boolean }[];
+  /** Soma de todos os boletins (com BDI) e o que ainda falta medir do contrato. */
+  totalMedidoBdi?: number;
+  saldoBdi?: number;
 };
 
 /** «01/03/2026 a 31/03/2026», «a partir de …» ou «até …». */
@@ -97,6 +102,8 @@ export type ItemMedivel = {
 };
 
 const TIPOS_PADRAO = ['SERVIÇO', 'MARCENARIA'];
+/** A coluna Tipo está escondida; troque para true para voltar a classificar os itens (SERVIÇO, MARCENARIA…). */
+const MOSTRAR_COLUNA_TIPO = false;
 
 const brl = (n: number) =>
   n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -167,6 +174,8 @@ export function OrcamentoMedicoesBoletimPainel({
   const ativo = boletins.find((b) => b.id === ativoId) ?? boletins[boletins.length - 1] ?? null;
   const idxAtivo = ativo ? boletins.findIndex((b) => b.id === ativo.id) : -1;
   const idsAnteriores = useMemo(() => (idxAtivo > 0 ? boletins.slice(0, idxAtivo).map((b) => b.id) : []), [boletins, idxAtivo]);
+  /** Boletins anteriores ao ativo: cada um ganha três colunas (qtd, % e valor) para ver em qual medição foi lançado. */
+  const boletinsAnteriores = useMemo(() => (idxAtivo > 0 ? boletins.slice(0, idxAtivo) : []), [boletins, idxAtivo]);
   const bloqueado = !!somenteLeitura || !!ativo?.fechado;
 
   const medidoNoBoletim = (key: string, boletimId: string) => medicoes.qtd[key]?.[boletimId] ?? 0;
@@ -331,7 +340,19 @@ export function OrcamentoMedicoesBoletimPainel({
     };
   }, [linhas]);
 
+  const resumoBoletins = useMemo(
+    () =>
+      boletins.map((b) => ({
+        id: b.id,
+        rotulo: rotuloBoletim(b),
+        valorBdi: itens.reduce((soma, it) => soma + (medicoes.qtd[it.key]?.[b.id] ?? 0) * it.puBdiDesc, 0),
+        ativo: b.id === ativo?.id,
+      })),
+    [boletins, itens, medicoes.qtd, ativo?.id]
+  );
+
   useEffect(() => {
+    const totalMedidoBdi = resumoBoletins.reduce((soma, b) => soma + b.valorBdi, 0);
     onResumo?.({
       numero: ativo?.numero ?? null,
       nome: ativo?.nome?.trim() || null,
@@ -341,9 +362,12 @@ export function OrcamentoMedicoesBoletimPainel({
       nesteBdi: totais.nesteBdi,
       acumBdi: totais.acumBdi,
       pctExecutado: totais.pctExecutado,
+      boletins: resumoBoletins,
+      totalMedidoBdi,
+      saldoBdi: totais.contratoBdi - totalMedidoBdi,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totais, ativo?.numero, ativo?.nome]);
+  }, [totais, resumoBoletins, ativo?.numero, ativo?.nome]);
 
   const problemas = useMemo(() => linhas.filter((l) => l.excedeu), [linhas]);
 
@@ -359,7 +383,7 @@ export function OrcamentoMedicoesBoletimPainel({
         l.it.codigo.toLowerCase().includes(termo)
       );
     });
-    type Soma = { contrato: number; acum: number; neste: number; nesteSem: number };
+    type Soma = { contrato: number; acum: number; neste: number; nesteSem: number; porBm: Record<string, number> };
     type Sub = Soma & { numero: string; nome: string; linhas: typeof linhas };
     type Serv = Soma & { servico: string; servicoNumero: string; subs: Sub[] };
     const mapa = new Map<string, Serv>();
@@ -368,17 +392,20 @@ export function OrcamentoMedicoesBoletimPainel({
       x.acum += l.valorAcumBdi;
       x.neste += l.valorNesteBdi;
       x.nesteSem += l.valorNeste;
+      for (const b of boletinsAnteriores) {
+        x.porBm[b.id] = (x.porBm[b.id] ?? 0) + medidoNoBoletim(l.it.key, b.id) * l.it.puBdiDesc;
+      }
     };
     for (const l of filtradas) {
       const k = `${l.it.servicoNumero}|${l.it.servico}`;
       let g = mapa.get(k);
       if (!g) {
-        g = { servico: l.it.servico, servicoNumero: l.it.servicoNumero, subs: [], contrato: 0, acum: 0, neste: 0, nesteSem: 0 };
+        g = { servico: l.it.servico, servicoNumero: l.it.servicoNumero, subs: [], contrato: 0, acum: 0, neste: 0, nesteSem: 0, porBm: {} };
         mapa.set(k, g);
       }
       let sb = g.subs.find((x) => x.numero === l.it.subtituloNumero && x.nome === l.it.subtitulo);
       if (!sb) {
-        sb = { numero: l.it.subtituloNumero, nome: l.it.subtitulo, linhas: [], contrato: 0, acum: 0, neste: 0, nesteSem: 0 };
+        sb = { numero: l.it.subtituloNumero, nome: l.it.subtitulo, linhas: [], contrato: 0, acum: 0, neste: 0, nesteSem: 0, porBm: {} };
         g.subs.push(sb);
       }
       sb.linhas.push(l);
@@ -386,7 +413,7 @@ export function OrcamentoMedicoesBoletimPainel({
       somar(sb, l);
     }
     return Array.from(mapa.values());
-  }, [linhas, soComSaldo, busca]);
+  }, [linhas, soComSaldo, busca, boletinsAnteriores]);
 
   const alternarGrupo = (k: string) =>
     setFechados((s) => {
@@ -439,7 +466,13 @@ export function OrcamentoMedicoesBoletimPainel({
     );
   }
 
-  const th = `${gradeThStickyCls} w-[1%] whitespace-nowrap border-l border-gray-300 px-2 py-2.5 text-center text-[11px] font-semibold uppercase tracking-wide first:border-l-0 dark:border-gray-600`;
+  const thBase = `${gradeThStickyCls} w-[1%] min-w-[6rem] max-w-[10rem] whitespace-normal break-words px-2 py-1.5 text-center text-[11px] font-semibold uppercase leading-tight tracking-wide`;
+  const thLinha = '!shadow-[inset_1px_0_0_0_rgb(209_213_219),inset_0_-1px_0_0_rgb(209_213_219)] dark:!shadow-[inset_1px_0_0_0_rgb(75_85_99),inset_0_-1px_0_0_rgb(75_85_99)]';
+  const thSemLinhaEsq = '!shadow-[inset_0_-1px_0_0_rgb(209_213_219)] dark:!shadow-[inset_0_-1px_0_0_rgb(75_85_99)]';
+  const th = `${thBase} ${thLinha}`;
+  const thItem = `${thBase} ${thSemLinhaEsq}`;
+  /** Segunda linha do cabeçalho: fica logo abaixo da primeira ao rolar (2rem). */
+  const thSub = `${th} !top-8`;
   const tdBase = 'px-3 py-2.5 align-middle text-sm tabular-nums whitespace-nowrap text-gray-900 dark:text-gray-100';
   const bTitulo = 'border-l border-red-500/30 dark:border-red-900/40';
   const bSub = 'border-l border-gray-200 dark:border-gray-700';
@@ -674,7 +707,7 @@ export function OrcamentoMedicoesBoletimPainel({
         )}
       </div>
 
-      {totais.porTipo.length > 0 && (
+      {MOSTRAR_COLUNA_TIPO && totais.porTipo.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
           {totais.porTipo.map(([tipo, v]) => (
             <span key={tipo} className="rounded-md bg-gray-100 px-2 py-1 tabular-nums dark:bg-gray-800">
@@ -702,38 +735,64 @@ export function OrcamentoMedicoesBoletimPainel({
       <div className={gradeTableViewportCls}>
         <table className={`${gradeTableCls} min-w-full border-collapse bg-white dark:bg-gray-900`}>
           <thead>
-            <tr className={gradeTableRowTrCls}>
-              <th className={`${th} w-[6.5rem] min-w-[6.5rem]`}>Item</th>
-              <th className={`${th} min-w-[260px] text-left`}>Descrição</th>
-              <th className={th}>Und</th>
-              <th className={th}>Qtd contr.</th>
-              <th className={th}>P.U. c/ desc.</th>
-              <th className={th}>P.U. c/ desc. + BDI</th>
-              {!ocultarAnteriores && <th className={th}>Qtd anterior</th>}
-              <th className={th}>% BM</th>
-              <th className={th}>Qtd {ativo ? rotuloBoletim(ativo) : 'BM'}</th>
-              <th className={th}>Valor s/ BDI</th>
-              <th className={th}>Valor c/ BDI</th>
-              <th className={th}>Acumulado</th>
-              <th className={th}>% acum.</th>
-              {!ocultarAnteriores && <th className={th}>Saldo (qtd)</th>}
-              {!ocultarAnteriores && <th className={th}>Saldo (R$)</th>}
-              <th className={th}>Tipo</th>
-              <th className={`${th} min-w-[14rem] text-left`}>Observação da fiscalização</th>
+            <tr className={`${gradeTableRowTrCls} [&>th]:!h-8 [&>th]:!min-h-0`}>
+              <th rowSpan={2} className={`${thItem} w-[6.5rem] min-w-[6.5rem]`}>Item</th>
+              <th rowSpan={2} className={`${th} min-w-[260px] text-left`}>Descrição</th>
+              <th rowSpan={2} className={th}>Unidade</th>
+              <th rowSpan={2} className={th}>Quantidade</th>
+              <th rowSpan={2} className={th}>Preço unitário</th>
+              {!ocultarAnteriores &&
+                boletinsAnteriores.map((b) => (
+                  <th key={`h-${b.id}`} colSpan={3} className={`${th} max-w-none`}>
+                    {rotuloBoletim(b)}
+                  </th>
+                ))}
+              <th colSpan={3} className={`${th} max-w-none`}>
+                {ativo ? rotuloBoletim(ativo) : 'BM'}
+              </th>
+              <th colSpan={2} className={`${th} max-w-none`}>Acumulado</th>
+              {!ocultarAnteriores && <th colSpan={2} className={`${th} max-w-none`}>Saldo</th>}
+              {MOSTRAR_COLUNA_TIPO && <th rowSpan={2} className={th}>Tipo</th>}
+              <th rowSpan={2} className={`${th} min-w-[14rem] max-w-none text-left`}>Observação</th>
+            </tr>
+            <tr className={`${gradeTableRowTrCls} [&>th]:!h-8 [&>th]:!min-h-0`}>
+              {!ocultarAnteriores &&
+                boletinsAnteriores.map((b) => (
+                  <React.Fragment key={`h2-${b.id}`}>
+                    <th className={thSub}>Quantidade</th>
+                    <th className={thSub}>Porcentagem</th>
+                    <th className={thSub}>Valor</th>
+                  </React.Fragment>
+                ))}
+              <th className={thSub}>Quantidade</th>
+              <th className={thSub}>Porcentagem</th>
+              <th className={thSub}>Valor</th>
+              <th className={thSub}>Quantidade</th>
+              <th className={thSub}>Porcentagem</th>
+              {!ocultarAnteriores && <th className={thSub}>Quantidade</th>}
+              {!ocultarAnteriores && <th className={thSub}>Valor (R$)</th>}
             </tr>
           </thead>
           <tbody>
             {grupos.map((g) => {
               const kS = `s:${g.servicoNumero}|${g.servico}`;
               const servicoAberto = !fechados.has(kS);
-              const resumoGrupo = (x: { contrato: number; acum: number; neste: number; nesteSem: number }, cls: string, bl: string) => (
+              const resumoGrupo = (x: { contrato: number; acum: number; neste: number; nesteSem: number; porBm: Record<string, number> }, cls: string, bl: string) => (
                 <>
-                  {!ocultarAnteriores && <td className={`${bl} px-2 py-2.5`} />}
+                  {!ocultarAnteriores &&
+                    boletinsAnteriores.map((b) => (
+                      <React.Fragment key={`g-${b.id}`}>
+                        <td className={`${bl} px-2 py-2.5`} />
+                        <td className={`${bl} px-2 py-2.5 text-center text-sm font-semibold tabular-nums ${cls}`}>
+                          {pct(x.contrato > 0 ? (x.porBm[b.id] ?? 0) / x.contrato : 0)}
+                        </td>
+                        <td className={`${bl} px-2 py-2.5 text-sm`}>
+                          <Moeda valor={x.porBm[b.id] ?? 0} className={`font-semibold ${cls}`} />
+                        </td>
+                      </React.Fragment>
+                    ))}
                   <td className={`${bl} px-2 py-2.5`} />
                   <td className={`${bl} px-2 py-2.5`} />
-                  <td className={`${bl} px-2 py-2.5 text-sm`}>
-                    <Moeda valor={x.nesteSem} className={`font-semibold ${cls}`} />
-                  </td>
                   <td className={`${bl} px-2 py-2.5 text-sm`}>
                     <Moeda valor={x.neste} className={`font-semibold ${cls}`} />
                   </td>
@@ -747,7 +806,7 @@ export function OrcamentoMedicoesBoletimPainel({
                       <Moeda valor={x.contrato - x.acum} className={`font-semibold ${cls}`} />
                     </td>
                   )}
-                  <td className={`${bl} px-2 py-2.5`} />
+                  {MOSTRAR_COLUNA_TIPO && <td className={`${bl} px-2 py-2.5`} />}
                   <td className={`${bl} px-2 py-2.5`} />
                 </>
               );
@@ -759,7 +818,7 @@ export function OrcamentoMedicoesBoletimPainel({
                     onClick={() => alternarGrupo(kS)}
                   >
                     <td className="px-3 py-2.5 text-center text-sm font-bold tabular-nums text-white">{g.servicoNumero}</td>
-                    <td colSpan={5} className={`px-3 py-2.5 ${bTitulo}`}>
+                    <td colSpan={4} className={`px-3 py-2.5 ${bTitulo}`}>
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-white">
                         <ChevronDown
                           className={`h-4 w-4 shrink-0 transition-transform duration-200 ${servicoAberto ? 'rotate-0' : '-rotate-90'}`}
@@ -784,7 +843,7 @@ export function OrcamentoMedicoesBoletimPainel({
                             <td className="px-3 py-2.5 text-center text-xs font-semibold tabular-nums text-gray-800 dark:text-gray-200">
                               {sb.numero}
                             </td>
-                            <td colSpan={5} className={`px-3 py-2.5 ${bSub}`}>
+                            <td colSpan={4} className={`px-3 py-2.5 ${bSub}`}>
                               <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-800 sm:text-xs dark:text-gray-200">
                                 <ChevronDown
                                   className={`h-4 w-4 shrink-0 transition-transform duration-200 ${subAberto ? 'rotate-0' : '-rotate-90'}`}
@@ -817,38 +876,23 @@ export function OrcamentoMedicoesBoletimPainel({
                                 <td className={`${tdBase} ${bSub} text-center`}>{l.it.und}</td>
                                 <td className={`${tdBase} ${bSub} text-center`}>{num(l.it.qtd, 4)}</td>
                                 <td className={`${tdBase} ${bSub}`}>
-                                  <Moeda valor={l.it.puDesc} />
-                                </td>
-                                <td className={`${tdBase} ${bSub}`}>
                                   <Moeda valor={l.it.puBdiDesc} />
                                 </td>
-                                {!ocultarAnteriores && (
-                                  <td className={`${tdBase} ${bSub} text-center`}>{num(l.anterior, 4)}</td>
-                                )}
-                                <td className={`p-0 ${bSub}`}>
-                                  <input
-                                    value={
-                                      edicao?.key === l.it.key && edicao.campo === 'pct'
-                                        ? edicao.texto
-                                        : l.neste
-                                          ? num(l.pctNeste * 100, 2)
-                                          : ''
-                                    }
-                                    disabled={bloqueado || l.it.qtd <= 0}
-                                    inputMode="decimal"
-                                    onFocus={() =>
-                                      setEdicao({ key: l.it.key, campo: 'pct', texto: l.neste ? num(l.pctNeste * 100, 2) : '' })
-                                    }
-                                    onChange={(e) => {
-                                      const texto = e.target.value;
-                                      setEdicao({ key: l.it.key, campo: 'pct', texto });
-                                      const v = lerNumero(texto);
-                                      lancarQtd(l.it.key, v == null ? null : (v / 100) * l.it.qtd);
-                                    }}
-                                    onBlur={() => setEdicao(null)}
-                                    className={`${inputGradeCls} min-w-[5rem] text-center tabular-nums disabled:cursor-not-allowed disabled:opacity-50`}
-                                  />
-                                </td>
+                                {!ocultarAnteriores &&
+                                  boletinsAnteriores.map((b) => {
+                                    const q = medidoNoBoletim(l.it.key, b.id);
+                                    return (
+                                      <React.Fragment key={`c-${l.it.key}-${b.id}`}>
+                                        <td className={`${tdBase} ${bSub} text-center`}>{q ? num(q, 4) : '0,00'}</td>
+                                        <td className={`${tdBase} ${bSub} text-center`}>
+                                          {q && l.it.qtd > 0 ? pct(q / l.it.qtd) : '0,00%'}
+                                        </td>
+                                        <td className={`${tdBase} ${bSub}`}>
+                                          <Moeda valor={q * l.it.puBdiDesc} />
+                                        </td>
+                                      </React.Fragment>
+                                    );
+                                  })}
                                 <td className={`p-0 ${bSub}`}>
                                   <input
                                     value={
@@ -872,8 +916,29 @@ export function OrcamentoMedicoesBoletimPainel({
                                     className={`${inputGradeCls} min-w-[6.5rem] text-center tabular-nums disabled:cursor-not-allowed disabled:opacity-50`}
                                   />
                                 </td>
-                                <td className={`${tdBase} ${bSub}`}>
-                                  <Moeda valor={l.valorNeste} />
+                                <td className={`p-0 ${bSub}`}>
+                                  <input
+                                    value={
+                                      edicao?.key === l.it.key && edicao.campo === 'pct'
+                                        ? edicao.texto
+                                        : l.neste
+                                          ? num(l.pctNeste * 100, 2)
+                                          : ''
+                                    }
+                                    disabled={bloqueado || l.it.qtd <= 0}
+                                    inputMode="decimal"
+                                    onFocus={() =>
+                                      setEdicao({ key: l.it.key, campo: 'pct', texto: l.neste ? num(l.pctNeste * 100, 2) : '' })
+                                    }
+                                    onChange={(e) => {
+                                      const texto = e.target.value;
+                                      setEdicao({ key: l.it.key, campo: 'pct', texto });
+                                      const v = lerNumero(texto);
+                                      lancarQtd(l.it.key, v == null ? null : (v / 100) * l.it.qtd);
+                                    }}
+                                    onBlur={() => setEdicao(null)}
+                                    className={`${inputGradeCls} min-w-[5rem] text-center tabular-nums disabled:cursor-not-allowed disabled:opacity-50`}
+                                  />
                                 </td>
                                 <td className={`${tdBase} ${bSub}`}>
                                   <Moeda valor={l.valorNesteBdi} className="font-semibold" />
@@ -902,6 +967,7 @@ export function OrcamentoMedicoesBoletimPainel({
                                     <Moeda valor={l.saldo * l.it.puBdiDesc} />
                                   </td>
                                 )}
+                                {MOSTRAR_COLUNA_TIPO && (
                                 <td className={`p-0 ${bSub}`}>
                                   <StringSingleSelectDropdown
                                     className="h-full w-full"
@@ -916,6 +982,7 @@ export function OrcamentoMedicoesBoletimPainel({
                                     options={tiposDisponiveis}
                                   />
                                 </td>
+                                )}
                                 <td className={`p-0 ${bSub}`}>
                                   <input
                                     key={`o-${l.it.key}-${ativo?.id}`}
