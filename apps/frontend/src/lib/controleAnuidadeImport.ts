@@ -184,6 +184,7 @@ export function downloadControleAnuidadeImportTemplate() {
 }
 
 export type ControleAnuidadeExportRow = {
+  displayNumber?: number | null;
   pagosPelo?: string | null;
   empresa?: string | null;
   profissional?: string | null;

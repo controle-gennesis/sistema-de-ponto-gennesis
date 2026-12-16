@@ -126,7 +126,7 @@ export function LeitorPdf({
 
 const styles = StyleSheet.create({
   cheio: { flex: 1, width: '100%' },
-  previa: { height: 128, borderRadius: 12, overflow: 'hidden', backgroundColor: '#fff', marginBottom: 4 },
+  previa: { height: 128, borderRadius: 13, overflow: 'hidden', backgroundColor: '#fff' },
   previaCarregando: { marginTop: 52 },
   topo: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 8 },
   nome: { flex: 1, textAlign: 'center', fontSize: 15, fontWeight: '700' },

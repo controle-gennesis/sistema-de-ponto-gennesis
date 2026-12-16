@@ -13,6 +13,7 @@ type Orcamento = {
   osCodigo?: string;
   numeroPasta?: string;
   unidade?: string;
+  localObra?: string;
 };
 
 /** O.S. do relatório, escolhida entre as dos orçamentos do contrato (código e pasta). */
@@ -24,7 +25,7 @@ export function SeletorOsDoOrcamento({
 }: {
   costCenterId?: string;
   value: string;
-  onChange: (os: string, unidade: string) => void;
+  onChange: (os: string, unidade: string, local: string, pasta: string) => void;
   disabled?: boolean;
 }) {
   const { data, isLoading } = useQuery({
@@ -49,7 +50,7 @@ export function SeletorOsDoOrcamento({
   return (
     <SingleSelectSearchDropdown
       value={value}
-      onChange={(v) => onChange(v, (porOs.get(v)?.unidade || '').trim())}
+      onChange={(v) => onChange(v, (porOs.get(v)?.unidade || '').trim(), (porOs.get(v)?.localObra || '').trim(), (porOs.get(v)?.numeroPasta || '').trim())}
       options={options}
       allowEmpty
       disabled={disabled || !costCenterId || isLoading}

@@ -647,7 +647,9 @@ export class GestaoOsController {
         isAdmin: !!req.user.isAdmin
       });
       const content = typeof req.body?.content === 'string' ? req.body.content : '';
-      const data = await gestaoOsService.createComment(req.params.id, req.user.id, content, access);
+      const data = await gestaoOsService.createComment(req.params.id, req.user.id, content, access, {
+        internal: req.body?.internal === true
+      });
       res.status(201).json({ success: true, data });
     } catch (error) {
       next(error);

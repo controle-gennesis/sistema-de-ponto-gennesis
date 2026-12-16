@@ -15,6 +15,8 @@ export type SupportTicketDto = {
   subject: string;
   description: string;
   moduleHint: string | null;
+  systemArea: string | null;
+  requestType: string | null;
   requesterId: string | null;
   requesterName: string | null;
   requesterPhone: string | null;
@@ -43,6 +45,8 @@ function mapRow(row: {
   subject: string;
   description: string;
   moduleHint: string | null;
+  systemArea: string | null;
+  requestType: string | null;
   requesterId: string | null;
   requesterName: string | null;
   requesterPhone: string | null;
@@ -68,6 +72,8 @@ function mapRow(row: {
     subject: row.subject,
     description: row.description,
     moduleHint: row.moduleHint,
+    systemArea: row.systemArea,
+    requestType: row.requestType,
     requesterId: row.requesterId,
     requesterName: row.requesterName,
     requesterPhone: row.requesterPhone,
@@ -128,6 +134,8 @@ export class SupportTicketService {
     description: string;
     subject?: string;
     moduleHint?: string | null;
+    systemArea?: string | null;
+    requestType?: string | null;
     requesterId?: string | null;
     requesterName?: string | null;
     requesterPhone?: string | null;
@@ -153,6 +161,8 @@ export class SupportTicketService {
           subject: (input.subject?.trim() || subjectForCategory(category)).slice(0, 200),
           description: description.slice(0, 8000),
           moduleHint: input.moduleHint?.trim()?.slice(0, 200) || null,
+          systemArea: input.systemArea || null,
+          requestType: input.requestType || null,
           requesterId: input.requesterId || null,
           requesterName: input.requesterName?.trim()?.slice(0, 120) || null,
           requesterPhone: input.requesterPhone?.trim()?.slice(0, 30) || null,

@@ -11,6 +11,7 @@ import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 
 export type PaymentConditionRow = {
   id: string;
+  displayNumber?: number | null;
   code: string;
   label: string;
   paymentType: string;

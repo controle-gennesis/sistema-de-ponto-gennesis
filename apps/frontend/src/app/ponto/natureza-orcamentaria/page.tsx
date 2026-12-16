@@ -4,7 +4,7 @@ import React, { useState, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { Plus, Upload, Search, X, Download, BookPlus, FileSpreadsheet, CheckCircle, Loader2 } from 'lucide-react';
-import { CadastroListEmpty, CadastroListLoading, CadastroListSummary, formatCadastroListId } from '@/components/ui/CadastroListSummary';
+import { CadastroListEmpty, CadastroListLoading, CadastroListSummary } from '@/components/ui/CadastroListSummary';
 import { RowActionMenuCell, RowActionMenuPortal, cadastroListClasses, listTableRowClasses } from '@/components/ui/RowActionMenu';
 import { useRowActionMenu } from '@/hooks/useRowActionMenu';
 import { useCadastroCrudPermissions } from '@/hooks/useCadastroCrudPermissions';
@@ -21,6 +21,7 @@ import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 
 interface BudgetNature {
   id: string;
+  displayNumber?: number | null;
   code?: string;
   name: string;
 }
@@ -386,7 +387,7 @@ export default function NaturezaOrcamentariaPage() {
                       {items.map((it, index) => (
                         <tr key={it.id} className={listTableRowClasses.tr}>
                           <td className={cadastroListClasses.tdMono}>
-                            {formatCadastroListId(it.code, index + 1)}
+                            {it.code?.trim() || (it.displayNumber != null ? String(it.displayNumber) : '—')}
                           </td>
                           <td className="px-3 py-4 sm:px-6">
                             <span className="text-sm text-gray-900 dark:text-gray-100">{it.name}</span>

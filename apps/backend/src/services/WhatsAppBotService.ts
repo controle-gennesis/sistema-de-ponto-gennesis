@@ -10,6 +10,7 @@ import { processWhatsAppVehicleReservationFlow } from './WhatsAppVehicleReservat
 import { processWhatsAppVehicleReservationReturnFlow } from './WhatsAppVehicleReservationReturnFlowHandler';
 import { processWhatsAppDiarioObraFlow } from './WhatsAppDiarioObraFlowHandler';
 import { notifyCentralWaiting } from '../lib/approvalWhatsAppNotify';
+import { montarAvisoCentral } from '../lib/avisoCentralAtendimento';
 import { averageWaitMinutes, textoEsperaMedia } from '../lib/whatsappWaitStats';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -49,6 +50,8 @@ type FlowStatus =
   | 'FUEL_REPORT_CONFIRM'
   | 'FUEL_REPORT_COMPLETE'
   | 'SUPPORT_ASK_CATEGORY'
+  | 'SUPPORT_ASK_SYSTEM'
+  | 'SUPPORT_ASK_TYPE'
   | 'SUPPORT_ASK_DESCRIPTION'
   | 'SUPPORT_ASK_NAME'
   | 'SUPPORT_ASK_CPF'
@@ -313,21 +316,21 @@ const FAQ_TOPICS: FaqTopic[] = [
         question: 'Esqueci minha senha, o que fazer?',
         label: 'Esqueci a senha',
         answer:
-          'A recuperação automática está desativada. Solicite reset pelo WhatsApp (opção Suporte do sistema) ou fale com o DP/TI. Informe seu CPF completo.',
+          'A recuperação automática está desativada. Solicite reset pelo WhatsApp (Central de Atendimentos → Abrir chamado) ou fale com o DP/TI. Informe seu CPF completo.',
       },
       {
         id: 'SEM_PERMISSAO',
         question: 'Não vejo um menu ou módulo',
         label: 'Sem permissão',
         answer:
-          'O acesso é liberado pelo gestor em Controle → Permissões. Peça ao responsável do seu setor ou abra um chamado em Suporte do sistema.',
+          'O acesso é liberado pelo gestor em Controle → Permissões. Peça ao responsável do seu setor ou abra um chamado na Central de Atendimentos (WhatsApp).',
       },
       {
         id: 'ERRO_SISTEMA',
         question: 'Deu erro na tela',
         label: 'Erro no sistema',
         answer:
-          'Anote o que estava fazendo, tire um print se possível e abra Suporte do sistema no WhatsApp ou fale com a Gennecy no chat interno (opção 5).',
+          'Anote o que estava fazendo, tire um print se possível e abra um chamado na Central de Atendimentos, pelo WhatsApp.',
       },
     ],
   },
@@ -367,14 +370,13 @@ export type MediaInfo = { mediaId: string; mimeType?: string; filename?: string 
 const SHOW_GENNECY_ATESTADO_BUTTON = false;
 
 const GENNECY_MAIN_MENU_ROWS: Array<{ id: string; title: string }> = [
-  { id: 'ATENDENTE', title: 'Central de Atendimentos' },
+  { id: 'CENTRAL_ATENDIMENTOS', title: 'Central de Atendimentos' },
   { id: 'ATESTADO', title: 'Enviar atestado' },
   { id: 'COMBUSTIVEL', title: 'Solicitar combustível' },
   { id: 'INFORMAR_ABASTECIMENTO', title: 'Informar abastecimento' },
   { id: 'RESERVAR_CARRO', title: 'Reservar carro' },
   { id: 'DAR_BAIXA_VEICULO', title: 'Dar baixa do veículo' },
   { id: 'DIARIO_OBRA', title: 'Diário de obra' },
-  { id: 'SUPORTE_SISTEMA', title: 'Suporte do sistema' },
   { id: 'DUVIDAS', title: 'Dúvidas' },
   { id: 'END', title: 'Encerrar' },
 ];
@@ -1138,8 +1140,9 @@ export class WhatsAppBotService {
       const nomeParaAviso = String(p.name || p.waProfileName || '').trim() || phone;
       skipInactivityTimeout = true;
       if (!jaEstavaNaFila) {
-        const cpfParaAviso = String(p.cpfMasked || '').trim();
-        void notifyCentralWaiting(cpfParaAviso ? `${nomeParaAviso} · ${cpfParaAviso}` : nomeParaAviso);
+        void montarAvisoCentral({ nome: nomeParaAviso, phone, requesterUserId: p.requesterUserId })
+          .catch(() => nomeParaAviso)
+          .then((texto) => notifyCentralWaiting(texto));
       }
       p.attendantRequested = true;
       if (!p.attendantRequestedAt) p.attendantRequestedAt = new Date().toISOString();

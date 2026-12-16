@@ -137,6 +137,7 @@ export const TEAM_MEMBER_ROLE_LABELS: Record<GestaoOsTeamMemberRole, string> = {
 
 export type GestaoOsTeam = {
   id: string;
+  displayNumber?: number | null;
   companyId: string | null;
   name: string;
   code: string | null;
@@ -263,6 +264,7 @@ export type GestaoOsPlanType = 'PREVENTIVE' | 'PMOC' | 'SAFETY';
 
 export type GestaoOsMaintenancePlan = {
   id: string;
+  displayNumber?: number | null;
   companyId: string;
   name: string;
   planType: GestaoOsPlanType;
@@ -473,6 +475,7 @@ export type GestaoOsProvider = {
 
 export type GestaoOsServiceCategory = {
   id: string;
+  displayNumber?: number | null;
   companyId: string | null;
   name: string;
   code: string | null;

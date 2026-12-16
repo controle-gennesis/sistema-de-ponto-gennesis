@@ -22,8 +22,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import {
   CadastroListEmpty,
   CadastroListLoading,
-  CadastroListSummary,
-  formatCadastroListId
+  CadastroListSummary
 } from '@/components/ui/CadastroListSummary';
 import {
   RowActionMenuCell,
@@ -745,7 +744,7 @@ export default function TreinamentosAdminPageClient() {
                             }}
                           >
                             <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                              {formatCadastroListId(null, index + 1)}
+                              {course.displayNumber ?? '—'}
                             </td>
                             <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                               <ListRowNavigableLabel className="block truncate">

@@ -193,11 +193,15 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
       else onResponder(m, tinha ? [] : [id]);
     };
     return (
-      <View style={styles.cartao}>
+      <View style={styles.evento}>
+        <View style={styles.blocos}>
+        <View style={[styles.bloco, styles.pergunta]}>
         <Text style={[styles.titulo, { color: cores.texto }]}>{extra.question}</Text>
         <Text style={[styles.dica, { color: cores.suave }]}>
           {extra.multiple ? 'Selecione uma ou mais opções' : 'Selecione uma opção'}
         </Text>
+        </View>
+        <View style={[styles.bloco, styles.opcoes]}>
         {extra.options.map((o) => {
           const votos = respostas.filter((r) => r.value === o.id);
           const marcada = minhas.includes(o.id);
@@ -223,7 +227,10 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
             </TouchableOpacity>
           );
         })}
-        <TouchableOpacity style={[styles.rodape, fio]} onPress={() => setVerQuem(true)} disabled={!pessoas}>
+        </View>
+        </View>
+        {meta ? <View style={styles.horaAcima}>{meta}</View> : null}
+        <TouchableOpacity style={[styles.rodape, styles.rodapeEvento, fio]} onPress={() => setVerQuem(true)} disabled={!pessoas}>
           <Text style={[styles.acao, { color: pessoas ? cores.destaque : cores.suave }]}>
             {pessoas ? 'Ver votos' : 'Nenhum voto'}
           </Text>
@@ -244,7 +251,7 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
       <View style={styles.evento}>
         <View style={styles.blocos}>
           {/* Bloco como o dos arquivos, de ponta a ponta no balão. */}
-          <View style={[styles.cabeca, styles.bloco, styles.blocoData, { backgroundColor: isDark ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.05)' }]}>
+          <View style={[styles.cabeca, styles.noAlto, styles.bloco, styles.blocoData, { backgroundColor: isDark ? 'rgba(0,0,0,0.2)' : 'rgba(0,0,0,0.05)' }]}>
             <View style={styles.folhinha}>
               <Text style={styles.folhinhaMes}>
                 {new Date(extra.startsAt).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '').toUpperCase()}
@@ -301,6 +308,7 @@ export default function ExtraCartao({ mensagem: m, extra, meuId, cores, onRespon
             );
           })}
         </View>
+        {meta ? <View style={styles.horaAcima}>{meta}</View> : null}
         <TouchableOpacity style={[styles.rodape, styles.rodapeEvento, fio]} onPress={() => setVerQuem(true)}>
           <Text style={[styles.acao, { color: cores.destaque }]}>Ver respostas</Text>
         </TouchableOpacity>
@@ -413,7 +421,12 @@ const styles = StyleSheet.create({
   // Os dois blocos ficam à mesma distância um do outro que da borda do balão.
   blocos: { gap: 3 },
   recuo: { paddingHorizontal: 6 },
-  rodapeEvento: { marginHorizontal: 6 },
+  // De ponta a ponta no fim do balão (que tem 3 de borda no evento e 10 / 7 de respiro na enquete).
+  rodapeEvento: { marginHorizontal: -3, marginBottom: -3, borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
+  // Enquete: dois blocos sem fundo, com o texto mais perto um do outro.
+  pergunta: { paddingBottom: 4, gap: 1 },
+  opcoes: { paddingTop: 6, gap: 12 },
+  horaAcima: { alignSelf: 'flex-end', paddingRight: 8, marginBottom: -2 },
   cresce: { flex: 1, minWidth: 0 },
   cabeca: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   // Orçamento e ficha: o ícone fica no alto, alinhado com o começo do texto, como no site.
@@ -429,7 +442,7 @@ const styles = StyleSheet.create({
   contagem: { fontSize: 13, fontWeight: '700', marginLeft: 6 },
   trilho: { height: 6, borderRadius: 3, marginTop: 5, backgroundColor: 'rgba(127,127,127,0.28)', overflow: 'hidden' },
   preenchido: { height: 6, borderRadius: 3 },
-  rodape: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 9, alignItems: 'center' },
+  rodape: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 11, alignItems: 'center' },
   acao: { fontSize: 14, fontWeight: '700' },
   comunicado: { fontSize: 15.5, lineHeight: 21 },
   ciente: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingVertical: 8 },

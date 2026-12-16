@@ -24,7 +24,7 @@ import { useTheme } from '../context/ThemeContext';
 import SheetModal, { SheetPrimaryButton } from '../components/SheetModal';
 import { useAuth } from '../context/AuthContext';
 import AppHeader from '../components/AppHeader';
-import { resolveMediaUrl } from '../utils/resolveMediaUrl';
+import { loadMediaToken, resolveMediaUrl } from '../utils/resolveMediaUrl';
 import {
   GESTAO_OS_SAFETY_CHECKLIST_ITEMS,
   fetchWorkOrder,
@@ -164,6 +164,12 @@ export default function GestaoOsDetailScreen({ route, navigation }: Props) {
     queryKey: ['gestao-os-detail', id],
     queryFn: () => fetchWorkOrder(id)
   });
+
+  const [, setMediaReady] = useState(0);
+  useEffect(() => {
+    // Chave temporária para as fotos da OS aparecerem (anexos exigem login).
+    void loadMediaToken().then(() => setMediaReady((n) => n + 1));
+  }, []);
 
   useEffect(() => {
     void syncGestaoOsOfflineQueue().then(() => {

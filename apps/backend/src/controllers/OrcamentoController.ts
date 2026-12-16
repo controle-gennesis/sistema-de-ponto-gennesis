@@ -1,5 +1,6 @@
 import { podeEditarCotacaoEmpreitaFinalizada } from '../lib/cotacaoEmpreita';
 import { podeEditarOsDefinitivaOrcamento } from '../lib/orcamentoTrava';
+import { relatoriosAoSalvar, removerRelatoriosVazios } from '../lib/relatoriosDoOrcamento';
 import { prisma } from '../lib/prisma';
 import { broadcastOrcamentoSalvo } from '../realtime/orcamentoPresence';
 import { Response, NextFunction } from 'express';
@@ -88,7 +89,12 @@ export class OrcamentoController {
       if (!centroCustoId) {
         return res.status(400).json({ message: 'centroCustoId é obrigatório' });
       }
-      const entry = await orcamentoService.createOrcamento(centroCustoId, nome);
+      const contratoId =
+        typeof req.body?.contratoId === 'string' && req.body.contratoId.trim() ? req.body.contratoId.trim() : undefined;
+      const criadoPorNome = req.user
+        ? (await prisma.user.findUnique({ where: { id: req.user.id }, select: { name: true } }))?.name ?? ''
+        : '';
+      const entry = await orcamentoService.createOrcamento(centroCustoId, nome, contratoId, criadoPorNome || undefined);
       return res.status(201).json(entry);
     } catch (err) {
       return next(err);
@@ -213,7 +219,12 @@ export class OrcamentoController {
         revisao = resultado.revisao;
       }
       await Promise.all(persistTasks);
-      return res.json({ success: true, ...(revisao !== undefined ? { revisao } : {}) });
+      const relatoriosCriados = await relatoriosAoSalvar(centroCustoId, orcamentoId, req.body?.sessaoOrcamento, req.user?.id);
+      return res.json({
+        success: true,
+        ...(revisao !== undefined ? { revisao } : {}),
+        ...(relatoriosCriados.length > 0 ? { relatoriosCriados } : {}),
+      });
     } catch (err: unknown) {
       const e = err as { message?: string };
       if (e?.message?.includes('congelado')) {
@@ -284,11 +295,13 @@ export class OrcamentoController {
       }
       // Excluir apaga o orçamento inteiro: todas as revisões da mesma família (R01, R02...).
       let familia: { id: string; status: string }[] = [];
+      let familiaDoAlvo = orcamentoId;
       try {
         const index = await orcamentoService.getIndex(centroCustoId);
         const alvo = index.orcamentos.find((o) => o.id === orcamentoId);
         if (alvo) {
           const fid = normalizeOrcamentoVersionFields(alvo).familiaId;
+          familiaDoAlvo = fid || orcamentoId;
           familia = index.orcamentos
             .filter((o) => normalizeOrcamentoVersionFields(o).familiaId === fid)
             .map((o) => ({ id: o.id, status: String(o.statusAprovacao || '').toLowerCase() }));
@@ -329,6 +342,9 @@ export class OrcamentoController {
         if (o.id === orcamentoId) continue;
         await orcamentoService.deleteOrcamento(centroCustoId, o.id).catch(() => undefined);
       }
+      await removerRelatoriosVazios(centroCustoId, familiaDoAlvo).catch((e) =>
+        console.error('[Relatórios do orçamento] Falha ao remover RVI/RVF vazios:', e)
+      );
 
       // Cancelar FDs pendentes/rejeitadas vinculadas a este orçamento
       try {

@@ -238,17 +238,15 @@ export function shouldShowGennecyFuelMenu(body: string): boolean {
 export const GENNECY_FUEL_MENU_MESSAGE = [
   'Olá! Sou a Gennecy. Como posso ajudar?',
   '',
-  'Digite o número da opção:',
+  '⏰ Atendimento das solicitações: 7h–8h30 e 13h–14h30.',
+  'Após 14h30 → dia seguinte. Urgências: contate o setor responsável.',
+  'A qualquer momento, digite «cancelar» para sair de um fluxo.',
+  '',
+  // As opções ficam no fim: no chat do site elas viram botões.
   '1 — Solicitar abastecimento de combustível',
   '2 — Criar task no Tasks (ex.: «criar task sobre …»)',
   '3 — Outra pergunta',
   '4 — Informar abastecimento (após aprovação do Suprimentos)',
-  '5 — Suporte do sistema (senha, erro, permissão)',
-  '',
-  '⏰ Atendimento das solicitações: 7h–8h30 e 13h–14h30.',
-  'Após 14h30 → dia seguinte. Urgências: contate o setor responsável.',
-  '',
-  'A qualquer momento, digite «cancelar» para sair de um fluxo.',
 ].join('\n');
 
 export class GennecyFuelFlowService {

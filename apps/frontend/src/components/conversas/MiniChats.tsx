@@ -15,7 +15,7 @@ import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { useChatAoVivo } from '@/lib/chatRecursos';
 import { ChatCallCard, parseCallContent } from './ChatCallCard';
 import { CartaoExtra } from './CartaoExtra';
-import { ChatPdfAttachmentCard } from './ChatPdfAttachmentCard';
+import { ChatArquivoAcoes, ChatPdfAttachmentCard } from './ChatPdfAttachmentCard';
 import { AudioMensagem } from '@/components/chat/AudioMensagem';
 import { useTemaChat } from './TemaConversa';
 import type { ChatExtra, RespostaDaMensagem } from './chatExtras';
@@ -39,6 +39,7 @@ import { CriarExtraModal, MenuAnexar } from './AnexarExtra';
 import { AgendarModal } from './RecursosDoChat';
 import type { NovoExtra, TipoExtra } from './chatExtras';
 import { isGennecyBotUser } from '@/lib/gennecyBot';
+import { OpcoesGennecy, separarOpcoesGennecy } from '@/components/conversas/OpcoesGennecy';
 import AvisoDeSistema from './AvisoDeSistema';
 
 /** Janelinhas de conversa no canto da tela (estilo MSN), para responder sem sair da página. */
@@ -269,6 +270,7 @@ function Bolha({
   chat,
   onResponder,
   onConversar,
+  onOpcao,
 }: {
   m: Mensagem;
   minha: boolean;
@@ -278,6 +280,8 @@ function Bolha({
   chat: Chat;
   onResponder: (m: Mensagem, valores: string[]) => void;
   onConversar: (userId: string) => void;
+  /** Só na última mensagem da Gennecy: as opções viram botões. */
+  onOpcao?: (valor: string) => void;
 }) {
   const metaClass = minha ? ownChatMetaTextClass : 'text-gray-500 dark:text-gray-400';
   const meta = (
@@ -316,14 +320,18 @@ function Bolha({
   const anexos = apagada ? [] : (m.attachments ?? []);
   // Enquete, contato, evento e localização já aparecem no cartão; o texto é só para a lista e apps antigos.
   const texto = !apagada && !m.extra && m.content && m.content !== '📎' && m.content !== '(anexo)' ? m.content : '';
+  const gennecy = onOpcao && texto ? separarOpcoesGennecy(texto.replace(/^🤖\s*Gennecy:\s*/i, '')) : null;
   const imagens = anexos.filter(ehImagem);
   const outros = anexos.filter((a) => !ehImagem(a) && resolveApiMediaUrl(a.fileUrl ?? null));
   const soImagens = anexos.length > 0 && imagens.length === anexos.length && !texto;
   const soArquivo = anexos.length === 1 && outros.length === 1 && !ehAudio(outros[0]!) && !ehVideo(outros[0]!) && !texto;
   const soAudio = anexos.length > 0 && outros.length === anexos.length && outros.every(ehAudio) && !texto;
   const extra = !apagada ? m.extra : null;
-  const extraFino = Boolean(extra) && extra!.type !== 'poll';
-  const horaNoCartao = extra?.type === 'contact' || extra?.type === 'location' || extra?.type === 'orcamento' || extra?.type === 'ficha';
+  const extraFino = Boolean(extra);
+  const horaNoCartao =
+    extra?.type === 'contact' || extra?.type === 'location' || extra?.type === 'orcamento' || extra?.type === 'ficha' || extra?.type === 'poll' || extra?.type === 'event';
+  // Arquivo com legenda: os botões Ver / Salvar vão embaixo do texto.
+  const arquivosComTexto = texto ? outros.filter((a) => !ehAudio(a) && !ehVideo(a)) : [];
   const comCitacao = Boolean(m.replyTo) && !apagada;
 
   return (
@@ -332,7 +340,7 @@ function Bolha({
         <div
           className={clsx(
             'relative inline-flex w-max min-w-0 max-w-full flex-col items-start overflow-hidden rounded-xl shadow-sm',
-            extraFino ? 'p-[3px]' : soImagens ? 'w-60 p-1' : imagens.length > 0 ? 'w-60 p-1' : soArquivo ? 'w-[15rem] !max-w-full p-0' : soAudio ? 'p-1.5' : 'px-2.5 py-1.5',
+            extraFino ? 'p-[3px]' : soImagens ? 'w-60 p-1' : imagens.length > 0 ? 'w-60 p-1' : soArquivo ? 'w-[15rem] !max-w-full p-0' : arquivosComTexto.length > 0 ? '!w-[19rem] !max-w-full p-2' : soAudio ? 'p-1.5' : 'px-2.5 py-1.5',
             apagada
               ? minha
                 ? ownChatBubbleDeletedClass
@@ -428,6 +436,7 @@ function Bolha({
                     typeLabel={rotuloDoArquivo(nome, a.mimeType)}
                     isOwn={minha}
                     preencher={soArquivo}
+                    acoesFora={Boolean(texto) && !soArquivo}
                     previaUrl={url}
                     meta={soArquivo ? meta : undefined}
                     onOpen={() => window.open(url, '_blank', 'noreferrer')}
@@ -437,13 +446,27 @@ function Bolha({
                 );
               })}
 
-              {texto && <p className={clsx('whitespace-pre-wrap text-[13px] leading-snug [overflow-wrap:anywhere]', anexos.length > 0 && 'mt-1.5', imagens.length > 0 && 'px-1.5')}>{texto}</p>}
+              {texto && <p className={clsx('whitespace-pre-wrap text-[13px] leading-snug [overflow-wrap:anywhere]', anexos.length > 0 && 'mt-1.5', imagens.length > 0 && 'px-1.5')}>{gennecy?.texto ?? texto}</p>}
+              {gennecy?.opcoes.length && onOpcao ? <OpcoesGennecy opcoes={gennecy.opcoes} onEscolher={onOpcao} /> : null}
             </>
           )}
 
           {!soArquivo && !soAudio && !horaNoCartao && !soImagens && (
             <span className={clsx('mt-0.5 flex items-center gap-1 self-end text-[11px] leading-none', imagens.length > 0 && 'px-1.5 pb-0.5', metaClass)}>{meta}</span>
           )}
+          {arquivosComTexto.map((a) => {
+            const url = resolveApiMediaUrl(a.fileUrl ?? null)!;
+            const nome = fixMojibakeFileName(a.fileName) || 'Anexo';
+            return (
+              <ChatArquivoAcoes
+                key={`acoes-${a.id}`}
+                isOwn={minha}
+                className="-mx-2 -mb-2 mt-1.5 !w-[calc(100%+1rem)]"
+                onOpen={() => window.open(url, '_blank', 'noreferrer')}
+                onSave={() => void baixarAnexo(url, nome)}
+              />
+            );
+          })}
           {soImagens && (
             <span className="pointer-events-none absolute bottom-2 right-3 flex items-center gap-1 text-[11px] leading-none text-white [filter:drop-shadow(0_1px_3px_rgba(0,0,0,0.8))]">
               <span>{hora(m.createdAt)}</span>
@@ -655,6 +678,20 @@ function JanelaDeConversa({
       .finally(() => queryClient.invalidateQueries({ queryKey: chave }));
   };
 
+  const responderGennecy = async (valor: string) => {
+    try {
+      const form = new FormData();
+      form.append('chatId', chat.id);
+      form.append('content', valor);
+      await api.post('/chats/direct/messages', form);
+      void queryClient.invalidateQueries({ queryKey: ['directChat', chat.id] });
+      // A resposta da Gennecy chega um instante depois.
+      window.setTimeout(() => void queryClient.invalidateQueries({ queryKey: ['directChat', chat.id] }), 3500);
+    } catch {
+      toast.error('Não foi possível enviar.');
+    }
+  };
+
   const enviar = async (soArquivos?: File[], extra?: NovoExtra) => {
     const conteudo = soArquivos || extra ? '' : texto.trim();
     const lista = soArquivos ?? (extra ? [] : arquivos);
@@ -762,6 +799,7 @@ function JanelaDeConversa({
                     chat={chat}
                     onResponder={responder}
                     onConversar={onConversar}
+                    onOpcao={i === mensagens.length - 1 && isGennecyBotUser(m.sender as never) ? responderGennecy : undefined}
                   />
                 </div>
               );

@@ -23,6 +23,7 @@ import {
   Sparkles,
   Check,
   Palette,
+  Copy,
 } from 'lucide-react';
 import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
@@ -420,6 +421,31 @@ export interface KanbanCardModalProps {
   completeCheckDisabled?: boolean;
   /** Permite remover anexos de outros usuários (quadro com escrita). */
   canDeleteAttachments?: boolean;
+  /** Mostra «Copiar» no topo do card aberto (o mesmo do menu do card no quadro). */
+  onCopyCard?: () => void;
+}
+
+/** Capa do cartão. Se o arquivo não carregar (apagado ou ausente), some em vez de mostrar a imagem quebrada. */
+function CapaDoCartao({ src }: { src: string }) {
+  const [falhou, setFalhou] = useState(false);
+  if (falhou) return null;
+  // A foto aparece inteira; as sobras laterais são a própria foto desfocada.
+  return (
+    <div className="relative h-28 overflow-hidden bg-gray-100 dark:bg-gray-900 sm:h-40">
+      <img
+        src={src}
+        alt=""
+        aria-hidden
+        className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-2xl"
+      />
+      <img
+        src={src}
+        alt="Capa do cartão"
+        onError={() => setFalhou(true)}
+        className="relative h-full w-full object-contain"
+      />
+    </div>
+  );
 }
 
 export function KanbanCardModal({
@@ -443,6 +469,7 @@ export function KanbanCardModal({
   showCompleteCheck = false,
   completeCheckDisabled = false,
   canDeleteAttachments = true,
+  onCopyCard,
 }: KanbanCardModalProps) {
   const queryClient = useQueryClient();
   const { fire: firePaperConfetti, host: paperConfettiHost } = usePaperConfetti();
@@ -534,15 +561,31 @@ export function KanbanCardModal({
 
   // O título quebra em quantas linhas precisar: a caixa cresce junto, sem cortar o texto.
   useLayoutEffect(() => {
+    const el = titleTextareaRef.current;
+    if (!el) return;
     const ajustar = () => {
-      const el = titleTextareaRef.current;
-      if (!el) return;
       el.style.height = 'auto';
       el.style.height = `${el.scrollHeight}px`;
     };
     ajustar();
+    // Remede quando a largura muda (o cartão ainda está abrindo ou a janela mudou de tamanho):
+    // medido estreito, o título ocuparia várias linhas e a caixa ficaria alta demais.
+    const pai = el.parentElement;
+    let larguraAntes = pai?.clientWidth ?? 0;
+    const observador =
+      typeof ResizeObserver !== 'undefined' && pai
+        ? new ResizeObserver(() => {
+            if (pai.clientWidth === larguraAntes) return;
+            larguraAntes = pai.clientWidth;
+            ajustar();
+          })
+        : null;
+    if (pai) observador?.observe(pai);
     window.addEventListener('resize', ajustar);
-    return () => window.removeEventListener('resize', ajustar);
+    return () => {
+      observador?.disconnect();
+      window.removeEventListener('resize', ajustar);
+    };
   });
   const titleLiveRef = useRef('');
   const checklistToggleSeqRef = useRef<Record<string, number>>({});
@@ -1889,11 +1932,73 @@ export function KanbanCardModal({
   ]);
 
   const isCardCompleted = Boolean(card?.completedAt);
+  // Ações do card (prioridade, capa, copiar): agrupadas no canto, na linha do título.
+  const barraDeAcoes = isDetail ? (
+    <div className="flex shrink-0 items-center gap-2">
+          {onCopyCard ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onCopyCard}
+              title="Copiar cartão"
+              aria-label="Copiar cartão"
+              className={clsx(
+                'inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-sm transition-colors',
+                'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200',
+                'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500',
+                saving && 'opacity-50 pointer-events-none',
+              )}
+            >
+              <Copy className="w-4 h-4 text-gray-400 shrink-0" />
+              <span className="font-medium whitespace-nowrap">Copiar</span>
+            </button>
+          ) : null}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setOpenMenu((m) => (m === 'cover' ? null : 'cover'))}
+            title="Capa do cartão"
+            aria-label="Capa do cartão"
+            className={clsx(
+              'inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-sm transition-colors',
+              'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200',
+              'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500',
+              saving && 'opacity-50 pointer-events-none',
+            )}
+          >
+            {coverThumbUrl ? (
+              <img
+                src={resolveApiMediaUrl(coverThumbUrl)}
+                alt=""
+                className="h-4 w-4 shrink-0 rounded object-cover"
+              />
+            ) : coverColor ? (
+              <span
+                className="h-4 w-4 shrink-0 rounded"
+                style={{ backgroundColor: coverHex(coverColor) ?? undefined }}
+                aria-hidden
+              />
+            ) : (
+              <Palette className="w-4 h-4 text-gray-400 shrink-0" />
+            )}
+            <span className="font-medium whitespace-nowrap">Capa</span>
+          </button>
+          <KanbanPriorityPicker
+            value={priority}
+            disabled={saving}
+            onChange={(p) => {
+              setPriority(p);
+              saveMeta({ priority: p });
+            }}
+          />
+    </div>
+  ) : null;
+
   const modalTitle =
     mode === 'create' ? (
       'Novo card'
     ) : (
-      <div className="flex w-full min-w-0 items-start gap-2.5">
+      <div className="flex w-full min-w-0 items-start gap-2.5 pt-[3px]">
         {showCompleteCheck ? (
           <button
             ref={completeCheckRef}
@@ -1960,7 +2065,7 @@ export function KanbanCardModal({
           }}
           placeholder="Título do card"
           className={clsx(
-            'block w-full min-w-0 resize-none overflow-hidden break-words text-lg font-semibold leading-snug bg-transparent border-0 px-0 py-0.5 placeholder-gray-400 focus:outline-none focus:ring-0 focus-visible:ring-0',
+            'block !min-h-0 w-full min-w-0 resize-none overflow-hidden break-words text-lg font-semibold leading-snug bg-transparent border-0 px-0 py-0.5 placeholder-gray-400 focus:outline-none focus:ring-0 focus-visible:ring-0',
             isCardCompleted && showCompleteCheck
               ? 'text-gray-500 dark:text-gray-400'
               : 'text-gray-900 dark:text-gray-100',
@@ -2160,20 +2265,12 @@ export function KanbanCardModal({
       onClose={handleClose}
       size={isCreate ? 'sm' : '5xl'}
       scrollContent={!isDetail}
+      headerClassName={isDetail ? '!items-start' : undefined}
       title={modalTitle}
       banner={
         isDetail && (coverBannerSrc || coverBannerHex) ? (
           coverBannerSrc ? (
-            // A foto aparece inteira; as sobras laterais são a própria foto desfocada.
-            <div className="relative h-28 overflow-hidden bg-gray-100 dark:bg-gray-900 sm:h-40">
-              <img
-                src={coverBannerSrc}
-                alt=""
-                aria-hidden
-                className="absolute inset-0 h-full w-full scale-110 object-cover opacity-70 blur-2xl"
-              />
-              <img src={coverBannerSrc} alt="Capa do cartão" className="relative h-full w-full object-contain" />
-            </div>
+            <CapaDoCartao key={coverBannerSrc} src={coverBannerSrc} />
           ) : (
             <div className="h-16" style={{ backgroundColor: coverBannerHex ?? undefined }} aria-hidden />
           )
@@ -2181,49 +2278,10 @@ export function KanbanCardModal({
       }
       headerActions={
         isDetail ? (
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => setOpenMenu((m) => (m === 'cover' ? null : 'cover'))}
-              title="Capa do cartão"
-              aria-label="Capa do cartão"
-              className={clsx(
-                'inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-sm transition-colors',
-                'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200',
-                'border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500',
-                saving && 'opacity-50 pointer-events-none',
-              )}
-            >
-              {coverThumbUrl ? (
-                <img
-                  src={resolveApiMediaUrl(coverThumbUrl)}
-                  alt=""
-                  className="h-4 w-4 shrink-0 rounded object-cover"
-                />
-              ) : coverColor ? (
-                <span
-                  className="h-4 w-4 shrink-0 rounded"
-                  style={{ backgroundColor: coverHex(coverColor) ?? undefined }}
-                  aria-hidden
-                />
-              ) : (
-                <Palette className="w-4 h-4 text-gray-400 shrink-0" />
-              )}
-              <span className="font-medium whitespace-nowrap">Capa</span>
-            </button>
-            <KanbanPriorityPicker
-              value={priority}
-              disabled={saving}
-              onChange={(p) => {
-                setPriority(p);
-                saveMeta({ priority: p });
-              }}
-            />
-            {saving && (
-              <Loader2 className="w-4 h-4 animate-spin text-red-600 shrink-0" />
-            )}
-          </div>
+          <>
+            {saving ? <Loader2 className="w-4 h-4 animate-spin text-red-600 shrink-0" /> : null}
+            {barraDeAcoes}
+          </>
         ) : saving ? (
           <Loader2 className="w-4 h-4 animate-spin text-red-600 shrink-0" />
         ) : undefined

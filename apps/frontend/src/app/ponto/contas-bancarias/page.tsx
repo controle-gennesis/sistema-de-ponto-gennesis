@@ -21,6 +21,7 @@ import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 
 interface BankAccountRow {
   id: string;
+  displayNumber?: number | null;
   name: string;
   bank: string;
   agency: string;
@@ -288,10 +289,10 @@ export default function ContasBancariasEspelhoNfPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
-                        {rows.map((b, index) => (
+                        {rows.map((b) => (
                           <tr key={b.id} className={listTableRowClasses.tr}>
                             <td className={cadastroListClasses.tdMono}>
-                              {formatCadastroListId(null, index + 1)}
+                              {formatCadastroListId(null, b.displayNumber ?? undefined)}
                             </td>
                             <td className="min-w-0 px-3 py-4 sm:px-6">
                               <span className="text-sm text-gray-900 dark:text-gray-100 block truncate">

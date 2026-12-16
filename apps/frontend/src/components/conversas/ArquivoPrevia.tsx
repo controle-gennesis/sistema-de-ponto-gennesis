@@ -121,7 +121,7 @@ export function ArquivoPrevia({
       disabled={!onOpen}
       tabIndex={onOpen ? 0 : -1}
       aria-label={`Prévia de ${fileName}`}
-      className="block h-24 w-full overflow-hidden rounded-lg bg-white text-left text-gray-700 enabled:cursor-pointer disabled:cursor-default"
+      className="block h-24 w-full max-w-full overflow-hidden rounded-[9px] bg-white text-left text-gray-700 enabled:cursor-pointer disabled:cursor-default"
     >
       {!data ? (
         <span className="block h-full w-full animate-pulse bg-gray-200 dark:bg-gray-700" />

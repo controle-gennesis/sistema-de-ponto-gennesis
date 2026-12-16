@@ -31,6 +31,7 @@ const obraInclude = {
 
 function serializeObra(row: {
   id: string;
+  displayNumber?: number | null;
   name: string;
   contratoId: string;
   address?: string | null;
@@ -41,6 +42,7 @@ function serializeObra(row: {
 }) {
   return {
     id: row.id,
+    displayNumber: row.displayNumber ?? null,
     name: row.name,
     contratoId: row.contratoId,
     address: row.address ?? '',

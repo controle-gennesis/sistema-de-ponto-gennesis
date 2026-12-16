@@ -3,21 +3,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CalendarRange, CheckCircle, Filter, Layers, PlayCircle, Search, X } from 'lucide-react';
+import { AlertTriangle, CalendarRange, CheckCircle, Layers, PlayCircle, Search, X } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
-import { CadastroListLoading, formatCadastroListId } from '@/components/ui/CadastroListSummary';
+import { CadastroListLoading } from '@/components/ui/CadastroListSummary';
 import { ListPagination } from '@/components/ui/ListPagination';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
-import { Modal } from '@/components/ui/Modal';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
 import { ListPageHeader, PageStack, pageStatCardsGridClass } from '@/components/ui/pageLayout';
 import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 import api from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
-import { OrcamentoRevisaoBadge } from '@/components/orcamento/OrcamentoRevisaoBadge';
 import { sincronizarCronogramasRecentes } from '@/lib/cronogramaNovos';
 import { buscarNumeracaoOrcamentos, chaveNumeroOrcamento } from '@/lib/orcamentoNumeracao';
 import { authService } from '@/lib/auth';
@@ -36,10 +34,14 @@ type ContractRow = {
 
 type OrcamentoListaRow = {
   id: string;
+  contratoId?: string;
   nome: string;
   updatedAt: string;
   createdAt?: string;
   numeroPasta?: string;
+  osCodigo?: string;
+  unidade?: string;
+  localObra?: string;
   statusAprovacao?: string;
   versao?: number;
   familiaId?: string;
@@ -57,6 +59,8 @@ type CronogramaListItem = {
   nome: string;
   codigo: string;
   numeroPasta: string;
+  unidade: string;
+  localObra: string;
   updatedAt: string;
   familiaId: string;
   revisao: number;
@@ -138,7 +142,6 @@ export default function CronogramasPage() {
   const contratoFromUrl = (searchParams?.get('contrato') || '').trim();
   const [searchTerm, setSearchTerm] = useState('');
   const [contratoFiltro, setContratoFiltro] = useState(contratoFromUrl);
-  const [isFiltersModalOpen, setIsFiltersModalOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [statusCard, setStatusCard] = useState<StatusCard>('all');
   const { canAccessContract, isAdministrator, isLoading: loadingPermissions } = usePermissions();
@@ -187,51 +190,14 @@ export default function CronogramasPage() {
       );
   }, [contractsData, isAdministrator, canAccessContract]);
 
-  /** Centros de custo dos contratos liberados, em ordem alfabética (como na tela de Orçamentos). */
-  const ccOptions = useMemo(() => {
-    const porId = new Map<string, string>();
-    for (const c of contractsLiberados) {
-      const id = String(c.costCenterId || '');
-      if (!id || porId.has(id)) continue;
-      const nome = (c.costCenter?.name || '').trim();
-      const codigo = (c.costCenter?.code || '').trim();
-      porId.set(id, nome || codigo || (c.name || c.number || id).trim());
-    }
-    return Array.from(porId.entries())
-      .map(([value, label]) => ({ value, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { sensitivity: 'base' }));
-  }, [contractsLiberados]);
+  // Como em Orçamentos: lista todos os contratos liberados e o filtro é só por contrato.
+  const contractsDoCc = contractsLiberados;
 
-  const [ccFiltroEscolhido, setCcFiltroEscolhido] = useState('');
-  const ccFiltro = ccOptions.some((o) => o.value === ccFiltroEscolhido)
-    ? ccFiltroEscolhido
-    : ccOptions[0]?.value ?? '';
-
-  const contractsDoCc = useMemo(
-    () =>
-      ccFiltro
-        ? contractsLiberados.filter((c) => String(c.costCenterId) === ccFiltro)
-        : contractsLiberados,
-    [contractsLiberados, ccFiltro]
-  );
-
-  // Contrato do filtro fora do centro escolhido: o que veio pela URL leva ao centro dele; o resto é limpo.
+  // Contrato do filtro que a pessoa não pode ver é limpo.
   useEffect(() => {
     if (!contratoFiltro || loadingContracts) return;
-    if (contractsDoCc.some((c) => c.id === contratoFiltro)) return;
-    const contrato = contractsLiberados.find((c) => c.id === contratoFiltro);
-    if (contrato && contratoFiltro === contratoFromUrl) {
-      setCcFiltroEscolhido(String(contrato.costCenterId));
-      return;
-    }
-    setContratoFiltro('');
-  }, [contratoFiltro, contractsDoCc, contractsLiberados, contratoFromUrl, loadingContracts]);
-
-  const escolherCc = (valor: string) => {
-    setCcFiltroEscolhido(valor);
-    setContratoFiltro('');
-    setCurrentPage(1);
-  };
+    if (!contractsLiberados.some((c) => c.id === contratoFiltro)) setContratoFiltro('');
+  }, [contratoFiltro, contractsLiberados, loadingContracts]);
 
   const contratoFilterOptions = useMemo(
     () =>
@@ -260,7 +226,12 @@ export default function CronogramasPage() {
           const orcs = (Array.isArray(res.data?.orcamentos)
             ? res.data.orcamentos
             : []) as OrcamentoListaRow[];
+          const contratosDoCentro = contractsLiberados.filter(
+            (x) => String(x.costCenterId) === String(c.costCenterId)
+          );
           return orcs
+            // Centro de custo com mais de um contrato: o orçamento fica no contrato escolhido ao criá-lo/importá-lo.
+            .filter((o) => !o.contratoId || o.contratoId === c.id || !contratosDoCentro.some((x) => x.id === o.contratoId))
             .filter((o) => {
               const status = String(o.statusAprovacao || '').trim().toLowerCase();
               const versao = Number(o.versao);
@@ -283,8 +254,10 @@ export default function CronogramasPage() {
               contractName: (c.name || c.number || c.id).trim(),
               orcamentoId: o.id,
               nome: nomeBase,
-              codigo: codigoFromNomeOrcamento(o.nome),
+              codigo: (typeof o.osCodigo === 'string' && o.osCodigo.trim()) || codigoFromNomeOrcamento(o.nome),
               numeroPasta: typeof o.numeroPasta === 'string' ? o.numeroPasta.trim() : '',
+              unidade: typeof o.unidade === 'string' ? o.unidade.trim() : '',
+              localObra: typeof o.localObra === 'string' ? o.localObra.trim() : '',
               updatedAt: o.updatedAt || '',
               familiaId: (o.familiaId || '').trim() || o.id,
               revisao,
@@ -343,7 +316,7 @@ export default function CronogramasPage() {
 
   const stats = useMemo(() => {
     const list = (Array.isArray(cronogramasData) ? cronogramasData : []).filter(
-      (o) => (!ccFiltro || o.costCenterId === ccFiltro) && (!contratoFiltro || o.contractId === contratoFiltro)
+      (o) => !contratoFiltro || o.contractId === contratoFiltro
     );
     return {
       total: list.length,
@@ -351,7 +324,7 @@ export default function CronogramasPage() {
       atrasados: list.filter((o) => matchesStatusCard(o, 'atrasados')).length,
       concluidos: list.filter((o) => matchesStatusCard(o, 'concluidos')).length,
     };
-  }, [cronogramasData, ccFiltro, contratoFiltro]);
+  }, [cronogramasData, contratoFiltro]);
 
   const listHeader = STATUS_LIST_HEADER[statusCard];
   const ListHeaderIcon = listHeader.Icon;
@@ -360,7 +333,6 @@ export default function CronogramasPage() {
     const list = Array.isArray(cronogramasData) ? cronogramasData : [];
     const q = searchTerm.trim().toLowerCase();
     const filtrados = list.filter((o) => {
-      if (ccFiltro && o.costCenterId !== ccFiltro) return false;
       if (contratoFiltro && o.contractId !== contratoFiltro) return false;
       if (!matchesStatusCard(o, statusCard)) return false;
       if (!q) return true;
@@ -368,14 +340,18 @@ export default function CronogramasPage() {
       const codigo = (o.codigo || '').toLowerCase();
       const pasta = (o.numeroPasta || '').toLowerCase();
       const contrato = (o.contractName || '').toLowerCase();
-      return nome.includes(q) || pasta.includes(q) || codigo.includes(q) || contrato.includes(q);
+      const unidade = (o.unidade || '').toLowerCase();
+      const local = (o.localObra || '').toLowerCase();
+      return (
+        nome.includes(q) || pasta.includes(q) || codigo.includes(q) || contrato.includes(q) || unidade.includes(q) || local.includes(q)
+      );
     });
     return filtrados.sort(
       (a, b) =>
         a.contractName.localeCompare(b.contractName, 'pt-BR', { sensitivity: 'base' }) ||
         (b.numero ?? 0) - (a.numero ?? 0),
     );
-  }, [cronogramasData, searchTerm, ccFiltro, contratoFiltro, statusCard]);
+  }, [cronogramasData, searchTerm, contratoFiltro, statusCard]);
 
   const totalFiltered = cronogramas.length;
   const totalPages = Math.max(1, Math.ceil(totalFiltered / ITEMS_PER_PAGE));
@@ -476,7 +452,7 @@ export default function CronogramasPage() {
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
                     <input
                       type="text"
-                      placeholder="Buscar por orçamento, código ou pasta..."
+                      placeholder="Buscar por orçamento, OS, pasta ou local"
                       value={searchTerm}
                       onChange={(e) => {
                         setSearchTerm(e.target.value);
@@ -498,36 +474,22 @@ export default function CronogramasPage() {
                       </button>
                     ) : null}
                   </div>
-                  {ccOptions.length > 0 ? (
-                    <div className="w-full sm:w-80">
+                  <div className="w-full sm:w-56">
                     <StringSingleSelectDropdown
-                      value={ccFiltro}
-                      onChange={escolherCc}
-                      options={ccOptions}
-                      allowEmpty={false}
-                      placeholder="Selecione o centro de custo"
-                      searchPlaceholder="Pesquisar centro de custo..."
-                      emptyOptionsMessage="Nenhum centro de custo disponível."
-                      className="w-full sm:w-80"
+                      value={contratoFiltro}
+                      onChange={(value) => {
+                        setContratoFiltro(value);
+                        setCurrentPage(1);
+                      }}
+                      options={contratoFilterOptions}
+                      allowEmpty
+                      emptyOptionLabel="Todos os contratos"
+                      placeholder="Todos os contratos"
+                      searchPlaceholder="Pesquisar contrato..."
+                      emptyOptionsMessage="Nenhum contrato disponível."
+                      className="w-full sm:w-56"
                     />
-                    </div>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={() => setIsFiltersModalOpen(true)}
-                    className={`relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                      hasActiveFilters
-                        ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40'
-                        : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
-                    }`}
-                    aria-label="Abrir filtro"
-                    title={hasActiveFilters ? 'Filtro (contrato ativo)' : 'Filtro'}
-                  >
-                    <Filter className="h-4 w-4" />
-                    {hasActiveFilters ? (
-                      <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
-                    ) : null}
-                  </button>
+                  </div>
                 </div>
               </div>
             </CardHeader>
@@ -555,32 +517,26 @@ export default function CronogramasPage() {
                           <th className="w-[1%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
                             ID
                           </th>
-                          <th className="w-[10%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
-                            Código
-                          </th>
-                          <th className="w-[7%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
+                          <th className="w-[7%] px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center sm:px-4">
                             Pasta
                           </th>
-                          <th className="px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
-                            Orçamento
+                          <th className="w-[9%] px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center sm:px-4">
+                            OS
                           </th>
-                          <th className="w-[8%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
-                            Revisão
+                          <th className="min-w-[14rem] px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-left sm:px-4">
+                            Descrição
                           </th>
-                          <th className="w-[16%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
+                          <th className="w-[12%] px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center sm:px-6">
                             Contrato
+                          </th>
+                          <th className="w-[13%] whitespace-nowrap px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center sm:px-4">
+                            Unidade
                           </th>
                           <th className="w-[10%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
                             Progresso
                           </th>
                           <th className="w-[10%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
                             Concluídos
-                          </th>
-                          <th className="w-[10%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
-                            Atrasados
-                          </th>
-                          <th className="w-[14%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
-                            Atualizado
                           </th>
                         </tr>
                       </thead>
@@ -597,23 +553,31 @@ export default function CronogramasPage() {
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
                               {o.numero ?? '—'}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 font-mono text-sm text-gray-900 dark:text-gray-100 sm:px-6">
-                              {formatCadastroListId(o.codigo || null)}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-6">
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-900 dark:text-gray-100 sm:px-4">
                               {o.numeroPasta || '—'}
                             </td>
-                            <td className="max-w-0 px-3 py-3 sm:px-6">
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-900 dark:text-gray-100 sm:px-4">
+                              {o.codigo || '—'}
+                            </td>
+                            <td className="min-w-[14rem] px-3 py-3 sm:px-4">
                               <ListRowNavigableLabel className="block whitespace-normal break-words font-medium">
                                 {o.nome}
                               </ListRowNavigableLabel>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center sm:px-4">
-                              <OrcamentoRevisaoBadge versao={o.revisao} size="sm" />
-                            </td>
                             <td className="max-w-0 px-3 py-3 text-center sm:px-6">
                               <span className="block truncate text-sm text-gray-700 dark:text-gray-300">
                                 {o.contractName}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-4">
+                              <span className="mx-auto block max-w-[14rem] truncate" title={o.unidade || undefined}>
+                                {o.unidade || '—'}
+                              </span>
+                              <span
+                                className="mx-auto block max-w-[14rem] truncate text-xs text-gray-500 dark:text-gray-400"
+                                title={o.localObra || undefined}
+                              >
+                                {o.localObra || '—'}
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums font-semibold text-gray-900 dark:text-gray-100 sm:px-4">
@@ -621,20 +585,6 @@ export default function CronogramasPage() {
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-4">
                               {`${o.concluido ?? 0}/${o.totalEtapas ?? 0}`}
-                            </td>
-                            <td
-                              className={`whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums font-semibold sm:px-4 ${
-                                (o.atrasado ?? 0) > 0
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : 'text-gray-700 dark:text-gray-300'
-                              }`}
-                            >
-                              {o.atrasado ?? 0}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-6">
-                              {o.updatedAt
-                                ? new Date(o.updatedAt).toLocaleString('pt-BR')
-                                : '—'}
                             </td>
                           </tr>
                         ))}
@@ -655,53 +605,6 @@ export default function CronogramasPage() {
             </CardContent>
           </Card>
 
-          <Modal
-            isOpen={isFiltersModalOpen}
-            onClose={() => setIsFiltersModalOpen(false)}
-            title="Filtros"
-            size="md"
-          >
-            <div className="space-y-4">
-              <div>
-                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Contrato
-                </label>
-                <StringSingleSelectDropdown
-                  value={contratoFiltro}
-                  onChange={(value) => {
-                    setContratoFiltro(value);
-                    setCurrentPage(1);
-                  }}
-                  options={contratoFilterOptions}
-                  allowEmpty
-                  emptyOptionLabel="Todos os contratos"
-                  placeholder="Todos os contratos"
-                  searchPlaceholder="Pesquisar contrato..."
-                  emptyOptionsMessage="Nenhum contrato disponível."
-                  className="w-full"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 border-t border-gray-200 pt-4 dark:border-gray-700">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setContratoFiltro('');
-                    setCurrentPage(1);
-                  }}
-                  className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                >
-                  Limpar filtros
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsFiltersModalOpen(false)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40"
-                >
-                  Aplicar
-                </button>
-              </div>
-            </div>
-          </Modal>
         </PageStack>
       </MainLayout>
     </ProtectedRoute>

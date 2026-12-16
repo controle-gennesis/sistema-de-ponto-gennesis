@@ -65,6 +65,25 @@ export function unaccentIlikeOr(columns: string[], search: string): Prisma.Sql |
 }
 
 /**
+ * Como unaccentIlikeOr, mas cada palavra da busca é procurada separadamente: todas precisam aparecer
+ * (em qualquer ordem e em qualquer coluna). "parafuso philips" acha "PARAFUSO PHILIPS 3,5X35MM" e
+ * também "philips parafuso". Retorna null se não houver palavras.
+ */
+export function unaccentIlikeAllWords(columns: string[], search: string): Prisma.Sql | null {
+  const palavras = normalizeSearchText(search).split(/\s+/).filter(Boolean);
+  if (palavras.length === 0) return null;
+  const porPalavra = palavras.map((palavra) => {
+    const pattern = likePattern(palavra);
+    const ouColunas = columns.map((col) => {
+      const safe = assertSafeSqlIdentifier(col);
+      return Prisma.sql`lower(unaccent(coalesce(${Prisma.raw(safe)}::text, ''))) LIKE ${pattern} ESCAPE '\'`;
+    });
+    return Prisma.sql`(${Prisma.join(ouColunas, ' OR ')})`;
+  });
+  return Prisma.join(porPalavra, ' AND ');
+}
+
+/**
  * IDs cujo texto em alguma das colunas bate com a busca (sem acento / caixa).
  * Retorna `null` se não houver termo de busca (sem filtro).
  */

@@ -1265,6 +1265,7 @@ function parsePlannedValue(value: unknown): Prisma.Decimal | null {
 function serializeEmpreiteiro(
   row: {
     id: string;
+    displayNumber?: number | null;
     name: string;
     tradeName: string | null;
     documentKind: string;
@@ -1338,6 +1339,7 @@ function serializeEmpreiteiro(
     '';
   return {
     id: row.id,
+    displayNumber: row.displayNumber ?? null,
     name: row.name,
     tradeName: row.tradeName,
     documentKind: row.documentKind,

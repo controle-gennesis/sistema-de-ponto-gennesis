@@ -361,8 +361,8 @@ function getStyles(colors: any) {
     results: {
       flexGrow: 0,
       flexShrink: 1,
-      minHeight: WINDOW_H * 0.2,
-      maxHeight: WINDOW_H * 0.42,
+      minHeight: WINDOW_H * 0.4,
+      maxHeight: WINDOW_H * 0.6,
     },
     review: { flexGrow: 0, flexShrink: 1, maxHeight: WINDOW_H * 0.5 },
     hint: { textAlign: 'center', color: colors.textSecondary, marginVertical: 24, fontSize: 13 },

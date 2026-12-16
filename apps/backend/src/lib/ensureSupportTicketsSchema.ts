@@ -54,6 +54,13 @@ export async function ensureSupportTicketsSchema(prisma: PrismaClient): Promise<
   `);
 
   await prisma.$executeRawUnsafe(`
+    ALTER TABLE "support_tickets" ADD COLUMN IF NOT EXISTS "systemArea" TEXT;
+  `);
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "support_tickets" ADD COLUMN IF NOT EXISTS "requestType" TEXT;
+  `);
+
+  await prisma.$executeRawUnsafe(`
     CREATE INDEX IF NOT EXISTS "support_tickets_status_idx" ON "support_tickets" ("status");
   `);
   await prisma.$executeRawUnsafe(`

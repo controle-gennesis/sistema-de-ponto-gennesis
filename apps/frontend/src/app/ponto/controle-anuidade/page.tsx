@@ -61,6 +61,7 @@ import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 
 interface ControleAnuidade {
   id: string;
+  displayNumber?: number | null;
   pagosPelo?: string | null;
   empresa?: string | null;
   profissional: string;
@@ -943,7 +944,7 @@ function ControleAnuidadeContent() {
                           />
                         </td>
                         <td className={cadastroListClasses.tdMono}>
-                          {(pageSafe - 1) * PAGE_SIZE + idx + 1}
+                          {r.displayNumber ?? '—'}
                         </td>
                         <td className={`${cadastroListClasses.tdTruncate} text-center`}>
                           <span className="block truncate">{cell(r.empresa)}</span>

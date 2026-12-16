@@ -2,6 +2,7 @@ import { ChatType } from '@prisma/client';
 import { prisma } from './prisma';
 import { sendPushToUsers } from '../services/PushNotificationService';
 import { criarTokensDeResposta } from './chatReply';
+import { signMediaToken, PUBLIC_UPLOAD_PREFIXES } from './mediaToken';
 
 /**
  * Avisos do Chat no celular e no navegador. Nenhuma função daqui lança: o aviso não pode derrubar
@@ -43,20 +44,53 @@ function enderecoPublico(url?: string | null): string | undefined {
   return encodeURI(`${base.endsWith('/') ? base.slice(0, -1) : base}${u}`);
 }
 
+/**
+ * A foto do grupo fica numa pasta que exige login (o app abre com a chave ?mt=). O iPhone baixa a imagem
+ * do aviso sozinho, sem login, então o endereço dela leva uma chave temporária de um dos destinatários.
+ */
+async function fotoDoGrupoParaAviso(url: string | null | undefined, userId?: string): Promise<string | undefined> {
+  const u = url?.trim();
+  if (!u) return undefined;
+  let caminho: string | null = null;
+  if (u.startsWith('/uploads/')) {
+    caminho = u;
+  } else if (/^https:\/\/[^/]*amazonaws\.com\//i.test(u)) {
+    // Arquivo no armazenamento externo: o servidor entrega pelo mesmo caminho /uploads/<chave>.
+    try {
+      caminho = `/uploads/${decodeURIComponent(new URL(u).pathname.replace(/^\//, ''))}`;
+    } catch {
+      return undefined;
+    }
+  }
+  if (!caminho) return enderecoPublico(u);
+  const publica = PUBLIC_UPLOAD_PREFIXES.some((p) => caminho!.startsWith(`/uploads${p}`));
+  if (publica) return enderecoPublico(caminho);
+  if (!userId) return undefined;
+  try {
+    const dono = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, tokenVersion: true } });
+    if (!dono) return undefined;
+    const { token } = signMediaToken(dono);
+    const base = enderecoPublico(caminho);
+    return base ? `${base}?mt=${encodeURIComponent(token)}` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function pessoa(userId: string) {
   const u = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, profilePhotoUrl: true } });
   return { nome: u?.name?.trim() || 'Alguém', foto: enderecoPublico(u?.profilePhotoUrl) };
 }
 
 /** Nome e foto do grupo, quando a conversa é um grupo. */
-async function dadosDoGrupo(chatId: unknown) {
+async function dadosDoGrupo(chatId: unknown, paraUserId?: string) {
   if (typeof chatId !== 'string' || !chatId) return null;
   const chat = await prisma.chat.findUnique({
     where: { id: chatId },
     select: { chatType: true, groupName: true, groupAvatarUrl: true },
   });
   if (chat?.chatType !== ChatType.GROUP) return null;
-  return { grupo: chat.groupName?.trim() || 'Grupo', fotoGrupo: enderecoPublico(chat.groupAvatarUrl) };
+  return { grupo: chat.groupName?.trim() || 'Grupo', fotoGrupo: await fotoDoGrupoParaAviso(chat.groupAvatarUrl, paraUserId) };
 }
 
 /** Ligação chegando. Tocar no aviso abre o Conecta, que recebe a chamada enquanto ela ainda toca. */
@@ -69,7 +103,7 @@ export async function avisarLigacao(userId: string, chamada: Record<string, unkn
     const tipo = video ? 'Chamada de vídeo' : 'Ligação de voz';
     const autor = de?.name?.trim() || quemLiga?.nome || 'Alguém';
     // Em grupo, o aviso diz de qual grupo é: nome do grupo em cima e quem está ligando embaixo.
-    const doGrupo = grupo ? await dadosDoGrupo(chamada.chatId) : null;
+    const doGrupo = grupo ? await dadosDoGrupo(chamada.chatId, userId) : null;
     await sendPushToUsers([userId], {
       title: doGrupo?.grupo ?? autor,
       ...(doGrupo ? { subtitle: autor } : {}),
@@ -97,7 +131,7 @@ export async function avisarLigacaoPerdida(userIds: string[], quemLigouId: strin
   try {
     if (!userIds.length) return;
     const quemLigou = await pessoa(quemLigouId);
-    const doGrupo = await dadosDoGrupo(chatId);
+    const doGrupo = await dadosDoGrupo(chatId, userIds[0]);
     await sendPushToUsers(userIds, {
       title: doGrupo?.grupo ?? quemLigou.nome,
       ...(doGrupo ? { subtitle: quemLigou.nome } : {}),
@@ -152,8 +186,9 @@ export async function avisarMensagem(
     const remetente = await pessoa(mensagem.senderId);
     const autor = mensagem.sender?.name?.trim() || remetente.nome;
     const fotoDoGrupo = grupo
-      ? enderecoPublico(
-          (await prisma.chat.findUnique({ where: { id: chat.id }, select: { groupAvatarUrl: true } }))?.groupAvatarUrl
+      ? await fotoDoGrupoParaAviso(
+          (await prisma.chat.findUnique({ where: { id: chat.id }, select: { groupAvatarUrl: true } }))?.groupAvatarUrl,
+          destinatarios[0]
         )
       : undefined;
     await sendPushToUsers(destinatarios, {

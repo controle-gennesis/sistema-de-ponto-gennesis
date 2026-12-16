@@ -106,8 +106,8 @@ export async function exportControleAnuidadePdf(
       { key: 'pagamento', label: 'PAGAMENTO', width: 25 },
       { key: 'status', label: 'STATUS', width: 24, tone: 'status' },
     ],
-    rows: entries.map((r, i) => ({
-      n: String(i + 1),
+    rows: entries.map((r) => ({
+      n: String(r.displayNumber ?? '—'),
       empresa: String(r.empresa || '—').trim() || '—',
       pagosPelo: String(r.pagosPelo || '—').trim() || '—',
       // Como na tela: o CREA aparece embaixo do nome do profissional.

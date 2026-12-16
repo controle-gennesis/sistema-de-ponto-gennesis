@@ -670,7 +670,7 @@ export default function GestaoOsEquipesPageClient() {
                             }}
                           >
                             <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                              {formatCadastroListId(null, index + 1)}
+                              {formatCadastroListId(null, row.displayNumber ?? undefined)}
                             </td>
                             <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                               <ListRowNavigableLabel className="block truncate">

@@ -28,6 +28,8 @@ import {
 } from './orcamentoGradeCellClasses';
 import { ActionMenuOverlay } from '@/components/ui/ActionMenuOverlay';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
+import { Modal } from '@/components/ui/Modal';
+import { Button } from '@/components/ui/Button';
 import { MultiSelectSearchDropdown } from '@/components/ui/MultiSelectSearchDropdown';
 
 /** Painel de medições (C, L, H, %, N, A, V) — aba Memorial de cálculo (layout em tabela, padrão das demais abas). */
@@ -3292,6 +3294,8 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
     []
   );
 
+  /** Janela «Adicionar várias linhas»: depois de qual linha e quantas. */
+  const [variasLinhas, setVariasLinhas] = useState<{ idx: number; texto: string } | null>(null);
   const [menuCtxMedicao, setMenuCtxMedicao] = useState<{ left: number; top: number; idx: number; col: number | null } | null>(null);
   const [somaTotalVisivel, setSomaTotalVisivel] = useState(false);
   const [calcSemBdiVisivel, setCalcSemBdiVisivel] = useState(false);
@@ -4307,6 +4311,18 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
         role="menuitem"
         className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-gray-800 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-700/80"
         onClick={() => {
+          setVariasLinhas({ idx: menuCtxMedicao.idx, texto: '' });
+          setMenuCtxMedicao(null);
+        }}
+      >
+        <Plus className="h-4 w-4 shrink-0" aria-hidden />
+        Adicionar várias linhas abaixo…
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-gray-800 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-gray-700/80"
+        onClick={() => {
           comUndo(() => addLinhaCabecalhoSecaoMedicao(rowKey, menuCtxMedicao.idx));
           setMenuCtxMedicao(null);
         }}
@@ -4509,6 +4525,52 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
         {body}
       </div>
       {readOnly ? null : portalMenuCtxMedicao}
+      {readOnly || !variasLinhas ? null : (() => {
+        const qtd = Math.floor(Number(variasLinhas.texto));
+        const valida = Number.isFinite(qtd) && qtd >= 1 && qtd <= 200;
+        const confirmar = () => {
+          if (!valida) return;
+          comUndo(() => inserirLinhasMedicao(rowKey, variasLinhas.idx, qtd));
+          setVariasLinhas(null);
+        };
+        return (
+          <Modal
+            isOpen
+            onClose={() => setVariasLinhas(null)}
+            title="Adicionar várias linhas"
+            size="sm"
+            footer={
+              <div className="flex items-center justify-end gap-2">
+                <Button variant="outline" onClick={() => setVariasLinhas(null)}>
+                  Cancelar
+                </Button>
+                <Button variant="error" onClick={confirmar} disabled={!valida}>
+                  {valida ? `Adicionar ${qtd} ${qtd === 1 ? 'linha' : 'linhas'}` : 'Adicionar'}
+                </Button>
+              </div>
+            }
+          >
+            <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Quantas linhas?
+            </label>
+            <input
+              autoFocus
+              type="text"
+              inputMode="numeric"
+              value={variasLinhas.texto}
+              placeholder="Ex.: 30"
+              onChange={(e) => setVariasLinhas((v) => (v ? { ...v, texto: e.target.value.replace(/\D/g, '').slice(0, 3) } : v))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') confirmar();
+              }}
+              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-50"
+            />
+            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              As linhas vazias entram logo abaixo da linha em que você clicou. De 1 a 200.
+            </p>
+          </Modal>
+        );
+      })()}
       {mesclaPossivel && !readOnly ? (
         <BotaoMesclarSelecao raiz={tabelaWrapRef.current} faixa={mesclaPossivel} onMesclar={mesclarCelulasSelecao} />
       ) : null}

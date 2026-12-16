@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   Building2,
+  FileText,
   Layers,
   MapPin,
   Plus,
@@ -53,9 +54,11 @@ import { downloadGestaoOsAssetQrLabelsPdf } from '@/lib/printGestaoOsAssetQrLabe
 import type { GestaoOsAssetQr } from '../gestaoOsTypes';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
+import { GestaoOsBuildingFichaModal } from '@/components/gestao-os/GestaoOsBuildingFichaModal';
 
 type LocationAdminTree = Array<{
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   isActive: boolean;
@@ -73,16 +76,19 @@ type LocationAdminTree = Array<{
   qrToken?: string | null;
   sectors: Array<{
     id: string;
+    displayNumber?: number | null;
     name: string;
     code: string | null;
     isActive: boolean;
     places: Array<{
       id: string;
+      displayNumber?: number | null;
       name: string;
       code: string | null;
       isActive: boolean;
       assets: Array<{
         id: string;
+        displayNumber?: number | null;
         name: string;
         code: string | null;
         category: string | null;
@@ -117,7 +123,16 @@ const EMPTY_BUILDING_FORM = {
   costCenterId: '',
   responsibleName: '',
   phone: '',
-  email: ''
+  email: '',
+  propertyType: '',
+  areaM2: '',
+  postalCode: '',
+  street: '',
+  streetNumber: '',
+  complement: '',
+  district: '',
+  city: '',
+  state: ''
 };
 
 const EMPTY_ASSET_FORM = {
@@ -132,6 +147,7 @@ const EMPTY_ASSET_FORM = {
 type BuildingRow = {
   costCenterId?: string | null;
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   isActive: boolean;
@@ -145,9 +161,19 @@ type BuildingRow = {
   responsibleName?: string | null;
   phone?: string | null;
   email?: string | null;
+  propertyType?: string | null;
+  areaM2?: number | string | null;
+  postalCode?: string | null;
+  street?: string | null;
+  streetNumber?: string | null;
+  complement?: string | null;
+  district?: string | null;
+  city?: string | null;
+  state?: string | null;
 };
 type SectorRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   isActive: boolean;
@@ -156,6 +182,7 @@ type SectorRow = {
 };
 type PlaceRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   isActive: boolean;
@@ -165,6 +192,7 @@ type PlaceRow = {
 };
 type AssetRow = {
   id: string;
+  displayNumber?: number | null;
   name: string;
   code: string | null;
   category: string | null;
@@ -185,6 +213,7 @@ function flattenTree(tree: LocationAdminTree) {
   for (const b of tree) {
     buildings.push({
       id: b.id,
+      displayNumber: b.displayNumber ?? null,
       name: b.name,
       code: b.code,
       isActive: b.isActive,
@@ -203,6 +232,7 @@ function flattenTree(tree: LocationAdminTree) {
     for (const s of b.sectors ?? []) {
       sectors.push({
         id: s.id,
+        displayNumber: s.displayNumber ?? null,
         name: s.name,
         code: s.code,
         isActive: s.isActive,
@@ -212,6 +242,7 @@ function flattenTree(tree: LocationAdminTree) {
       for (const p of s.places ?? []) {
         places.push({
           id: p.id,
+          displayNumber: p.displayNumber ?? null,
           name: p.name,
           code: p.code,
           isActive: p.isActive,
@@ -222,6 +253,7 @@ function flattenTree(tree: LocationAdminTree) {
         for (const a of p.assets ?? []) {
           assets.push({
             id: a.id,
+            displayNumber: a.displayNumber ?? null,
             name: a.name,
             code: a.code,
             category: a.category,
@@ -456,7 +488,16 @@ export default function GestaoOsLocaisPageClient() {
     costCenterId: buildingForm.costCenterId || null,
     responsibleName: buildingForm.responsibleName.trim() || null,
     phone: buildingForm.phone.trim() || null,
-    email: buildingForm.email.trim() || null
+    email: buildingForm.email.trim() || null,
+    propertyType: buildingForm.propertyType || null,
+    areaM2: buildingForm.areaM2.trim() ? buildingForm.areaM2.trim().replace(',', '.') : null,
+    postalCode: buildingForm.postalCode.trim() || null,
+    street: buildingForm.street.trim() || null,
+    streetNumber: buildingForm.streetNumber.trim() || null,
+    complement: buildingForm.complement.trim() || null,
+    district: buildingForm.district.trim() || null,
+    city: buildingForm.city.trim() || null,
+    state: buildingForm.state.trim() || null
   });
 
   const createBuilding = useMutation({
@@ -744,7 +785,8 @@ export default function GestaoOsLocaisPageClient() {
     setShowForm(true);
   };
 
-  const openViewBuilding = (r: BuildingRow) => setViewing({ kind: 'predios', row: r });
+  const [fichaBuildingId, setFichaBuildingId] = useState<string | null>(null);
+  const openViewBuilding = (r: BuildingRow) => setFichaBuildingId(r.id);
   const openViewSector = (r: SectorRow) => setViewing({ kind: 'setores', row: r });
   const openViewPlace = (r: PlaceRow) => setViewing({ kind: 'locais', row: r });
   const openViewAsset = (r: AssetRow) => setViewing({ kind: 'ativos', row: r });
@@ -765,7 +807,16 @@ export default function GestaoOsLocaisPageClient() {
       costCenterId: r.costCenterId ?? '',
       responsibleName: r.responsibleName ?? '',
       phone: formatPhoneBR(r.phone ?? ''),
-      email: r.email ?? ''
+      email: r.email ?? '',
+      propertyType: r.propertyType ?? '',
+      areaM2: r.areaM2 != null ? String(r.areaM2) : '',
+      postalCode: r.postalCode ?? '',
+      street: r.street ?? '',
+      streetNumber: r.streetNumber ?? '',
+      complement: r.complement ?? '',
+      district: r.district ?? '',
+      city: r.city ?? '',
+      state: r.state ?? ''
     });
     setShowForm(true);
   };
@@ -1088,7 +1139,7 @@ export default function GestaoOsLocaisPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">
@@ -1123,7 +1174,7 @@ export default function GestaoOsLocaisPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">
@@ -1161,7 +1212,7 @@ export default function GestaoOsLocaisPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">
@@ -1202,7 +1253,7 @@ export default function GestaoOsLocaisPageClient() {
                                 }}
                               >
                                 <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
-                                  {formatCadastroListId(null, index + 1)}
+                                  {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
                                   <ListRowNavigableLabel className="block truncate">
@@ -1283,6 +1334,14 @@ export default function GestaoOsLocaisPageClient() {
                       : tab === 'predios'
                         ? [
                             {
+                              label: 'Ficha do imóvel',
+                              icon: <FileText className="h-4 w-4" />,
+                              onClick: () => {
+                                setFichaBuildingId(rowForActionMenu.id);
+                                closeRowActionMenu();
+                              }
+                            },
+                            {
                               label: 'QR para encerrar OS',
                               icon: <QrCode className="h-4 w-4" />,
                               onClick: () => {
@@ -1345,9 +1404,108 @@ export default function GestaoOsLocaisPageClient() {
                         className={FORM_FIELD_INPUT_CLS}
                       />
                     </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                          Tipo do imóvel
+                        </label>
+                        <StringSingleSelectDropdown
+                          value={buildingForm.propertyType}
+                          onChange={(v) => setBuildingForm((s) => ({ ...s, propertyType: v }))}
+                          options={[
+                            { value: 'OWNED', label: 'Próprio' },
+                            { value: 'RENTED', label: 'Alugado' },
+                            { value: 'LOANED', label: 'Cedido' },
+                            { value: 'OTHER', label: 'Outro' }
+                          ]}
+                          placeholder="Selecione o tipo"
+                          emptyOptionLabel="Não informado"
+                          allowEmpty
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                          Área construída (m²)
+                        </label>
+                        <input
+                          inputMode="decimal"
+                          value={buildingForm.areaM2}
+                          onChange={(e) => setBuildingForm((s) => ({ ...s, areaM2: e.target.value }))}
+                          placeholder="Ex.: 1250,50"
+                          className={FORM_FIELD_INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">CEP</label>
+                        <input
+                          value={buildingForm.postalCode}
+                          onChange={(e) => setBuildingForm((s) => ({ ...s, postalCode: e.target.value }))}
+                          placeholder="00000-000"
+                          className={FORM_FIELD_INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                          Logradouro
+                        </label>
+                        <input
+                          value={buildingForm.street}
+                          onChange={(e) => setBuildingForm((s) => ({ ...s, street: e.target.value }))}
+                          className={FORM_FIELD_INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Número</label>
+                        <input
+                          value={buildingForm.streetNumber}
+                          onChange={(e) => setBuildingForm((s) => ({ ...s, streetNumber: e.target.value }))}
+                          className={FORM_FIELD_INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                          Complemento
+                        </label>
+                        <input
+                          value={buildingForm.complement}
+                          onChange={(e) => setBuildingForm((s) => ({ ...s, complement: e.target.value }))}
+                          className={FORM_FIELD_INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Bairro</label>
+                        <input
+                          value={buildingForm.district}
+                          onChange={(e) => setBuildingForm((s) => ({ ...s, district: e.target.value }))}
+                          className={FORM_FIELD_INPUT_CLS}
+                        />
+                      </div>
+                      <div className="grid grid-cols-3 gap-3">
+                        <div className="col-span-2">
+                          <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                            Cidade
+                          </label>
+                          <input
+                            value={buildingForm.city}
+                            onChange={(e) => setBuildingForm((s) => ({ ...s, city: e.target.value }))}
+                            className={FORM_FIELD_INPUT_CLS}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">UF</label>
+                          <input
+                            maxLength={2}
+                            value={buildingForm.state}
+                            onChange={(e) => setBuildingForm((s) => ({ ...s, state: e.target.value.toUpperCase() }))}
+                            placeholder="RN"
+                            className={FORM_FIELD_INPUT_CLS}
+                          />
+                        </div>
+                      </div>
+                    </div>
                     <div>
                       <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                        Endereço
+                        Endereço (texto livre)
                       </label>
                       <input
                         value={buildingForm.address}
@@ -1502,7 +1660,7 @@ export default function GestaoOsLocaisPageClient() {
                       </div>
                       <div className="sm:col-span-2">
                         <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                          Centro de custo
+                          Unidade organizacional (centro de custo)
                         </label>
                         <StringSingleSelectDropdown
                           value={buildingForm.costCenterId}
@@ -2029,6 +2187,13 @@ export default function GestaoOsLocaisPageClient() {
             </div>
           ) : null}
         </Modal>
+        {fichaBuildingId ? (
+          <GestaoOsBuildingFichaModal
+            buildingId={fichaBuildingId}
+            canEdit={canEdit}
+            onClose={() => setFichaBuildingId(null)}
+          />
+        ) : null}
       </MainLayout>
     </ProtectedRoute>
   );

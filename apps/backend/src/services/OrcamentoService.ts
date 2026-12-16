@@ -70,6 +70,10 @@ export interface OrcamentoIndexEntry {
   congelado?: boolean;
   /** Id da versão de onde esta foi clonada. */
   origemVersaoId?: string;
+  /** Contrato escolhido ao criar/importar (o centro de custo pode ter mais de um contrato). */
+  contratoId?: string;
+  /** Nome de quem criou o orçamento (coluna «Criado por» da lista). */
+  criadoPorNome?: string;
 }
 
 /** Normaliza campos de versão no índice (compat com orçamentos antigos). */
@@ -166,6 +170,21 @@ function extractCriadoEmFromMeta(meta: Record<string, unknown> | undefined, fall
   const primeiro = datas.sort((a, b) => a.em - b.em)[0];
   if (primeiro) return new Date(primeiro.em).toISOString();
   return fallback;
+}
+
+/** Quem criou, nos orçamentos antigos (o índice não guardava): usuário do 1º movimento de importação, senão do mais antigo. */
+function extractCriadoPorFromMeta(meta: Record<string, unknown> | undefined): string {
+  const movs = Array.isArray(meta?.historicoMovimentos) ? (meta!.historicoMovimentos as unknown[]) : [];
+  const itens: { tipo: string; em: number; usuario: string }[] = [];
+  for (const m of movs) {
+    if (!m || typeof m !== 'object') continue;
+    const usuario = String((m as { usuario?: unknown }).usuario ?? '').trim();
+    const em = Date.parse(String((m as { em?: unknown }).em ?? ''));
+    if (!usuario || !Number.isFinite(em)) continue;
+    itens.push({ tipo: String((m as { tipo?: unknown }).tipo ?? ''), em, usuario });
+  }
+  const imp = itens.filter((d) => d.tipo === 'importacao').sort((a, b) => a.em - b.em)[0];
+  return (imp ?? itens.sort((a, b) => a.em - b.em)[0])?.usuario ?? '';
 }
 
 /** Encargos do orçamento (campo "Encargos" em Dados): desonerado quando o OrçaFascio marca `exempt`. */
@@ -591,6 +610,9 @@ export class OrcamentoService {
           encargos: extractEncargosFromMeta(metaRaw),
           descontoPercentual: parseBdiPercentualPoints(metaRaw?.descontoPercentual) ?? 0,
           createdAt: o.createdAt || extractCriadoEmFromMeta(metaRaw, o.updatedAt),
+          ...((o.criadoPorNome || extractCriadoPorFromMeta(metaRaw))
+            ? { criadoPorNome: o.criadoPorNome || extractCriadoPorFromMeta(metaRaw) }
+            : {}),
           gastoEmpreita: gastoComEmpreita(file?.sessaoOrcamento),
         };
         if (
@@ -598,6 +620,7 @@ export class OrcamentoService {
           next.totalComBdi !== o.totalComBdi ||
           next.osCodigo !== o.osCodigo ||
           next.numeroPasta !== o.numeroPasta ||
+          next.criadoPorNome !== o.criadoPorNome ||
           (statusArquivo !== undefined && statusArquivo !== o.statusAprovacao)
         ) {
           changed = true;
@@ -1364,6 +1387,59 @@ export class OrcamentoService {
    * (o mais antigo é o 1). A revisão mantém o número da família. Chave: `centroCustoId::familiaId`.
    */
   async numeracaoGeral(centroCustoIds: string[]): Promise<Record<string, number>> {
+    const run = this.travaDaNumeracao.then(
+      () => this.numeracaoGeralSemTrava(centroCustoIds),
+      () => this.numeracaoGeralSemTrava(centroCustoIds)
+    );
+    this.travaDaNumeracao = run.catch(() => undefined);
+    return run;
+  }
+
+  private travaDaNumeracao: Promise<unknown> = Promise.resolve();
+
+  private async lerNumeracaoGravada(): Promise<{ proximo: number; numeros: Record<string, number> } | null> {
+    try {
+      let body: string;
+      if (this.useLocal || !this.s3) {
+        const filePath = path.join(this.localBasePath, 'numeracao-geral', 'data.json');
+        if (!fs.existsSync(filePath)) return null;
+        body = fs.readFileSync(filePath, 'utf-8');
+      } else {
+        const result = await this.sendS3(
+          new GetObjectCommand({ Bucket: this.bucketName, Key: 'orcamentos/numeracao-geral/data.json' })
+        );
+        if (!result.Body) return null;
+        body = await s3BodyToString(result.Body);
+      }
+      const dados = JSON.parse(body) as { proximo?: number; numeros?: Record<string, number> };
+      if (!dados || typeof dados.numeros !== 'object' || !Number.isFinite(dados.proximo)) return null;
+      return { proximo: Number(dados.proximo), numeros: dados.numeros as Record<string, number> };
+    } catch (err: unknown) {
+      if (isS3NoSuchKey(err)) return null;
+      // Falha de leitura não pode virar «arquivo não existe»: renumeraria tudo.
+      throw err;
+    }
+  }
+
+  private async gravarNumeracao(dados: { proximo: number; numeros: Record<string, number> }): Promise<void> {
+    const body = JSON.stringify(dados);
+    if (this.useLocal || !this.s3) {
+      const dir = path.join(this.localBasePath, 'numeracao-geral');
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'data.json'), body, 'utf-8');
+      return;
+    }
+    await this.sendS3(
+      new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: 'orcamentos/numeracao-geral/data.json',
+        Body: body,
+        ContentType: 'application/json'
+      })
+    );
+  }
+
+  private async numeracaoGeralSemTrava(centroCustoIds: string[]): Promise<Record<string, number>> {
     const criacao = new Map<string, number>();
     for (let i = 0; i < centroCustoIds.length; i += 10) {
       await Promise.all(
@@ -1379,11 +1455,26 @@ export class OrcamentoService {
         })
       );
     }
-    const ordenadas = Array.from(criacao.entries()).sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
-    return Object.fromEntries(ordenadas.map(([chave], i) => [chave, i + 1]));
+    // O número fica gravado e nunca é reaproveitado: apagar um orçamento não muda o ID dos outros.
+    const gravada = (await this.lerNumeracaoGravada()) ?? { proximo: 1, numeros: {} };
+    const novas = Array.from(criacao.entries())
+      .filter(([chave]) => gravada.numeros[chave] === undefined)
+      .sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]));
+    if (novas.length > 0) {
+      for (const [chave] of novas) gravada.numeros[chave] = gravada.proximo++;
+      await this.gravarNumeracao(gravada);
+    }
+    const resultado: Record<string, number> = {};
+    for (const chave of criacao.keys()) resultado[chave] = gravada.numeros[chave];
+    return resultado;
   }
 
-  async createOrcamento(centroCustoId: string, nome?: string): Promise<OrcamentoIndexEntry> {
+  async createOrcamento(
+    centroCustoId: string,
+    nome?: string,
+    contratoId?: string,
+    criadoPorNome?: string
+  ): Promise<OrcamentoIndexEntry> {
     await this.migrateLegacyIfNeeded(centroCustoId);
     const id = randomUUID();
     const index = await this.getIndex(centroCustoId);
@@ -1398,6 +1489,8 @@ export class OrcamentoService {
       versao: 1,
       congelado: false,
       statusAprovacao: 'rascunho',
+      ...(contratoId ? { contratoId } : {}),
+      ...(criadoPorNome ? { criadoPorNome } : {}),
     });
     await this.writeOrcamentoFileRaw(centroCustoId, id, {
       sessaoOrcamento: {
@@ -1546,6 +1639,8 @@ export class OrcamentoService {
       versao: novaVersao,
       congelado: false,
       origemVersaoId: orcamentoId,
+      ...(origemNorm.contratoId ? { contratoId: origemNorm.contratoId } : {}),
+      ...(origemNorm.criadoPorNome ? { criadoPorNome: origemNorm.criadoPorNome } : {}),
       statusAprovacao: statusNova,
       fichaDemandaPct: origemNorm.fichaDemandaPct,
       bdiPercentual: origemNorm.bdiPercentual,

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import { ChatPdfAttachmentCard, ChatArquivoAcoes } from '@/components/conversas/ChatPdfAttachmentCard';
 import { MainLayout } from '@/components/layout/MainLayout';
 import {
   MessageSquare,
@@ -33,6 +34,10 @@ import {
   Hand,
   Plus,
   Smile,
+  AlertTriangle,
+  KeyRound,
+  UserPlus,
+  Lightbulb,
 } from 'lucide-react';
 import { Loading } from '@/components/ui/Loading';
 import { useAudioRecorder } from '@/hooks/useAudioRecorder';
@@ -53,6 +58,7 @@ import {
 import { AnexosPreview } from '@/components/chat/AnexosPreview';
 import { SeletorEmojis } from '@/components/conversas/SeletorEmojis';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
+import { formatCpfInput } from '@/lib/cpf';
 import { format, isSameDay } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
@@ -77,6 +83,8 @@ interface ConversationSummary {
   attendantInProgressAt?: string | null;
   attendantEndedAt?: string | null;
   supportTicketNumber?: number | null;
+  /** O que a pessoa descreveu ao abrir o chamado pelo WhatsApp (aparece na lista enquanto não há mensagem). */
+  supportDescription?: string | null;
   /** 'user' = a pessoa falou por último (aguarda resposta); 'assistant' = respondemos. */
   lastMessageRole?: string | null;
   updatedAt: string;
@@ -131,6 +139,9 @@ interface SupportTicketSummary {
   subject: string;
   description: string;
   moduleHint: string | null;
+  systemArea?: string | null;
+  requestType?: string | null;
+  attachmentUrl?: string | null;
   requesterName: string | null;
   requesterPhone: string | null;
   requesterCpf: string | null;
@@ -152,6 +163,45 @@ const SUPPORT_CATEGORY_LABELS: Record<string, string> = {
   PERMISSION: 'Permissão / menu',
   OTHER: 'Outro',
 };
+
+const SISTEMA_CHAMADO: Record<string, { rotulo: string; cor: string }> = {
+  CONECTA: { rotulo: 'Conecta', cor: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' },
+  TOTVS: { rotulo: 'TOTVS', cor: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' },
+  FLUIG: { rotulo: 'Fluig', cor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' },
+  OUTRO: { rotulo: 'Outro', cor: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300' },
+};
+
+const TIPO_CHAMADO: Record<string, { rotulo: string; Icone: typeof HelpCircle; cor: string }> = {
+  ERRO: { rotulo: 'Erro', Icone: AlertTriangle, cor: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' },
+  ACESSO: { rotulo: 'Acesso ou senha', Icone: KeyRound, cor: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' },
+  CADASTRO: { rotulo: 'Cadastro', Icone: UserPlus, cor: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300' },
+  DUVIDA: { rotulo: 'Dúvida', Icone: HelpCircle, cor: 'bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300' },
+  SUGESTAO: { rotulo: 'Sugestão', Icone: Lightbulb, cor: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300' },
+};
+
+function SeloSistema({ id }: { id?: string | null }) {
+  const s = id ? SISTEMA_CHAMADO[id] : null;
+  return s ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${s.cor}`}>{s.rotulo}</span> : null;
+}
+
+/** Ícone redondo do tipo de chamado (os antigos, sem tipo, seguem com a interrogação). */
+function IconeChamado({ tipo, grande }: { tipo?: string | null; grande?: boolean }) {
+  const t = (tipo && TIPO_CHAMADO[tipo]) || null;
+  const Icone = t?.Icone ?? HelpCircle;
+  return (
+    <span
+      title={t?.rotulo}
+      className={`flex shrink-0 items-center justify-center rounded-full ${grande ? 'h-11 w-11' : 'h-10 w-10'} ${
+        t?.cor ?? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
+      }`}
+    >
+      <Icone className="h-5 w-5" />
+    </span>
+  );
+}
+
+const tituloDoChamado = (t: { requestType?: string | null; category: string; subject: string }) =>
+  (t.requestType && TIPO_CHAMADO[t.requestType]?.rotulo) || SUPPORT_CATEGORY_LABELS[t.category] || t.subject;
 
 const SUPPORT_CHANNEL_LABELS: Record<string, string> = {
   GENNECY_CHAT: 'Gennecy (chat)',
@@ -203,6 +253,28 @@ function motivoDaConversa(c: ConversationSummary | null | undefined): string | n
   }
   if ((c.flowStatus || '').toUpperCase() === 'DUVIDAS') return 'Dúvida';
   return null;
+}
+
+const ROTULO_SISTEMA_CHAMADO: Record<string, string> = { CONECTA: 'Conecta', TOTVS: 'TOTVS', FLUIG: 'Fluig', OUTRO: 'Outro' };
+const ROTULO_TIPO_CHAMADO: Record<string, string> = {
+  ERRO: 'Erro',
+  ACESSO: 'Acesso ou senha',
+  CADASTRO: 'Cadastro',
+  DUVIDA: 'Dúvida',
+  SUGESTAO: 'Sugestão',
+};
+
+type ChamadoDaConversa = { assunto: string; descricao: string };
+
+/** Assunto e descrição que a pessoa informou pelo WhatsApp antes de falar com o atendente. */
+function chamadoDaConversa(payload: Record<string, unknown> | null | undefined): ChamadoDaConversa | null {
+  if (!payload || !payload.supportTicketNumber) return null;
+  const sistema = ROTULO_SISTEMA_CHAMADO[String(payload.supportSystem ?? '')] ?? '';
+  const tipo = ROTULO_TIPO_CHAMADO[String(payload.supportType ?? '')] ?? '';
+  const descricao = String(payload.supportDescription ?? '').trim();
+  const assunto = [sistema, tipo].filter(Boolean).join(', ');
+  if (!assunto && !descricao) return null;
+  return { assunto: assunto || 'Chamado de suporte', descricao };
 }
 
 function tocarAviso() {
@@ -351,7 +423,9 @@ function textoDe(m: { content: string; mediaUrl?: string | null }): string {
  * veio antes de pedir atendente não contam; sem nada visível aparece "Nenhuma mensagem ainda.".
  */
 function previaCentral(c: ConversationSummary): { texto: string; voce: boolean } {
-  const vazio = { texto: 'Nenhuma mensagem ainda.', voce: false };
+  // Sem mensagem na conversa, mostra o que a pessoa descreveu ao abrir o chamado.
+  const descricao = (c.supportDescription ?? '').replace(/\s+/g, ' ').trim();
+  const vazio = { texto: descricao || 'Nenhuma mensagem ainda.', voce: false };
   if (!c.lastMessage) return vazio;
   const quando = c.lastMessageAt ? new Date(c.lastMessageAt).getTime() : NaN;
   const inicio = c.attendantRequestedAt ? new Date(c.attendantRequestedAt).getTime() : NaN;
@@ -383,7 +457,9 @@ function ListaMensagens({
   clientDisplayName,
   onPreviewAttachment,
   onDownloadAttachment,
+  chamado,
 }: {
+  chamado?: ChamadoDaConversa | null;
   messages: Message[];
   messagesEndRef: React.Ref<HTMLDivElement>;
   clientDisplayName: string;
@@ -400,7 +476,25 @@ function ListaMensagens({
     return url;
   };
 
-  if (messages.length === 0) {
+  const cartaoChamado = chamado ? (
+    <div className="mb-4 flex justify-center">
+      <div className="w-full max-w-[28rem] rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm dark:border-gray-700 dark:bg-gray-800">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+          Chamado aberto pelo WhatsApp
+        </p>
+        <p className="mt-1.5 text-sm text-gray-900 dark:text-gray-100">
+          <span className="font-semibold">Assunto:</span> {chamado.assunto}
+        </p>
+        {chamado.descricao ? (
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-gray-900 dark:text-gray-100">
+            <span className="font-semibold">Descrição:</span> {chamado.descricao}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  ) : null;
+
+  if (messages.length === 0 && !cartaoChamado) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 text-sm text-gray-500 dark:text-gray-400">
         Nenhuma mensagem ainda.
@@ -410,6 +504,7 @@ function ListaMensagens({
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-transparent px-4 py-4">
+      {cartaoChamado}
       {messages.map((m, idx) => {
         const doCliente = m.role === 'user';
         const dia = new Date(m.createdAt);
@@ -418,6 +513,13 @@ function ListaMensagens({
         const ehImg = mimeDe(m).startsWith('image/') && !!m.mediaUrl;
         const ehAudio = mimeDe(m).startsWith('audio/') && !!m.mediaUrl;
         const texto = textoDe(m).trim();
+        const ehArquivo = !ehAudio && !ehImg && !!m.mediaUrl;
+        const soArquivo = ehArquivo && !texto;
+        const ehPdf = mimeDe(m) === 'application/pdf';
+        const extArquivo = (() => {
+          const e = (m.fileName || '').split('.').pop() || '';
+          return e && e.length <= 5 && e !== m.fileName ? e.toUpperCase() : 'Arquivo';
+        })();
         const hora = format(dia, 'HH:mm', { locale: ptBR });
         return (
           <React.Fragment key={m.id}>
@@ -433,13 +535,33 @@ function ListaMensagens({
               className={`relative ${
                 ehImg
                   ? 'w-80 max-w-[75%] p-0'
-                  : `rounded-xl px-2.5 py-1.5 shadow-sm max-w-[75%] sm:max-w-[28rem] ${
+                  : `rounded-xl shadow-sm ${soArquivo ? 'w-[20rem] max-w-[75%] overflow-hidden p-0' : ehArquivo ? 'w-[21rem] max-w-[75%] overflow-hidden p-2' : 'max-w-[75%] px-2.5 py-1.5 sm:max-w-[28rem]'} ${
                       doCliente
                         ? `${incomingChatBubbleClass} ${primeira ? 'rounded-tl-[4px]' : ''}`
                         : `${ownChatBubbleClass} ${primeira ? 'rounded-tr-[4px]' : ''}`
                     }`
               }`}
             >
+              {ehArquivo && (
+                <ChatPdfAttachmentCard
+                  fileName={m.fileName || 'Arquivo enviado'}
+                  typeLabel={extArquivo}
+                  isOwn={!doCliente}
+                  preencher={soArquivo}
+                  acoesFora={!soArquivo}
+                  previaUrl={urlEstavel(m.id, absoluteUploadUrl(m.mediaUrl!))}
+                  meta={
+                    soArquivo ? (
+                      <>
+                        {hora}
+                        {!doCliente && <TiquesCentral status={m.deliveryStatus} />}
+                      </>
+                    ) : undefined
+                  }
+                  onOpen={ehPdf ? () => onPreviewAttachment(m.mediaUrl!, m.fileName) : undefined}
+                  onSave={() => onDownloadAttachment(m.mediaUrl!, m.fileName)}
+                />
+              )}
               <div
                 className={
                   ehImg
@@ -472,7 +594,7 @@ function ListaMensagens({
                 <p
                   className={`whitespace-pre-wrap break-words text-sm leading-5 ${
                     ehImg ? 'px-1.5 pb-0.5 pt-1.5' : ''
-                  }`}
+                  } ${ehArquivo ? 'mt-1.5' : ''}`}
                 >
                   {textoDe(m)}
                   <span
@@ -484,55 +606,15 @@ function ListaMensagens({
                 </p>
               )}
               </div>
-              {!ehAudio && !ehImg && (m.mediaUrl || m.content === '[Arquivo enviado]') && (
-                <div
-                  className={`${texto ? 'mt-1.5' : ''} flex w-[16rem] max-w-full items-center gap-2.5 rounded-lg border p-2 ${
-                    doCliente
-                      ? 'border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40'
-                      : ownChatAttachmentCardClass
-                  }`}
-                >
-                  <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md ${
-                      doCliente ? 'bg-white text-red-600 dark:bg-gray-800 dark:text-red-400' : ownChatAttachmentIconClass
-                    }`}
-                  >
-                    <FileText className="h-5 w-5" />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{m.fileName || 'Arquivo enviado'}</span>
-                  {m.mediaUrl && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onPreviewAttachment(m.mediaUrl!, m.fileName)}
-                        title="Ver arquivo"
-                        aria-label="Ver arquivo"
-                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
-                          doCliente
-                            ? 'text-red-600 hover:bg-black/[0.05] dark:text-red-400 dark:hover:bg-white/10'
-                            : ownChatActionClass
-                        }`}
-                      >
-                        <Eye className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDownloadAttachment(m.mediaUrl!, m.fileName)}
-                        title="Baixar arquivo"
-                        aria-label="Baixar arquivo"
-                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
-                          doCliente
-                            ? 'text-red-600 hover:bg-black/[0.05] dark:text-red-400 dark:hover:bg-white/10'
-                            : ownChatActionClass
-                        }`}
-                      >
-                        <Download className="h-4 w-4" />
-                      </button>
-                    </>
-                  )}
-                </div>
+              {ehArquivo && !soArquivo && (
+                <ChatArquivoAcoes
+                  isOwn={!doCliente}
+                  className="-mx-2 -mb-2 mt-1.5 !w-[calc(100%+1rem)]"
+                  onOpen={ehPdf ? () => onPreviewAttachment(m.mediaUrl!, m.fileName) : undefined}
+                  onSave={() => onDownloadAttachment(m.mediaUrl!, m.fileName)}
+                />
               )}
-              {!ehAudio && !ehImg && !texto && (
+              {!ehAudio && !ehImg && !texto && !ehArquivo && (
                 <span
                   className={`mt-1 flex items-center justify-end gap-1 text-[11px] leading-none ${doCliente ? 'text-gray-500 dark:text-gray-400' : ownChatMetaTextClass}`}
                 >
@@ -564,6 +646,11 @@ function ConversasWhatsAppPageContent() {
   const [aba, setAba] = useState<Aba>('aguardando');
   const [busca, setBusca] = useState('');
   const [acaoEmCurso, setAcaoEmCurso] = useState<string | null>(null);
+  const [escolhaAtendente, setEscolhaAtendente] = useState<{
+    conversaId: string;
+    force: boolean;
+    lista: Array<{ id: string; name: string; cpf?: string | null; photoUrl?: string | null }>;
+  } | null>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
   const [larguraLista, setLarguraLista] = useState(LISTA_PADRAO);
   const [redimensionando, setRedimensionando] = useState(false);
@@ -987,10 +1074,23 @@ function ConversasWhatsAppPageContent() {
   };
 
   /** Atender: tira da fila e passa a ser da pessoa (ou assume de outra, com force). */
-  const handleAtender = async (id: string, force = false) => {
+  const handleAtender = async (id: string, force = false, atendenteId?: string) => {
     setAcaoEmCurso(`claim:${id}`);
     try {
-      await api.post(`/whatsapp/conversations/${id}/claim`, force ? { force: true } : {});
+      // Conta de administrador: pergunta quem vai atender antes de assumir.
+      if (!atendenteId) {
+        const quem = await api.get('/whatsapp/atendentes');
+        const info = quem.data?.data as { pedirQuem: boolean; atendentes: Array<{ id: string; name: string; cpf?: string | null; photoUrl?: string | null }> } | undefined;
+        if (info?.pedirQuem) {
+          setEscolhaAtendente({ conversaId: id, force, lista: info.atendentes ?? [] });
+          setAcaoEmCurso(null);
+          return;
+        }
+      }
+      await api.post(`/whatsapp/conversations/${id}/claim`, {
+        ...(force ? { force: true } : {}),
+        ...(atendenteId ? { atendenteId } : {}),
+      });
       abrirConversa(id);
       setAba('andamento');
       await refrescar(id);
@@ -1289,7 +1389,8 @@ function ConversasWhatsAppPageContent() {
   }
 
   const temSelecao = !!selectedId || !!selectedSupportId;
-  const motivo = motivoDaConversa(selectedSummary);
+  // O chamado aparece como cartão no topo da conversa; o chip de assunto fica para atestado e dúvida.
+  const motivo = selectedSummary?.supportTicketNumber ? null : motivoDaConversa(selectedSummary);
   const atestadosEnviados = detail?.submissions.filter((s) => s.type === 'MEDICAL_CERTIFICATE') ?? [];
 
   // Situação da conversa aberta: define o que a pessoa pode fazer.
@@ -1402,20 +1503,21 @@ function ConversasWhatsAppPageContent() {
                               onClick={() => abrirChamado(t)}
                               className="flex min-w-0 flex-1 items-start gap-3 text-left"
                             >
-                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/40">
-                                <HelpCircle className="h-5 w-5 text-blue-700 dark:text-blue-300" />
-                              </span>
+                              <IconeChamado tipo={t.requestType} />
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-baseline justify-between gap-2">
                                   <span className="truncate font-medium text-gray-900 dark:text-gray-100">
-                                    #{t.displayNumber} · {SUPPORT_CATEGORY_LABELS[t.category] || t.subject}
+                                    #{t.displayNumber} · {tituloDoChamado(t)}
                                   </span>
                                   <span className="shrink-0 text-xs text-gray-400">
                                     {textoTempo(minutosDesde(t.createdAt, agora))}
                                   </span>
                                 </div>
-                                <p className="truncate text-sm text-gray-500 dark:text-gray-400">
-                                  {nome} · {SUPPORT_CHANNEL_LABELS[t.channel] || t.channel}
+                                <p className="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+                                  <SeloSistema id={t.systemArea} />
+                                  <span className="truncate">
+                                    {nome} · {SUPPORT_CHANNEL_LABELS[t.channel] || t.channel}
+                                  </span>
                                 </p>
                                 <p className="mt-0.5 line-clamp-1 text-xs text-gray-400 dark:text-gray-500">
                                   {t.description}
@@ -1562,16 +1664,13 @@ function ConversasWhatsAppPageContent() {
                   >
                     <ArrowLeft className="h-5 w-5" />
                   </button>
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/40">
-                    <HelpCircle className="h-5 w-5 text-blue-700 dark:text-blue-300" />
-                  </span>
+                  <IconeChamado tipo={selectedSupport.requestType} grande />
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-gray-900 dark:text-gray-100">
                       Chamado #{selectedSupport.displayNumber}
                     </p>
                     <p className="truncate text-sm text-gray-500 dark:text-gray-400">
-                      {SUPPORT_CATEGORY_LABELS[selectedSupport.category]} ·{' '}
-                      {SUPPORT_CHANNEL_LABELS[selectedSupport.channel]}
+                      {tituloDoChamado(selectedSupport)} · {SUPPORT_CHANNEL_LABELS[selectedSupport.channel]}
                     </p>
                   </div>
                 </div>
@@ -1586,11 +1685,32 @@ function ConversasWhatsAppPageContent() {
                     ) : null}
                   </div>
                   <div>
-                    <p className="text-xs font-semibold uppercase text-gray-400">Problema</p>
+                    <p className="text-xs font-semibold uppercase text-gray-400">
+                      {selectedSupport.requestType === 'SUGESTAO' ? 'Sugestão' : 'Descrição'}
+                    </p>
                     <p className="whitespace-pre-wrap text-sm text-gray-900 dark:text-gray-100">
                       {selectedSupport.description}
                     </p>
                   </div>
+                  {selectedSupport.systemArea ? (
+                    <div>
+                      <p className="mb-1 text-xs font-semibold uppercase text-gray-400">Sistema</p>
+                      <SeloSistema id={selectedSupport.systemArea} />
+                    </div>
+                  ) : null}
+                  {selectedSupport.attachmentUrl ? (
+                    <div>
+                      <p className="mb-1 text-xs font-semibold uppercase text-gray-400">Anexo</p>
+                      <a
+                        href={resolveApiMediaUrl(selectedSupport.attachmentUrl) ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm font-medium text-red-600 hover:underline dark:text-red-400"
+                      >
+                        Abrir o anexo enviado
+                      </a>
+                    </div>
+                  ) : null}
                   {selectedSupport.moduleHint ? (
                     <div>
                       <p className="text-xs font-semibold uppercase text-gray-400">Tela / módulo</p>
@@ -1918,20 +2038,6 @@ function ConversasWhatsAppPageContent() {
                   </div>
                 </div>
 
-                {/* Chamado Gennecy ligado à conversa */}
-                {detail.payload && (detail.payload as any).supportTicketNumber ? (
-                  <div className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 dark:border-amber-800 dark:bg-amber-900/20">
-                    <p className="text-sm font-semibold text-amber-900 dark:text-amber-100">
-                      Chamado Gennecy #{(detail.payload as any).supportTicketNumber}
-                    </p>
-                    {(detail.payload as any).supportDescription ? (
-                      <p className="mt-0.5 line-clamp-2 whitespace-pre-wrap text-sm text-amber-800 dark:text-amber-200">
-                        {String((detail.payload as any).supportDescription)}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
-
                 {(motivo || atestadosEnviados.length > 0) && (
                   <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 bg-white px-4 py-2 dark:border-gray-700 dark:bg-gray-800">
                     {motivo && (
@@ -1985,6 +2091,7 @@ function ConversasWhatsAppPageContent() {
                   clientDisplayName={headerName ?? formatPhone(detail.phone)}
                   onPreviewAttachment={openFilePreview}
                   onDownloadAttachment={handleDownload}
+                  chamado={chamadoDaConversa(detail.payload as Record<string, unknown> | null)}
                 />
 
                 {/* Rodapé: responder só quando a conversa é minha */}
@@ -2154,7 +2261,7 @@ function ConversasWhatsAppPageContent() {
                       })()}
                     </form>
                   </div>
-                ) : (
+                ) : situacao === 'encerrada' ? null : (
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 bg-white px-4 py-3 dark:border-gray-800 dark:bg-gray-900">
                     <p className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
                       <Lock className="h-4 w-4 shrink-0 text-gray-400" />
@@ -2162,7 +2269,7 @@ function ConversasWhatsAppPageContent() {
                         ? 'Ninguém está atendendo esta conversa. Clique em Atender para poder responder.'
                         : situacao === 'de-outro'
                           ? `${selectedSummary?.attendantName || 'Outra pessoa'} está atendendo esta conversa.`
-                          : 'Conversa encerrada — não é possível enviar novas mensagens.'}
+                          : ''}
                     </p>
                     {situacao === 'fila' && (
                       <button
@@ -2198,6 +2305,64 @@ function ConversasWhatsAppPageContent() {
             )}
           </section>
       </div>
+
+      {escolhaAtendente &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <AppModalOverlay
+            className="app-modal-overlay fixed inset-0 z-[2000] flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quem vai atender"
+            onClick={() => setEscolhaAtendente(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-xl bg-white p-5 shadow-2xl dark:bg-gray-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Quem vai atender?</h3>
+              <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                O nome escolhido vai na mensagem de boas-vindas para a pessoa.
+              </p>
+              <div className="mt-3 max-h-72 space-y-1 overflow-y-auto">
+                {escolhaAtendente.lista.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-gray-500">Ninguém na lista de atendentes.</p>
+                ) : (
+                  escolhaAtendente.lista.map((a) => (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => {
+                        const { conversaId, force } = escolhaAtendente;
+                        setEscolhaAtendente(null);
+                        void handleAtender(conversaId, force, a.id);
+                      }}
+                      className="flex w-full items-center gap-3 rounded-lg border border-gray-200 px-3 py-2 text-left text-sm font-medium text-gray-800 transition-colors hover:border-red-300 hover:bg-red-50 dark:border-gray-700 dark:text-gray-100 dark:hover:bg-red-900/20"
+                    >
+                      <Avatar nome={a.name} chave={a.id} size="lg" fotoUrl={a.photoUrl} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{a.name}</span>
+                        {a.cpf ? (
+                          <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">
+                            CPF {formatCpfInput(a.cpf)}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setEscolhaAtendente(null)}
+                className="mt-3 w-full rounded-lg px-3 py-2 text-sm text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+              >
+                Cancelar
+              </button>
+            </div>
+          </AppModalOverlay>,
+          document.body,
+        )}
 
       {filePreview &&
         typeof document !== 'undefined' &&

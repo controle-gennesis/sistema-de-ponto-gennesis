@@ -20,7 +20,7 @@ import {
   textoVisivel,
 } from './format';
 import type { CoresDoBalao } from './tema';
-import { AlbumCartao, ArquivoCartao, AudioCartao, FotoCartao, LigacaoCartao } from './cartoes';
+import { AlbumCartao, ArquivoAcoes, ArquivoCartao, AudioCartao, FotoCartao, LigacaoCartao } from './cartoes';
 import type { ChatAttachment, ChatMessage } from './types';
 import ExtraCartao from './ExtraCartao';
 import { PreviaDeLink, primeiroLink } from './extrasDaMensagem';
@@ -217,11 +217,11 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
   // Só fotos, sem texto: a hora fica por cima delas.
   const soAlbum = !apagada && !texto && album.length > 0 && album.length === m.attachments.length;
   // Como no site: a hora vai no canto do bloco, e não numa linha a mais embaixo dele.
-  const horaNoBloco = !apagada && ['contact', 'location', 'ficha', 'orcamento'].includes(m.extra?.type ?? '');
+  const horaNoBloco = !apagada && ['contact', 'location', 'ficha', 'orcamento', 'poll', 'event'].includes(m.extra?.type ?? '');
   const metaNoCartao = Boolean(ligacao) || horaNoBloco || soAlbum || Boolean(unico && (fotoUnica || !ehImagem(unico.mimeType)));
   // Foto, arquivo, ligação e resposta: o balão vira só uma bordinha em volta do cartão (ou da citação).
-  // Evento, contato e mapa vão até a borda fina; a enquete ganha o respiro do texto.
-  const comBloco = Boolean(m.extra && m.extra.type !== 'poll');
+  // Evento, contato, mapa e enquete vão até a borda fina.
+  const comBloco = Boolean(m.extra);
   const bordaFina =
     !apagada &&
     (Boolean(ligacao) || Boolean(citada) || comBloco || m.attachments.some((a) => !ehAudio(a.mimeType)));
@@ -373,6 +373,13 @@ function Mensagem({ comPonta = true, mensagem: m, minha, meuId, mostrarNome, nov
           )}
 
           {metaNoCartao ? null : <View style={[styles.metaFim, recuo]}>{meta}</View>}
+
+          {/* Ver / Salvar do arquivo, embaixo do balão (depois da legenda e da hora). */}
+          {!apagada
+            ? m.attachments
+                .filter((a) => !ehAudio(a.mimeType) && !(ehImagem(a.mimeType) && resolveMediaUrl(a.fileUrl)))
+                .map((a) => <ArquivoAcoes key={`acoes-${a.id}`} anexo={a} cores={cores} onSalvar={() => onAnexo(a)} />)
+            : null}
 
           {reacao ? (
             <TouchableOpacity style={[styles.reacao, pilula, minha ? { right: 8 } : { left: 8 }]} onPress={verQuemReagiu} hitSlop={6}>

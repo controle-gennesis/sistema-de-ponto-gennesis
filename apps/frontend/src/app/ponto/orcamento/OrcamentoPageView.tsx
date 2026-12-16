@@ -28,6 +28,7 @@ import {
   CheckCircle2,
   FileText,
   Table2,
+  Camera,
   ClipboardList,
   Pencil,
   ListPlus,
@@ -111,6 +112,7 @@ import {
   type FdMaterialMap,
 } from '@/components/engenharia/FdPedidoMaterialModal';
 import { FdResultadoPorOcModal } from '@/components/engenharia/FdResultadoPorOcModal';
+import { ImportacaoPendenciasModal, mostrarPendenciasDaImportacao } from './ImportacaoPendenciasModal';
 import type { ItemResumo } from '@/components/engenharia/FdPedidosResumoModal';
 import { FdStatusBadges } from '@/components/engenharia/FdStatusBadges';
 import {
@@ -192,6 +194,7 @@ import {
   type ResumoMedicao,
   type MedicoesOrcamento,
 } from './OrcamentoMedicoesBoletimPainel';
+import { OrcamentoMedicoesMemorialPainel } from './OrcamentoMedicoesMemorialPainel';
 import { TabelaJanelaSpacer, useOrcamentoTabelaJanela } from './useOrcamentoTabelaJanela';
 import {
   CotacaoEmpreitaPainel,
@@ -4005,6 +4008,10 @@ function parseMedicoesOrcamento(raw: unknown): MedicoesOrcamento | undefined {
           id: String(b.id),
           numero: typeof b.numero === 'number' ? b.numero : 1,
           periodo: typeof b.periodo === 'string' ? b.periodo : '',
+          periodoInicio: typeof b.periodoInicio === 'string' && b.periodoInicio ? b.periodoInicio : undefined,
+          periodoFim: typeof b.periodoFim === 'string' && b.periodoFim ? b.periodoFim : undefined,
+          obs: typeof b.obs === 'string' && b.obs.trim() ? b.obs.slice(0, 300) : undefined,
+          nome: typeof b.nome === 'string' && b.nome.trim() ? b.nome.trim().slice(0, 40) : undefined,
           fechado: b.fechado === true ? true : undefined,
           fechadoPor: typeof b.fechadoPor === 'string' ? b.fechadoPor : undefined,
           fechadoEm: typeof b.fechadoEm === 'string' ? b.fechadoEm : undefined,
@@ -5858,6 +5865,9 @@ function temSalvamentoEmAndamento(orcamentoId: string): boolean {
   return filaDeSalvamento.has(orcamentoId);
 }
 
+/** Relatórios (RVI/RVF) que o servidor criou no último salvamento de cada orçamento; a tela lê ao finalizar. */
+const relatoriosCriadosNoSalvamento = new Map<string, string[]>();
+
 async function enviarOrcamentoParaApi(
   centroCustoId: string,
   orcamentoId: string,
@@ -5897,6 +5907,10 @@ async function enviarOrcamentoParaApi(
     throw err;
   }
   const revisao = (resposta.data as { revisao?: unknown } | undefined)?.revisao;
+  const criadosAgora = (resposta.data as { relatoriosCriados?: unknown } | undefined)?.relatoriosCriados;
+  if (Array.isArray(criadosAgora) && criadosAgora.length > 0) {
+    relatoriosCriadosNoSalvamento.set(orcamentoId, criadosAgora.map(String));
+  }
   if (typeof revisao === 'number') revisaoDoEstado.set(orcamentoId, revisao);
   assinaturaSincronizada.set(orcamentoId, assinatura);
   ultimoSalvamentoRealEm = Date.now();
@@ -5945,9 +5959,10 @@ async function saveOrcamentoToApi(
 
 async function criarOrcamentoApi(
   centroCustoId: string,
-  nome?: string
+  nome?: string,
+  contratoId?: string | null
 ): Promise<OrcamentoListaEntry> {
-  const res = await api.post(`/orcamento/${centroCustoId}/orcamentos`, { nome }, {
+  const res = await api.post(`/orcamento/${centroCustoId}/orcamentos`, { nome, ...(contratoId ? { contratoId } : {}) }, {
     timeout: ORCAMENTO_API_WRITE_TIMEOUT_MS,
   });
   const criado = normalizeListaVersaoFields(res.data as OrcamentoListaEntry);
@@ -8364,34 +8379,69 @@ function IndicadorSalvamento({
   );
 }
 
-/** Pessoas que estão neste orçamento agora (foto com a cor delas e a aba em que estão). */
+/** Pessoas que estão neste orçamento agora (foto com a cor delas; o balão diz quem é e em que aba está). */
 function PresencaOrcamento({ usuarios }: { usuarios: OrcamentoPresenca[] }) {
+  const [balao, setBalao] = useState<{ texto: string; top: number; left: number; seta: number } | null>(null);
   if (usuarios.length === 0) return null;
   const visiveis = usuarios.slice(0, 4);
   const resto = usuarios.length - visiveis.length;
+  // Mesmo balão dos cards do Tasks: em cima da foto, sem sair da tela.
+  const mostrar = (alvo: HTMLElement, texto: string) => {
+    const rect = alvo.getBoundingClientRect();
+    const margem = 140; // metade da largura máxima do balão
+    const centro = rect.left + rect.width / 2;
+    const left = Math.min(Math.max(centro, margem), window.innerWidth - margem);
+    setBalao({ texto, top: rect.top - 10, left, seta: centro - left });
+  };
   return (
     <div className="mr-1 flex items-center -space-x-2" aria-label="Pessoas neste orçamento">
-      {visiveis.map((u) => (
-        <div
-          key={u.userId}
-          title={`${u.name} · ${ABA_ROTULO_PRESENCA[u.aba ?? ''] ?? 'Orçamento'}${u.editing ? ' (editando)' : ''}`}
-          className="rounded-full p-[2px]"
-          style={{ backgroundColor: u.color }}
-        >
-          <KanbanUserAvatar
-            name={u.name}
-            profilePhotoUrl={u.profilePhotoUrl}
-            colorKey={u.userId}
-            size="sm"
-            showNativeTitle={false}
-          />
-        </div>
-      ))}
+      {visiveis.map((u) => {
+        const texto = `${u.name} · ${ABA_ROTULO_PRESENCA[u.aba ?? ''] ?? 'Orçamento'}${u.editing ? ' (editando)' : ''}`;
+        return (
+          <div
+            key={u.userId}
+            aria-label={texto}
+            className="rounded-full p-[2px] transition-transform duration-150 hover:z-10 hover:scale-110"
+            style={{ backgroundColor: u.color }}
+            onMouseEnter={(e) => mostrar(e.currentTarget, texto)}
+            onMouseLeave={() => setBalao(null)}
+          >
+            <KanbanUserAvatar
+              name={u.name}
+              profilePhotoUrl={u.profilePhotoUrl}
+              colorKey={u.userId}
+              size="sm"
+              showNativeTitle={false}
+            />
+          </div>
+        );
+      })}
       {resto > 0 ? (
-        <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-gray-200 text-[10px] font-bold text-gray-700 ring-2 ring-white dark:bg-gray-600 dark:text-gray-200 dark:ring-gray-900">
+        <span
+          className="relative flex h-7 w-7 items-center justify-center rounded-full bg-gray-200 text-[10px] font-bold text-gray-700 ring-2 ring-white dark:bg-gray-600 dark:text-gray-200 dark:ring-gray-900"
+          onMouseEnter={(e) => mostrar(e.currentTarget, usuarios.slice(4).map((u) => u.name).join(', '))}
+          onMouseLeave={() => setBalao(null)}
+        >
           +{resto}
         </span>
       ) : null}
+      {balao && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              role="tooltip"
+              style={{ position: 'fixed', top: balao.top, left: balao.left, transform: 'translate(-50%, -100%)', zIndex: 9999 }}
+              className="pointer-events-none max-w-[17.5rem] whitespace-nowrap rounded-md border border-gray-200 bg-white px-2 py-1 text-[11px] font-medium text-gray-700 shadow-lg dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+            >
+              <span
+                aria-hidden
+                className="absolute top-full h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 border-b border-r border-gray-200 bg-white dark:border-gray-600 dark:bg-gray-800"
+                style={{ left: `calc(50% + ${balao.seta}px)` }}
+              />
+              {balao.texto}
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   );
 }
@@ -8704,6 +8754,7 @@ export function OrcamentoPageView({
     | 'eap'
     | 'cronograma'
     | 'medicoes'
+    | 'medicoesMemorial'
   >(cronogramaOnly ? 'cronograma' : fichaDemandaOnly ? 'planilhaAnalitica' : 'montagem');
 
   useEffect(() => {
@@ -9524,6 +9575,8 @@ export function OrcamentoPageView({
     if (colunasDaPlanilha) base.push(...ORC_COLUNAS_FORA_DA_PLANILHA);
     // «Valor total com desconto sem BDI» saiu da grade: fica só «Valor total com desconto» (com BDI).
     base.push('totalDesc');
+    // «Valor unitário com BDI» saiu da grade (o valor continua sendo calculado e entra nos totais).
+    base.push('puBdi');
     // Importado de planilha: a coluna de desconto só aparece se a importação a trouxe (marcador «:on»),
     // porque ali ela nem fica no menu de colunas.
     if (colunasDaPlanilha && !colunasOcultasMontagem.includes(ORC_COL_DESC_ON)) base.push(ORC_COL_DESC_ID);
@@ -10738,7 +10791,7 @@ export function OrcamentoPageView({
     }
     try {
       setIsCreatingOrcamento(true);
-      const entry = normalizeListaVersaoFields(await criarOrcamentoApi(centroCustoId, nomeTrim));
+      const entry = normalizeListaVersaoFields(await criarOrcamentoApi(centroCustoId, nomeTrim, contractId));
       setListaOrcamentos(prev => [entry, ...prev.filter(o => o.id !== entry.id)]);
       setNomeOrcamentoRascunho(entry.nome);
       setOrcamentoAtivoId(entry.id);
@@ -12038,13 +12091,10 @@ export function OrcamentoPageView({
         }
       }
       const nomeBase = (file.name.replace(/\.[^/.]+$/, '') || 'Planilha').trim().slice(0, 100);
-      const nomeLista = (
-        parsed.metaPlanilha.osNumeroPasta && parsed.metaPlanilha.descricao
-          ? `${parsed.metaPlanilha.descricao} (${parsed.metaPlanilha.osNumeroPasta})`
-          : parsed.metaPlanilha.descricao || parsed.metaPlanilha.osNumeroPasta || `Importado — ${nomeBase}`
-      ).slice(0, 120);
+      // O nome do orçamento é o nome do arquivo importado (a descrição da planilha segue na OS).
+      const nomeLista = nomeBase.slice(0, 120);
 
-      const entry = await criarOrcamentoApi(ccId, nomeLista);
+      const entry = await criarOrcamentoApi(ccId, nomeLista, importContractIdRaw || importContractId);
       const subtitulosNoOrcamento: string[] = [];
       const quantidadesPorItem: Record<string, number> = {};
       const dimensoesPorItemImport: Record<string, DimensoesItem> = {};
@@ -12213,8 +12263,8 @@ export function OrcamentoPageView({
           parsed.temMemorial ? ' Memória de cálculo importada.' : ''
         }${temAnaliticoImport ? ' Analítico preenchido pelas composições.' : ''}`
       );
-      // Divergências encontradas na própria planilha: ficam na tela até fechar.
-      cpu?.avisos.forEach((aviso) => toast(aviso, { icon: '⚠️', duration: 30000 }));
+      // Divergências encontradas na própria planilha: janela explicativa que fica até a pessoa fechar.
+      mostrarPendenciasDaImportacao(cpu?.pendencias);
       return true;
     } catch (err) {
       toast.dismiss('analitico-planilha');
@@ -12369,7 +12419,7 @@ export function OrcamentoPageView({
         codigoOrigem ? `${nomeOrigem} (${codigoOrigem})` : `Orçafascio — ${nomeOrigem}`
       ).slice(0, 120);
 
-      const entry = await criarOrcamentoApi(ccId, nomeLista);
+      const entry = await criarOrcamentoApi(ccId, nomeLista, importContractIdRaw || importContractId);
       // CONFEA 508 e 516: o orçamento sai no mesmo padrão da importação por planilha.
       const nomeContratoImp =
         (importContractOptions ?? []).find((c) => c.id === importContractIdRaw || c.id === importContractId)?.label ||
@@ -12608,11 +12658,11 @@ export function OrcamentoPageView({
     }
   };
 
+  // Só o orçamento importado do Orçafascio tem o que atualizar de lá (id do orçamento deles).
+  // Importado por planilha também grava `usarMemoriaCalculo`, por isso esse campo não serve de sinal.
   const orcamentoVeioOrcafascio = Boolean(
     meta.importadoPlanilha &&
-      (meta.orcafascioBudgetId ||
-        typeof meta.usarMemoriaCalculo === 'boolean' ||
-        /Importado do Orçafascio/i.test(meta.descricao || ''))
+      (meta.orcafascioBudgetId || /Importado do Orçafascio/i.test(meta.descricao || ''))
   );
 
   const orcafascioDadosExibicao = useMemo(() => {
@@ -18050,6 +18100,7 @@ export function OrcamentoPageView({
         ? [{ value: 'mapaCotacao' as const, label: 'Mapa de Cotação' }]
         : []),
       ...(rodapeConfea ? [{ value: 'medicoes' as const, label: 'Medições' }] : []),
+      ...(rodapeConfea ? [{ value: 'medicoesMemorial' as const, label: 'Memória de Medições' }] : []),
       ...(analiticoDisponivel
         ? [
             { value: 'analitico' as const, label: 'Analítico' },
@@ -19012,13 +19063,15 @@ export function OrcamentoPageView({
   };
 
   /** Pacote: Orçamento + Memória de cálculo + Mapa de Cotação + Analítico no mesmo .xlsx (a Ficha de demanda tem exportação própria). */
-  const exportarOrcamentoCompleto = async () => {
-    const sheetMemoria = montarSheetMemoriaCalculo();
+  /** Abas que podem ir na planilha; a pessoa escolhe quais exportar. */
+  type AbaExportavel = 'orcamento' | 'memoria' | 'mapa' | 'analitico';
+  const exportarOrcamentoCompleto = async (escolhidas?: AbaExportavel[]) => {
+    const quer = (a: AbaExportavel) => !escolhidas || escolhidas.includes(a);
     const sheets = [
-      montarSheetOrcamentoDetalhado({ vincularMemoria: true }),
-      sheetMemoria,
-      montarSheetMapaCotacao(),
-      montarSheetOrcamentoAnalitico(),
+      quer('orcamento') ? montarSheetOrcamentoDetalhado({ vincularMemoria: true }) : null,
+      quer('memoria') ? montarSheetMemoriaCalculo() : null,
+      quer('mapa') ? montarSheetMapaCotacao() : null,
+      quer('analitico') ? montarSheetOrcamentoAnalitico() : null,
     ].filter((sheet): sheet is OrcamentoExcelSheetSpec => !!sheet);
     if (!sheets.length) {
       toast.error('Não há dados para exportar.');
@@ -19031,11 +19084,21 @@ export function OrcamentoPageView({
       aparencia: aparenciaMontagem,
     });
     toast.success(
-      mapaCotacaoDisponivel
-        ? 'Orçamento exportado (Orçamento, Memória de cálculo, Mapa de Cotação e Analítico).'
-        : 'Orçamento exportado (Orçamento, Memória de cálculo e Analítico).'
+      escolhidas
+        ? `Orçamento exportado (${sheets.length} ${sheets.length === 1 ? 'aba' : 'abas'}).`
+        : mapaCotacaoDisponivel
+          ? 'Orçamento exportado (Orçamento, Memória de cálculo, Mapa de Cotação e Analítico).'
+          : 'Orçamento exportado (Orçamento, Memória de cálculo e Analítico).'
     );
   };
+
+  const [exportarAbasAberto, setExportarAbasAberto] = useState(false);
+  const [exportarAbasEscolha, setExportarAbasEscolha] = useState<AbaExportavel[]>([
+    'orcamento',
+    'memoria',
+    'mapa',
+    'analitico',
+  ]);
 
   /** Linhas e cores do cronograma, iguais às da tela (usadas no Excel e no PDF). */
   const montarDadosExportCronograma = () => {
@@ -19251,6 +19314,46 @@ export function OrcamentoPageView({
           ? 'Orçamento finalizado. O cronograma foi atualizado e o valor foi gravado na OS.'
           : 'Orçamento finalizado. O cronograma foi criado e o valor foi gravado na OS.'
       );
+      const relatoriosCriados = relatoriosCriadosNoSalvamento.get(orcamentoAtivoId) ?? [];
+      relatoriosCriadosNoSalvamento.delete(orcamentoAtivoId);
+      if (relatoriosCriados.length > 0) {
+        toast.custom(
+          (t) => (
+            <div
+              className={`flex max-w-md items-start gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-lg dark:border-gray-700 dark:bg-gray-800 ${
+                t.visible ? 'animate-enter' : 'animate-leave'
+              }`}
+            >
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                <Camera className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                  Relatórios fotográficos criados
+                </p>
+                <ul className="mt-0.5 text-xs text-gray-600 dark:text-gray-300">
+                  {relatoriosCriados.map((titulo) => (
+                    <li key={titulo} className="truncate">
+                      {titulo}
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.dismiss(t.id);
+                    window.open('/ponto/relatorios-fotograficos', '_blank');
+                  }}
+                  className="mt-1.5 text-xs font-semibold text-primary-600 hover:underline dark:text-primary-400"
+                >
+                  Abrir relatórios fotográficos
+                </button>
+              </div>
+            </div>
+          ),
+          { duration: 12000 }
+        );
+      }
       if (sync.removidosComAndamento.length > 0) {
         const n = sync.removidosComAndamento.length;
         toast(
@@ -19881,6 +19984,11 @@ export function OrcamentoPageView({
           }
         >
           {/* Teste: título e subtítulo da página ocultos temporariamente */}
+
+          {orcamentoAtivoId && !cronogramaOnly && (
+            // Mesma altura da barra de cima (3rem): a planilha fica à mesma distância dela que a margem das laterais.
+            <div className="h-12 shrink-0" aria-hidden />
+          )}
 
           {orcamentoAtivoId &&
             !cronogramaOnly &&
@@ -21061,6 +21169,22 @@ export function OrcamentoPageView({
                       somenteLeitura={versaoCongelada || meta.congelado === true}
                       usuarioNome={currentUserName}
                       onResumo={setResumoMedicao}
+                      estiloTitulo={{
+                        className: clsTituloOrc(aparenciaMontagem),
+                        style: estiloLinhaTituloOrc(aparenciaMontagem, isDark)
+                      }}
+                      estiloSubtitulo={{
+                        className: clsSubtituloOrc(aparenciaMontagem),
+                        style: estiloLinhaSubtituloOrc(aparenciaMontagem, isDark)
+                      }}
+                    />
+                  </div>
+                )}
+                {!loadingFromApi && orcamentoViewTab === 'medicoesMemorial' && rodapeConfea && (
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <OrcamentoMedicoesMemorialPainel
+                      itens={itensMedicao}
+                      medicoes={meta.medicoes ?? MEDICOES_VAZIAS}
                       estiloTitulo={{
                         className: clsTituloOrc(aparenciaMontagem),
                         style: estiloLinhaTituloOrc(aparenciaMontagem, isDark)
@@ -22954,7 +23078,7 @@ export function OrcamentoPageView({
                       )}
                       <table
                         data-orc-montagem-table
-                        className={`min-w-[2140px] w-full border-separate border-spacing-0 text-sm ${gradeTableCls}${gradeTravada ? ' pointer-events-none select-none' : ''}`}
+                        className={`min-w-[1650px] w-full border-separate border-spacing-0 text-sm ${gradeTableCls}${gradeTravada ? ' pointer-events-none select-none' : ''}`}
                         aria-disabled={gradeTravada || undefined}
                       >
                         <thead className="border-b border-gray-200 dark:border-gray-700">
@@ -22982,32 +23106,32 @@ export function OrcamentoPageView({
                             <th data-orc-col="codigo" className={`${GRADE_TH_STICKY} w-[88px] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide border-l border-gray-300 dark:border-gray-600`}>Código</th>
                             <th data-orc-col="banco" className={`${GRADE_TH_STICKY} w-[88px] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide border-l border-gray-300 dark:border-gray-600`}>Banco</th>
                             <th data-orc-col="descricao" className={`${GRADE_TH_STICKY} min-w-[260px] max-w-[min(520px,55vw)] px-3 py-2.5 text-left text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide border-l border-gray-300 dark:border-gray-600`}>Descrição</th>
-                            <th data-orc-col="und" className={`${GRADE_TH_STICKY} min-w-[5.5rem] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Unidade</th>
-                            <th data-orc-col="qtd" className={`${GRADE_TH_STICKY} min-w-[6.5rem] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Quantidade</th>
-                            <th data-orc-col="mo" className={`${GRADE_TH_STICKY} min-w-[9.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>MÃO DE OBRA</th>
-                            <th data-orc-col="mat" className={`${GRADE_TH_STICKY} min-w-[9.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>MATERIAL</th>
-                            <th data-orc-col="pu" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço unit. (MAT+MO)' : 'Valor unitário sem BDI'}</th>
+                            <th data-orc-col="und" className={`${GRADE_TH_STICKY} min-w-[5.5rem] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>Unidade</th>
+                            <th data-orc-col="qtd" className={`${GRADE_TH_STICKY} min-w-[6.5rem] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>Quantidade</th>
+                            <th data-orc-col="mo" className={`${GRADE_TH_STICKY} min-w-[7.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>MÃO DE OBRA</th>
+                            <th data-orc-col="mat" className={`${GRADE_TH_STICKY} min-w-[7.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>MATERIAL</th>
+                            <th data-orc-col="pu" className={`${GRADE_TH_STICKY} min-w-[9rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço unit. (MAT+MO)' : 'Valor unitário sem BDI'}</th>
                             {comColunasDesconto && (
-                              <th data-orc-col="puDesc" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço unit. com desconto' : 'Valor unitário com desconto'}</th>
+                              <th data-orc-col="puDesc" className={`${GRADE_TH_STICKY} min-w-[9rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço unit. com desconto' : 'Valor unitário com desconto'}</th>
                             )}
-                            <th data-orc-col="puBdi" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço com BDI' : 'Valor unitário com BDI'}</th>
+                            <th data-orc-col="puBdi" className={`${GRADE_TH_STICKY} min-w-[9rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço com BDI' : 'Valor unitário com BDI'}</th>
                             {comColunasDesconto && (
-                              <th data-orc-col="puBdiDesc" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço com BDI e desconto' : 'Valor unitário com BDI e desconto'}</th>
+                              <th data-orc-col="puBdiDesc" className={`${GRADE_TH_STICKY} min-w-[9rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Preço com BDI e desconto' : 'Valor unitário com BDI e desconto'}</th>
                             )}
-                            <th data-orc-col="subMo" className={`${GRADE_TH_STICKY} min-w-[9.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Sub mão de obra</th>
-                            <th data-orc-col="subMat" className={`${GRADE_TH_STICKY} min-w-[9.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>Sub material</th>
-                            <th data-orc-col="total" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Total sem BDI' : 'Valor total sem BDI'}</th>
+                            <th data-orc-col="subMo" className={`${GRADE_TH_STICKY} min-w-[7.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>Sub mão de obra</th>
+                            <th data-orc-col="subMat" className={`${GRADE_TH_STICKY} min-w-[7.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>Sub material</th>
+                            <th data-orc-col="total" className={`${GRADE_TH_STICKY} min-w-[9rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Total sem BDI' : 'Valor total sem BDI'}</th>
                             {meta.requerConfigDesconto === true && (
                               <th
                                 data-orc-col="totalDesc"
-                                className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}
+                                className={`${GRADE_TH_STICKY} min-w-[9rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}
                                 title="Orçamento detalhado: valor total sem BDI já com o desconto dos insumos marcados"
                               >
                                 Valor total com desconto sem BDI
                               </th>
                             )}
-                            <th data-orc-col="totalBdi" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Total com BDI' : 'Valor total com BDI'}</th>
-                            <th data-orc-col="totalBdiDesc" className={`${GRADE_TH_STICKY} min-w-[13.5rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-nowrap border-l border-gray-300 dark:border-gray-600`} title="Valor total com BDI já com o desconto do orçamento">{colunasDaPlanilha ? 'Total com BDI e desconto' : 'Valor total com desconto'}</th>
+                            <th data-orc-col="totalBdi" className={`${GRADE_TH_STICKY} min-w-[9rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Total com BDI' : 'Valor total com BDI'}</th>
+                            <th data-orc-col="totalBdiDesc" className={`${GRADE_TH_STICKY} min-w-[9rem] px-3 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide whitespace-normal leading-tight break-words border-l border-gray-300 dark:border-gray-600`} title="Valor total com BDI já com o desconto do orçamento">{colunasDaPlanilha ? 'Total com BDI e desconto' : 'Valor total com desconto'}</th>
                             <th data-orc-col="peso" className={`${GRADE_TH_STICKY} w-[72px] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide border-l border-gray-300 dark:border-gray-600`}>Peso</th>
                             <th data-orc-col="obs" className={`${GRADE_TH_STICKY} min-w-[16rem] w-[16rem] px-2 py-2.5 text-center text-[11px] font-semibold text-[var(--orc-header-fg,#4b5563)] uppercase tracking-wide border-l border-gray-300 dark:border-gray-600`}>{colunasDaPlanilha ? 'Observações' : 'Observação'}</th>
                           </tr>
@@ -24006,8 +24130,8 @@ export function OrcamentoPageView({
               </CardContent>
             </Card>
             {orcamentoAtivoId && (
-              // Do tamanho da barra de baixo: a planilha termina à mesma distância dela que fica da barra de cima.
-              <div className="h-16 shrink-0" aria-hidden />
+              // Mesma altura da barra de baixo (~57px): a planilha termina à mesma distância dela que a margem das laterais.
+              <div className="h-[3.5625rem] shrink-0" aria-hidden />
             )}
             </div>
           )}
@@ -24042,6 +24166,56 @@ export function OrcamentoPageView({
                 <div className="fixed right-4 top-[4.5rem] z-40">{indicador}</div>
               );
             })()}
+            {/* Abas do orçamento: coladas no topo e nas laterais, como a barra de baixo. */}
+            <div
+              data-barra-superior
+              className="fixed right-0 top-14 z-30 h-12 border-b border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 left-0 sm:top-16 lg:left-[var(--orc-footer-left,5rem)]"
+              role="navigation"
+              aria-label="Abas do orçamento"
+            >
+              <div className="flex h-full items-center gap-3 overflow-x-auto px-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                <div className="flex h-full min-w-0 flex-1 items-stretch justify-center gap-2">
+                  {orcamentoAbasOptions.map((opt) => {
+                    const extra = opt as { disabled?: boolean; title?: string };
+                    const ativa = orcamentoViewTab === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        title={extra.title}
+                        disabled={extra.disabled}
+                        aria-current={ativa ? 'page' : undefined}
+                        onClick={() => {
+                          if (extra.disabled) return;
+                          const next = opt.value;
+                          if (
+                            (next === 'planilhaAnalitica' || next === 'eap') &&
+                            !fichaDemandaOnly &&
+                            !fichaDemandaLiberada(statusAprovacaoAtivo)
+                          ) {
+                            return;
+                          }
+                          guardarRolagemDaAba();
+                          setOrcamentoViewTab(next);
+                        }}
+                        className={`relative inline-flex shrink-0 items-center whitespace-nowrap px-4 text-sm font-medium outline-none transition-colors focus:outline-none ${
+                          extra.disabled
+                            ? 'cursor-not-allowed text-gray-400 dark:text-gray-500'
+                            : ativa
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+                        }`}
+                      >
+                        {opt.label}
+                        {ativa ? (
+                          <span className="absolute inset-x-0 bottom-0 h-0.5 bg-red-600" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
             <div
               data-barra-inferior
               className="fixed bottom-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 left-0 lg:left-[var(--orc-footer-left,5rem)]"
@@ -24054,11 +24228,26 @@ export function OrcamentoPageView({
                     <>
                   {naMedicao && resumoMedicao && (
                     <>
-                      {[
-                        { t: 'Valor do orçamento', v: formatarBRLExport(resumoMedicao.contratoBdi), cls: 'text-gray-900 dark:text-gray-100' },
-                        { t: `BM ${resumoMedicao.numero ?? ''}`, v: formatarBRLExport(resumoMedicao.nesteBdi), cls: 'text-green-600 dark:text-green-400' },
-                        { t: 'Executado', v: `${(resumoMedicao.pctExecutado * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% (${formatarBRLExport(resumoMedicao.acumBdi)})`, cls: 'text-gray-900 dark:text-gray-100' },
-                      ].map((c) => (
+                      {(() => {
+                        const pctFmt = (n: number) =>
+                          `${(n * 100).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+                        const totalMedido = resumoMedicao.totalMedidoBdi ?? resumoMedicao.acumBdi;
+                        const saldo = resumoMedicao.saldoBdi ?? resumoMedicao.contratoBdi - totalMedido;
+                        const pctTotal = resumoMedicao.contratoBdi > 0 ? totalMedido / resumoMedicao.contratoBdi : 0;
+                        const lista = resumoMedicao.boletins ?? [];
+                        return [
+                          { t: 'Valor do orçamento', v: formatarBRLExport(resumoMedicao.contratoBdi), cls: 'text-gray-900 dark:text-gray-100' },
+                          ...(lista.length > 0
+                            ? lista.map((b) => ({
+                                t: b.rotulo,
+                                v: formatarBRLExport(b.valorBdi),
+                                cls: b.ativo ? 'text-green-600 dark:text-green-400' : 'text-gray-900 dark:text-gray-100',
+                              }))
+                            : [{ t: resumoMedicao.nome || `BM ${resumoMedicao.numero ?? ''}`, v: formatarBRLExport(resumoMedicao.nesteBdi), cls: 'text-green-600 dark:text-green-400' }]),
+                          { t: 'Total medido', v: `${pctFmt(pctTotal)} (${formatarBRLExport(totalMedido)})`, cls: 'text-gray-900 dark:text-gray-100' },
+                          { t: 'Saldo a medir', v: formatarBRLExport(saldo), cls: saldo < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-gray-100' },
+                        ];
+                      })().map((c) => (
                         <div key={c.t} className="shrink-0">
                           <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">{c.t}</p>
                           <p className={`mt-0.5 text-sm font-bold tabular-nums tracking-tight sm:text-base whitespace-nowrap ${c.cls}`}>{c.v}</p>
@@ -24219,29 +24408,7 @@ export function OrcamentoPageView({
                     </>
                   ) : null}
                 </div>
-                <div className="flex min-w-0 flex-1 items-center justify-center">
-                  <SegmentedControl
-                    aria-label={fichaDemandaOnly ? 'Abas da ficha de demanda' : 'Abas do orçamento'}
-                    value={orcamentoViewTab}
-                    onChange={(next) => {
-                      if (
-                        (next === 'planilhaAnalitica' || next === 'eap') &&
-                        !fichaDemandaOnly &&
-                        !fichaDemandaLiberada(statusAprovacaoAtivo)
-                      ) {
-                        return;
-                      }
-                      guardarRolagemDaAba();
-                      setOrcamentoViewTab(next);
-                    }}
-                    className="h-auto max-w-full flex-nowrap overflow-x-auto rounded-lg border border-gray-200 bg-gray-100 p-1 dark:border-gray-700 dark:bg-gray-800"
-                    pillClassName="rounded-lg bg-red-600 shadow-sm top-1 bottom-1"
-                    buttonClassName="px-2.5 py-1.5 text-xs sm:px-3.5 sm:text-sm"
-                    activeButtonClassName="font-semibold text-white"
-                    inactiveButtonClassName="font-semibold text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100"
-                    options={orcamentoAbasOptions}
-                  />
-                </div>
+                <div className="min-w-0 flex-1" />
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   <PresencaOrcamento usuarios={outrosUsuariosOnline} />
                   <button
@@ -24523,6 +24690,8 @@ export function OrcamentoPageView({
         aviso="Ao lançar, o orçamento e a FD ficam trancados: ninguém altera mais. Só o administrador ou quem tem autorização no centro de custo pode destrancar. O pedido de material é liberado logo após o lançamento."
         textoSalvar="Lançar"
       />
+
+      <ImportacaoPendenciasModal />
 
       <FdResultadoPorOcModal
         isOpen={resultadoPorOcOpen}
@@ -27606,7 +27775,7 @@ export function OrcamentoPageView({
               type="button"
               onClick={() => {
                 setMenuAcoesGrade(null);
-                exportarOrcamentoCompleto();
+                setExportarAbasAberto(true);
               }}
               className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-gray-700 transition-colors hover:bg-gray-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:text-gray-200 dark:hover:bg-gray-700"
               title="Exportar Orçamento"
@@ -27617,6 +27786,58 @@ export function OrcamentoPageView({
           </div>
         </ActionMenuOverlay>
       )}
+
+      <Modal
+        isOpen={exportarAbasAberto}
+        onClose={() => setExportarAbasAberto(false)}
+        title="Exportar orçamento"
+        size="md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-600 dark:text-gray-400">Escolha o que vai na planilha. Pode ser uma aba ou várias.</p>
+          <div className="space-y-3">
+            {(
+              [
+                { id: 'orcamento', label: 'Orçamento' },
+                { id: 'memoria', label: 'Memória de cálculo' },
+                ...(mapaCotacaoDisponivel ? [{ id: 'mapa', label: 'Mapa de cotação' }] : []),
+                { id: 'analitico', label: 'Analítico' },
+              ] as { id: AbaExportavel; label: string }[]
+            ).map((op) => (
+              <Checkbox
+                key={op.id}
+                checked={exportarAbasEscolha.includes(op.id)}
+                onChange={(marcado) =>
+                  setExportarAbasEscolha((atual) =>
+                    marcado ? (atual.includes(op.id) ? atual : [...atual, op.id]) : atual.filter((x) => x !== op.id)
+                  )
+                }
+                label={op.label}
+              />
+            ))}
+          </div>
+          <div className="flex justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
+            <button
+              type="button"
+              onClick={() => setExportarAbasAberto(false)}
+              className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={exportarAbasEscolha.filter((x) => x !== 'mapa' || mapaCotacaoDisponivel).length === 0}
+              onClick={() => {
+                setExportarAbasAberto(false);
+                void exportarOrcamentoCompleto(exportarAbasEscolha);
+              }}
+              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Exportar
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {menuColunasMontagem && (
         <ActionMenuOverlay
@@ -27640,6 +27861,7 @@ export function OrcamentoPageView({
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2">
             {ORC_COLUNAS_MONTAGEM_TOGGLE.filter((col) => {
               if (colunasDaPlanilha && ORC_COLUNAS_FORA_DA_PLANILHA.includes(col.id)) return false;
+              if (col.id === 'puBdi' || col.id === 'puBdiDesc') return false;
               // CONFEA 508 e 516: o menu lista exatamente o que a grade tem.
               if (rodapeConfea) {
                 if (col.comDesconto) return comColunasDesconto;

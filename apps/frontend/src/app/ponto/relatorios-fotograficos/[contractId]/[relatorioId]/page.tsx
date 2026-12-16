@@ -215,9 +215,20 @@ export default function RelatorioFotograficoEditorPage() {
     queryFn: async () => (await api.get(`/relatorios-fotograficos/${contractId}`)).data,
     enabled: !!contractId,
   });
-  const tituloRelatorio =
-    ((indiceData?.data ?? []) as Array<{ id: string; titulo: string }>).find((r) => r.id === relatorioId)
-      ?.titulo ?? '';
+  const entradaDoIndice = ((indiceData?.data ?? []) as Array<{ id: string; titulo: string; finalizadoEm?: string }>).find(
+    (r) => r.id === relatorioId,
+  );
+  const tituloRelatorio = entradaDoIndice?.titulo ?? '';
+  const finalizado = Boolean(entradaDoIndice?.finalizadoEm);
+  const finalizarMutation = useMutation({
+    mutationFn: async (marcar: boolean) =>
+      api.post(`/relatorios-fotograficos/${contractId}/${relatorioId}/finalizar`, { finalizado: marcar }),
+    onSuccess: async (_r, marcar) => {
+      await queryClient.invalidateQueries({ queryKey: ['relatorios-fotograficos'] });
+      toast.success(marcar ? 'Relatório finalizado.' : 'Relatório reaberto.');
+    },
+    onError: () => toast.error('Não foi possível atualizar o status do relatório.'),
+  });
 
   useBreadcrumbEntity(
     tituloRelatorio && contractId && relatorioId
@@ -381,6 +392,39 @@ export default function RelatorioFotograficoEditorPage() {
     setFotos((prev) => [...prev, ...novas]);
     mark();
   };
+
+  /** Ctrl+V com imagem na área de transferência: ocupa o primeiro espaço de foto vazio ou cria uma foto nova. */
+  const colarImagens = async (arquivos: File[]) => {
+    const novas = await Promise.all(arquivos.map((f) => fileToBase64(f)));
+    setFotos((prev) => {
+      const lista = [...prev];
+      const restantes = [...novas];
+      for (let i = 0; i < lista.length && restantes.length; i++) {
+        if (!lista[i].src) lista[i] = { ...lista[i], src: restantes.shift()! };
+      }
+      for (const src of restantes) lista.push({ id: uid(), src, titulo: '', desc: '' });
+      return lista;
+    });
+    mark();
+    toast.success(arquivos.length === 1 ? 'Foto colada.' : `${arquivos.length} fotos coladas.`);
+  };
+  const colarImagensRef = useRef(colarImagens);
+  colarImagensRef.current = colarImagens;
+
+  useEffect(() => {
+    const aoColar = (e: ClipboardEvent) => {
+      const imagens = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));
+      if (imagens.length === 0) return;
+      // Se também há texto e o cursor está num campo, é um texto sendo colado: deixa seguir normal.
+      const alvo = e.target as HTMLElement | null;
+      const emCampo = !!alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.isContentEditable);
+      if (emCampo && e.clipboardData?.getData('text/plain')) return;
+      e.preventDefault();
+      void colarImagensRef.current(imagens);
+    };
+    document.addEventListener('paste', aoColar);
+    return () => document.removeEventListener('paste', aoColar);
+  }, []);
 
   const handleImgChange = async (file: File | undefined, setter: (v: string | null) => void) => {
     if (!file) return;
@@ -813,6 +857,18 @@ export default function RelatorioFotograficoEditorPage() {
                         Fotos em lote
                         <input ref={inputLoteFotosRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => handleLoteFotos(e.target.files)} />
                       </label>
+                      <button
+                        type="button"
+                        onClick={() => finalizarMutation.mutate(!finalizado)}
+                        disabled={finalizarMutation.isPending}
+                        className={`inline-flex h-[38px] items-center gap-2 whitespace-nowrap rounded-lg border px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${
+                          finalizado
+                            ? 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
+                            : 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+                        }`}
+                      >
+                        {finalizado ? 'Reabrir' : 'Finalizar'}
+                      </button>
                       <button type="button" onClick={() => void exportarPdfDireto()} disabled={isExportingPdf} title={isExportingPdf ? 'Exportando...' : 'Exportar PDF'} aria-label="Exportar PDF" className="inline-flex h-[38px] w-[38px] items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700">
                         <Download className="h-4 w-4 shrink-0" />
                       </button>

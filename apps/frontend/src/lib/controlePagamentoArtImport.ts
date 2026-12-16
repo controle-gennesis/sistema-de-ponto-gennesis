@@ -256,6 +256,7 @@ export function downloadControlePagamentoArtImportTemplate() {
 }
 
 export type ControlePagamentoArtExportRow = {
+  displayNumber?: number | null;
   uf?: string | null;
   empresa?: string | null;
   contratante?: string | null;

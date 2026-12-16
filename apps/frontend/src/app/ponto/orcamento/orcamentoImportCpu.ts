@@ -9,6 +9,24 @@ import type { DimensoesItem, LinhaMedicao, RotulosColunasMedicao, TipoUnidadeFor
 /** Numeração da planilha: `s:<serviço>`, `b:<blocoKey>` (vazio = sem número) e `<itemKey>`. */
 export type NumeracaoPlanilha = Record<string, string>;
 
+/** Item citado numa pendência: número da planilha e o que ele passou a ser no sistema. */
+export type ItemPendenciaImportacao = {
+  numeroPlanilha: string;
+  numeroSistema: string;
+  codigo: string;
+  banco: string;
+  descricao: string;
+  detalhe?: string;
+};
+
+/** Ponto da planilha que a pessoa precisa conferir depois da importação. */
+export type PendenciaImportacao = {
+  tipo: 'sem_composicao' | 'memoria_diferente' | 'desconto_diferente' | 'total_diferente';
+  itens: ItemPendenciaImportacao[];
+  /** Texto próprio (quando não há lista de itens). */
+  mensagem?: string;
+};
+
 export type OrcamentoCpuImportado = {
   servicos: ServicoPadrao[];
   quantidadesPorItem: Record<string, number>;
@@ -22,6 +40,7 @@ export type OrcamentoCpuImportado = {
   descricao: string;
   osNumeroPasta: string;
   avisos: string[];
+  pendencias: PendenciaImportacao[];
 };
 
 type Linha = unknown[];
@@ -129,12 +148,31 @@ const moeda = (v: number): string => v.toLocaleString('pt-BR', { style: 'currenc
 const linhasDaAba = (wb: XLSX.WorkBook, nome: string): Linha[] =>
   XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, defval: '', raw: true }) as Linha[];
 
+/** Aba com o cabeçalho ITEM / DESCRIÇÃO / QUANTIDADE nas primeiras linhas (a do orçamento). */
+function abaTemCabecalhoDoOrcamento(wb: XLSX.WorkBook, nome: string): boolean {
+  return linhasDaAba(wb, nome)
+    .slice(0, 60)
+    .some((r) => {
+      const c = r.map(normal);
+      // Orçamento: ITEM, CÓDIGO, DESCRIÇÃO e QUANTIDADE (um cronograma ou resumo não tem CÓDIGO).
+      return (
+        c.includes('item') &&
+        c.some((x) => x.startsWith('codigo')) &&
+        c.some((x) => x.startsWith('descri')) &&
+        c.some((x) => x.startsWith('quant'))
+      );
+    });
+}
+
 function nomesDasAbas(wb: XLSX.WorkBook) {
-  return {
-    sintetica: wb.SheetNames.find((n) => normal(n).includes('sintetic')),
-    memorial: wb.SheetNames.find((n) => normal(n).includes('memor')),
-    cpus: wb.SheetNames.filter((n) => /^cpu\b/.test(normal(n))),
-  };
+  const memorial = wb.SheetNames.find((n) => normal(n).includes('memor'));
+  const cpus = wb.SheetNames.filter((n) => /^cpu\b/.test(normal(n)));
+  // A aba do orçamento nem sempre se chama «sintética» (ex.: «ORÇAMENTO - 5º PAVIMENTO»).
+  const sintetica =
+    wb.SheetNames.find((n) => normal(n).includes('sintetic')) ??
+    wb.SheetNames.find((n) => n !== memorial && !cpus.includes(n) && normal(n).includes('orcament') && abaTemCabecalhoDoOrcamento(wb, n)) ??
+    wb.SheetNames.find((n) => n !== memorial && !cpus.includes(n) && abaTemCabecalhoDoOrcamento(wb, n));
+  return { sintetica, memorial, cpus };
 }
 
 export function planilhaTemFormatoCpu(wb: XLSX.WorkBook): boolean {
@@ -397,6 +435,7 @@ export function lerOrcamentoCpu(wb: XLSX.WorkBook): OrcamentoCpuImportado {
     descricao: texto(valorDoCabecalho(rows, 'demanda', iCab)).slice(0, 240),
     osNumeroPasta: texto(valorDoCabecalho(rows, 'n° da os', iCab) || valorDoCabecalho(rows, 'nº da os', iCab)),
     avisos: [],
+    pendencias: [],
   };
 
   const titulos = new Map<string, string>();
@@ -404,6 +443,8 @@ export function lerOrcamentoCpu(wb: XLSX.WorkBook): OrcamentoCpuImportado {
   const semCpu: string[] = [];
   const descontoDiferente: string[] = [];
   const quantidadeDiferente: string[] = [];
+  const infoPorItem = new Map<string, { itemKey: string; codigo: string; banco: string; descricao: string; quantidade: number }>();
+  const somaMemoriaPorItem = new Map<string, number>();
   let somaComDesconto = 0;
   let totalDeclarado = 0;
 
@@ -489,6 +530,7 @@ export function lerOrcamentoCpu(wb: XLSX.WorkBook): OrcamentoCpuImportado {
 
     const itemKey = `${servico.id}|${bloco.id}|${chave}`;
     out.numeracao[itemKey] = item;
+    infoPorItem.set(item, { itemKey, codigo, banco, descricao, quantidade });
     out.quantidadesPorItem[itemKey] = quantidade;
     const obs = iObs >= 0 ? texto(row[iObs]) : '';
     if (obs) out.observacoesPorItem[itemKey] = obs;
@@ -497,7 +539,10 @@ export function lerOrcamentoCpu(wb: XLSX.WorkBook): OrcamentoCpuImportado {
     if (memoria) {
       out.dimensoesPorItem[itemKey] = memoria;
       const somaMemoria = memoria.linhas.reduce((s, l) => s + (l.cabecalhoSecao ? 0 : l.subtotalManual ?? 0), 0);
-      if (Math.abs(somaMemoria - quantidade) > 0.01) quantidadeDiferente.push(item);
+      if (Math.abs(somaMemoria - quantidade) > 0.01) {
+        quantidadeDiferente.push(item);
+        somaMemoriaPorItem.set(item, somaMemoria);
+      }
     }
 
     // Desconto: segue o preço com desconto da planilha, marcando os insumos que ficam de fora.
@@ -537,6 +582,41 @@ export function lerOrcamentoCpu(wb: XLSX.WorkBook): OrcamentoCpuImportado {
   if (descontoDiferente.length) out.avisos.push(`Confira o desconto dos itens ${lista(descontoDiferente)} (nº da planilha).`);
   if (quantidadeDiferente.length) {
     out.avisos.push(`Memória de cálculo diferente da quantidade nos itens ${lista(quantidadeDiferente)} (nº da planilha).`);
+  }
+
+  // As mesmas divergências em forma de lista, para a janela de conferência (já com o número que o item tem no sistema).
+  const fmt = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
+  const itensDaPendencia = (numeros: string[], detalhe?: (n: string) => string | undefined): ItemPendenciaImportacao[] =>
+    numeros.map((n) => {
+      const info = infoPorItem.get(n);
+      const d = detalhe?.(n);
+      return {
+        numeroPlanilha: n,
+        numeroSistema: info ? out.numeracao[info.itemKey] ?? '' : '',
+        codigo: info?.codigo ?? '',
+        banco: info?.banco ?? '',
+        descricao: info?.descricao ?? '',
+        ...(d ? { detalhe: d } : {}),
+      };
+    });
+  if (totalDeclarado > 0 && Math.abs(somaComDesconto - totalDeclarado) > 1) {
+    out.pendencias.push({
+      tipo: 'total_diferente',
+      itens: [],
+      mensagem: `O TOTAL GERAL escrito na planilha é ${moeda(totalDeclarado)}, mas a soma dos itens dá ${moeda(somaComDesconto)}.`,
+    });
+  }
+  if (semCpu.length) out.pendencias.push({ tipo: 'sem_composicao', itens: itensDaPendencia(semCpu) });
+  if (descontoDiferente.length) out.pendencias.push({ tipo: 'desconto_diferente', itens: itensDaPendencia(descontoDiferente) });
+  if (quantidadeDiferente.length) {
+    out.pendencias.push({
+      tipo: 'memoria_diferente',
+      itens: itensDaPendencia(quantidadeDiferente, (n) => {
+        const soma = somaMemoriaPorItem.get(n);
+        const qtd = infoPorItem.get(n)?.quantidade;
+        return soma != null && qtd != null ? `Memória de cálculo: ${fmt(soma)} · Quantidade no orçamento: ${fmt(qtd)}` : undefined;
+      }),
+    });
   }
   return out;
 }

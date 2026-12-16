@@ -29,7 +29,7 @@ import { AppTabButton } from '@/components/ui/AppTabButton';
 import { TabCountBadge } from '@/components/ui/TabCountBadge';
 import { DatePickerField } from '@/components/ui/DatePickerField';
 import { SingleSelectSearchDropdown } from '@/components/ui/SingleSelectSearchDropdown';
-import type { MultiSelectSearchOption } from '@/components/ui/MultiSelectSearchDropdown';
+import { MultiSelectSearchDropdown, type MultiSelectSearchOption } from '@/components/ui/MultiSelectSearchDropdown';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 import {
   getListTableRowClassName,
@@ -369,6 +369,8 @@ export function SolicitacoesContabilidadePage() {
 
   const [stageFilter, setStageFilter] = useState<StageFilter>('all');
   const [search, setSearch] = useState('');
+  /** Filtro por tipo de solicitação (vazio = todos). */
+  const [typeFilter, setTypeFilter] = useState<string[]>([]);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [details, setDetails] = useState<Record<string, unknown>>({});
@@ -416,20 +418,35 @@ export function SolicitacoesContabilidadePage() {
     [myResp]
   );
 
+  // Tipos que existem na lista, com quantas solicitações cada um tem.
+  const typeFilterOptions = React.useMemo<MultiSelectSearchOption[]>(() => {
+    const porTipo = new Map<string, number>();
+    for (const r of requests) porTipo.set(r.requestType, (porTipo.get(r.requestType) ?? 0) + 1);
+    return Array.from(porTipo.entries())
+      .map(([value, total]) => ({ value, label: `${typeLabel(value)} (${total})`, searchText: typeLabel(value) }))
+      .sort((x, y) => x.label.localeCompare(y.label, 'pt-BR', { sensitivity: 'base' }));
+  }, [requests]);
+
+  // As abas de situação e os totais já respeitam o tipo escolhido.
+  const requestsDoTipo = React.useMemo(
+    () => (typeFilter.length === 0 ? requests : requests.filter((r) => typeFilter.includes(r.requestType))),
+    [requests, typeFilter]
+  );
+
   const counts = React.useMemo(() => {
     const c: Record<StageFilter, number> = {
-      all: requests.length,
+      all: requestsDoTipo.length,
       IN_ACCOUNTING: 0,
       RETURNED: 0,
       AWAITING_CLOSE: 0,
       CONCLUDED: 0,
       CANCELLED: 0,
     };
-    for (const r of requests) c[stageOf(r)] += 1;
+    for (const r of requestsDoTipo) c[stageOf(r)] += 1;
     return c;
-  }, [requests]);
+  }, [requestsDoTipo]);
 
-  const filtered = requests.filter((r) => {
+  const filtered = requestsDoTipo.filter((r) => {
     if (stageFilter !== 'all' && stageOf(r) !== stageFilter) return false;
     const q = search.trim();
     if (!q) return true;
@@ -851,6 +868,16 @@ export function SolicitacoesContabilidadePage() {
                   </div>
                 </div>
                 <div className="flex flex-shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+                  <MultiSelectSearchDropdown
+                    options={typeFilterOptions}
+                    selected={typeFilter}
+                    onChange={setTypeFilter}
+                    placeholder="Todos os tipos"
+                    searchPlaceholder="Buscar tipo..."
+                    emptyOptionsMessage="Nenhum tipo na lista"
+                    emptySearchMessage="Nenhum tipo encontrado"
+                    className="w-full sm:w-[240px]"
+                  />
                   <div className="relative min-w-0 w-full flex-1 basis-full sm:w-[280px] sm:min-w-[240px] sm:flex-none sm:basis-auto">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
                     <input

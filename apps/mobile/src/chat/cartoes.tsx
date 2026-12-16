@@ -293,7 +293,7 @@ export function ArquivoCartao({
         onLongPress={onLongPress}
         style={[styles.arquivoCaixa, { backgroundColor: caixa }]}
       >
-        <View style={styles.arquivoLinha}>
+        <View style={[styles.arquivoLinha, styles.arquivoNoAlto]}>
           <View style={[styles.selo, { backgroundColor: selo }]}>
             <FileText size={20} color={cores.destaque} />
           </View>
@@ -315,7 +315,52 @@ export function ArquivoCartao({
   );
 }
 
+/** Ver / Salvar do arquivo: linha de ponta a ponta no fim do balão, com divisória em cima (como no site). */
+export function ArquivoAcoes({
+  anexo,
+  cores,
+  onSalvar,
+}: {
+  anexo: ChatAttachment;
+  cores: CoresDoBalao;
+  onSalvar: () => void;
+}) {
+  const nome = nomeDoArquivo(anexo.fileName);
+  const tipo = nome.includes('.') ? nome.split('.').pop()?.toUpperCase() : 'ARQUIVO';
+  const pdf = tipo === 'PDF' && anexo.fileUrl ? anexo.fileUrl : null;
+  const [lendo, setLendo] = useState(false);
+  const fio = { borderTopColor: cores.suave };
+  return (
+    <View style={[styles.acoes, fio]}>
+      {pdf ? (
+        <TouchableOpacity style={styles.acao} activeOpacity={0.6} onPress={() => setLendo(true)}>
+          <Text style={[styles.acaoTexto, { color: cores.destaque }]}>Ver</Text>
+        </TouchableOpacity>
+      ) : null}
+      {pdf ? <View style={[styles.acaoDivisoria, { backgroundColor: cores.suave }]} /> : null}
+      <TouchableOpacity style={styles.acao} activeOpacity={0.6} onPress={onSalvar}>
+        <Text style={[styles.acaoTexto, { color: cores.destaque }]}>Salvar</Text>
+      </TouchableOpacity>
+      {pdf && lendo ? <LeitorPdf url={pdf} nome={nome} visible onClose={() => setLendo(false)} onSalvar={onSalvar} /> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  acoes: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    marginTop: 7,
+    marginHorizontal: -3,
+    marginBottom: -3,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    overflow: 'hidden',
+  },
+  acao: { flex: 1, paddingVertical: 11, alignItems: 'center', justifyContent: 'center' },
+  acaoTexto: { fontSize: 14.5, fontWeight: '700' },
+  acaoDivisoria: { width: StyleSheet.hairlineWidth },
   cresce: { flex: 1, minWidth: 0 },
   titulo: { fontSize: 14.5, fontWeight: '700' },
   menor: { fontSize: 12, marginTop: 1 },
@@ -362,8 +407,9 @@ const styles = StyleSheet.create({
   ligacao: { width: 252, borderRadius: 12, padding: 10 },
   ligacaoLinha: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   redondo: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  arquivo: { width: 252 },
-  arquivoCaixa: { borderRadius: 12, padding: 10 },
+  arquivo: { width: 252, gap: 3 },
+  arquivoCaixa: { borderRadius: 13, padding: 10 },
   arquivoLinha: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  arquivoNoAlto: { alignItems: 'flex-start' },
   selo: { width: 40, height: 40, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
 });

@@ -136,6 +136,10 @@ api.interceptors.request.use(
     const token = getStoredToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+      // Adianta a chave dos anexos protegidos para estar pronta quando uma tela abrir um arquivo.
+      if (!String(config.url || '').includes('/auth/media-token')) {
+        void import('./mediaToken').then((m) => m.ensureMediaToken());
+      }
     }
 
     if (config.data instanceof FormData) {

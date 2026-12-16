@@ -1,5 +1,6 @@
 'use client';
 
+import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -598,7 +599,7 @@ export default function GestaoOsPlanosPageClient() {
                 <ul className="mt-2 space-y-1 text-sm text-gray-700 dark:text-gray-300">
                   {ifspDocs.map((doc) => (
                     <li key={doc.id} className="flex flex-wrap items-center justify-between gap-2">
-                      <a href={doc.fileUrl} target="_blank" rel="noreferrer" className="underline">
+                      <a href={resolveApiMediaUrl(doc.fileUrl) || doc.fileUrl} target="_blank" rel="noreferrer" className="underline">
                         {DOCUMENT_KIND_LABELS[doc.kind] || doc.kind} — {doc.title}
                       </a>
                       {doc.notes?.trim() ? (
@@ -805,7 +806,7 @@ export default function GestaoOsPlanosPageClient() {
                                         aria-label={PLAN_BUCKET_LABEL[bucket]}
                                       />
                                     ) : null}
-                                    {formatCadastroListId(null, index + 1)}
+                                    {formatCadastroListId(null, plan.displayNumber ?? undefined)}
                                   </span>
                                 );
                               })()}

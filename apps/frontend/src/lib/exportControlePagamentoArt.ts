@@ -101,8 +101,8 @@ export async function exportControlePagamentoArtPdf(
       { key: 'status', label: 'STATUS', width: 22, tone: 'status' },
       { key: 'pago', label: 'PAGO', width: 16, tone: 'status' },
     ],
-    rows: entries.map((r, i) => ({
-      n: String(i + 1),
+    rows: entries.map((r) => ({
+      n: String(r.displayNumber ?? '—'),
       uf: String(r.uf || '—').trim().toUpperCase() || '—',
       profissional: String(r.profissional || '—').trim() || '—',
       empresa: String(r.empresa || '—').trim() || '—',

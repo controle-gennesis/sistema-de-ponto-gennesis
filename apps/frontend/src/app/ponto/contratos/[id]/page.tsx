@@ -16,7 +16,6 @@ import {
   Edit2,
   ClipboardList,
   FileDown,
-  ExternalLink,
   BarChart3,
   Trash2,
   CheckCircle2,
@@ -276,7 +275,7 @@ interface ContractWeeklyProduction {
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 
-const LIST_DISPLAY_LIMIT = 10;
+const LIST_DISPLAY_LIMIT = 50;
 const LIST_SEARCH_INPUT_CLASS =
   'h-10 w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-9 text-sm font-medium text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
 
@@ -1223,9 +1222,7 @@ export default function ContractDetailPage() {
   const [showPleitoValoresModal, setShowPleitoValoresModal] = useState(false);
   const [showPleitoResumoModal, setShowPleitoResumoModal] = useState(false);
   const [showVisualizarPleitoModal, setShowVisualizarPleitoModal] = useState(false);
-  const [showAndamentoTodosModal, setShowAndamentoTodosModal] = useState(false);
   const [showCronogramaMensalModal, setShowCronogramaMensalModal] = useState(false);
-  const [showFaturamentoTodosModal, setShowFaturamentoTodosModal] = useState(false);
   const [pleitoGeradoData, setPleitoGeradoData] = useState<Array<{ pleito: ContractPleito; valorPleiteado: number; pctOrcamento: number }>>([]);
   const [productionForm, setProductionForm] = useState({ fillingDate: '', divSe: '', weeklyProductionValue: '', responsiblePerson: '' });
   const [selectedProduction, setSelectedProduction] = useState<ContractWeeklyProduction | null>(null);
@@ -6472,18 +6469,6 @@ export default function ContractDetailPage() {
                   totalPages={pleitosListRange.totalPages}
                   onPageChange={setPleitosListPage}
                 />
-                {filteredPleitos.length > LIST_DISPLAY_LIMIT && (
-                  <div className="mt-4 flex justify-center border-t border-gray-200 pt-4 dark:border-gray-700">
-                    <button
-                      type="button"
-                      onClick={() => setShowAndamentoTodosModal(true)}
-                      className="inline-flex items-center gap-2 rounded-lg bg-blue-100 px-4 py-2 text-sm font-medium text-blue-700 transition-colors hover:bg-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:hover:bg-blue-900/50"
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                      Ver todos os lançamentos ({filteredPleitos.length})
-                    </button>
-                  </div>
-                )}
                 </>
               )}
             </CardContent>
@@ -6821,18 +6806,6 @@ export default function ContractDetailPage() {
                   totalPages={billingsListRange.totalPages}
                   onPageChange={setBillingsListPage}
                 />
-                {filteredBillings.length > LIST_DISPLAY_LIMIT && (
-                  <div className="mt-4 flex justify-center border-t border-gray-200 pt-4 dark:border-gray-700">
-                    <button
-                      type="button"
-                      onClick={() => setShowFaturamentoTodosModal(true)}
-                      className="inline-flex items-center gap-2 rounded-lg bg-green-100 px-4 py-2 text-sm font-medium text-green-700 transition-colors hover:bg-green-200 dark:bg-green-900/30 dark:text-green-300 dark:hover:bg-green-900/50"
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                      Ver todos os lançamentos ({filteredBillings.length})
-                    </button>
-                  </div>
-                )}
                 </>
               )}
             </CardContent>
@@ -8669,15 +8642,6 @@ export default function ContractDetailPage() {
           </Modal>
 
           <Modal
-            isOpen={showAndamentoTodosModal}
-            onClose={() => setShowAndamentoTodosModal(false)}
-            title="Todas as ordens de serviço"
-            size="full"
-          >
-            <ContractOsPleitoListPanel pleitos={filteredPleitos} billings={billingsForOs} />
-          </Modal>
-
-          <Modal
             isOpen={showCronogramaMensalModal}
             onClose={() => setShowCronogramaMensalModal(false)}
             title="Cronograma mensal"
@@ -8687,86 +8651,6 @@ export default function ContractDetailPage() {
               contractId={contractId}
               selectedIds={Array.from(selectedForPleito)}
             />
-          </Modal>
-
-          <Modal
-            isOpen={showFaturamentoTodosModal}
-            onClose={() => setShowFaturamentoTodosModal(false)}
-            title="Todos os faturamentos"
-            size="xl"
-          >
-            <div className="table-scroll rounded-lg border border-gray-200 dark:border-gray-700">
-              <table className="w-full text-sm" data-cc-skip-column-customizer="1">
-                <thead className="border-b border-gray-200 dark:border-gray-700">
-                  <tr>
-                    <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>ID</th>
-                    <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>OS / SE</th>
-                    <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Pleito</th>
-                    <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Nº NF</th>
-                    <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Medição</th>
-                    <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Data emissão</th>
-                    <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Valor bruto</th>
-                    <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Valor líquido</th>
-                    <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
-                  {filteredBillings.map((b) => {
-                    const liquidoMissing = isNetValueMissing(b);
-                    const fatStatus = liquidoMissing ? 'Líquido pendente' : 'Faturado';
-                    return (
-                      <tr
-                        key={b.id}
-                        className={listTableRowClasses.tr}
-                        onClick={() => {
-                          setShowFaturamentoTodosModal(false);
-                          setSelectedBilling(b);
-                        }}
-                      >
-                        <td className={`${cadastroListClasses.tdMono} align-middle whitespace-nowrap`}>
-                          {formatDisplayId(billingDisplayIds, b.id)}
-                        </td>
-                        <td className={`${cadastroListClasses.tdMono} align-middle whitespace-nowrap`}>
-                          {formatOsSePastaOrDash(b.serviceOrder, folderForDivSe(allPleitos, b.serviceOrder))}
-                        </td>
-                        <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
-                          {b.pleitoId ? (
-                            <span className="font-mono text-xs font-medium text-gray-900 dark:text-gray-100">
-                              {formatDisplayId(pleitoDisplayIds, b.pleitoId)}
-                            </span>
-                          ) : (
-                            <span className="text-xs text-gray-400 dark:text-gray-500">—</span>
-                          )}
-                        </td>
-                        <td className={`${cadastroListClasses.tdMono} align-middle whitespace-nowrap`}>
-                          {(b.invoiceNumber || '').trim() || '—'}
-                        </td>
-                        <td className={`${cadastroListClasses.td} align-middle whitespace-nowrap`}>
-                          {formatMedicao(b)}
-                        </td>
-                        <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
-                          {formatDate(b.issueDate)}
-                        </td>
-                        <td className={`${cadastroListClasses.tdNumeric} align-middle font-medium`}>
-                          {formatCurrency(b.grossValue)}
-                        </td>
-                        <td className={`${cadastroListClasses.tdNumeric} align-middle`}>
-                          {liquidoMissing ? '—' : formatCurrency(b.netValue)}
-                        </td>
-                        <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
-                          <span className={billingAndamentoBadgeClass(fatStatus)}>
-                            {fatStatus}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <p className="border-t border-gray-200 px-4 py-2 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
-                {filteredBillings.length} registro(s)
-              </p>
-            </div>
           </Modal>
 
           <Modal

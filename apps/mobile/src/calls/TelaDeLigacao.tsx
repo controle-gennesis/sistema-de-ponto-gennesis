@@ -51,6 +51,9 @@ const EMOJIS = ['👍', '❤️', '😂', '😮', '👏', '🎉'];
 const MINI_L = 108;
 const MINI_A = 162;
 const MARGEM = 14;
+/** Retângulo da ligação de vídeo minimizada. */
+const PIP_L = 128;
+const PIP_A = 190;
 
 /** A câmera ou a tela da pessoa estão chegando? */
 const mostraVideo = (p?: Pessoa) => !!p?.stream && p.stream.getVideoTracks().length > 0 && (p.tela || !p.semCamera);
@@ -230,9 +233,16 @@ function MiniaturaArrastavel({
   topo,
   base,
   onTrocar,
+  largura = MINI_L,
+  altura = MINI_A,
+  foto,
 }: {
-  streamURL: string;
+  /** Sem vídeo para mostrar ainda: aparece a foto da pessoa. */
+  streamURL: string | null;
   espelhar: boolean;
+  largura?: number;
+  altura?: number;
+  foto?: string | null;
   /** Limites de onde ela pode ficar: abaixo do cabeçalho e acima dos botões. */
   topo: number;
   base: number;
@@ -242,11 +252,11 @@ function MiniaturaArrastavel({
   const { width } = useWindowDimensions();
   const cantos = useMemo(() => {
     const esquerda = MARGEM;
-    const direita = width - MINI_L - MARGEM;
+    const direita = width - largura - MARGEM;
     const cima = topo;
-    const baixo = Math.max(topo, base - MINI_A);
+    const baixo = Math.max(topo, base - altura);
     return { esquerda, direita, cima, baixo };
-  }, [width, topo, base]);
+  }, [width, topo, base, largura, altura]);
 
   /** Canto onde ela está: começa embaixo à direita. */
   const lado = useRef({ direita: true, baixo: true });
@@ -299,8 +309,8 @@ function MiniaturaArrastavel({
           const x = atual.current.x + g.dx;
           const y = atual.current.y + g.dy;
           lado.current = {
-            direita: x + MINI_L / 2 > (c.esquerda + c.direita + MINI_L) / 2,
-            baixo: y + MINI_A / 2 > (c.cima + c.baixo + MINI_A) / 2,
+            direita: x + largura / 2 > (c.esquerda + c.direita + largura) / 2,
+            baixo: y + altura / 2 > (c.cima + c.baixo + altura) / 2,
           };
           irParaCanto(true);
         },
@@ -313,15 +323,19 @@ function MiniaturaArrastavel({
     [pos],
   );
 
-  if (!RTCView) return null;
+  if (!RTCView && streamURL) return null;
   return (
     <Animated.View
       {...arrasto.panHandlers}
       accessibilityLabel="Arraste para mover. Toque para trocar os vídeos"
-      style={[styles.miniatura, { left: pos.x, top: pos.y }]}
+      style={[styles.miniatura, { left: pos.x, top: pos.y, width: largura, height: altura }]}
     >
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
-        <RTCView streamURL={streamURL} style={StyleSheet.absoluteFill} objectFit="cover" mirror={espelhar} zOrder={1} />
+      <View style={[StyleSheet.absoluteFill, !streamURL && styles.miniaturaSemVideo]} pointerEvents="none">
+        {RTCView && streamURL ? (
+          <RTCView streamURL={streamURL} style={StyleSheet.absoluteFill} objectFit="cover" mirror={espelhar} zOrder={1} />
+        ) : (
+          <ChatAvatar uri={foto} size={56} />
+        )}
       </View>
     </Animated.View>
   );
@@ -384,43 +398,26 @@ export default function TelaDeLigacao() {
               ? 'Reconectando...'
               : relogio(segundos);
 
+  // Minimizada: ligação de voz vira a barra do topo do app (BarraDaLigacao.tsx); a de vídeo vira este retângulo.
   if (minimizada && fase !== 'recebendo') {
-    return (
-      // Pílula de vidro, como os botões do topo do app: foto, nome, tempo e o botão de desligar.
-      <View style={[styles.minimizada, { top: insets.top + 4 }]}>
-        <GlassBlur white glassOnIos radius={24} />
-        <TouchableOpacity
-          style={styles.minimizadaToque}
-          activeOpacity={0.7}
-          onPress={() => chamada.minimizar(false)}
-          accessibilityLabel="Voltar para a ligação"
-        >
-          <View>
-            <ChatAvatar uri={foto} size={34} />
-            <View style={[styles.minimizadaSelo, { borderColor: colors.surface }]}>
-              {video ? <Video size={9} color="#ffffff" /> : <Phone size={9} color="#ffffff" fill="#ffffff" />}
-            </View>
-          </View>
-          <View style={styles.minimizadaTextos}>
-            <Text style={[styles.minimizadaNome, { color: colors.text }]} numberOfLines={1}>
-              {nome}
-            </Text>
-            <Text style={[styles.minimizadaEstado, { color: VERDE }]} numberOfLines={1}>
-              {estado}
-            </Text>
-          </View>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={styles.minimizadaDesligar}
-          onPress={chamada.desligar}
-          activeOpacity={0.7}
-          accessibilityLabel="Encerrar ligação"
-          hitSlop={6}
-        >
-          <PhoneOff size={17} color="#ffffff" />
-        </TouchableOpacity>
+    if (!video || fase === 'encerrada') return null;
+    const doOutro = Object.values(pessoas).find((p) => mostraVideo(p));
+    const aoVivo = doOutro?.stream ?? (local && local.getVideoTracks().length > 0 && !semCamera ? local : null);
+    const retangulo = (
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        <MiniaturaArrastavel
+          streamURL={aoVivo ? aoVivo.toURL() : null}
+          espelhar={aoVivo === local && cameraFrontal}
+          largura={PIP_L}
+          altura={PIP_A}
+          foto={foto}
+          topo={insets.top + 8}
+          base={height - insets.bottom - 100}
+          onTrocar={() => chamada.minimizar(false)}
+        />
       </View>
     );
+    return Platform.OS === 'ios' ? <FullWindowOverlay>{retangulo}</FullWindowOverlay> : retangulo;
   }
 
   const RTCView = webrtc?.RTCView;
@@ -471,23 +468,23 @@ export default function TelaDeLigacao() {
         }
       : undefined;
 
-  const tela = (
-    <View style={styles.tela}>
-      {/* O vídeo fica numa camada própria, por baixo de tudo (zIndex negativo): no iPhone a vista nativa
-          do vídeo podia ficar por cima dos botões, e na chamada de saída só a câmera aparecia. */}
-      {RTCView && grande ? (
-        <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
-          <RTCView
-            streamURL={grande.toURL()}
-            key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
-            style={StyleSheet.absoluteFill}
-            mirror={grande === local && cameraFrontal}
-            objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
-            zOrder={0}
-          />
-        </View>
-      ) : null}
+  // O vídeo grande fica sozinho numa camada própria. No iPhone a vista nativa do vídeo desenha por cima
+  // dos botões quando está na mesma camada (na chamada de saída só a câmera aparecia), então no iOS ela
+  // vai numa janela separada, por baixo da janela dos botões.
+  const videoGrande =
+    RTCView && grande ? (
+      <RTCView
+        streamURL={grande.toURL()}
+        key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
+        style={StyleSheet.absoluteFill}
+        mirror={grande === local && cameraFrontal}
+        objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
+        zOrder={0}
+      />
+    ) : null;
 
+  const conteudo = (
+    <View style={styles.conteudo}>
       <View style={[styles.topo, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
         {semBotoesNoTopo ? (
           <View style={styles.vaga} />
@@ -747,14 +744,32 @@ export default function TelaDeLigacao() {
     </View>
   );
 
-  // No iOS a camada por cima da janela aparece mesmo com outro modal aberto.
+  // No iOS a camada por cima da janela aparece mesmo com outro modal aberto. São duas: a de baixo só com
+  // o fundo e o vídeo, e a de cima com os botões (a segunda montada fica por cima da primeira).
   if (Platform.OS === 'ios') {
     return (
-      <FullWindowOverlay>
-        <View style={StyleSheet.absoluteFill}>{tela}</View>
-      </FullWindowOverlay>
+      <>
+        <FullWindowOverlay>
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: FUNDO }]} pointerEvents="none">
+            {videoGrande}
+          </View>
+        </FullWindowOverlay>
+        <FullWindowOverlay>
+          <View style={StyleSheet.absoluteFill}>{conteudo}</View>
+        </FullWindowOverlay>
+      </>
     );
   }
+  const tela = (
+    <View style={styles.tela}>
+      {videoGrande ? (
+        <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
+          {videoGrande}
+        </View>
+      ) : null}
+      {conteudo}
+    </View>
+  );
   return (
     <Modal
       visible
@@ -786,6 +801,7 @@ const styles = StyleSheet.create({
   },
   faixaTexto: { color: '#ffffff', fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
   tela: { flex: 1, backgroundColor: FUNDO },
+  conteudo: { flex: 1 },
   topo: { flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: 16, gap: 10 },
   vaga: { width: 52 },
   titulos: { flex: 1, alignItems: 'center', gap: 2, paddingTop: 6 },
@@ -811,6 +827,7 @@ const styles = StyleSheet.create({
     zIndex: 5,
     elevation: 5,
   },
+  miniaturaSemVideo: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1c1c1e' },
   painel: {
     alignSelf: 'stretch',
     marginHorizontal: 16,

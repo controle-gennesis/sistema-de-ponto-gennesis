@@ -97,9 +97,10 @@ router.post('/', async (req: AuthRequest, res: Response, next: NextFunction) => 
 router.put('/:id/quotes', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { id } = req.params;
-    const { supplierIds, freightBySupplier, unitPrices, itemQuantities } = req.body as {
+    const { supplierIds, freightBySupplier, discountBySupplier, unitPrices, itemQuantities } = req.body as {
       supplierIds?: string[];
       freightBySupplier?: Record<string, number>;
+      discountBySupplier?: Record<string, number>;
       unitPrices?: Array<{ supplierId: string; materialRequestItemId: string; unitPrice: number }>;
       itemQuantities?: Record<string, number>;
     };
@@ -118,6 +119,7 @@ router.put('/:id/quotes', async (req: AuthRequest, res: Response, next: NextFunc
     const result = await service.saveQuotes(id, req.user.id, {
       supplierIds,
       freightBySupplier,
+      discountBySupplier,
       unitPrices,
       itemQuantities
     });

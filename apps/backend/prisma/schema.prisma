@@ -1432,6 +1432,8 @@ model EspelhoNfServiceProvider {
 
   @@index([corporateName])
   @@index([cnpj])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("espelho_nf_service_providers")
 }
 
@@ -1466,6 +1468,8 @@ model EspelhoNfTaxCode {
   mirrors EspelhoNfMirror[]
 
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("espelho_nf_tax_codes")
 }
 
@@ -1499,6 +1503,8 @@ model EspelhoNfServiceTaker {
   @@index([bankAccountId])
   @@index([corporateName])
   @@index([cnpj])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("espelho_nf_service_takers")
 }
 
@@ -1516,6 +1522,8 @@ model EspelhoNfBankAccount {
   mirrors EspelhoNfMirror[]
 
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("espelho_nf_bank_accounts")
 }
 
@@ -1598,6 +1606,8 @@ model EspelhoNfMirror {
 // Modelo de Contrato (Engenharia)
 model Contract {
   id               String   @id @default(cuid())
+  /// ID fixo da lista: gravado na criação e nunca reaproveitado.
+  displayNumber    Int?     @unique
   name             String // Nome do contrato
   number           String   @unique // NÃºmero do contrato
   startDate        DateTime // InÃ­cio da vigÃªncia
@@ -2319,6 +2329,8 @@ model PaymentCondition {
   updatedAt     DateTime @updatedAt
 
   @@index([paymentType, isActive])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("payment_conditions")
 }
 
@@ -2631,6 +2643,8 @@ model BudgetNature {
 
   @@index([code])
   @@index([isActive])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("budget_natures")
 }
 
@@ -2653,6 +2667,8 @@ model Obra {
   @@index([name])
   @@index([isActive])
   @@index([contratoId])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("obras")
 }
 
@@ -2732,6 +2748,8 @@ model Empreiteiro {
   @@index([isActive])
   @@index([contractId])
   @@index([specialty])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("empreiteiros")
 }
 
@@ -4803,6 +4821,8 @@ model ResponsavelTecnico {
   @@index([profissional])
   @@index([cpf])
   @@index([status])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("responsaveis_tecnicos")
 }
 
@@ -4829,6 +4849,8 @@ model ControleAnuidade {
   @@index([crea])
   @@index([cpfCnpj])
   @@index([status])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("controle_anuidades")
 }
 
@@ -4864,6 +4886,8 @@ model ControlePagamentoArt {
   @@index([art])
   @@index([profissional])
   @@index([status])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("controle_pagamentos_art")
 }
 
@@ -5336,6 +5360,8 @@ model GestaoOsServiceCategory {
   @@unique([companyId, name])
   @@index([companyId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_service_categories")
 }
 
@@ -5384,6 +5410,8 @@ model GestaoOsTeam {
   @@index([name])
   @@index([managerUserId])
   @@index([isActive])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_teams")
 }
 
@@ -5445,6 +5473,18 @@ model GestaoOsBuilding {
   phone             String?
   /// E-mail de contato da localidade.
   email             String?
+  /// Caracterização do imóvel (req 08): OWNED, RENTED, LOANED ou OTHER.
+  propertyType      String?
+  /// Área construída em m².
+  areaM2            Decimal? @db.Decimal(12, 2)
+  /// Endereço completo, em partes (o campo address segue como texto livre).
+  postalCode        String?
+  street            String?
+  streetNumber      String?
+  complement        String?
+  district          String?
+  city              String?
+  state             String?
   qrToken           String?  @unique
   isActive          Boolean  @default(true)
   createdAt         DateTime @default(now())
@@ -5461,6 +5501,8 @@ model GestaoOsBuilding {
   @@index([companyId])
   @@index([branchId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_buildings")
 }
 
@@ -5480,6 +5522,8 @@ model GestaoOsSector {
 
   @@index([buildingId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_sectors")
 }
 
@@ -5499,6 +5543,8 @@ model GestaoOsPlace {
 
   @@index([sectorId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_places")
 }
 
@@ -5525,6 +5571,8 @@ model GestaoOsAsset {
 
   @@index([placeId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_assets")
 }
 
@@ -5539,6 +5587,8 @@ model GestaoOsEquipmentGroup {
   subgroups GestaoOsEquipmentSubgroup[]
 
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_equipment_groups")
 }
 
@@ -5556,6 +5606,8 @@ model GestaoOsEquipmentSubgroup {
 
   @@index([groupId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_equipment_subgroups")
 }
 
@@ -5581,6 +5633,8 @@ model GestaoOsEquipment {
 
   @@index([subgroupId])
   @@index([name])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_equipments")
 }
 
@@ -5747,6 +5801,10 @@ model GestaoOsWorkOrderComment {
   /// Comentário excluído continua guardado: quem excluiu e quando.
   deletedAt   DateTime?
   deletedById String?
+  /// Comentário interno: só a equipe vê; a credenciada não.
+  internal      Boolean @default(false)
+  /// Empresa de quem escreveu (quando é a credenciada), guardada como estava na data.
+  authorCompany String?
 
   workOrder GestaoOsWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
   author    User              @relation("GestaoOsCommentAuthor", fields: [userId], references: [id], onDelete: Cascade)
@@ -5824,6 +5882,8 @@ model GestaoOsMaintenancePlan {
   @@index([nextDueAt])
   @@index([isActive])
   @@index([teamId])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("gestao_os_maintenance_plans")
 }
 
@@ -6043,6 +6103,9 @@ model SupportTicket {
   subject                String
   description            String                @db.Text
   moduleHint             String?
+  /// Sistema (CONECTA, TOTVS, FLUIG, OUTRO) e tipo (ERRO, ACESSO…) que a pessoa escolheu.
+  systemArea             String?
+  requestType            String?
   requesterId            String?
   requester              User?                 @relation("SupportTicketRequester", fields: [requesterId], references: [id], onDelete: SetNull)
   requesterName          String?
@@ -6120,6 +6183,8 @@ model TrainingCourse {
   @@index([category])
   @@index([isPublished])
   @@index([isActive])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber Int? @unique
   @@map("training_courses")
 }
 
@@ -7039,4 +7104,56 @@ model PriceReferenceImport {
 
   @@unique([base, refMonth, uf])
   @@map("price_reference_imports")
+}
+
+// ===== Trilha 1 =====
+
+/// Até onde cada usuário leu a conversa da OS (aviso de mensagem nova). Sem relação, só ids.
+model GestaoOsCommentRead {
+  id          String   @id @default(cuid())
+  workOrderId String
+  userId      String
+  readAt      DateTime @default(now())
+
+  @@unique([workOrderId, userId])
+  @@index([userId])
+  @@map("gestao_os_comment_reads")
+}
+
+/// Histórico de alterações do cadastro do imóvel: quem mudou, quando, e o que era antes e depois.
+model GestaoOsBuildingChange {
+  id         String   @id @default(cuid())
+  buildingId String
+  userId     String?
+  userName   String?
+  /// CREATE ou UPDATE.
+  kind       String   @default("UPDATE")
+  /// [{ field, label, from, to }]
+  changes    Json
+  createdAt  DateTime @default(now())
+
+  @@index([buildingId, createdAt])
+  @@map("gestao_os_building_changes")
+}
+
+/// Nível de acesso por arquivo (POC 1.10, req 32). Sem registro = quem vê a OS/imóvel abre o arquivo.
+/// Restrito: só abre quem está liberado (usuário, cargo ou unidade), quem restringiu, o administrador e o gestor.
+model GestaoOsFileAccess {
+  id               String   @id @default(cuid())
+  /// Endereço do arquivo, ex.: /uploads/gestao-os/arquivo.pdf
+  fileUrl          String   @unique
+  restricted       Boolean  @default(true)
+  allowedUserIds   Json     @default("[]")
+  /// Cargos (position do funcionário) liberados.
+  allowedPositions Json     @default("[]")
+  /// Unidades (GestaoOsBranch.id) liberadas: vale para quem tem abrangência que alcança a unidade.
+  allowedBranchIds Json     @default("[]")
+  createdById      String?
+  createdByName    String?
+  /// [{ at, byId, byName, action, summary }]
+  history          Json     @default("[]")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("gestao_os_file_access")
 }

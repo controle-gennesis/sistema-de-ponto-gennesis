@@ -1739,6 +1739,7 @@ export class PurchaseOrderService {
       'Condição',
       'Valor itens',
       'Frete',
+      'Desconto',
       'Valor a pagar',
       'Criador',
       'Atualizado em'
@@ -1764,6 +1765,7 @@ export class PurchaseOrderService {
           esc(o.paymentCondition),
           esc(itemsTotal.toFixed(2).replace('.', ',')),
           esc(Number.isFinite(freightNum) ? freightNum.toFixed(2).replace('.', ',') : ''),
+          esc(o.discountAmount != null ? Number(o.discountAmount).toFixed(2).replace('.', ',') : '0,00'),
           esc(o.amountToPay != null ? Number(o.amountToPay).toFixed(2).replace('.', ',') : ''),
           esc(o.creator?.name),
           esc(o.updatedAt ? new Date(o.updatedAt).toLocaleString('pt-BR') : '')
@@ -3325,6 +3327,137 @@ export class PurchaseOrderService {
   }
 
   /**
+   * Administrador: define em quantos boletos a OC será paga (2 a 12), dividindo o total em partes iguais.
+   * A quantidade vem da condição de pagamento da OC; por isso a OC passa para uma condição interna
+   * "Boleto em N parcelas" (criada na primeira vez e sem aparecer na lista de condições da OC).
+   * Vencimentos: 30 em 30 dias a partir do primeiro vencimento (editáveis depois).
+   */
+  async setBoletoParcelCount(id: string, count: number, _userId?: string) {
+    if (!Number.isInteger(count) || count < 1 || count > 12) {
+      throw new Error('Informe uma quantidade de parcelas entre 1 e 12');
+    }
+    const order = await prisma.purchaseOrder.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        status: true,
+        paymentType: true,
+        paymentCondition: true,
+        paymentBoletoInstallments: true,
+        paymentBoletoPhaseReleased: true,
+        amountToPay: true,
+        orderDate: true,
+      },
+    });
+    if (!order) throw new Error('Ordem de compra não encontrada');
+    if (order.paymentType !== 'BOLETO') {
+      throw new Error('Só é possível ajustar parcelas em OC com pagamento em boleto');
+    }
+    if (order.status !== 'APPROVED') {
+      throw new Error('Só é possível ajustar parcelas em OC aprovada (fase de anexar boleto)');
+    }
+    if (order.paymentBoletoPhaseReleased) {
+      throw new Error('Não é possível ajustar parcelas depois que a OC já foi enviada para a fase Pagamento');
+    }
+
+    const existing = parseStoredInstallments(order.paymentBoletoInstallments);
+    for (const row of existing) {
+      const st = rowStatus(row);
+      if (st === 'PAID' || st === 'AWAITING_PAYMENT') {
+        throw new Error('Não é possível ajustar parcelas: já há parcela em pagamento ou paga');
+      }
+      if (row.extra === true) {
+        throw new Error('Não é possível ajustar parcelas: há parcelas de entrega parcial do estoque');
+      }
+      if ((row.boletoUrl || '').trim()) {
+        throw new Error('Remova os boletos já anexados antes de mudar a quantidade de parcelas');
+      }
+    }
+
+    const [metaBefore] = await enrichOrdersParcelPlans([{ paymentCondition: order.paymentCondition }]);
+    if (metaBefore.paymentParcelCount === count) {
+      const current = await prisma.purchaseOrder.findUniqueOrThrow({
+        where: { id },
+        include: purchaseOrderIncludeListSummary,
+      });
+      const [already] = await enrichOrdersParcelPlans([current]);
+      return already;
+    }
+
+    const total =
+      order.amountToPay != null && String(order.amountToPay).trim() !== ''
+        ? Number(order.amountToPay)
+        : NaN;
+    if (!Number.isFinite(total) || total < 0) {
+      throw new Error('Total da OC inválido para dividir em parcelas');
+    }
+
+    // Condição com exatamente N parcelas: usa uma ativa de 30 em 30 dias ou cria a interna.
+    const wantedDays = Array.from({ length: count }, (_, i) => 30 * (i + 1));
+    let condition = await prisma.paymentCondition.findFirst({
+      where: {
+        paymentType: 'BOLETO',
+        parcelCount: count,
+        isActive: true,
+        fromTotvs: false,
+      },
+      orderBy: [{ sortOrder: 'asc' }, { label: 'asc' }],
+      select: { code: true, parcelDueDays: true },
+    });
+    if (
+      !condition ||
+      normalizeParcelDueDaysJson(condition.parcelDueDays).join(',') !== wantedDays.join(',')
+    ) {
+      const code = `BOLETO-${count}X-ADM`;
+      condition = await prisma.paymentCondition.upsert({
+        where: { code },
+        update: {},
+        create: {
+          code,
+          label: `Boleto em ${count} parcelas (30 em 30 dias) — definido pelo administrador`,
+          paymentType: 'BOLETO',
+          parcelCount: count,
+          parcelDueDays: wantedDays as unknown as Prisma.InputJsonValue,
+          sortOrder: 900 + count,
+          isActive: false,
+          isSystem: true,
+        },
+        select: { code: true, parcelDueDays: true },
+      });
+    }
+
+    const baseDate =
+      order.orderDate instanceof Date ? order.orderDate : new Date(order.orderDate || Date.now());
+    const firstDue = existing[0]?.dueDate;
+    const firstDueYmd =
+      typeof firstDue === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(firstDue.slice(0, 10))
+        ? firstDue.slice(0, 10)
+        : ymdAddDays(baseDate, 30);
+    const amounts = splitAmountInInstallments(total, count);
+    const installments: BoletoInstallmentStored[] = amounts.map((amount, i) => ({
+      amount,
+      dueDate: ymdAddDays(firstDueYmd, 30 * i),
+      boletoUrl: null,
+      boletoName: null,
+      paymentStatus: 'PENDING_BOLETO',
+    }));
+
+    const updated = await prisma.purchaseOrder.update({
+      where: { id },
+      data: {
+        paymentCondition: condition.code,
+        paymentBoletoInstallments: installments as unknown as Prisma.InputJsonValue,
+        paymentBoletoUrl: null,
+        paymentBoletoName: null,
+        updatedAt: new Date(),
+      },
+      include: purchaseOrderIncludeListSummary,
+    });
+    const [e] = await enrichOrdersParcelPlans([updated]);
+    return e;
+  }
+
+  /**
    * Atualiza só a data de vencimento de parcelas ainda não pagas (fase Pagamento).
    * Parcelas PAID ficam bloqueadas.
    */
@@ -4338,6 +4471,28 @@ export class PurchaseOrderService {
         .reduce((acc, r) => acc + (Number.isFinite(r.amount) ? r.amount : 0), 0);
       const each = Math.max(0, Math.round(((totalPay - taken) / placeholders.length) * 100) / 100);
       for (const r of placeholders) r.amount = each;
+    }
+
+    // O pagamento segue a ordem da lista (sequencial): com boletos de notas diferentes, as parcelas
+    // ainda não pagas ficam em ordem de vencimento, para o financeiro não pagar um boleto mais novo
+    // antes de um que vence antes. Parcelas pagas ou aguardando pagamento não mudam de lugar.
+    if (changed) {
+      const movable: number[] = [];
+      rows.forEach((r, i) => {
+        const st = rowStatus(r);
+        if (st !== 'PAID' && st !== 'AWAITING_PAYMENT') movable.push(i);
+      });
+      const sorted = movable
+        .map((i, order) => ({ row: rows[i], order }))
+        .sort((a, b) => {
+          const da = /^\d{4}-\d{2}-\d{2}/.test(a.row.dueDate || '') ? a.row.dueDate.slice(0, 10) : '9999-12-31';
+          const db = /^\d{4}-\d{2}-\d{2}/.test(b.row.dueDate || '') ? b.row.dueDate.slice(0, 10) : '9999-12-31';
+          return da === db ? a.order - b.order : da < db ? -1 : 1;
+        })
+        .map((x) => x.row);
+      movable.forEach((idx, k) => {
+        rows[idx] = sorted[k];
+      });
     }
 
     for (const r of rows) {
