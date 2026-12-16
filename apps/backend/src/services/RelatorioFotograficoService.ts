@@ -24,6 +24,10 @@ export interface RelatorioFotograficoData {
     descricao?: string;
     /** Solicitação Emergencial (SE). */
     se?: string;
+    /** Local da obra/serviço (nos relatórios de orçamento vem do orçamento). */
+    local?: string;
+    /** Número da pasta do orçamento. */
+    pasta?: string;
     /** Fotos por linha, na tela e no PDF (1, 2 ou 3). */
     colunas?: number;
   };
@@ -41,6 +45,8 @@ export interface RelatorioResumo {
   unidade: string;
   solicitante: string;
   fotos: number;
+  local?: string;
+  pasta?: string;
 }
 
 export interface RelatorioIndexEntry {
@@ -54,8 +60,11 @@ export interface RelatorioIndexEntry {
   /** Relatório criado junto com um orçamento (revisões compartilham o mesmo). */
   orcamentoFamiliaId?: string;
   fase?: 'RVI' | 'RVF';
+  /** Quando e por quem o relatório foi marcado como finalizado (ausente = não finalizado). */
+  finalizadoEm?: string;
+  finalizadoPor?: string;
   /** O que o sistema preencheu, para não passar por cima do que alguém mudar. */
-  automatico?: { titulo: string; os: string; unidade: string };
+  automatico?: { titulo: string; os: string; unidade: string; local?: string; pasta?: string };
 }
 
 function resumoDoRelatorio(
@@ -65,6 +74,8 @@ function resumoDoRelatorio(
     os: String(data.campos?.os ?? '').trim(),
     unidade: String(data.campos?.unidade ?? '').trim(),
     solicitante: String(data.campos?.solicitante ?? '').trim(),
+    local: String(data.campos?.local ?? '').trim(),
+    pasta: String(data.campos?.pasta ?? '').trim(),
     fotos: Array.isArray(data.fotos) ? data.fotos.filter((f) => f?.src).length : 0,
   };
 }
@@ -226,7 +237,7 @@ export class RelatorioFotograficoService {
   /** Índice com o resumo de cada relatório; relatórios antigos (sem resumo) são completados uma vez. */
   async getIndexComResumo(contractId: string): Promise<RelatorioIndex> {
     const idx = await this.getIndex(contractId);
-    const faltando = idx.relatorios.filter((r) => !r.resumo);
+    const faltando = idx.relatorios.filter((r) => !r.resumo || r.resumo.local === undefined || r.resumo.pasta === undefined);
     if (faltando.length === 0) return idx;
     for (const entry of faltando) {
       const data = await this.getRelatorio(contractId, entry.id);
@@ -292,6 +303,21 @@ export class RelatorioFotograficoService {
       if (automatico) entry.automatico = automatico;
       await this.writeJson(this.getIndexKey(contractId), idx);
     }
+  }
+
+  async setFinalizado(contractId: string, relatorioId: string, finalizado: boolean, por?: string): Promise<boolean> {
+    const idx = await this.getIndex(contractId);
+    const entry = idx.relatorios.find((r) => r.id === relatorioId);
+    if (!entry) return false;
+    if (finalizado) {
+      entry.finalizadoEm = new Date().toISOString();
+      entry.finalizadoPor = por;
+    } else {
+      delete entry.finalizadoEm;
+      delete entry.finalizadoPor;
+    }
+    await this.writeJson(this.getIndexKey(contractId), idx);
+    return true;
   }
 
   async renameRelatorio(contractId: string, relatorioId: string, titulo: string): Promise<void> {

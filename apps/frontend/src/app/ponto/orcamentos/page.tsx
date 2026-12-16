@@ -347,6 +347,11 @@ function TituloOrdenavel({
 /** Botão «Novo Orçamento» da lista: escondido por enquanto (orçamentos entram pela importação). */
 const MOSTRAR_BOTAO_NOVO_ORCAMENTO = false;
 
+/** Tira o "(86_OS XX/2026)" do fim do nome: a O.S. já aparece em outra coluna. */
+function semParenteses(nome: string): string {
+  return (nome || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+}
+
 export default function OrcamentosPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -932,29 +937,19 @@ export default function OrcamentosPage() {
                               ID
                             </TituloOrdenavel>
                           </th>
-                          <th className="w-[9%] whitespace-nowrap px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'os' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
-                            <TituloOrdenavel coluna="os" ordem={ordem} onClick={ordenarPor} className="justify-start">
-                              OS
-                            </TituloOrdenavel>
-                          </th>
                           <th className="w-[8%] whitespace-nowrap px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'pasta' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
                             <TituloOrdenavel coluna="pasta" ordem={ordem} onClick={ordenarPor} className="justify-center">
                               Pasta
                             </TituloOrdenavel>
                           </th>
+                          <th className="w-[9%] whitespace-nowrap px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'os' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="os" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              OS
+                            </TituloOrdenavel>
+                          </th>
                           <th className="min-w-[14rem] w-[28%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'descricao' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
                             <TituloOrdenavel coluna="descricao" ordem={ordem} onClick={ordenarPor} className="justify-start">
                               Descrição
-                            </TituloOrdenavel>
-                          </th>
-                          <th className="w-[9%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'unidade' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
-                            <TituloOrdenavel coluna="unidade" ordem={ordem} onClick={ordenarPor} className="justify-start">
-                              Unidade
-                            </TituloOrdenavel>
-                          </th>
-                          <th className="w-[9%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'local' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
-                            <TituloOrdenavel coluna="local" ordem={ordem} onClick={ordenarPor} className="justify-start">
-                              Local
                             </TituloOrdenavel>
                           </th>
                           <th className="w-[7%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'revisao' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
@@ -965,6 +960,11 @@ export default function OrcamentosPage() {
                           <th className="min-w-[12rem] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'contrato' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
                             <TituloOrdenavel coluna="contrato" ordem={ordem} onClick={ordenarPor} className="justify-center">
                               Contrato
+                            </TituloOrdenavel>
+                          </th>
+                          <th className="w-[14%] whitespace-nowrap px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'unidade' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
+                            <TituloOrdenavel coluna="unidade" ordem={ordem} onClick={ordenarPor} className="justify-center">
+                              Unidade
                             </TituloOrdenavel>
                           </th>
                           <th className="w-[8%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'encargos' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
@@ -992,16 +992,6 @@ export default function OrcamentosPage() {
                               Total
                             </TituloOrdenavel>
                           </th>
-                          <th className="min-w-[9rem] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'criadopor' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
-                            <TituloOrdenavel coluna="criadopor" ordem={ordem} onClick={ordenarPor} className="justify-center">
-                              Criado por
-                            </TituloOrdenavel>
-                          </th>
-                          <th className="w-[12%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4" aria-sort={ordem.coluna === 'atualizado' ? (ordem.crescente ? 'ascending' : 'descending') : 'none'}>
-                            <TituloOrdenavel coluna="atualizado" ordem={ordem} onClick={ordenarPor} className="justify-center">
-                              Atualizado
-                            </TituloOrdenavel>
-                          </th>
                           <th className={cadastroListClasses.thRight}>Ações</th>
                         </tr>
                       </thead>
@@ -1016,28 +1006,16 @@ export default function OrcamentosPage() {
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-4">
                               {o.numero ?? '—'}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-4">
-                              {o.osCodigo || '—'}
-                            </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-900 dark:text-gray-100 sm:px-4">
                               {o.numeroPasta || '—'}
                             </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-900 dark:text-gray-100 sm:px-4">
+                              {o.osCodigo || '—'}
+                            </td>
                             <td className="min-w-[14rem] px-3 py-3 sm:px-4">
                               <ListRowNavigableLabel className="block font-medium whitespace-normal break-words">
-                                {o.nome}
+                                {semParenteses(o.nome)}
                               </ListRowNavigableLabel>
-                            </td>
-                            <td className="px-3 py-3 text-sm text-gray-700 dark:text-gray-300 sm:px-4">
-                              {/* Texto longo é cortado; passando o mouse aparece inteiro. */}
-                              <span className="block max-w-[11rem] truncate" title={o.unidade || undefined}>
-                                {o.unidade || '—'}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3 text-sm text-gray-700 dark:text-gray-300 sm:px-4">
-                              {/* Texto longo é cortado; passando o mouse aparece inteiro. */}
-                              <span className="block max-w-[11rem] truncate" title={o.localObra || undefined}>
-                                {o.localObra || '—'}
-                              </span>
                             </td>
                             <td
                               className="whitespace-nowrap px-3 py-3 text-center sm:px-4"
@@ -1048,6 +1026,18 @@ export default function OrcamentosPage() {
                             <td className="min-w-[12rem] px-3 py-3 text-center sm:px-4">
                               <span className="block whitespace-normal break-words text-sm text-gray-700 dark:text-gray-300">
                                 {o.contractName}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-4">
+                              {/* Unidade em cima e local embaixo; texto longo é cortado e aparece inteiro ao passar o mouse. */}
+                              <span className="mx-auto block max-w-[14rem] truncate" title={o.unidade || undefined}>
+                                {o.unidade || '—'}
+                              </span>
+                              <span
+                                className="mx-auto block max-w-[14rem] truncate text-xs text-gray-500 dark:text-gray-400"
+                                title={o.localObra || undefined}
+                              >
+                                {o.localObra || '—'}
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-4">
@@ -1066,16 +1056,6 @@ export default function OrcamentosPage() {
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums font-medium text-gray-900 dark:text-gray-100 sm:px-4">
                               {formatCurrencyBrl(o.totalComBdi)}
-                            </td>
-                            <td className="min-w-[9rem] px-3 py-3 text-center sm:px-4">
-                              <span className="block whitespace-normal break-words text-sm text-gray-700 dark:text-gray-300">
-                                {o.criadoPorNome || '—'}
-                              </span>
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-4">
-                              {o.updatedAt
-                                ? new Date(o.updatedAt).toLocaleString('pt-BR')
-                                : '—'}
                             </td>
                             <RowActionMenuCell
                               isOpen={isRowMenuOpen(o.id)}

@@ -219,7 +219,7 @@ export class OrcamentoController {
         revisao = resultado.revisao;
       }
       await Promise.all(persistTasks);
-      const relatoriosCriados = await relatoriosAoSalvar(centroCustoId, orcamentoId, req.body?.sessaoOrcamento);
+      const relatoriosCriados = await relatoriosAoSalvar(centroCustoId, orcamentoId, req.body?.sessaoOrcamento, req.user?.id);
       return res.json({
         success: true,
         ...(revisao !== undefined ? { revisao } : {}),

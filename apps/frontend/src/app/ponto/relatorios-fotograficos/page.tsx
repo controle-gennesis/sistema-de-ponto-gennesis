@@ -36,13 +36,62 @@ type RelatorioRow = {
   /** ID sequencial (por ordem de criação, em todos os contratos), calculado no servidor. */
   numero?: number;
   titulo: string;
+  /** RVI ou RVF, nos relatórios criados junto com um orçamento. */
+  fase?: 'RVI' | 'RVF';
+  finalizadoEm?: string;
+  orcamentoNome?: string;
+  orcamentoOs?: string;
+  orcamentoPasta?: string;
+  orcamentoUnidade?: string;
+  orcamentoLocal?: string;
   createdAt: string;
   updatedAt: string;
   contractId: string;
   contractName: string;
   contractNumber?: string;
-  resumo?: { os?: string; unidade?: string; solicitante?: string; fotos?: number };
+  resumo?: { os?: string; unidade?: string; solicitante?: string; fotos?: number; local?: string; pasta?: string };
 };
+
+/** RVI ou RVF: vem do orçamento ou, nos relatórios manuais, do começo do título. */
+function tipoDoRelatorio(r: Pick<RelatorioRow, 'fase' | 'titulo'>): string {
+  return r.fase ?? /^\s*(RVI|RVF)\b/i.exec(r.titulo)?.[1]?.toUpperCase() ?? '';
+}
+
+/** Tira o "(86_OS XX/2026)" do fim do nome: a O.S. já aparece em outra coluna. */
+function semParenteses(nome: string): string {
+  return (nome || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+}
+
+/** Status: Finalizado (botão no relatório); senão, automático: sem fotos o relatório não começou; com fotos está sendo preenchido. */
+function statusDoRelatorio(r: RelatorioRow): { label: string; className: string } {
+  if (r.finalizadoEm) {
+    return {
+      label: 'Finalizado',
+      className:
+        'inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300',
+    };
+  }
+  return (r.resumo?.fotos ?? 0) > 0
+    ? {
+        label: 'Em preenchimento',
+        className:
+          'inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-900/30 dark:text-amber-300',
+      }
+    : {
+        label: 'Não iniciado',
+        className:
+          'inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-700 dark:bg-gray-700 dark:text-gray-200',
+      };
+}
+
+/** Descrição, O.S. e pasta do relatório: do orçamento quando nasceu dele; senão, do próprio relatório. */
+function colunasDoOrcamento(r: RelatorioRow) {
+  return {
+    descricao: semParenteses(r.orcamentoNome || r.titulo),
+    os: r.orcamentoOs || r.resumo?.os || '',
+    pasta: r.orcamentoPasta || r.resumo?.pasta || '',
+  };
+}
 
 type ContractRow = {
   id: string;
@@ -55,6 +104,8 @@ type CamposData = {
   contrato: string;
   os: string;
   unidade: string;
+  local?: string;
+  pasta?: string;
   tipo: string;
   solicitante: string;
   os2: string;
@@ -70,6 +121,8 @@ const CAMPOS_VAZIOS: CamposData = {
   contrato: '',
   os: '',
   unidade: '',
+  local: '',
+  pasta: '',
   tipo: 'Relatório Fotográfico',
   solicitante: '',
   os2: '',
@@ -199,9 +252,15 @@ export default function RelatoriosFotograficosPage() {
         if (!searchTerm.trim()) return true;
         return [
           r.titulo,
+          tipoDoRelatorio(r),
+          colunasDoOrcamento(r).descricao,
+          colunasDoOrcamento(r).os,
+          colunasDoOrcamento(r).pasta,
+          statusDoRelatorio(r).label,
           r.contractName,
           r.resumo?.os,
-          r.resumo?.unidade,
+          r.orcamentoUnidade || r.resumo?.unidade,
+          r.orcamentoLocal || r.resumo?.local,
           r.resumo?.solicitante,
         ].some((campo) => campo && textMatchesSearch(campo, searchTerm));
       }),
@@ -439,14 +498,14 @@ export default function RelatoriosFotograficosPage() {
                     <table className="w-full text-sm">
                       <thead className="border-b border-gray-200 dark:border-gray-700">
                         <tr>
-                          <th className={`${thClass} whitespace-nowrap text-center`}>ID</th>
-                          <th className={`${thClass} min-w-[14rem] w-[26%]`}>Relatório</th>
+                          <th className="w-px whitespace-nowrap px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">ID</th>
+                          <th className={`${thClass} whitespace-nowrap text-center`}>Tipo</th>
+                          <th className={`${thClass} whitespace-nowrap text-center`}>Pasta</th>
+                          <th className={`${thClass} whitespace-nowrap text-center`}>OS</th>
+                          <th className={`${thClass} min-w-[14rem] w-[28%]`}>Descrição</th>
                           <th className={`${thClass} min-w-[10rem] text-center`}>Contrato</th>
-                          <th className={`${thClass} whitespace-nowrap text-center`}>O.S.</th>
-                          <th className={`${thClass} min-w-[8rem] text-center`}>Unidade</th>
-                          <th className={`${thClass} min-w-[8rem] text-center`}>Solicitante</th>
-                          <th className={`${thClass} text-center`}>Fotos</th>
-                          <th className={`${thClass} text-center`}>Atualizado</th>
+                          <th className={`${thClass} min-w-[9rem] text-center`}>Unidade</th>
+                          <th className={`${thClass} whitespace-nowrap text-center`}>Status</th>
                           <th className={cadastroListClasses.thRight}>Ações</th>
                         </tr>
                       </thead>
@@ -461,9 +520,18 @@ export default function RelatoriosFotograficosPage() {
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
                               {r.numero ?? '—'}
                             </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-semibold text-gray-700 dark:text-gray-300 sm:px-6">
+                              {tipoDoRelatorio(r) || '—'}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-6">
+                              {colunasDoOrcamento(r).pasta || '—'}
+                            </td>
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-6">
+                              {colunasDoOrcamento(r).os || '—'}
+                            </td>
                             <td className="min-w-[14rem] px-3 py-3 sm:px-6">
                               <ListRowNavigableLabel className="block whitespace-normal break-words font-medium">
-                                {r.titulo}
+                                {colunasDoOrcamento(r).descricao}
                               </ListRowNavigableLabel>
                             </td>
                             <td className="min-w-[10rem] px-3 py-3 text-center sm:px-6">
@@ -471,20 +539,14 @@ export default function RelatoriosFotograficosPage() {
                                 {r.contractName}
                               </span>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-6">
-                              {r.resumo?.os || '—'}
-                            </td>
                             <td className="px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-6">
-                              {r.resumo?.unidade || '—'}
+                              <span className="block">{r.orcamentoUnidade || r.resumo?.unidade || '—'}</span>
+                              <span className="block text-xs text-gray-500 dark:text-gray-400">
+                                {r.orcamentoLocal || r.resumo?.local || '—'}
+                              </span>
                             </td>
-                            <td className="px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-6">
-                              {r.resumo?.solicitante || '—'}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-6">
-                              {r.resumo?.fotos ?? 0}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-6">
-                              {r.updatedAt ? new Date(r.updatedAt).toLocaleDateString('pt-BR') : '—'}
+                            <td className="whitespace-nowrap px-3 py-3 text-center sm:px-6">
+                              <span className={statusDoRelatorio(r).className}>{statusDoRelatorio(r).label}</span>
                             </td>
                             <RowActionMenuCell
                               isOpen={isRowMenuOpen(r.id)}
@@ -622,6 +684,8 @@ export default function RelatoriosFotograficosPage() {
                   [
                     { key: 'os' as const, label: 'Ordem de Serviço nº', placeholder: 'Ex: 123/2026' },
                     { key: 'unidade' as const, label: 'Unidade', placeholder: 'Ex: Taguatinga' },
+                    { key: 'local' as const, label: 'Local', placeholder: 'Ex: Bloco A, 2º andar' },
+                    { key: 'pasta' as const, label: 'Pasta', placeholder: 'Ex: 2' },
                     { key: 'se' as const, label: 'Solicitação Emergencial (SE)', placeholder: 'N/A' },
                     { key: 'solicitante' as const, label: 'Solicitante', placeholder: 'Nome do solicitante' },
                   ] as const
@@ -634,8 +698,8 @@ export default function RelatoriosFotograficosPage() {
                       <SeletorOsDoOrcamento
                         costCenterId={contratosLiberados.find((c) => c.id === novoContractId)?.costCenterId}
                         value={novoCampos.os}
-                        onChange={(os, unidade) =>
-                          setNovoCampos((prev) => ({ ...prev, os, unidade: unidade || prev.unidade }))
+                        onChange={(os, unidade, local, pasta) =>
+                          setNovoCampos((prev) => ({ ...prev, os, unidade: unidade || prev.unidade, local: local || prev.local, pasta: pasta || prev.pasta }))
                         }
                         disabled={criarMutation.isPending}
                       />
@@ -736,6 +800,8 @@ export default function RelatoriosFotograficosPage() {
                     [
                       { key: 'os' as const, label: 'Ordem de Serviço nº', placeholder: 'Ex: 123/2026' },
                       { key: 'unidade' as const, label: 'Unidade', placeholder: 'Ex: Taguatinga' },
+                      { key: 'local' as const, label: 'Local', placeholder: 'Ex: Bloco A, 2º andar' },
+                      { key: 'pasta' as const, label: 'Pasta', placeholder: 'Ex: 2' },
                       { key: 'se' as const, label: 'Solicitação Emergencial (SE)', placeholder: 'N/A' },
                       { key: 'solicitante' as const, label: 'Solicitante', placeholder: 'Nome do solicitante' },
                     ] as const
@@ -748,8 +814,8 @@ export default function RelatoriosFotograficosPage() {
                         <SeletorOsDoOrcamento
                           costCenterId={contratosLiberados.find((c) => c.id === editTarget?.contractId)?.costCenterId}
                           value={editCampos.os}
-                          onChange={(os, unidade) =>
-                            setEditCampos((prev) => ({ ...prev, os, unidade: unidade || prev.unidade }))
+                          onChange={(os, unidade, local, pasta) =>
+                            setEditCampos((prev) => ({ ...prev, os, unidade: unidade || prev.unidade, local: local || prev.local, pasta: pasta || prev.pasta }))
                           }
                           disabled={editarMutation.isPending}
                         />

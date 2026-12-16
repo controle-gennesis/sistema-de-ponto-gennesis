@@ -32,7 +32,8 @@ async function contratoDoCentro(centroCustoId: string) {
 /** Cria o par se o orçamento está finalizado; se já existe, só atualiza O.S. e unidade. */
 export async function sincronizarRelatoriosDoOrcamento(
   centroCustoId: string,
-  orcamentoId: string
+  orcamentoId: string,
+  userId?: string
 ): Promise<string[]> {
   const criados: string[] = [];
   const contrato = await contratoDoCentro(centroCustoId);
@@ -43,6 +44,12 @@ export async function sincronizarRelatoriosDoOrcamento(
   // Mesmo texto do seletor de O.S. da tela de relatórios.
   const os = [orcamento.osCodigo, orcamento.numeroPasta].map((s) => (s || '').trim()).filter(Boolean).join(' - ');
   const unidade = (orcamento.unidade || '').trim();
+  const local = (orcamento.localObra || '').trim();
+  const pasta = (orcamento.numeroPasta || '').trim();
+  // Solicitante dos relatórios novos: quem finalizou o orçamento.
+  const solicitante = userId
+    ? ((await prisma.user.findUnique({ where: { id: userId }, select: { name: true } }))?.name || '').trim()
+    : '';
 
   await naFila(contrato.id, async () => {
     const existentes = (await relatorios.getIndex(contrato.id)).relatorios.filter(
@@ -57,13 +64,13 @@ export async function sincronizarRelatoriosDoOrcamento(
         await relatorios.createRelatorio(
           contrato.id,
           titulo,
-          { contrato: contrato.name, os, unidade, tipo: 'Relatório Fotográfico' },
-          { orcamentoFamiliaId: familiaId, fase, automatico: { titulo, os, unidade } }
+          { contrato: contrato.name, os, unidade, local, pasta, solicitante, tipo: 'Relatório Fotográfico' },
+          { orcamentoFamiliaId: familiaId, fase, automatico: { titulo, os, unidade, local, pasta } }
         );
         criados.push(titulo);
         continue;
       }
-      await atualizar(contrato.id, atual, { titulo, os, unidade });
+      await atualizar(contrato.id, atual, { titulo, os, unidade, local, pasta });
     }
   });
   return criados;
@@ -73,14 +80,23 @@ export async function sincronizarRelatoriosDoOrcamento(
 async function atualizar(
   contractId: string,
   entry: RelatorioIndexEntry,
-  novo: { titulo: string; os: string; unidade: string }
+  novo: { titulo: string; os: string; unidade: string; local: string; pasta: string }
 ) {
-  const antes = entry.automatico ?? { titulo: '', os: '', unidade: '' };
-  if (antes.titulo === novo.titulo && antes.os === novo.os && antes.unidade === novo.unidade) return;
+  const antes = { local: '', pasta: '', ...(entry.automatico ?? { titulo: '', os: '', unidade: '' }) };
+  if (
+    antes.titulo === novo.titulo &&
+    antes.os === novo.os &&
+    antes.unidade === novo.unidade &&
+    antes.local === novo.local &&
+    antes.pasta === novo.pasta
+  )
+    return;
   const data = await relatorios.getRelatorio(contractId, entry.id);
   if (!data) return;
   if ((data.campos.os ?? '') === antes.os) data.campos.os = novo.os;
   if ((data.campos.unidade ?? '') === antes.unidade) data.campos.unidade = novo.unidade;
+  if ((data.campos.local ?? '') === antes.local) data.campos.local = novo.local;
+  if ((data.campos.pasta ?? '') === antes.pasta) data.campos.pasta = novo.pasta;
   const titulo = entry.titulo === antes.titulo ? novo.titulo : undefined;
   await relatorios.saveRelatorio(contractId, entry.id, data, titulo, novo);
 }
@@ -108,14 +124,15 @@ const vistos = new Map<string, string>();
 export async function relatoriosAoSalvar(
   centroCustoId: string,
   orcamentoId: string,
-  sessaoOrcamento: unknown
+  sessaoOrcamento: unknown,
+  userId?: string
 ): Promise<string[]> {
   const meta = (sessaoOrcamento as { meta?: Record<string, unknown> } | undefined)?.meta;
   if (!meta) return [];
-  const assinatura = JSON.stringify([meta.osCodigo, meta.numeroPasta, meta.unidade, meta.statusAprovacao]);
+  const assinatura = JSON.stringify([meta.osCodigo, meta.numeroPasta, meta.unidade, meta.localObra, meta.statusAprovacao]);
   if (vistos.get(orcamentoId) === assinatura) return [];
   vistos.set(orcamentoId, assinatura);
-  const trabalho = sincronizarRelatoriosDoOrcamento(centroCustoId, orcamentoId).catch((e) => {
+  const trabalho = sincronizarRelatoriosDoOrcamento(centroCustoId, orcamentoId, userId).catch((e) => {
     vistos.delete(orcamentoId);
     console.error('[Relatórios do orçamento] Falha ao atualizar:', e);
     return [] as string[];
