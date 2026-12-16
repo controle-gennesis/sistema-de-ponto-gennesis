@@ -221,6 +221,8 @@ export default function KanbanCardScreen() {
   const [moveOpen, setMoveOpen] = useState(false);
   const [labelsOpen, setLabelsOpen] = useState(false);
   const [coverOpen, setCoverOpen] = useState(false);
+  /** Capa que não carregou (arquivo apagado): some em vez de mostrar um buraco. */
+  const [capaFalhou, setCapaFalhou] = useState<string | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [linkName, setLinkName] = useState('');
@@ -978,11 +980,12 @@ export default function KanbanCardScreen() {
         keyboardDismissMode="interactive"
         automaticallyAdjustKeyboardInsets
       >
-        {card.coverThumbUrl ? (
+        {card.coverThumbUrl && capaFalhou !== card.coverThumbUrl ? (
           <Image
             source={{ uri: resolveMediaUrl(card.coverThumbUrl) }}
             style={{ width: '100%', height: 150, borderRadius: 14, marginBottom: 12 }}
             resizeMode="cover"
+            onError={() => setCapaFalhou(card.coverThumbUrl ?? null)}
           />
         ) : coverHex(card.coverColor) ? (
           <View
@@ -1151,6 +1154,15 @@ export default function KanbanCardScreen() {
             disabled={readOnly}
             onPress={() => setCoverOpen(true)}
           />
+          {!readOnly ? (
+            <ActionButton
+              label="Copiar"
+              icon={Copy}
+              colors={colors}
+              disabled={saving}
+              onPress={() => void duplicateCard()}
+            />
+          ) : null}
         </View>
 
         {members.length > 0 ? (
@@ -1589,10 +1601,6 @@ export default function KanbanCardScreen() {
 
         {!readOnly ? (
           <View style={styles.footerActions}>
-            <TouchableOpacity style={styles.footerBtn} onPress={() => void duplicateCard()}>
-              <Copy size={16} color={colors.text} />
-              <Text style={styles.footerBtnText}>Copiar</Text>
-            </TouchableOpacity>
             <TouchableOpacity style={styles.footerBtn} onPress={toggleArchive}>
               <Archive size={16} color={colors.text} />
               <Text style={styles.footerBtnText}>Arquivar</Text>
