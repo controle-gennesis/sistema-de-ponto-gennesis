@@ -3,6 +3,7 @@ import multer from 'multer';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { savePersistentUpload } from '../lib/persistentUpload';
+import { fixMulterOriginalName } from '../lib/fixUploadFileName';
 import { gestaoOsController } from '../controllers/GestaoOsController';
 import { gestaoOsCadastrosController } from '../controllers/GestaoOsCadastrosController';
 import { gestaoOsTeamsController } from '../controllers/GestaoOsTeamsController';
@@ -37,7 +38,7 @@ const router = Router();
 const UPLOAD_MAX_MB = 100;
 /** Fotos, vídeos, documentos e projetos. Fora da lista: páginas e executáveis. */
 const UPLOAD_EXTENSIONS =
-  /\.(jpe?g|png|webp|gif|bmp|heic|heif|pdf|mp4|mov|webm|avi|mkv|3gp|m4a|mp3|docx?|xlsx?|pptx?|odt|ods|csv|txt|dwg|dxf|rvt|rfa|ifc|zip|rar|7z)$/i;
+  /\.(jpe?g|png|webp|gif|bmp|heic|heif|pdf|mp4|mov|webm|avi|mkv|3gp|m4a|mp3|docx?|xlsx?|pptx?|odt|ods|csv|txt|dwg|dxf|rvt|rfa|ifc|glb|gltf|obj|zip|rar|7z)$/i;
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: UPLOAD_MAX_MB * 1024 * 1024 },
@@ -611,14 +612,14 @@ router.post('/upload-attachment', (req: AuthRequest, res: Response, next: NextFu
     const saved = await savePersistentUpload({
       folder: 'gestao-os',
       buffer: req.file.buffer,
-      originalName: req.file.originalname,
+      originalName: fixMulterOriginalName(req.file.originalname) || req.file.originalname,
       mimeType: req.file.mimetype
     });
     res.json({
       success: true,
       data: {
         url: saved.url,
-        name: req.file.originalname || saved.fileName,
+        name: fixMulterOriginalName(req.file.originalname) || req.file.originalname || saved.fileName,
         mimeType: req.file.mimetype
       }
     });

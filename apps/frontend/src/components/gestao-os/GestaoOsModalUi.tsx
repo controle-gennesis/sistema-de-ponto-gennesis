@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Activity, AlertTriangle, CalendarCheck, ClipboardList, Download, Eye, Loader2, Paperclip, Timer, Trash2, Wrench, X } from 'lucide-react';
+import { Activity, AlertTriangle, CalendarCheck, ClipboardList, Download, Eye, FileSearch, Loader2, Paperclip, Timer, Trash2, Wrench, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { LARGE_FILE_UPLOAD_TIMEOUT_MS } from '@/lib/api';
@@ -14,6 +14,7 @@ import { AppModalTabButton } from '@/components/ui/AppTabButton';
 import { useModalRequestClose } from '@/components/ui/Modal';
 import type { MultiSelectSearchOption } from '@/components/ui/MultiSelectSearchDropdown';
 import { OcAttachmentActions } from '@/components/oc/OcAttachmentActions';
+import { GestaoOsFileViewerModal, canViewFile } from '@/components/gestao-os/GestaoOsFileViewer';
 import {
   GestaoOsFileAccessButton,
   RestrictedBadge,
@@ -510,6 +511,7 @@ function GestaoOsDocumentItem({
   onDownload?: () => void | Promise<void>;
 }) {
   const [busy, setBusy] = useState<'view' | 'download' | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const trimmedUrl = (url || '').trim();
   const fileAccess = useGestaoOsFileAccess(trimmedUrl);
   const blockedByAccess = fileAccess.restricted && !fileAccess.canOpen;
@@ -594,6 +596,20 @@ function GestaoOsDocumentItem({
             fileName={fileName || label}
             variant="buttons"
           />
+        ) : null}
+        {!hasGeneratedActions && canOpenUrl && !blockedByAccess && canViewFile(fileName, trimmedUrl) ? (
+          <button
+            type="button"
+            className={actionBtnCls}
+            title="Visualizar no sistema"
+            aria-label={`Visualizar ${label}`}
+            onClick={() => setViewerOpen(true)}
+          >
+            <FileSearch className="h-5 w-5" />
+          </button>
+        ) : null}
+        {viewerOpen ? (
+          <GestaoOsFileViewerModal url={trimmedUrl} name={fileName} onClose={() => setViewerOpen(false)} />
         ) : null}
         {hasFileAccessControl(trimmedUrl) ? (
           <GestaoOsFileAccessButton url={trimmedUrl} status={fileAccess} />
