@@ -8,6 +8,7 @@ import api from '@/lib/api';
 import { Modal } from '@/components/ui/Modal';
 import { AppUnderlineTabButton, AppUnderlineTabList } from '@/components/ui/AppTabButton';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
+import { GestaoOsFileAccessButton, RestrictedBadge, useGestaoOsFileAccess } from '@/components/gestao-os/GestaoOsFileAccess';
 import {
   DOCUMENT_KIND_LABELS,
   STATUS_LABELS,
@@ -70,6 +71,55 @@ type Ficha = {
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const dt = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 const d = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
+
+/** Linha de documento do imóvel: cadeado de acesso e "Documento restrito" para quem não pode abrir. */
+function FichaDocRow({ doc, canEdit, onRemove }: { doc: GestaoOsDocument; canEdit: boolean; onRemove: () => void }) {
+  const access = useGestaoOsFileAccess(doc.fileUrl);
+  const blocked = access.restricted && !access.canOpen;
+  const info = (
+    <>
+      <FileText className="h-4 w-4 shrink-0 text-gray-400" />
+      <span className="truncate">{doc.title}</span>
+      <span className="shrink-0 text-xs text-gray-500">
+        {DOCUMENT_KIND_LABELS[doc.kind]}
+        {doc.createdAt ? ` · ${d(doc.createdAt)}` : ''}
+        {doc.uploadedBy?.name ? ` · ${doc.uploadedBy.name}` : ''}
+      </span>
+    </>
+  );
+  return (
+    <li className="flex items-center justify-between gap-3 py-2">
+      {blocked ? (
+        <span className="flex min-w-0 items-center gap-2 text-sm text-gray-900 dark:text-gray-100">{info}</span>
+      ) : (
+        <a
+          href={resolveApiMediaUrl(doc.fileUrl)}
+          target="_blank"
+          rel="noreferrer"
+          className="flex min-w-0 items-center gap-2 text-sm text-gray-900 hover:underline dark:text-gray-100"
+        >
+          {info}
+        </a>
+      )}
+      <div className="flex shrink-0 items-center gap-1">
+        {blocked ? <RestrictedBadge /> : null}
+        <GestaoOsFileAccessButton url={doc.fileUrl} status={access} />
+        {canEdit ? (
+          <button
+            type="button"
+            title="Remover"
+            onClick={() => {
+              if (window.confirm('Remover este documento?')) onRemove();
+            }}
+            className="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-600 dark:hover:bg-gray-700"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -353,34 +403,7 @@ export function GestaoOsBuildingFichaModal({
               ) : (
                 <ul className="divide-y divide-gray-100 dark:divide-gray-700">
                   {docs.map((doc) => (
-                    <li key={doc.id} className="flex items-center justify-between gap-3 py-2">
-                      <a
-                        href={resolveApiMediaUrl(doc.fileUrl)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="flex min-w-0 items-center gap-2 text-sm text-gray-900 hover:underline dark:text-gray-100"
-                      >
-                        <FileText className="h-4 w-4 shrink-0 text-gray-400" />
-                        <span className="truncate">{doc.title}</span>
-                        <span className="shrink-0 text-xs text-gray-500">
-                          {DOCUMENT_KIND_LABELS[doc.kind]}
-                          {doc.createdAt ? ` · ${d(doc.createdAt)}` : ''}
-                          {doc.uploadedBy?.name ? ` · ${doc.uploadedBy.name}` : ''}
-                        </span>
-                      </a>
-                      {canEdit ? (
-                        <button
-                          type="button"
-                          title="Remover"
-                          onClick={() => {
-                            if (window.confirm('Remover este documento?')) remove.mutate(doc.id);
-                          }}
-                          className="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-600 dark:hover:bg-gray-700"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      ) : null}
-                    </li>
+                    <FichaDocRow key={doc.id} doc={doc} canEdit={canEdit} onRemove={() => remove.mutate(doc.id)} />
                   ))}
                 </ul>
               )}

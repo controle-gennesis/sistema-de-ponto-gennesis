@@ -432,6 +432,26 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
   await prisma.$executeRawUnsafe(
     `CREATE INDEX IF NOT EXISTS "gestao_os_building_changes_buildingId_createdAt_idx" ON "gestao_os_building_changes"("buildingId", "createdAt");`
   );
+  // POC 1.10 (req 32): nível de acesso por arquivo
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "gestao_os_file_access" (
+      "id" TEXT NOT NULL,
+      "fileUrl" TEXT NOT NULL,
+      "restricted" BOOLEAN NOT NULL DEFAULT true,
+      "allowedUserIds" JSONB NOT NULL DEFAULT '[]',
+      "allowedPositions" JSONB NOT NULL DEFAULT '[]',
+      "allowedBranchIds" JSONB NOT NULL DEFAULT '[]',
+      "createdById" TEXT,
+      "createdByName" TEXT,
+      "history" JSONB NOT NULL DEFAULT '[]',
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "gestao_os_file_access_pkey" PRIMARY KEY ("id")
+    );
+  `);
+  await prisma.$executeRawUnsafe(
+    `CREATE UNIQUE INDEX IF NOT EXISTS "gestao_os_file_access_fileUrl_key" ON "gestao_os_file_access"("fileUrl");`
+  );
   // POC 1.6 (req 26): conversa com a credenciada
   await prisma.$executeRawUnsafe(
     `ALTER TABLE IF EXISTS "gestao_os_work_order_comments" ADD COLUMN IF NOT EXISTS "internal" BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS "authorCompany" TEXT;`

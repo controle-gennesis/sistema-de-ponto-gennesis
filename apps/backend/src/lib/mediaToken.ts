@@ -1,6 +1,12 @@
 import jwt from 'jsonwebtoken';
 import type { NextFunction, Request, Response } from 'express';
 import { prisma } from './prisma';
+import {
+  canOpenGestaoOsFile,
+  GESTAO_OS_FILE_PREFIX,
+  normalizeGestaoOsFileUrl,
+  RESTRICTED_FILE_MESSAGE
+} from './gestaoOsFileAccess';
 
 /**
  * Chave temporária para abrir anexos protegidos (imagem/PDF em <img>, <iframe>, nova aba),
@@ -90,7 +96,17 @@ export async function requireUploadAccess(req: Request, res: Response, next: Nex
   if (isPublicUploadPath(path)) return next();
   try {
     const claims = readClaims(req);
-    if (claims && (await isUserSessionValid(claims))) return next();
+    if (claims && (await isUserSessionValid(claims))) {
+      // Arquivo restrito (nível de acesso por arquivo, req 32): só abre quem foi liberado.
+      if (claims.id && `/uploads${path}`.startsWith(GESTAO_OS_FILE_PREFIX)) {
+        const fileUrl = normalizeGestaoOsFileUrl(`/uploads${path}`);
+        if (fileUrl && !(await canOpenGestaoOsFile(claims.id, fileUrl))) {
+          res.status(403).json({ success: false, error: RESTRICTED_FILE_MESSAGE });
+          return;
+        }
+      }
+      return next();
+    }
   } catch (err) {
     return next(err);
   }
