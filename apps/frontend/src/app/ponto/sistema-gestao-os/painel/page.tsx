@@ -12,6 +12,7 @@ import { Loading } from '@/components/ui/Loading';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 import { PainelGraficos, type Commitment, type Month } from './PainelGraficos';
 import { RelatoriosTabs } from './RelatoriosTabs';
+import { PainelDespesas } from './PainelDespesas';
 
 /** Painel operacional e financeiro (req 40): filtros, comparação com o período anterior e os registros por trás de cada número. */
 
@@ -347,6 +348,8 @@ function Painel() {
         commitments={data.commitmentUse}
         onPickMonth={(m) => setFilters((f) => ({ ...f, from: m.from, to: m.to }))}
       />
+
+      <PainelDespesas filters={filters} />
 
       <div className={`${card} p-3`}>
         <h3 className="mb-2 text-sm font-semibold text-gray-900 dark:text-gray-100">OS abertas no período por situação</h3>

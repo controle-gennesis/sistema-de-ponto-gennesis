@@ -62,7 +62,7 @@ const avg = (list: PainelRecord[]) => (list.length ? round2(sum(list) / list.len
 const byDate = (a: PainelRecord, b: PainelRecord) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0);
 const br = (d: Date) => d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
 
-async function loadBase(access: GestaoOsAccessContext) {
+export async function loadBase(access: GestaoOsAccessContext) {
   const orders = await prisma.gestaoOsWorkOrder.findMany({
     where: workOrderVisibilityWhere(access) as Prisma.GestaoOsWorkOrderWhereInput,
     select: {
@@ -120,7 +120,7 @@ const osNumber = (o: Order) => o.osNumber ?? o.displayNumber;
 const finishedAt = (o: Order) => (FINISHED.includes(o.status) ? o.completedAt ?? o.closedAt ?? o.updatedAt : null);
 const providerName = (o: Order) => (o.provider ? o.provider.tradeName || o.provider.name : null);
 
-function filterBase(base: Base, access: GestaoOsAccessContext, f: PainelFilters) {
+export function filterBase(base: Base, access: GestaoOsAccessContext, f: PainelFilters) {
   const commitmentContract = new Map(base.commitments.map((c) => [c.id, c.contractId]));
   const contractById = new Map(base.contracts.map((c) => [c.id, c]));
   const now = new Date();
