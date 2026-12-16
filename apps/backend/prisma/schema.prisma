@@ -3036,6 +3036,8 @@ model CaixinhaPurchase {
   @@index([caixinha])
   @@index([createdById])
   @@index([personName])
+  /// ID da lista: gravado na criação e nunca reaproveitado (contador próprio no banco).
+  displayNumber  Int?      @unique
   @@map("caixinha_purchases")
 }
 
