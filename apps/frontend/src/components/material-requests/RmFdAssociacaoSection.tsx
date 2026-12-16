@@ -39,6 +39,20 @@ export function rmFdAssociacaoQuery(materialRequestId: string) {
   };
 }
 
+/** Quantidade abaixo do orçamento: só dá para conferir quando o item é 1 material na unidade da FD. */
+const QTD_EPS = 1e-6;
+function pedidoAbaixoDoOrcamento(it: FdItemPedido): boolean {
+  if (it.complemento) return false; // complemento de item reaberto é naturalmente menor
+  if (it.quantidadeFd == null || !(it.quantidadeFd > 0)) return false;
+  if ((it.alertas ?? []).length > 0) return false;
+  const mats = it.materiais ?? [];
+  if (mats.length !== 1) return false;
+  if (it.unidadeFd && mats[0].unit && mats[0].unit.trim().toUpperCase() !== it.unidadeFd.trim().toUpperCase()) {
+    return false;
+  }
+  return mats[0].quantity < it.quantidadeFd - QTD_EPS;
+}
+
 function Detalhamento({ texto }: { texto?: string }) {
   if (!texto) return null;
   return (
@@ -59,6 +73,9 @@ export function RmFdAssociacaoSection({ materialRequestId }: { materialRequestId
   // Alertas de 1:N / unidade diferente não são mais destacados na aprovação.
   const itensComAlerta: typeof data.itens = [];
   const emAlerta = itensComAlerta.length;
+  const itensAbaixo = data.itens.filter(pedidoAbaixoDoOrcamento);
+  const itensComplemento = data.itens.filter((it) => !!it.complemento);
+  const chavesAbaixo = new Set(itensAbaixo.map((it) => it.fdItemKey));
   const orcamentoLink = data.orcamentoId && data.contratoId
     ? `/ponto/orcamentos/${data.contratoId}/${data.orcamentoId}`
     : null;
@@ -96,6 +113,54 @@ export function RmFdAssociacaoSection({ materialRequestId }: { materialRequestId
               Isso não impede a aprovação.
             </span>
           </span>
+        </div>
+      )}
+
+      {itensAbaixo.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-lg border-2 border-orange-400 bg-orange-50 px-4 py-3 text-sm text-orange-800 dark:border-orange-500 dark:bg-orange-950/40 dark:text-orange-300"
+        >
+          <p className="flex items-start gap-2 font-bold">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            {itensAbaixo.length === 1
+              ? '1 item foi pedido com quantidade abaixo do orçamento'
+              : `${itensAbaixo.length} itens foram pedidos com quantidade abaixo do orçamento`}
+          </p>
+          <ul className="mt-2 space-y-1 pl-6 text-xs">
+            {itensAbaixo.map((it) => (
+              <li key={it.fdItemKey}>
+                <span className="mr-1.5 tabular-nums opacity-70">{it.fdItem}</span>
+                {it.descricao} — pedido {fmtQtd(it.materiais?.[0]?.quantity)} de {fmtQtd(it.quantidadeFd)}{' '}
+                {it.unidadeFd || ''}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 pl-6 text-xs font-normal text-orange-700 dark:text-orange-400">
+            O solicitante pediu menos que o orçamento. Isso não impede a aprovação.
+          </p>
+        </div>
+      )}
+
+      {itensComplemento.length > 0 && (
+        <div className="rounded-lg border-2 border-orange-400 bg-orange-50 px-4 py-3 text-sm text-orange-800 dark:border-orange-500 dark:bg-orange-950/40 dark:text-orange-300">
+          <p className="flex items-start gap-2 font-bold">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+            Complemento de pedido: {itensComplemento.length === 1 ? 'item reaberto' : `${itensComplemento.length} itens reabertos`} pelo gestor
+          </p>
+          <ul className="mt-2 space-y-1 pl-6 text-xs">
+            {itensComplemento.map((it) => (
+              <li key={it.fdItemKey}>
+                <span className="mr-1.5 tabular-nums opacity-70">{it.fdItem}</span>
+                {it.descricao} — reaberto por {it.complemento?.porNome || 'gestor'}
+                {it.complemento?.em ? ` em ${new Date(it.complemento.em).toLocaleDateString('pt-BR')}` : ''}:{' '}
+                <span className="italic">{it.complemento?.motivo}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 pl-6 text-xs font-normal text-orange-700 dark:text-orange-400">
+            Este item já foi pedido em outra RM da FD; esta RM complementa o pedido.
+          </p>
         </div>
       )}
 
@@ -180,8 +245,12 @@ export function RmFdAssociacaoSection({ materialRequestId }: { materialRequestId
               const materiais = it.materiais ?? [];
               const rowSpan = Math.max(1, materiais.length);
               const hasAlerta = false;
+              const abaixo = chavesAbaixo.has(it.fdItemKey);
               return materiais.length <= 1 ? (
-                <tr key={it.fdItemKey} className={hasAlerta ? 'bg-red-50/50 dark:bg-red-950/20' : ''}>
+                <tr
+                  key={it.fdItemKey}
+                  className={hasAlerta ? 'bg-red-50/50 dark:bg-red-950/20' : abaixo || it.complemento ? 'bg-orange-50/70 dark:bg-orange-950/20' : ''}
+                >
                   <td className="px-4 py-3 align-top text-gray-900 dark:text-gray-100">
                     <span className="mr-1.5 tabular-nums text-gray-400 dark:text-gray-500">{it.fdItem}</span>
                     {it.descricao}
@@ -194,13 +263,19 @@ export function RmFdAssociacaoSection({ materialRequestId }: { materialRequestId
                     {materiais[0] ? materiais[0].materialLabel : '—'}
                     <Detalhamento texto={materiais[0]?.detalhamento} />
                   </td>
-                  <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap text-gray-700 dark:text-gray-300">
+                  <td
+                    className={`px-4 py-3 text-right tabular-nums whitespace-nowrap ${
+                      abaixo ? 'font-semibold text-orange-700 dark:text-orange-300' : 'text-gray-700 dark:text-gray-300'
+                    }`}
+                  >
                     {materiais[0] ? `${fmtQtd(materiais[0].quantity)} ${materiais[0].unit}` : '—'}
+                    {abaixo ? <span className="block text-xs font-medium">abaixo do orçamento</span> : null}
+                    {it.complemento ? <span className="block text-xs font-medium text-orange-700 dark:text-orange-300">complemento</span> : null}
                   </td>
                 </tr>
               ) : (
                 materiais.map((m, idx) => (
-                  <tr key={`${it.fdItemKey}-${idx}`} className={`${hasAlerta ? 'bg-red-50/50 dark:bg-red-950/20' : ''} ${idx > 0 ? 'border-t border-gray-100 dark:border-gray-800' : ''}`}>
+                  <tr key={`${it.fdItemKey}-${idx}`} className={`${hasAlerta ? 'bg-red-50/50 dark:bg-red-950/20' : it.complemento ? 'bg-orange-50/70 dark:bg-orange-950/20' : ''} ${idx > 0 ? 'border-t border-gray-100 dark:border-gray-800' : ''}`}>
                     {idx === 0 && (
                       <>
                         <td className="px-4 py-3 align-top text-gray-900 dark:text-gray-100" rowSpan={rowSpan}>
