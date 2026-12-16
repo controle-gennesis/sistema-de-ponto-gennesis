@@ -19968,6 +19968,11 @@ export function OrcamentoPageView({
         >
           {/* Teste: título e subtítulo da página ocultos temporariamente */}
 
+          {orcamentoAtivoId && !cronogramaOnly && (
+            // Compensa a barra de cima (mais baixa que a de baixo): a planilha fica à mesma distância das duas.
+            <div className="h-[3.25rem] shrink-0" aria-hidden />
+          )}
+
           {orcamentoAtivoId &&
             !cronogramaOnly &&
             orcamentoViewTab === 'cronograma' &&
@@ -24128,6 +24133,56 @@ export function OrcamentoPageView({
                 <div className="fixed right-4 top-[4.5rem] z-40">{indicador}</div>
               );
             })()}
+            {/* Abas do orçamento: coladas no topo e nas laterais, como a barra de baixo. */}
+            <div
+              data-barra-superior
+              className="fixed right-0 top-14 z-30 h-12 border-b border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 left-0 sm:top-16 lg:left-[var(--orc-footer-left,5rem)]"
+              role="navigation"
+              aria-label="Abas do orçamento"
+            >
+              <div className="flex h-full items-center gap-3 overflow-x-auto px-2 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+                <div className="flex h-full min-w-0 flex-1 items-stretch justify-center gap-2">
+                  {orcamentoAbasOptions.map((opt) => {
+                    const extra = opt as { disabled?: boolean; title?: string };
+                    const ativa = orcamentoViewTab === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        title={extra.title}
+                        disabled={extra.disabled}
+                        aria-current={ativa ? 'page' : undefined}
+                        onClick={() => {
+                          if (extra.disabled) return;
+                          const next = opt.value;
+                          if (
+                            (next === 'planilhaAnalitica' || next === 'eap') &&
+                            !fichaDemandaOnly &&
+                            !fichaDemandaLiberada(statusAprovacaoAtivo)
+                          ) {
+                            return;
+                          }
+                          guardarRolagemDaAba();
+                          setOrcamentoViewTab(next);
+                        }}
+                        className={`relative inline-flex shrink-0 items-center whitespace-nowrap px-4 text-sm font-medium outline-none transition-colors focus:outline-none ${
+                          extra.disabled
+                            ? 'cursor-not-allowed text-gray-400 dark:text-gray-500'
+                            : ativa
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200'
+                        }`}
+                      >
+                        {opt.label}
+                        {ativa ? (
+                          <span className="absolute inset-x-0 bottom-0 h-0.5 bg-red-600" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
             <div
               data-barra-inferior
               className="fixed bottom-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 left-0 lg:left-[var(--orc-footer-left,5rem)]"
@@ -24305,29 +24360,7 @@ export function OrcamentoPageView({
                     </>
                   ) : null}
                 </div>
-                <div className="flex min-w-0 flex-1 items-center justify-center">
-                  <SegmentedControl
-                    aria-label={fichaDemandaOnly ? 'Abas da ficha de demanda' : 'Abas do orçamento'}
-                    value={orcamentoViewTab}
-                    onChange={(next) => {
-                      if (
-                        (next === 'planilhaAnalitica' || next === 'eap') &&
-                        !fichaDemandaOnly &&
-                        !fichaDemandaLiberada(statusAprovacaoAtivo)
-                      ) {
-                        return;
-                      }
-                      guardarRolagemDaAba();
-                      setOrcamentoViewTab(next);
-                    }}
-                    className="h-auto max-w-full flex-nowrap overflow-x-auto rounded-lg border border-gray-200 bg-gray-100 p-1 dark:border-gray-700 dark:bg-gray-800"
-                    pillClassName="rounded-lg bg-red-600 shadow-sm top-1 bottom-1"
-                    buttonClassName="px-2.5 py-1.5 text-xs sm:px-3.5 sm:text-sm"
-                    activeButtonClassName="font-semibold text-white"
-                    inactiveButtonClassName="font-semibold text-gray-700 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100"
-                    options={orcamentoAbasOptions}
-                  />
-                </div>
+                <div className="min-w-0 flex-1" />
                 <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                   <PresencaOrcamento usuarios={outrosUsuariosOnline} />
                   <button
