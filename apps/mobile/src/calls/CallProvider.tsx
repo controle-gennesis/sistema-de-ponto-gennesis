@@ -8,6 +8,7 @@ import { chatApi } from '../chat/api';
 import { showAppToast } from '../components/AppToast';
 import { audioDaChamada, chamadasDisponiveis, webrtc } from './webrtc';
 import TelaDeLigacao from './TelaDeLigacao';
+import ComBarraDaLigacao from './BarraDaLigacao';
 import {
   aoDesligarPelaNotificacao,
   esconderLigacaoEmAndamento,
@@ -20,6 +21,7 @@ const SEM_RESPOSTA_MS = 45_000;
 const SEM_CONEXAO_MS = 30_000;
 const PING_MS = 25_000;
 const REACAO_MS = 3_500;
+const ID_SIMULACAO = 'simulacao';
 
 export type FaseDaLigacao = 'recebendo' | 'chamando' | 'conectando' | 'emCurso' | 'encerrada';
 
@@ -95,6 +97,8 @@ type Contexto = {
   enviarReacao: (emoji: string) => void;
   alternarMao: () => void;
   minimizar: (valor: boolean) => void;
+  /** Só para ver como fica: liga uma ligação de mentira, já minimizada (sem falar com o servidor). */
+  simular: (video: boolean) => void;
   /** Criei a ligação em grupo: posso silenciar, remover, bloquear entradas e aceitar quem pede. */
   souDono: boolean;
   trancada: boolean;
@@ -282,16 +286,38 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const desligar = useCallback(() => {
     const c = atual.current;
     if (!c) return;
+    if (c.callId === ID_SIMULACAO) {
+      mudar(null);
+      setMinimizada(false);
+      return;
+    }
     if (c.fase !== 'encerrada') enviar({ type: c.fase === 'recebendo' ? 'call:reject' : 'call:end', callId: c.callId });
     encerrar();
-  }, [encerrar, enviar]);
+  }, [encerrar, enviar, mudar]);
+
+  const simular = useCallback(
+    (video: boolean) => {
+      mudar({
+        callId: ID_SIMULACAO,
+        chatId: ID_SIMULACAO,
+        peerId: ID_SIMULACAO,
+        nome: 'Davi',
+        video,
+        grupo: false,
+        euLiguei: true,
+        fase: 'chamando',
+      });
+      setMinimizada(true);
+    },
+    [mudar],
+  );
 
   // Android: notificação fixa da ligação, que também mantém o microfone (e a câmera) funcionando
   // quando o app vai para o segundo plano. Some quando a ligação acaba ou ainda está tocando.
   const cameraAberta = Boolean(local && local.getVideoTracks().length > 0 && !semCamera);
   useEffect(() => {
     const c = ligacao;
-    if (!c || c.fase === 'recebendo' || c.fase === 'encerrada') {
+    if (!c || c.callId === ID_SIMULACAO || c.fase === 'recebendo' || c.fase === 'encerrada') {
       esconderLigacaoEmAndamento();
       return;
     }
@@ -1065,6 +1091,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       enviarReacao,
       alternarMao,
       minimizar: setMinimizada,
+      simular,
       souDono,
       trancada,
       aguardando: aguardando.map((id) => ({ id, nome: nomes.current.get(id) ?? 'Alguém', foto: fotos.current.get(id) })),
@@ -1113,7 +1140,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <CallContext.Provider value={valor}>
-      {children}
+      <ComBarraDaLigacao>{children}</ComBarraDaLigacao>
       <TelaDeLigacao />
       {Platform.OS === 'ios' && webrtc ? (
         <View style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} pointerEvents="none">
