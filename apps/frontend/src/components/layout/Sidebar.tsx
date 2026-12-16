@@ -1257,6 +1257,14 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || can(pk('/ponto/metricas/analise-abastecimento'))
           },
           {
+            name: 'Agenda de Pagamentos',
+            section: 'Controladoria',
+            href: '/ponto/metricas/agenda-pagamentos',
+            icon: CalendarDays,
+            description: 'Contas a pagar do TOTVS por dia e mês (somente consulta)',
+            permission: isAdministrator || can(pk('/ponto/metricas/agenda-pagamentos'))
+          },
+          {
             name: 'Contratos Sócios',
             section: 'Contratos',
             href: '/ponto/contratos/socios',

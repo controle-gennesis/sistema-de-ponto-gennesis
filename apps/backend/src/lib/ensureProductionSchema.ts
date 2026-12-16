@@ -163,6 +163,25 @@ async function ensureMaterialRequestObservacaoSolicitante(prisma: PrismaClient):
   `);
 }
 
+/** Agenda de Pagamentos (Controladoria): cópia da última leitura da consulta CONTASAPAGAR (somente consulta). */
+async function ensureMetricasAgendaPagamentosSnapshot(prisma: PrismaClient): Promise<void> {
+  if (await tableExists(prisma, 'metricas_agenda_pagamentos_snapshot')) return;
+  console.warn('[Schema] Tabela metricas_agenda_pagamentos_snapshot ausente — criando.');
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "metricas_agenda_pagamentos_snapshot" (
+      "id" TEXT NOT NULL,
+      "fetchedAt" TIMESTAMP(3),
+      "trigger" TEXT,
+      "fetchedByName" TEXT,
+      "rows" JSONB NOT NULL DEFAULT '[]'::jsonb,
+      "rowCount" INTEGER NOT NULL DEFAULT 0,
+      "lastError" TEXT,
+      "lastErrorAt" TIMESTAMP(3),
+      CONSTRAINT "metricas_agenda_pagamentos_snapshot_pkey" PRIMARY KEY ("id")
+    );
+  `);
+}
+
 /** Prévia da Folha (Métricas): cópia da última leitura da consulta FOLPAG (somente consulta). */
 async function ensureMetricasPreviaFolhaSnapshot(prisma: PrismaClient): Promise<void> {
   if (await tableExists(prisma, 'metricas_previa_folha_snapshot')) return;
@@ -3699,6 +3718,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensurePaymentConditionFromTotvs(prisma);
     await ensureMaterialRequestObservacaoSolicitante(prisma);
     await ensureMetricasPreviaFolhaSnapshot(prisma);
+    await ensureMetricasAgendaPagamentosSnapshot(prisma);
     await ensureMaterialRequestColumns(prisma);
     await ensureMaterialRequestItemColumns(prisma);
     await ensureUserReleasedIdentityColumns(prisma);

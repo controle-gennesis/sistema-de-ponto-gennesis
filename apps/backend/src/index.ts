@@ -84,6 +84,7 @@ import contractRegistryRoutes from './routes/contractRegistry';
 import extratoCaixaRoutes from './routes/extratoCaixa';
 import ocsBoletoPixRoutes from './routes/ocsBoletoPix';
 import previaFolhaRoutes from './routes/previaFolha';
+import agendaPagamentosRoutes from './routes/agendaPagamentos';
 import relatoriosMensaisRoutes from './routes/relatoriosMensais';
 import previsaoCustoObraRoutes from './routes/previsaoCustoObra';
 import previsaoCustoBoletosRoutes from './routes/previsaoCustoBoletos';
@@ -154,6 +155,7 @@ import { startFuelRefuelEveningCheckScheduler } from './services/FuelRefuelEveni
 import { startVehicleReservationBaixaReminderScheduler } from './services/VehicleReservationBaixaReminderScheduler';
 import { startSupplierTotvsSyncScheduler } from './services/SupplierTotvsSyncService';
 import { startPreviaFolhaScheduler } from './services/PreviaFolhaService';
+import { startAgendaPagamentosScheduler } from './services/AgendaPagamentosService';
 import { startMaterialTotvsSyncScheduler } from './services/MaterialTotvsSyncService';
 import { startStockLocationTotvsSyncScheduler } from './services/StockLocationTotvsSync';
 import { startPaymentConditionTotvsSyncScheduler } from './services/PaymentConditionTotvsSync';
@@ -524,6 +526,7 @@ app.use('/api/extrato-caixa', extratoCaixaRoutes);
 app.use('/api/ocs-boleto-pix', ocsBoletoPixRoutes);
 /** Prévia da Folha (Métricas) — somente consulta à FOLPAG do TOTVS. */
 app.use('/api/metricas/previa-folha', previaFolhaRoutes);
+app.use('/api/metricas/agenda-pagamentos', agendaPagamentosRoutes);
 app.use('/api/metricas/relatorios-mensais', relatoriosMensaisRoutes);
 app.use('/api/metricas/previsao-custo-obra', previsaoCustoObraRoutes);
 app.use('/api/metricas/previsao-custo-boletos', previsaoCustoBoletosRoutes);
@@ -902,6 +905,12 @@ try {
         startPreviaFolhaScheduler();
       } catch (e) {
         console.error('[previa-folha] falha ao agendar:', e);
+      }
+
+      try {
+        startAgendaPagamentosScheduler();
+      } catch (e) {
+        console.error('[agenda-pagamentos] falha ao agendar:', e);
       }
 
       try {
