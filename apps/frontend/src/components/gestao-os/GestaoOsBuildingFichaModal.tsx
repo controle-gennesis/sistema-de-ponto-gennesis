@@ -3,11 +3,12 @@
 import React, { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { FileText, Trash2, Upload } from 'lucide-react';
+import { FileSearch, FileText, Trash2, Upload } from 'lucide-react';
 import api from '@/lib/api';
 import { Modal } from '@/components/ui/Modal';
 import { AppUnderlineTabButton, AppUnderlineTabList } from '@/components/ui/AppTabButton';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
+import { GestaoOsFileViewerModal, canViewFile } from '@/components/gestao-os/GestaoOsFileViewer';
 import { GestaoOsFileAccessButton, RestrictedBadge, useGestaoOsFileAccess } from '@/components/gestao-os/GestaoOsFileAccess';
 import {
   DOCUMENT_KIND_LABELS,
@@ -75,6 +76,7 @@ const d = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
 /** Linha de documento do imóvel: cadeado de acesso e "Documento restrito" para quem não pode abrir. */
 function FichaDocRow({ doc, canEdit, onRemove }: { doc: GestaoOsDocument; canEdit: boolean; onRemove: () => void }) {
   const access = useGestaoOsFileAccess(doc.fileUrl);
+  const [viewing, setViewing] = useState(false);
   const blocked = access.restricted && !access.canOpen;
   const info = (
     <>
@@ -103,6 +105,19 @@ function FichaDocRow({ doc, canEdit, onRemove }: { doc: GestaoOsDocument; canEdi
       )}
       <div className="flex shrink-0 items-center gap-1">
         {blocked ? <RestrictedBadge /> : null}
+        {!blocked && canViewFile(doc.title, doc.fileUrl) ? (
+          <button
+            type="button"
+            title="Visualizar no sistema"
+            onClick={() => setViewing(true)}
+            className="rounded p-1.5 text-gray-400 hover:bg-gray-100 hover:text-red-600 dark:hover:bg-gray-700"
+          >
+            <FileSearch className="h-4 w-4" />
+          </button>
+        ) : null}
+        {viewing ? (
+          <GestaoOsFileViewerModal url={doc.fileUrl} name={doc.title} onClose={() => setViewing(false)} />
+        ) : null}
         <GestaoOsFileAccessButton url={doc.fileUrl} status={access} />
         {canEdit ? (
           <button
