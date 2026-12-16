@@ -8,7 +8,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
-import { CadastroListLoading, formatCadastroListId } from '@/components/ui/CadastroListSummary';
+import { CadastroListLoading } from '@/components/ui/CadastroListSummary';
 import { ListPagination } from '@/components/ui/ListPagination';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
@@ -16,7 +16,6 @@ import { ListPageHeader, PageStack, pageStatCardsGridClass } from '@/components/
 import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 import api from '@/lib/api';
 import { usePermissions } from '@/hooks/usePermissions';
-import { OrcamentoRevisaoBadge } from '@/components/orcamento/OrcamentoRevisaoBadge';
 import { sincronizarCronogramasRecentes } from '@/lib/cronogramaNovos';
 import { buscarNumeracaoOrcamentos, chaveNumeroOrcamento } from '@/lib/orcamentoNumeracao';
 import { authService } from '@/lib/auth';
@@ -40,6 +39,9 @@ type OrcamentoListaRow = {
   updatedAt: string;
   createdAt?: string;
   numeroPasta?: string;
+  osCodigo?: string;
+  unidade?: string;
+  localObra?: string;
   statusAprovacao?: string;
   versao?: number;
   familiaId?: string;
@@ -57,6 +59,8 @@ type CronogramaListItem = {
   nome: string;
   codigo: string;
   numeroPasta: string;
+  unidade: string;
+  localObra: string;
   updatedAt: string;
   familiaId: string;
   revisao: number;
@@ -250,8 +254,10 @@ export default function CronogramasPage() {
               contractName: (c.name || c.number || c.id).trim(),
               orcamentoId: o.id,
               nome: nomeBase,
-              codigo: codigoFromNomeOrcamento(o.nome),
+              codigo: (typeof o.osCodigo === 'string' && o.osCodigo.trim()) || codigoFromNomeOrcamento(o.nome),
               numeroPasta: typeof o.numeroPasta === 'string' ? o.numeroPasta.trim() : '',
+              unidade: typeof o.unidade === 'string' ? o.unidade.trim() : '',
+              localObra: typeof o.localObra === 'string' ? o.localObra.trim() : '',
               updatedAt: o.updatedAt || '',
               familiaId: (o.familiaId || '').trim() || o.id,
               revisao,
@@ -334,7 +340,11 @@ export default function CronogramasPage() {
       const codigo = (o.codigo || '').toLowerCase();
       const pasta = (o.numeroPasta || '').toLowerCase();
       const contrato = (o.contractName || '').toLowerCase();
-      return nome.includes(q) || pasta.includes(q) || codigo.includes(q) || contrato.includes(q);
+      const unidade = (o.unidade || '').toLowerCase();
+      const local = (o.localObra || '').toLowerCase();
+      return (
+        nome.includes(q) || pasta.includes(q) || codigo.includes(q) || contrato.includes(q) || unidade.includes(q) || local.includes(q)
+      );
     });
     return filtrados.sort(
       (a, b) =>
@@ -442,7 +452,7 @@ export default function CronogramasPage() {
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
                     <input
                       type="text"
-                      placeholder="Buscar por orçamento, código ou pasta..."
+                      placeholder="Buscar por orçamento, OS, pasta ou local"
                       value={searchTerm}
                       onChange={(e) => {
                         setSearchTerm(e.target.value);
@@ -507,32 +517,26 @@ export default function CronogramasPage() {
                           <th className="w-[1%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
                             ID
                           </th>
-                          <th className="w-[10%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
-                            Código
-                          </th>
-                          <th className="w-[7%] px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
+                          <th className="w-[7%] px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center sm:px-4">
                             Pasta
                           </th>
-                          <th className="px-3 py-4 text-left text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
-                            Orçamento
+                          <th className="w-[9%] px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center sm:px-4">
+                            OS
                           </th>
-                          <th className="w-[8%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
-                            Revisão
+                          <th className="min-w-[14rem] px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-left sm:px-4">
+                            Descrição
                           </th>
-                          <th className="w-[16%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
+                          <th className="w-[12%] px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center sm:px-6">
                             Contrato
+                          </th>
+                          <th className="w-[13%] whitespace-nowrap px-3 py-4 text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 text-center sm:px-4">
+                            Unidade
                           </th>
                           <th className="w-[10%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
                             Progresso
                           </th>
                           <th className="w-[10%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
                             Concluídos
-                          </th>
-                          <th className="w-[10%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-4">
-                            Atrasados
-                          </th>
-                          <th className="w-[14%] px-3 py-4 text-center text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400 sm:px-6">
-                            Atualizado
                           </th>
                         </tr>
                       </thead>
@@ -549,23 +553,31 @@ export default function CronogramasPage() {
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm font-medium tabular-nums text-gray-900 dark:text-gray-100 sm:px-6">
                               {o.numero ?? '—'}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 font-mono text-sm text-gray-900 dark:text-gray-100 sm:px-6">
-                              {formatCadastroListId(o.codigo || null)}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-6">
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-900 dark:text-gray-100 sm:px-4">
                               {o.numeroPasta || '—'}
                             </td>
-                            <td className="max-w-0 px-3 py-3 sm:px-6">
+                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm text-gray-900 dark:text-gray-100 sm:px-4">
+                              {o.codigo || '—'}
+                            </td>
+                            <td className="min-w-[14rem] px-3 py-3 sm:px-4">
                               <ListRowNavigableLabel className="block whitespace-normal break-words font-medium">
                                 {o.nome}
                               </ListRowNavigableLabel>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center sm:px-4">
-                              <OrcamentoRevisaoBadge versao={o.revisao} size="sm" />
-                            </td>
                             <td className="max-w-0 px-3 py-3 text-center sm:px-6">
                               <span className="block truncate text-sm text-gray-700 dark:text-gray-300">
                                 {o.contractName}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 text-center text-sm text-gray-700 dark:text-gray-300 sm:px-4">
+                              <span className="mx-auto block max-w-[14rem] truncate" title={o.unidade || undefined}>
+                                {o.unidade || '—'}
+                              </span>
+                              <span
+                                className="mx-auto block max-w-[14rem] truncate text-xs text-gray-500 dark:text-gray-400"
+                                title={o.localObra || undefined}
+                              >
+                                {o.localObra || '—'}
                               </span>
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums font-semibold text-gray-900 dark:text-gray-100 sm:px-4">
@@ -573,20 +585,6 @@ export default function CronogramasPage() {
                             </td>
                             <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-4">
                               {`${o.concluido ?? 0}/${o.totalEtapas ?? 0}`}
-                            </td>
-                            <td
-                              className={`whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums font-semibold sm:px-4 ${
-                                (o.atrasado ?? 0) > 0
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : 'text-gray-700 dark:text-gray-300'
-                              }`}
-                            >
-                              {o.atrasado ?? 0}
-                            </td>
-                            <td className="whitespace-nowrap px-3 py-3 text-center text-sm tabular-nums text-gray-700 dark:text-gray-300 sm:px-6">
-                              {o.updatedAt
-                                ? new Date(o.updatedAt).toLocaleString('pt-BR')
-                                : '—'}
                             </td>
                           </tr>
                         ))}

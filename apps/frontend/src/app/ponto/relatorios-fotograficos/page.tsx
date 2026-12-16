@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Eye, FileImage, Filter, Plus, Search, X } from 'lucide-react';
+import { Eye, FileImage, Plus, Search, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
@@ -146,7 +146,6 @@ export default function RelatoriosFotograficosPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const searchParams = useSearchParams();
   const [contratoFiltro, setContratoFiltro] = useState((searchParams?.get('contrato') || '').trim());
-  const [isFiltersModalOpen, setIsFiltersModalOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [novoContractId, setNovoContractId] = useState('');
   const [novoTitulo, setNovoTitulo] = useState('');
@@ -449,22 +448,22 @@ export default function RelatoriosFotograficosPage() {
                       </button>
                     ) : null}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsFiltersModalOpen(true)}
-                    className={`relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                      hasActiveFilters
-                        ? 'border-red-300 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40'
-                        : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700'
-                    }`}
-                    aria-label="Abrir filtro"
-                    title={hasActiveFilters ? 'Filtro (contrato ativo)' : 'Filtro'}
-                  >
-                    <Filter className="h-4 w-4" />
-                    {hasActiveFilters ? (
-                      <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
-                    ) : null}
-                  </button>
+                  <div className="w-full sm:w-56">
+                    <StringSingleSelectDropdown
+                      value={contratoFiltro}
+                      onChange={(value) => {
+                        setContratoFiltro(value);
+                        setCurrentPage(1);
+                      }}
+                      options={contratoOptions}
+                      allowEmpty
+                      emptyOptionLabel="Todos os contratos"
+                      placeholder="Todos os contratos"
+                      searchPlaceholder="Pesquisar contrato..."
+                      emptyOptionsMessage="Nenhum contrato disponível."
+                      className="w-full sm:w-56"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={abrirModalCriacao}
@@ -591,54 +590,6 @@ export default function RelatoriosFotograficosPage() {
               )}
             </CardContent>
           </Card>
-
-          <Modal
-            isOpen={isFiltersModalOpen}
-            onClose={() => setIsFiltersModalOpen(false)}
-            title="Filtros"
-            size="md"
-          >
-            <div className="space-y-4">
-              <div>
-                <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Contrato
-                </label>
-                <StringSingleSelectDropdown
-                  value={contratoFiltro}
-                  onChange={(value) => {
-                    setContratoFiltro(value);
-                    setCurrentPage(1);
-                  }}
-                  options={contratoOptions}
-                  allowEmpty
-                  emptyOptionLabel="Todos os contratos"
-                  placeholder="Todos os contratos"
-                  searchPlaceholder="Pesquisar contrato..."
-                  emptyOptionsMessage="Nenhum contrato disponível."
-                  className="w-full"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 border-t border-gray-200 pt-4 dark:border-gray-700">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setContratoFiltro('');
-                    setCurrentPage(1);
-                  }}
-                  className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
-                >
-                  Limpar filtros
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsFiltersModalOpen(false)}
-                  className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40"
-                >
-                  Aplicar
-                </button>
-              </div>
-            </div>
-          </Modal>
 
           <Modal
             isOpen={createModalOpen}
