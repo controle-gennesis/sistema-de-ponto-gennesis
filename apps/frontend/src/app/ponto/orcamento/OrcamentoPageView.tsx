@@ -9575,6 +9575,8 @@ export function OrcamentoPageView({
     if (colunasDaPlanilha) base.push(...ORC_COLUNAS_FORA_DA_PLANILHA);
     // «Valor total com desconto sem BDI» saiu da grade: fica só «Valor total com desconto» (com BDI).
     base.push('totalDesc');
+    // «Valor unitário com BDI» saiu da grade (o valor continua sendo calculado e entra nos totais).
+    base.push('puBdi');
     // Importado de planilha: a coluna de desconto só aparece se a importação a trouxe (marcador «:on»),
     // porque ali ela nem fica no menu de colunas.
     if (colunasDaPlanilha && !colunasOcultasMontagem.includes(ORC_COL_DESC_ON)) base.push(ORC_COL_DESC_ID);
@@ -27856,6 +27858,7 @@ export function OrcamentoPageView({
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2">
             {ORC_COLUNAS_MONTAGEM_TOGGLE.filter((col) => {
               if (colunasDaPlanilha && ORC_COLUNAS_FORA_DA_PLANILHA.includes(col.id)) return false;
+              if (col.id === 'puBdi' || col.id === 'puBdiDesc') return false;
               // CONFEA 508 e 516: o menu lista exatamente o que a grade tem.
               if (rodapeConfea) {
                 if (col.comDesconto) return comColunasDesconto;
