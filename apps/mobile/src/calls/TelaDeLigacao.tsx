@@ -471,23 +471,23 @@ export default function TelaDeLigacao() {
         }
       : undefined;
 
-  const tela = (
-    <View style={styles.tela}>
-      {/* O vídeo fica numa camada própria, por baixo de tudo (zIndex negativo): no iPhone a vista nativa
-          do vídeo podia ficar por cima dos botões, e na chamada de saída só a câmera aparecia. */}
-      {RTCView && grande ? (
-        <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
-          <RTCView
-            streamURL={grande.toURL()}
-            key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
-            style={StyleSheet.absoluteFill}
-            mirror={grande === local && cameraFrontal}
-            objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
-            zOrder={0}
-          />
-        </View>
-      ) : null}
+  // O vídeo grande fica sozinho numa camada própria. No iPhone a vista nativa do vídeo desenha por cima
+  // dos botões quando está na mesma camada (na chamada de saída só a câmera aparecia), então no iOS ela
+  // vai numa janela separada, por baixo da janela dos botões.
+  const videoGrande =
+    RTCView && grande ? (
+      <RTCView
+        streamURL={grande.toURL()}
+        key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
+        style={StyleSheet.absoluteFill}
+        mirror={grande === local && cameraFrontal}
+        objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
+        zOrder={0}
+      />
+    ) : null;
 
+  const conteudo = (
+    <View style={styles.conteudo}>
       <View style={[styles.topo, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
         {semBotoesNoTopo ? (
           <View style={styles.vaga} />
@@ -747,14 +747,32 @@ export default function TelaDeLigacao() {
     </View>
   );
 
-  // No iOS a camada por cima da janela aparece mesmo com outro modal aberto.
+  // No iOS a camada por cima da janela aparece mesmo com outro modal aberto. São duas: a de baixo só com
+  // o fundo e o vídeo, e a de cima com os botões (a segunda montada fica por cima da primeira).
   if (Platform.OS === 'ios') {
     return (
-      <FullWindowOverlay>
-        <View style={StyleSheet.absoluteFill}>{tela}</View>
-      </FullWindowOverlay>
+      <>
+        <FullWindowOverlay>
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: FUNDO }]} pointerEvents="none">
+            {videoGrande}
+          </View>
+        </FullWindowOverlay>
+        <FullWindowOverlay>
+          <View style={StyleSheet.absoluteFill}>{conteudo}</View>
+        </FullWindowOverlay>
+      </>
     );
   }
+  const tela = (
+    <View style={styles.tela}>
+      {videoGrande ? (
+        <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
+          {videoGrande}
+        </View>
+      ) : null}
+      {conteudo}
+    </View>
+  );
   return (
     <Modal
       visible
@@ -786,6 +804,7 @@ const styles = StyleSheet.create({
   },
   faixaTexto: { color: '#ffffff', fontSize: 13.5, fontWeight: '700', flexShrink: 1 },
   tela: { flex: 1, backgroundColor: FUNDO },
+  conteudo: { flex: 1 },
   topo: { flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: 16, gap: 10 },
   vaga: { width: 52 },
   titulos: { flex: 1, alignItems: 'center', gap: 2, paddingTop: 6 },
