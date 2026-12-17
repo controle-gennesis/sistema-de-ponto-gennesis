@@ -19,7 +19,11 @@
       "android": {
         "buildType": "apk"
       },
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://sistema-pontobackend-production.up.railway.app",
+        "EXPO_USE_SOURCE": "1"
+      }
     },
     "production": {
       "autoIncrement": true,

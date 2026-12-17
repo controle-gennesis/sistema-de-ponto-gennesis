@@ -7,6 +7,8 @@ export const PLEITO_HISTORY_MARKER_GERADO_100 = '__PLEITO_HISTORICO__GERADO_100_
 type PleitoBillable = {
   billingRequest?: Prisma.Decimal | number | null;
   budget?: string | null;
+  /** Complemento (+) ou glosa (−) somado ao orçamento da OS. */
+  budgetComplement?: Prisma.Decimal | number | null;
 };
 
 function parseBudgetToNumber(v: string | null | undefined): number {
@@ -25,7 +27,10 @@ function parseBudgetToNumber(v: string | null | undefined): number {
 export function getPleitoBillableTotal(pleito: PleitoBillable): number {
   const br = pleito.billingRequest != null ? Number(pleito.billingRequest) : 0;
   if (Number.isFinite(br) && br > 0) return br;
-  return parseBudgetToNumber(pleito.budget);
+  const base = parseBudgetToNumber(pleito.budget);
+  if (base <= 0) return 0;
+  const comp = pleito.budgetComplement != null ? Number(pleito.budgetComplement) : 0;
+  return Math.max(0, base + (Number.isFinite(comp) ? comp : 0));
 }
 
 export async function sumGrossBillingsForPleito(
@@ -45,7 +50,12 @@ export async function sumGrossBillingsForPleito(
 
 export async function getPleitoRemainingBalance(
   tx: Prisma.TransactionClient,
-  pleito: { id: string; billingRequest?: Prisma.Decimal | number | null; budget?: string | null },
+  pleito: {
+    id: string;
+    billingRequest?: Prisma.Decimal | number | null;
+    budget?: string | null;
+    budgetComplement?: Prisma.Decimal | number | null;
+  },
   excludeBillingId?: string
 ): Promise<number> {
   const total = getPleitoBillableTotal(pleito);
@@ -62,6 +72,7 @@ export async function assertPleitoBillingAmount(
     divSe?: string | null;
     billingRequest?: Prisma.Decimal | number | null;
     budget?: string | null;
+    budgetComplement?: Prisma.Decimal | number | null;
   },
   contractId: string,
   grossValue: number,
@@ -96,10 +107,12 @@ export async function assertOsBillingAmountWithoutPleito(
 
   const osRows = await tx.pleito.findMany({
     where: { updatedContractId: contractId, divSe: os },
-    select: { budget: true },
+    select: { budget: true, budgetComplement: true },
   });
   const orcamento = osRows.reduce((max, row) => {
-    const n = parseBudgetToNumber(row.budget);
+    const base = parseBudgetToNumber(row.budget);
+    const comp = row.budgetComplement != null ? Number(row.budgetComplement) : 0;
+    const n = base > 0 ? Math.max(0, base + (Number.isFinite(comp) ? comp : 0)) : 0;
     return n > max ? n : max;
   }, 0);
   if (orcamento <= 0) return;

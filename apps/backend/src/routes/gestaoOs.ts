@@ -3,6 +3,7 @@ import multer from 'multer';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { createError } from '../middleware/errorHandler';
 import { savePersistentUpload } from '../lib/persistentUpload';
+import { fixMulterOriginalName } from '../lib/fixUploadFileName';
 import { gestaoOsController } from '../controllers/GestaoOsController';
 import { gestaoOsCadastrosController } from '../controllers/GestaoOsCadastrosController';
 import { gestaoOsTeamsController } from '../controllers/GestaoOsTeamsController';
@@ -30,6 +31,7 @@ import gestaoOsProposalsRouter from './gestaoOsProposals';
 import gestaoOsDemonstrativoRouter from './gestaoOsDemonstrativo';
 import painelRoutes from './gestaoOsPainel';
 import fileAccessRoutes from './gestaoOsFileAccess';
+import acervoRoutes from './gestaoOsAcervo';
 import referenciasRoutes from './gestaoOsReferencias';
 import { loadUserScopeBuildingIds, OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
 
@@ -37,7 +39,7 @@ const router = Router();
 const UPLOAD_MAX_MB = 100;
 /** Fotos, vídeos, documentos e projetos. Fora da lista: páginas e executáveis. */
 const UPLOAD_EXTENSIONS =
-  /\.(jpe?g|png|webp|gif|bmp|heic|heif|pdf|mp4|mov|webm|avi|mkv|3gp|m4a|mp3|docx?|xlsx?|pptx?|odt|ods|csv|txt|dwg|dxf|rvt|rfa|ifc|zip|rar|7z)$/i;
+  /\.(jpe?g|png|webp|gif|bmp|heic|heif|pdf|mp4|mov|webm|avi|mkv|3gp|m4a|mp3|docx?|xlsx?|pptx?|odt|ods|csv|txt|dwg|dxf|rvt|rfa|ifc|glb|gltf|obj|zip|rar|7z)$/i;
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: UPLOAD_MAX_MB * 1024 * 1024 },
@@ -126,6 +128,8 @@ router.use('/demonstrativo', gestaoOsDemonstrativoRouter);
 router.use('/painel', painelRoutes);
 // Nível de acesso por arquivo (POC 1.10, req 32).
 router.use('/file-access', fileAccessRoutes);
+// Acervo digital das OS (POC 2.9, req 31 e 33).
+router.use('/acervo', acervoRoutes);
 router.use('/referencias', referenciasRoutes);
 router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next));
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));
@@ -228,6 +232,26 @@ router.get('/reports/export.csv', async (req: AuthRequest, res, next) => {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="relatorio-os.csv"');
     res.send(`\uFEFF${csv}`);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/reports/detalhado', async (req: AuthRequest, res, next) => {
+  try {
+    const unitPortal = req.query.unitPortal === '1' || req.query.unitPortal === 'true';
+    const access = unitPortal ? await withPersonalAccess(req) : await withOpsAccess(req);
+    const raw = String(req.query.tipo ?? 'chamados');
+    const tipo = raw === 'medicoes' || raw === 'credenciadas' ? raw : 'chamados';
+    const { buildRelatorioDetalhado } = await import('../lib/gestaoOsRelatorioDetalhado');
+    const q = (k: string) => (typeof req.query[k] === 'string' && req.query[k] ? (req.query[k] as string) : null);
+    const data = await buildRelatorioDetalhado(access, tipo, parseReportFilters(req), {
+      status: q('status'),
+      providerId: q('providerId'),
+      unitId: q('unitId'),
+      costCenterId: q('costCenterId')
+    });
+    res.json({ success: true, data });
   } catch (error) {
     next(error);
   }
@@ -611,14 +635,14 @@ router.post('/upload-attachment', (req: AuthRequest, res: Response, next: NextFu
     const saved = await savePersistentUpload({
       folder: 'gestao-os',
       buffer: req.file.buffer,
-      originalName: req.file.originalname,
+      originalName: fixMulterOriginalName(req.file.originalname) || req.file.originalname,
       mimeType: req.file.mimetype
     });
     res.json({
       success: true,
       data: {
         url: saved.url,
-        name: req.file.originalname || saved.fileName,
+        name: fixMulterOriginalName(req.file.originalname) || req.file.originalname || saved.fileName,
         mimeType: req.file.mimetype
       }
     });

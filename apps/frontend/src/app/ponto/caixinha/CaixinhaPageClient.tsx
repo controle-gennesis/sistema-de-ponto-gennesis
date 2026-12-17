@@ -64,6 +64,7 @@ import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 
 type CaixinhaPurchase = {
   id: string;
+  displayNumber?: number | null;
   filledAt: string;
   personName: string;
   personUserId: string | null;
@@ -721,7 +722,8 @@ export default function CaixinhaPageClient() {
                     <table className={`${cadastroListClasses.table} min-w-[72rem]`}>
                       <thead className="border-b border-gray-200 dark:border-gray-700">
                         <tr>
-                          <th className={cadastroListClasses.th}>Caixinha</th>
+                          <th className={cadastroListClasses.th}>ID</th>
+                          <th className={cadastroListClasses.thCenter}>Caixinha</th>
                           <th className={cadastroListClasses.th}>Fornecedor</th>
                           <th className={cadastroListClasses.thCenter}>Número da OS</th>
                           <th className={cadastroListClasses.thCenter}>Contrato</th>
@@ -748,7 +750,8 @@ export default function CaixinhaPageClient() {
                               }
                             }}
                           >
-                            <td className={cadastroListClasses.td}>{row.caixinha || '—'}</td>
+                            <td className={cadastroListClasses.tdMono}>{row.displayNumber ?? '—'}</td>
+                            <td className={cadastroListClasses.tdCenter}>{row.caixinha || '—'}</td>
                             <td className={cadastroListClasses.td}>
                               <ListRowNavigableLabel>{row.storeName || '—'}</ListRowNavigableLabel>
                             </td>

@@ -11,6 +11,17 @@ export function toDecPleito(v: unknown): number | null {
   return Number.isNaN(n) ? null : n;
 }
 
+/** Revisões além da R04 (R05, R06, ...): lista de valores, sem limite. Vazios viram 0 e o fim zerado é cortado. */
+export function normalizeRevisionsExtra(v: unknown): number[] {
+  if (!Array.isArray(v)) return [];
+  const nums = v.map((x) => {
+    const n = Number(x);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  });
+  while (nums.length > 0 && nums[nums.length - 1] === 0) nums.pop();
+  return nums;
+}
+
 export type ResolvePleitoContractContext = {
   costCenterId: string;
   contractStartDate: Date;

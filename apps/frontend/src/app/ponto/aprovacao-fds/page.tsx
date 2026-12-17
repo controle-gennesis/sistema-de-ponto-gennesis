@@ -77,8 +77,8 @@ function canEditFicha(r: FichaDemandaApprovalRecord): boolean {
 function matchesCard(r: FichaDemandaApprovalRecord, card: CardFilter): boolean {
   switch (card) {
     case 'ALL':
-      // Canceladas ficam só no card "Canceladas".
-      return !(r.status === 'CANCELLED' || r.purchaseStatus === 'CANCELLED');
+      // "Todas" inclui as canceladas (elas não entram nas somas de valores).
+      return true;
     case 'IN_APPROVAL':
       return r.status === 'WAITING_MANAGER';
     case 'PENDING':
@@ -103,7 +103,7 @@ const CARD_STYLE: Record<
 > = {
   ALL: {
     label: 'Todas',
-    subtitle: 'Todas as fichas de demanda, exceto as canceladas',
+    subtitle: 'Todas as fichas de demanda, inclusive as canceladas',
     Icon: ClipboardList,
     iconBg: 'bg-blue-100 dark:bg-blue-900/30',
     iconColor: 'text-blue-600 dark:text-blue-400',

@@ -47,6 +47,7 @@ function ymdFromDate(value: Date | null | undefined): string | null {
 function serialize(row: CaixinhaPurchase) {
   return {
     id: row.id,
+    displayNumber: row.displayNumber ?? null,
     filledAt: row.filledAt.toISOString(),
     personName: row.personName,
     personUserId: row.personUserId,

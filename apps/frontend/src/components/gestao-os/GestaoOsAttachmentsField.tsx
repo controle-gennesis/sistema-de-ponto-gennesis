@@ -6,7 +6,7 @@ import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { DOCUMENT_KIND_LABELS, type GestaoOsAttachment } from '@/app/ponto/sistema-gestao-os/gestaoOsTypes';
 
 const ACCEPT =
-  'image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.csv,.txt,.dwg,.dxf,.rvt,.rfa,.ifc,.zip,.rar,.7z';
+  'image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.csv,.txt,.dwg,.dxf,.rvt,.rfa,.ifc,.glb,.gltf,.obj,.zip,.rar,.7z';
 
 function isImageFile(file: GestaoOsAttachment) {
   const mime = String(file.mimeType || '').toLowerCase();

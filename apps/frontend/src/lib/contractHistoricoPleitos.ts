@@ -16,6 +16,8 @@ export interface ContractPleitoHistorico {
   folderNumber: string | null;
   serviceDescription: string;
   budget: string | null;
+  /** Complemento (+) ou glosa (−) somado ao orçamento da OS. */
+  budgetComplement?: number | null;
   budgetStatus: string | null;
   executionStatus: string | null;
   billingStatus: string | null;
@@ -96,6 +98,14 @@ export function parseBudgetToNumberSafe(v: string | null | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** Valor total da OS: orçamento + complemento (ou − glosa). */
+export function orcamentoTotalDaOs(p: { budget?: string | null; budgetComplement?: number | string | null }): number {
+  const base = parseBudgetToNumberSafe(p.budget);
+  if (base <= 0) return 0;
+  const comp = p.budgetComplement != null ? Number(p.budgetComplement) : 0;
+  return Math.max(0, base + (Number.isFinite(comp) ? comp : 0));
+}
+
 export function getDateYear(dateStr: string | null | undefined): number | null {
   if (!dateStr) return null;
   const d = new Date(dateStr);
@@ -125,7 +135,7 @@ export function isGeneratedPleito(p: ContractPleitoHistorico): boolean {
 export function isPleitoGerado100(p: ContractPleitoHistorico): boolean {
   const marker = (p.reportsBilling || '').trim();
   if (marker === PLEITO_HISTORY_MARKER_GERADO_100) return true;
-  const orc = parseBudgetToNumberSafe(p.budget);
+  const orc = orcamentoTotalDaOs(p);
   const br = p.billingRequest != null ? Number(p.billingRequest) : 0;
   return orc > 0 && br >= orc - 0.01;
 }
@@ -133,7 +143,7 @@ export function isPleitoGerado100(p: ContractPleitoHistorico): boolean {
 export function getPleitoBillableTotal(p: ContractPleitoHistorico): number {
   const br = p.billingRequest != null ? Number(p.billingRequest) : 0;
   if (Number.isFinite(br) && br > 0) return br;
-  return parseBudgetToNumberSafe(p.budget);
+  return orcamentoTotalDaOs(p);
 }
 
 export function getPleitoBilledAmount(

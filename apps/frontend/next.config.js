@@ -88,7 +88,7 @@ const nextConfig = {
       }
     ];
   },
-  webpack: (config) => {
+  webpack: (config, { webpack, isServer }) => {
     // Recharts importa victory-vendor/d3-*; o Webpack nem sempre resolve subpaths do pacote no monorepo.
     // Redireciona para os pacotes d3 oficiais (mesma API que o victory-vendor reexporta).
     config.resolve.alias = {
@@ -105,7 +105,16 @@ const nextConfig = {
       crypto: false,
       zlib: false,
       util: false,
+      module: false,
     };
+    // Visualizador de DWG (libredwg-web): o trecho que lê "node:module" só roda no Node; no navegador vira vazio.
+    if (!isServer) {
+      config.plugins.push(
+        new webpack.NormalModuleReplacementPlugin(/^node:/, (resource) => {
+          resource.request = resource.request.replace(/^node:/, '');
+        })
+      );
+    }
     return config;
   },
 };
