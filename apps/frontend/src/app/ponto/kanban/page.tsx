@@ -1484,7 +1484,7 @@ function KanbanColumnDropGutter({
       // Sempre montado, só muda de largura: o espaço que fecha e o que abre deslizam juntos.
       // A margem negativa cancela o vão entre colunas enquanto está fechado.
       style={{
-        height: 'min(var(--kanban-col-drag-h, 240px), 75vh)',
+        height: 'var(--kanban-col-drag-h, 240px)',
         width: active ? 340 : 0,
         marginRight: active ? 0 : '-1.25rem',
         pointerEvents: active ? undefined : 'none',
@@ -4037,7 +4037,10 @@ function KanbanPage() {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', columnId);
       e.stopPropagation();
-      boardCardsRef.current?.style.setProperty('--kanban-col-drag-h', `${(e.currentTarget as HTMLElement).offsetHeight}px`);
+      // Altura da caixa inteira que a coluna ocupa no quadro (não só do elemento interno).
+      const caixa = (e.currentTarget as HTMLElement).closest<HTMLElement>('[data-kanban-column-id]');
+      const altura = Math.max(caixa?.offsetHeight ?? 0, (e.currentTarget as HTMLElement).offsetHeight);
+      boardCardsRef.current?.style.setProperty('--kanban-col-drag-h', `${altura}px`);
       startKanbanColumnDragGhost(e);
       columnDropHandledRef.current = false;
       columnDragIdRef.current = columnId;
