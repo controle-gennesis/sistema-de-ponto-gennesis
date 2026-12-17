@@ -333,7 +333,15 @@ function MiniaturaArrastavel({
     >
       <View style={[StyleSheet.absoluteFill, !streamURL && styles.miniaturaSemVideo]} pointerEvents="none">
         {RTCView && streamURL ? (
-          <RTCView streamURL={streamURL} style={StyleSheet.absoluteFill} objectFit="cover" mirror={espelhar} zOrder={1} />
+          <RTCView
+            streamURL={streamURL}
+            style={StyleSheet.absoluteFill}
+            objectFit="cover"
+            mirror={espelhar}
+            // Android: cada vídeo em um nível diferente (a miniatura sempre acima do grande, que fica no 1).
+            // No mesmo nível uma das duas superfícies ficava preta.
+            zOrder={Platform.OS === 'android' ? 2 : 1}
+          />
         ) : (
           <ChatAvatar uri={foto} size={56} />
         )}
@@ -504,7 +512,7 @@ export default function TelaDeLigacao() {
         style={StyleSheet.absoluteFill}
         mirror={grande === local && cameraFrontal}
         objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
-        // Android: no mesmo nível da miniatura (que aparece); no nível 0 o vídeo grande ficava preto.
+        // Android: nível 1 (acima do fundo da janela, que esconderia o nível 0) e abaixo da miniatura (nível 2).
         zOrder={Platform.OS === 'android' ? 1 : 0}
         // iPhone: ao ir para a tela inicial o vídeo do outro continua na janelinha do sistema (iOS 15+).
         iosPIP={
@@ -808,6 +816,11 @@ export default function TelaDeLigacao() {
       {emPip ? null : conteudo}
     </View>
   );
+  // Android em janelinha (PiP): o sistema encolhe só a janela do app; o Modal é outra janela e ficava de fora
+  // (aparecia o app inteiro, ou nada, na janelinha). Então ali o vídeo vai direto na janela do app.
+  if (Platform.OS === 'android' && emPip) {
+    return <View style={[StyleSheet.absoluteFill, { zIndex: 9999, elevation: 99 }]}>{tela}</View>;
+  }
   return (
     <Modal
       visible
