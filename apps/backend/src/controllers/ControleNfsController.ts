@@ -7,6 +7,7 @@ import {
   fetchControleNfsValorBrutoTotal,
   fetchNfsLotFaturamento,
   fetchRecebidoMensalByGastosContract,
+  buildFaturadoMensalByGastosContract,
   loadProcessedNfsSheetsByTabKey,
   parseControleNfsTotalsFilters,
   parseEmissaoApuracaoFilters,
@@ -266,6 +267,10 @@ export class ControleNfsController {
         data: {
           entries,
           recebidoMensalEntries: recebidoMensal.entries,
+          faturadoMensalEntries: buildFaturadoMensalByGastosContract(
+            processedByTabKey,
+            independentPeriodFilter
+          ),
           loadErrors: loaded.loadErrors,
           fetchedAt: new Date().toISOString()
         }

@@ -8,6 +8,7 @@ import {
   ArrowUpDown,
   CalendarClock,
   CalendarDays,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   FileText,
@@ -209,12 +210,13 @@ function opcoes(valores: string[]) {
     .map((v) => ({ value: v, label: v }));
 }
 
-type ColunaOrdem = 'vencimento' | 'fornecedor' | 'documento' | 'centroCusto' | 'natureza' | 'historico' | 'valor';
+type ColunaOrdem = 'baixa' | 'vencimento' | 'fornecedor' | 'documento' | 'centroCusto' | 'natureza' | 'historico' | 'valor';
 
 /** Um título do TOTVS com as partes do rateio (centro de custo × natureza) agrupadas. */
 type TituloAgrupado = {
   chave: string;
   vencimento: string | null;
+  dataBaixa: string | null;
   fornecedor: string;
   documento: string;
   polo: string;
@@ -235,6 +237,7 @@ function agruparTitulos(ts: Titulo[]): TituloAgrupado[] {
       g = {
         chave: t.chave,
         vencimento: t.vencimento,
+        dataBaixa: t.dataBaixa,
         fornecedor: t.fornecedor,
         documento: t.documento,
         polo: t.polo,
@@ -282,12 +285,41 @@ function SituacaoBadge({ vencimento, hoje }: { vencimento: string | null; hoje: 
   );
 }
 
+/** Aba "Baixados": compara a data da baixa com o vencimento. */
+function PagamentoBadge({ vencimento, dataBaixa }: { vencimento: string | null; dataBaixa: string | null }) {
+  if (!vencimento || !dataBaixa) return <span className="text-xs text-gray-400">—</span>;
+  const dias = diasEntre(vencimento, dataBaixa);
+  if (dias > 0)
+    return (
+      <span className="inline-flex whitespace-nowrap rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950/40 dark:text-amber-300">
+        Pago com {dias} dia{dias > 1 ? 's' : ''} de atraso
+      </span>
+    );
+  if (dias === 0)
+    return (
+      <span className="inline-flex whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+        Pago em dia
+      </span>
+    );
+  return (
+    <span className="inline-flex whitespace-nowrap rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-950/40 dark:text-sky-300">
+      Pago {-dias} dia{-dias > 1 ? 's' : ''} antes
+    </span>
+  );
+}
+
 const resumoLista = (itens: string[]) =>
   itens.length === 0 ? '—' : itens.length === 1 ? itens[0] : `${itens[0]} +${itens.length - 1}`;
 
-/** Aba "Títulos": lista dos títulos filtrados, um por linha, com o rateio aberto ao clicar. */
-function ListaTitulos({ titulos, hoje }: { titulos: Titulo[]; hoje: string }) {
-  const [ordem, setOrdem] = useState<{ coluna: ColunaOrdem; asc: boolean }>({ coluna: 'vencimento', asc: false });
+/**
+ * Aba "Títulos" (em aberto) ou "Baixados": um título por linha, com o rateio aberto ao clicar.
+ * Em "Baixados" o valor de cada linha é o valor pago e a lista começa pela baixa mais recente.
+ */
+function ListaTitulos({ titulos, hoje, baixados = false }: { titulos: Titulo[]; hoje: string; baixados?: boolean }) {
+  const [ordem, setOrdem] = useState<{ coluna: ColunaOrdem; asc: boolean }>({
+    coluna: baixados ? 'baixa' : 'vencimento',
+    asc: false,
+  });
   const [pagina, setPagina] = useState(1);
   const [abertos, setAbertos] = useState<Set<string>>(new Set());
 
@@ -312,10 +344,12 @@ function ListaTitulos({ titulos, hoje }: { titulos: Titulo[]; hoje: string }) {
     };
     return [...agrupados].sort((a, b) => {
       if (ordem.coluna === 'valor') return (a.valor - b.valor) * dir;
-      if (ordem.coluna === 'vencimento') {
-        // Sem vencimento sempre no fim.
-        if (!a.vencimento || !b.vencimento) return a.vencimento ? -1 : b.vencimento ? 1 : 0;
-        return a.vencimento.localeCompare(b.vencimento) * dir || b.valor - a.valor;
+      if (ordem.coluna === 'vencimento' || ordem.coluna === 'baixa') {
+        // Sem data sempre no fim.
+        const da = ordem.coluna === 'baixa' ? a.dataBaixa : a.vencimento;
+        const db = ordem.coluna === 'baixa' ? b.dataBaixa : b.vencimento;
+        if (!da || !db) return da ? -1 : db ? 1 : 0;
+        return da.localeCompare(db) * dir || b.valor - a.valor;
       }
       const ta = textoDe(a);
       const tb = textoDe(b);
@@ -333,7 +367,7 @@ function ListaTitulos({ titulos, hoje }: { titulos: Titulo[]; hoje: string }) {
   React.useEffect(() => setPagina(1), [titulos]);
 
   const ordenarPor = (coluna: ColunaOrdem) =>
-    setOrdem((o) => (o.coluna === coluna ? { coluna, asc: !o.asc } : { coluna, asc: coluna !== 'valor' && coluna !== 'vencimento' }));
+    setOrdem((o) => (o.coluna === coluna ? { coluna, asc: !o.asc } : { coluna, asc: coluna !== 'valor' && coluna !== 'vencimento' && coluna !== 'baixa' }));
   const alternar = (chave: string) =>
     setAbertos((s) => {
       const n = new Set(s);
@@ -366,6 +400,7 @@ function ListaTitulos({ titulos, hoje }: { titulos: Titulo[]; hoje: string }) {
           <thead className="border-b border-gray-200 bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-400">
             <tr>
               <th className="w-8 px-2 py-2" aria-label="Rateio" />
+              {baixados ? <Cabecalho coluna="baixa">Data da baixa</Cabecalho> : null}
               <Cabecalho coluna="vencimento">Vencimento</Cabecalho>
               <th className="px-3 py-2 text-left font-medium">Situação</th>
               <th className="px-3 py-2 text-left font-medium">Polo</th>
@@ -375,15 +410,15 @@ function ListaTitulos({ titulos, hoje }: { titulos: Titulo[]; hoje: string }) {
               <Cabecalho coluna="natureza">Natureza</Cabecalho>
               <Cabecalho coluna="historico">Histórico</Cabecalho>
               <Cabecalho coluna="valor" direita>
-                Valor
+                {baixados ? 'Valor pago' : 'Valor'}
               </Cabecalho>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
             {visiveis.length === 0 ? (
               <tr>
-                <td colSpan={10} className="px-3 py-8 text-center text-gray-500 dark:text-gray-400">
-                  Nenhum título com os filtros escolhidos.
+                <td colSpan={baixados ? 11 : 10} className="px-3 py-8 text-center text-gray-500 dark:text-gray-400">
+                  {baixados ? 'Nenhum título baixado no mês com os filtros escolhidos.' : 'Nenhum título com os filtros escolhidos.'}
                 </td>
               </tr>
             ) : null}
@@ -404,9 +439,18 @@ function ListaTitulos({ titulos, hoje }: { titulos: Titulo[]; hoje: string }) {
                         />
                       ) : null}
                     </td>
+                    {baixados ? (
+                      <td className="whitespace-nowrap px-3 py-2.5 font-medium tabular-nums text-gray-900 dark:text-gray-100">
+                        {dataBr(g.dataBaixa)}
+                      </td>
+                    ) : null}
                     <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{dataBr(g.vencimento)}</td>
                     <td className="px-3 py-2.5">
-                      <SituacaoBadge vencimento={g.vencimento} hoje={hoje} />
+                      {baixados ? (
+                        <PagamentoBadge vencimento={g.vencimento} dataBaixa={g.dataBaixa} />
+                      ) : (
+                        <SituacaoBadge vencimento={g.vencimento} hoje={hoje} />
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5">{g.polo}</td>
                     <td className="min-w-[12rem] px-3 py-2.5 font-medium text-gray-900 dark:text-gray-100">
@@ -424,7 +468,11 @@ function ListaTitulos({ titulos, hoje }: { titulos: Titulo[]; hoje: string }) {
                         {g.historico || '—'}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+                    <td
+                      className={`whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums ${
+                        baixados ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-900 dark:text-gray-100'
+                      }`}
+                    >
                       {brl(g.valor)}
                     </td>
                   </tr>
@@ -432,7 +480,7 @@ function ListaTitulos({ titulos, hoje }: { titulos: Titulo[]; hoje: string }) {
                     ? g.partes.map((pt) => (
                         <tr key={pt.id} className="bg-gray-50/70 text-xs text-gray-600 dark:bg-gray-900/30 dark:text-gray-400">
                           <td />
-                          <td colSpan={5} className="px-3 py-1.5 text-right text-gray-400">
+                          <td colSpan={baixados ? 6 : 5} className="px-3 py-1.5 text-right text-gray-400">
                             Rateio
                           </td>
                           <td className="px-3 py-1.5">{pt.centroCusto || '—'}</td>
@@ -448,8 +496,8 @@ function ListaTitulos({ titulos, hoje }: { titulos: Titulo[]; hoje: string }) {
           </tbody>
           <tfoot className="border-t border-gray-200 text-sm dark:border-gray-700">
             <tr>
-              <td colSpan={9} className="px-3 py-2.5 text-right font-medium text-gray-600 dark:text-gray-300">
-                Total · {agrupados.length.toLocaleString('pt-BR')} título(s)
+              <td colSpan={baixados ? 10 : 9} className="px-3 py-2.5 text-right font-medium text-gray-600 dark:text-gray-300">
+                {baixados ? 'Total pago' : 'Total'} · {agrupados.length.toLocaleString('pt-BR')} título(s)
               </td>
               <td className="whitespace-nowrap px-3 py-2.5 text-right font-bold tabular-nums text-gray-900 dark:text-gray-100">
                 {brl(total)}
@@ -517,7 +565,7 @@ export function AgendaPagamentosView({
   const [naturezas, setNaturezas] = useState<string[]>([]);
   const [polos, setPolos] = useState<string[]>([]);
   const [busca, setBusca] = useState('');
-  const [aba, setAba] = useState<'agenda' | 'titulos'>('agenda');
+  const [aba, setAba] = useState<'agenda' | 'titulos' | 'baixados'>('agenda');
 
   const rows = useMemo(() => rowsProp ?? [], [rowsProp]);
   const colunas = useMemo(() => mapearColunas(rows), [rows]);
@@ -627,6 +675,11 @@ export function AgendaPagamentosView({
     }
     return m;
   }, [pagos]);
+  /** Aba "Baixados": baixas do mês escolhido, com o valor pago no lugar do saldo. */
+  const baixadosDoMes = useMemo(
+    () => pagos.filter((t) => t.dataBaixa!.startsWith(mes)).map((t) => ({ ...t, valor: t.valorPago })),
+    [pagos, mes]
+  );
   const pagoNoMes = useMemo(() => {
     const doMes = pagos.filter((t) => t.dataBaixa!.startsWith(mes));
     return { valor: doMes.reduce((s, t) => s + t.valorPago, 0), qtd: contar(doMes) };
@@ -891,9 +944,56 @@ export function AgendaPagamentosView({
             >
               <List className="h-4 w-4" aria-hidden /> Títulos
             </AppTabButton>
+            <AppTabButton
+              active={aba === 'baixados'}
+              onClick={() => setAba('baixados')}
+              className="flex items-center gap-2 px-3 py-2 text-sm font-medium"
+            >
+              <CheckCircle2 className="h-4 w-4" aria-hidden /> Baixados
+            </AppTabButton>
           </nav>
 
           {aba === 'titulos' ? <ListaTitulos titulos={naSituacao} hoje={hoje} /> : null}
+
+          {aba === 'baixados' ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-800">
+                <button
+                  type="button"
+                  onClick={() => mudarMes(-1)}
+                  className="rounded-lg border border-gray-300 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                  aria-label="Mês anterior"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <div className="text-center">
+                  <p className="text-xl font-semibold text-gray-900 dark:text-gray-100">Baixados em {rotuloMes(mes)}</p>
+                  <p className="text-sm text-emerald-700 dark:text-emerald-300">
+                    Pago no mês: {brl(pagoNoMes.valor)} em {pagoNoMes.qtd.toLocaleString('pt-BR')} título(s)
+                    {mes !== hoje.slice(0, 7) ? (
+                      <button
+                        type="button"
+                        onClick={() => setMes(hoje.slice(0, 7))}
+                        className="ml-2 font-medium text-red-700 hover:underline dark:text-red-300"
+                      >
+                        ir para o mês atual
+                      </button>
+                    ) : null}
+                  </p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Pela data da baixa no TOTVS; os filtros de cima também valem aqui.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => mudarMes(1)}
+                  className="rounded-lg border border-gray-300 p-2 text-gray-600 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                  aria-label="Próximo mês"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+              <ListaTitulos titulos={baixadosDoMes} hoje={hoje} baixados />
+            </div>
+          ) : null}
 
           {/* Agenda do mês */}
           {aba === 'agenda' ? (
@@ -912,6 +1012,8 @@ export function AgendaPagamentosView({
                   <p className="text-xl font-semibold text-gray-900 dark:text-gray-100">{rotuloMes(mes)}</p>
                   <p className="text-sm text-gray-500 dark:text-gray-400">
                     {brl(indicadores.mes)} em {indicadores.qtdMes.toLocaleString('pt-BR')} título(s)
+                    {/* Só títulos em aberto: o que vence no mês e o que já venceu e não foi pago (baixados ficam fora). */}
+                    {' '}(a pagar + vencidos não pagos)
                     {pagoNoMes.valor > 0 ? (
                       <span className="text-emerald-700 dark:text-emerald-300">
                         {' '}· pago no mês {brl(pagoNoMes.valor)} ({pagoNoMes.qtd.toLocaleString('pt-BR')})

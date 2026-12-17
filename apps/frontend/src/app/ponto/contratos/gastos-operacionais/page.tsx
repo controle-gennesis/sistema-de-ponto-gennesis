@@ -90,6 +90,7 @@ export default function GastosOperacionaisPage() {
             panelDescription="Totais mensais e anuais integrados ao TOTVS RM."
             readOnlyPoloColumn
             showPdfExport
+            enableContractFluxoModal
             showNaturezasCatalogButton
             onNaturezasTotalsRefresh={() => {
               void queryClient.invalidateQueries({ queryKey: GASTOS_OPERACIONAIS_TOTVS_QUERY_KEY });

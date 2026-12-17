@@ -1862,6 +1862,19 @@ function sumRecebidoByMonthForRows(
   return map;
 }
 
+/** Um nome por contrato: apelidos que normalizam para o mesmo nome não somam duas vezes. */
+function uniqueCanonicalContracts(contracts: readonly string[]): string[] {
+  const vistos = new Set<string>();
+  const saida: string[] = [];
+  for (const contract of contracts) {
+    const canonical = normalizeGastosOperacionaisContractName(contract);
+    if (vistos.has(canonical)) continue;
+    vistos.add(canonical);
+    saida.push(contract);
+  }
+  return saida;
+}
+
 export function buildRecebidoMensalByGastosContract(
   processedByTabKey: Map<string, ControleNfsProcessedSheet>,
   recebimentoApuracaoFilter?: RecebimentoApuracaoFilter,
@@ -1903,7 +1916,8 @@ export function buildRecebidoMensalByGastosContract(
         recebimentoApuracaoFilter,
         independentPeriodFilter
       );
-      for (const contract of lot.gastosCostCenters) {
+      // Vários apelidos do mesmo contrato viram o mesmo nome: soma uma vez só.
+      for (const contract of uniqueCanonicalContracts(lot.gastosCostCenters)) {
         addMonthMap(contract, monthMap);
       }
     }
@@ -1926,9 +1940,106 @@ export function buildRecebidoMensalByGastosContract(
       recebimentoApuracaoFilter,
       independentPeriodFilter
     );
-    for (const contract of centers) {
+    for (const contract of uniqueCanonicalContracts(centers)) {
       addMonthMap(contract, monthMap);
     }
+  }
+
+  return Array.from(aggregate.values()).sort((a, b) => {
+    if (a.year !== b.year) return a.year - b.year;
+    if (a.month !== b.month) return a.month - b.month;
+    return a.contract.localeCompare(b.contract, 'pt-BR');
+  });
+}
+
+export type FaturadoMensalByGastosContractEntry = {
+  contract: string;
+  month: number;
+  year: number;
+  faturado: number;
+};
+
+/** Valor Bruto das NF's por mês de emissão (mesmas linhas que entram no faturamento do contrato). */
+function sumFaturadoByMonthForRows(
+  headers: string[],
+  rows: string[][],
+  rowFilter: (row: string[]) => boolean,
+  tabKey?: string,
+  independentPeriodFilter?: ControleNfsIndependentPeriodFilter
+): Map<string, number> {
+  const brutoIdx = findValorBrutoColumnIndex(headers);
+  const map = new Map<string, number>();
+  if (brutoIdx < 0) return map;
+  const emissaoFrom = independentPeriodFilter?.emissaoDateFrom?.trim() || undefined;
+  const emissaoTo = independentPeriodFilter?.emissaoDateTo?.trim() || undefined;
+
+  for (const row of rows) {
+    if (!shouldIncludeRowInNfsMetricSum(row, headers, tabKey)) continue;
+    if (!rowFilter(row)) continue;
+    if ((emissaoFrom || emissaoTo) && !rowMatchesPeriodRange(row, headers, 'emissao', emissaoFrom, emissaoTo)) {
+      continue;
+    }
+    const { month, year } = extractRowMonthYear(row, headers, 'emissao');
+    if (month == null || year == null) continue;
+    const parsed = parseCurrencyCell(row[brutoIdx] ?? '');
+    if (parsed == null || parsed === 0) continue;
+    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+    map.set(monthKey, (map.get(monthKey) ?? 0) + parsed);
+  }
+  return map;
+}
+
+export function buildFaturadoMensalByGastosContract(
+  processedByTabKey: Map<string, ControleNfsProcessedSheet>,
+  independentPeriodFilter?: ControleNfsIndependentPeriodFilter
+): FaturadoMensalByGastosContractEntry[] {
+  const aggregate = new Map<string, FaturadoMensalByGastosContractEntry>();
+  const addMonthMap = (contract: string, monthMap: Map<string, number>) => {
+    const canonical = normalizeGastosOperacionaisContractName(contract);
+    for (const [monthKey, faturado] of monthMap.entries()) {
+      const [yearStr, monthStr] = monthKey.split('-');
+      const year = Number(yearStr);
+      const month = Number(monthStr);
+      if (!Number.isFinite(year) || !Number.isFinite(month)) continue;
+      const entryKey = `${canonical}:${monthKey}`;
+      const existing = aggregate.get(entryKey);
+      if (existing) existing.faturado += faturado;
+      else aggregate.set(entryKey, { contract: canonical, year, month, faturado });
+    }
+  };
+
+  for (const config of NFS_TAB_LOT_BREAKDOWN) {
+    const processed = processedByTabKey.get(config.tabKey);
+    if (!processed || processed.headers.length === 0) continue;
+    const lotColIndex = findLotBreakdownColumnIndex(processed.headers, config.lotColumn);
+    for (const lot of config.lots) {
+      const rowFilter = (row: string[]) =>
+        lotColIndex >= 0 && lotCellMatchesValues(row[lotColIndex] ?? '', lot.nfsMatchValues);
+      const monthMap = sumFaturadoByMonthForRows(
+        processed.headers,
+        processed.rows,
+        rowFilter,
+        config.tabKey,
+        independentPeriodFilter
+      );
+      for (const contract of uniqueCanonicalContracts(lot.gastosCostCenters)) addMonthMap(contract, monthMap);
+    }
+  }
+
+  for (const tab of listControleNfsTabs()) {
+    if (tabHasLotBreakdown(tab.key)) continue;
+    const processed = processedByTabKey.get(tab.key);
+    if (!processed || processed.headers.length === 0) continue;
+    const centers = getNfsTabGastosCostCenters(tab);
+    if (!centers.length) continue;
+    const monthMap = sumFaturadoByMonthForRows(
+      processed.headers,
+      processed.rows,
+      () => true,
+      tab.key,
+      independentPeriodFilter
+    );
+    for (const contract of uniqueCanonicalContracts(centers)) addMonthMap(contract, monthMap);
   }
 
   return Array.from(aggregate.values()).sort((a, b) => {

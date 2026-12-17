@@ -149,9 +149,14 @@ import {
   alignRecebidoMensalSeriesToTotal,
   filterGastosDetailRowsForContract,
   filterRecebidoMensalForContractExact,
+  filterFaturadoMensalForContractExact,
+  clipMensalToPeriod,
   type ControleGeralFluxoRowSnapshot
 } from './controleGeralGastosFluxo';
-import type { RecebidoMensalByGastosContractEntry } from './recebidoMensalTypes';
+import type {
+  FaturadoMensalByGastosContractEntry,
+  RecebidoMensalByGastosContractEntry
+} from './recebidoMensalTypes';
 import {
   ControleGeralTetoOrcamentarioModal,
   type TetoOrcamentarioFormPrefill
@@ -1328,7 +1333,8 @@ export function ControleGeralGastosOperacionaisPanel({
     isFetching: fetchingFaturamento,
     isLoading: loadingFaturamento
   } = useQuery({
-    enabled: showFaturamentoColumn,
+    // Sem a coluna de faturamento (Gastos Operacionais), as NF's só são lidas quando o modal do contrato abre.
+    enabled: showFaturamentoColumn || (enableContractFluxoModal && fluxoModalContract !== null),
     queryKey: [
       'controle-geral-faturamento-by-contract-v33-load-error-not-zero',
       emissaoFilter.emissaoPeriodFrom,
@@ -1357,6 +1363,7 @@ export function ControleGeralGastosOperacionaisPanel({
         data?: {
           entries?: FaturamentoByGastosContractEntry[];
           recebidoMensalEntries?: RecebidoMensalByGastosContractEntry[];
+          faturadoMensalEntries?: FaturadoMensalByGastosContractEntry[];
           loadErrors?: Array<{ tabKey: string; sheetName: string; message: string }>;
         };
       }>('/controle-nfs/summary/faturamento-by-gastos-contract', {
@@ -1367,6 +1374,7 @@ export function ControleGeralGastosOperacionaisPanel({
       return {
         entries: res.data?.data?.entries ?? [],
         recebidoMensal: res.data?.data?.recebidoMensalEntries ?? [],
+        faturadoMensal: res.data?.data?.faturadoMensalEntries ?? [],
         loadErrors: res.data?.data?.loadErrors ?? []
       };
     },
@@ -1394,9 +1402,11 @@ export function ControleGeralGastosOperacionaisPanel({
     [tetoOrcamentarioEntries]
   );
 
-  const faturamentoByContract = faturamentoQueryData?.entries ?? [];
+  // A tabela só usa as NF's quando mostra a coluna de faturamento; o modal usa sempre que tiver.
+  const faturamentoByContract = showFaturamentoColumn ? faturamentoQueryData?.entries ?? [] : [];
   const recebidoMensalByContract = faturamentoQueryData?.recebidoMensal ?? [];
-  const nfsLoadErrors = faturamentoQueryData?.loadErrors ?? [];
+  const faturadoMensalByContract = faturamentoQueryData?.faturadoMensal ?? [];
+  const nfsLoadErrors = showFaturamentoColumn ? faturamentoQueryData?.loadErrors ?? [] : [];
   const nfsLoadErrorCount = useMemo(
     () => faturamentoByContract.filter((entry) => Boolean(entry.loadError)).length,
     [faturamentoByContract]
@@ -1704,29 +1714,63 @@ export function ControleGeralGastosOperacionaisPanel({
     extraContracts
   ]);
 
+  /** Linhas por natureza do contrato aberto no modal (histórico mês × natureza). */
+  const fluxoModalNaturezaRows = useMemo(() => {
+    if (!fluxoModalContract) return [];
+    void naturezasConfigVersion;
+    const contractKey = normalizeContractOrderKey(normalizeGastosOperacionaisContractName(fluxoModalContract));
+    return naturezaRowsByContractKey.get(contractKey) ?? [];
+  }, [fluxoModalContract, naturezaRowsByContractKey, naturezasConfigVersion]);
+
   const fluxoModalNfsTotals = useMemo(() => {
     if (!fluxoModalContract) return undefined;
     return resolveContractNfsTotals(fluxoModalContract, faturamentoLookup);
   }, [fluxoModalContract, faturamentoLookup]);
 
+  // Gastos Operacionais: faturado e recebido ficam no mesmo período dos gastos.
+  const fluxoModalRecebidoBruto = useMemo(() => {
+    if (!fluxoModalContract) return [];
+    const entries = filterRecebidoMensalForContractExact(recebidoMensalByContract, fluxoModalContract);
+    return showFaturamentoColumn ? entries : clipMensalToPeriod(entries, filters.periodFrom, filters.periodTo);
+  }, [recebidoMensalByContract, fluxoModalContract, showFaturamentoColumn, filters.periodFrom, filters.periodTo]);
+
+  const fluxoModalFaturadoMensal = useMemo(() => {
+    if (!fluxoModalContract || !faturamentoQueryData) return undefined;
+    const entries = filterFaturadoMensalForContractExact(faturadoMensalByContract, fluxoModalContract);
+    return showFaturamentoColumn ? entries : clipMensalToPeriod(entries, filters.periodFrom, filters.periodTo);
+  }, [
+    faturadoMensalByContract,
+    faturamentoQueryData,
+    fluxoModalContract,
+    showFaturamentoColumn,
+    filters.periodFrom,
+    filters.periodTo
+  ]);
+
   const fluxoModalRowSnapshot = useMemo((): ControleGeralFluxoRowSnapshot | undefined => {
     if (!fluxoModalContract) return undefined;
     const row = visibleRowsWithFaturamento.find((item) => item.contract === fluxoModalContract);
     if (!row) return undefined;
-    const recebido = row.recebidoAcumulado ?? 0;
+    const recebido = showFaturamentoColumn
+      ? row.recebidoAcumulado ?? 0
+      : fluxoModalRecebidoBruto.reduce((soma, e) => soma + e.recebido, 0);
     return {
       gastos: Math.abs(row.totalAcumulado),
       recebido,
       lucroLiquido: calcLucroLiquido(recebido, row.totalAcumulado)
     };
-  }, [fluxoModalContract, visibleRowsWithFaturamento]);
+  }, [fluxoModalContract, visibleRowsWithFaturamento, showFaturamentoColumn, fluxoModalRecebidoBruto]);
+
+  const fluxoModalTotalFaturado = useMemo(() => {
+    if (!fluxoModalContract || !showFaturamentoColumn) return undefined;
+    const row = visibleRowsWithFaturamento.find((item) => item.contract === fluxoModalContract);
+    return row?.faturamentoAcumulado ?? fluxoModalNfsTotals?.faturamento;
+  }, [fluxoModalContract, showFaturamentoColumn, visibleRowsWithFaturamento, fluxoModalNfsTotals]);
 
   const fluxoModalRecebidoMensal = useMemo(() => {
     if (!fluxoModalContract) return [];
-    const entries = filterRecebidoMensalForContractExact(
-      recebidoMensalByContract,
-      fluxoModalContract
-    );
+    const entries = fluxoModalRecebidoBruto;
+    if (!showFaturamentoColumn) return entries;
     const targetRecebido =
       fluxoModalRowSnapshot?.recebido ?? fluxoModalNfsTotals?.recebido ?? 0;
     if (targetRecebido > 0) {
@@ -1734,8 +1778,9 @@ export function ControleGeralGastosOperacionaisPanel({
     }
     return entries;
   }, [
-    recebidoMensalByContract,
+    fluxoModalRecebidoBruto,
     fluxoModalContract,
+    showFaturamentoColumn,
     fluxoModalRowSnapshot,
     fluxoModalNfsTotals
   ]);
@@ -3820,10 +3865,15 @@ export function ControleGeralGastosOperacionaisPanel({
           contractName={fluxoModalContract}
           rows={fluxoModalGastosRows}
           recebidoMensal={fluxoModalRecebidoMensal}
+          faturadoMensal={fluxoModalFaturadoMensal}
+          totalFaturado={fluxoModalTotalFaturado}
           nfsTotals={fluxoModalNfsTotals}
           rowSnapshot={fluxoModalRowSnapshot}
           titleSuffix={fluxoModalContract ?? undefined}
-          loadingRecebido={loadingFaturamento && recebidoMensalByContract.length === 0}
+          loadingRecebido={!faturamentoQueryData && (loadingFaturamento || fetchingFaturamento)}
+          naturezaRows={enableNaturezaBreakdown ? fluxoModalNaturezaRows : undefined}
+          periodFrom={filters.periodFrom}
+          periodTo={filters.periodTo}
         />
       ) : null}
 

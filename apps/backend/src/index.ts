@@ -809,6 +809,13 @@ try {
       try {
         await ensureProductionSchema(prisma);
         try {
+          // Catálogo de naturezas de Gastos Operacionais: carrega do banco antes dos primeiros cálculos.
+          const { refreshGastosNaturezasConfigFromDb } = await import('./services/gastosOperacionaisNaturezasConfigStore');
+          await refreshGastosNaturezasConfigFromDb();
+        } catch (e) {
+          console.warn('[gastos-operacionais] catálogo de naturezas não carregado:', e instanceof Error ? e.message : e);
+        }
+        try {
           const { applyMigrarRmUnbParaConsorcio } = await import('./lib/migrarRmUnbParaConsorcio');
           const moved = await applyMigrarRmUnbParaConsorcio();
           if (
