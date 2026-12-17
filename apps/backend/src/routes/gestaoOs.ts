@@ -33,6 +33,7 @@ import painelRoutes from './gestaoOsPainel';
 import fileAccessRoutes from './gestaoOsFileAccess';
 import acervoRoutes from './gestaoOsAcervo';
 import previsaoRoutes from './gestaoOsPrevisao';
+import assinaturasRoutes from './gestaoOsAssinaturas';
 import { dataRouter as biDataRouter, adminRouter as biAdminRouter } from './gestaoOsBi';
 import referenciasRoutes from './gestaoOsReferencias';
 import { loadUserScopeBuildingIds, OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
@@ -137,6 +138,8 @@ router.use('/file-access', fileAccessRoutes);
 router.use('/acervo', acervoRoutes);
 // Análise preditiva (POC E2, req 45).
 router.use('/previsao', previsaoRoutes);
+// Assinatura eletrônica de documentos (POC 2.10, req 35).
+router.use('/assinaturas', assinaturasRoutes);
 // Gestão dos tokens de BI (só administrador).
 router.use('/bi-tokens', biAdminRouter);
 router.use('/referencias', referenciasRoutes);
