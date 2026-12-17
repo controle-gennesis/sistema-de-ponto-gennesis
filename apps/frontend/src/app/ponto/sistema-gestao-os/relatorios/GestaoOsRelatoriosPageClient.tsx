@@ -51,6 +51,7 @@ import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDr
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 import { GestaoOsReportsGeoMap } from './GestaoOsReportsGeoMap';
+import { GestaoOsRelatorioDetalhado } from '@/components/gestao-os/GestaoOsRelatorioDetalhado';
 
 type GestaoOsWorkloadRow = {
   assigneeId: string;
@@ -349,6 +350,8 @@ export default function GestaoOsRelatoriosPageClient() {
               />
             </div>
           </div>
+
+          <GestaoOsRelatorioDetalhado params={reportParams} />
 
           {isLoading || !data ? (
             <Card className={cadastroListClasses.card}>

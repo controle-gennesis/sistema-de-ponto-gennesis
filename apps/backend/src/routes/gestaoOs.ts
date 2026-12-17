@@ -237,6 +237,26 @@ router.get('/reports/export.csv', async (req: AuthRequest, res, next) => {
   }
 });
 
+router.get('/reports/detalhado', async (req: AuthRequest, res, next) => {
+  try {
+    const unitPortal = req.query.unitPortal === '1' || req.query.unitPortal === 'true';
+    const access = unitPortal ? await withPersonalAccess(req) : await withOpsAccess(req);
+    const raw = String(req.query.tipo ?? 'chamados');
+    const tipo = raw === 'medicoes' || raw === 'credenciadas' ? raw : 'chamados';
+    const { buildRelatorioDetalhado } = await import('../lib/gestaoOsRelatorioDetalhado');
+    const q = (k: string) => (typeof req.query[k] === 'string' && req.query[k] ? (req.query[k] as string) : null);
+    const data = await buildRelatorioDetalhado(access, tipo, parseReportFilters(req), {
+      status: q('status'),
+      providerId: q('providerId'),
+      unitId: q('unitId'),
+      costCenterId: q('costCenterId')
+    });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/reports/workload', async (req: AuthRequest, res, next) => {
   try {
     const access = await withOpsAccess(req);
