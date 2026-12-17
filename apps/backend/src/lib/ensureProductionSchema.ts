@@ -99,6 +99,29 @@ async function ensurePushVoipTokens(prisma: PrismaClient): Promise<void> {
   );
 }
 
+/** Caixa de entrada de orçamentos enviados por sistemas externos. */
+async function ensureOrcamentoCaixaEntrada(prisma: PrismaClient): Promise<void> {
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "orcamento_caixa_entrada" (
+      "id" TEXT NOT NULL,
+      "nome" TEXT NOT NULL,
+      "fileName" TEXT NOT NULL,
+      "mimeType" TEXT,
+      "tamanho" INTEGER NOT NULL DEFAULT 0,
+      "conteudo" BYTEA NOT NULL,
+      "origem" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "tratadoEm" TIMESTAMP(3),
+      "tratadoPor" TEXT,
+      "situacao" TEXT NOT NULL DEFAULT 'PENDENTE',
+      CONSTRAINT "orcamento_caixa_entrada_pkey" PRIMARY KEY ("id")
+    )
+  `);
+  await prisma.$executeRawUnsafe(
+    `CREATE INDEX IF NOT EXISTS "orcamento_caixa_entrada_situacao_createdAt_idx" ON "orcamento_caixa_entrada"("situacao", "createdAt")`,
+  );
+}
+
 /** Tipo de solicitação "Material de limpeza" (Administração). */
 async function ensureDpRequestMaterialLimpeza(prisma: PrismaClient): Promise<void> {
   const rows = (await prisma.$queryRawUnsafe(
@@ -3767,6 +3790,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensurePleitoRevisoesExtras(prisma);
     await ensureDpRequestMaterialLimpeza(prisma);
     await ensurePushVoipTokens(prisma);
+    await ensureOrcamentoCaixaEntrada(prisma);
     await ensurePleitoBudgetValueConfirmed(prisma);
     await ensurePleitoObra(prisma);
     await ensurePleitoOsTemporaria(prisma);

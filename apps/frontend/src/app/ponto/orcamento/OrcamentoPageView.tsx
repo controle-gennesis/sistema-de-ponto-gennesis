@@ -319,6 +319,10 @@ export type OrcamentoPageProps = {
   importarDePlanilha?: boolean;
   /** Chamado ao cancelar/fechar o fluxo de importação no modo shell. */
   onImportShellDismiss?: () => void;
+  /** Planilha já escolhida (vinda da caixa de entrada): abre a importação com ela selecionada. */
+  arquivoInicialImport?: File | null;
+  /** Chamado quando a planilha foi importada com sucesso (modo shell). */
+  onImportPlanilhaConcluida?: () => void;
   /** Só a aba Cronograma (página dedicada `/ponto/cronogramas/...`). */
   cronogramaOnly?: boolean;
   /**
@@ -8460,6 +8464,8 @@ export function OrcamentoPageView({
   importShellOnly = false,
   importarDePlanilha = false,
   onImportShellDismiss,
+  arquivoInicialImport = null,
+  onImportPlanilhaConcluida,
   cronogramaOnly = false,
   listaGlobalEntry = false,
   fichaDemandaOnly = false,
@@ -9505,7 +9511,7 @@ export function OrcamentoPageView({
       toast.error('Selecione um contrato antes de importar.');
       return;
     }
-    setImportOrcamentoModalFile(null);
+    setImportOrcamentoModalFile(arquivoInicialImport);
     setImportPlanilhaRequerDesconto(null);
     setImportPlanilhaOsDraft({ ...ORCAMENTO_OS_DRAFT_VAZIO });
     setImportPlanilhaOsCodigo('');
@@ -12297,6 +12303,7 @@ export function OrcamentoPageView({
     if (ok) {
       setImportOrcamentoModalOpen(false);
       setImportOrcamentoModalFile(null);
+      onImportPlanilhaConcluida?.();
     }
   };
 
