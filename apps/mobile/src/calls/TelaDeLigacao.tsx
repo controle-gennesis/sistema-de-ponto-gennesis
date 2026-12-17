@@ -498,7 +498,9 @@ export default function TelaDeLigacao() {
     RTCView && grande ? (
       <RTCView
         streamURL={grande.toURL()}
-        key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
+        // A chave inclui as trilhas de vídeo: ligar a câmera no meio da ligação de voz muda a trilha e o Android
+        // ficava preso no quadro preto da vista criada antes dela existir.
+        key={`${grande.toURL()}-${outro?.faixas ?? 0}-${grande.getVideoTracks().map((t) => t.id).join(',')}`}
         style={StyleSheet.absoluteFill}
         mirror={grande === local && cameraFrontal}
         objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
@@ -792,10 +794,16 @@ export default function TelaDeLigacao() {
   }
   const tela = (
     <View style={styles.tela}>
+      {/* Android: a vista do vídeo é uma superfície nativa; embrulhada com zIndex negativo ela ficava preta.
+          Aqui ela entra direto, como a miniatura (que aparece), antes dos botões. */}
       {videoGrande ? (
-        <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
-          {videoGrande}
-        </View>
+        Platform.OS === 'android' ? (
+          videoGrande
+        ) : (
+          <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
+            {videoGrande}
+          </View>
+        )
       ) : null}
       {emPip ? null : conteudo}
     </View>

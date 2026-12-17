@@ -28,6 +28,8 @@ export type PushPayload = {
   mutableContent?: boolean;
   /** Segundos que o aviso espera um aparelho desligado (ligação não faz sentido atrasada). */
   ttl?: number;
+  /** Plataformas que NÃO recebem este aviso pelo Expo (ex.: iPhone que já recebeu a ligação por VoIP push). */
+  skipPlatforms?: string[];
   /** Só navegador: autorização para responder pelo aviso, por usuário. Não vai para o celular. */
   replyTokens?: Map<string, string>;
 };
@@ -178,7 +180,9 @@ export async function sendPushToUsers(userIds: Array<string | null | undefined>,
     void sendWebPushToUsers(ids, { ...payload, body: textoComSubtitulo(payload) });
     // Atendimento da Contabilidade não vai para o celular (a tela nem existe no app).
     if (payload.data?.type === 'dp-contabilidade') return;
-    const tokens = (await tokensForUsers(ids)).filter((t) => isValidExpoPushToken(t.token));
+    const tokens = (await tokensForUsers(ids)).filter(
+      (t) => isValidExpoPushToken(t.token) && !(payload.skipPlatforms ?? []).includes(t.platform ?? ''),
+    );
     if (!tokens.length) return;
 
     const dead: string[] = [];

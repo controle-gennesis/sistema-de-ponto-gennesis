@@ -84,6 +84,21 @@ async function ensurePleitoBudgetComplement(prisma: PrismaClient): Promise<void>
   `);
 }
 
+/** Endereço do aviso de ligação do iPhone (VoIP push). */
+async function ensurePushVoipTokens(prisma: PrismaClient): Promise<void> {
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "push_voip_tokens" (
+      "token" TEXT NOT NULL,
+      "userId" TEXT NOT NULL,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "push_voip_tokens_pkey" PRIMARY KEY ("token")
+    )
+  `);
+  await prisma.$executeRawUnsafe(
+    `CREATE INDEX IF NOT EXISTS "push_voip_tokens_userId_idx" ON "push_voip_tokens"("userId")`,
+  );
+}
+
 /** Tipo de solicitação "Material de limpeza" (Administração). */
 async function ensureDpRequestMaterialLimpeza(prisma: PrismaClient): Promise<void> {
   const rows = (await prisma.$queryRawUnsafe(
@@ -3751,6 +3766,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensurePleitoBudgetComplement(prisma);
     await ensurePleitoRevisoesExtras(prisma);
     await ensureDpRequestMaterialLimpeza(prisma);
+    await ensurePushVoipTokens(prisma);
     await ensurePleitoBudgetValueConfirmed(prisma);
     await ensurePleitoObra(prisma);
     await ensurePleitoOsTemporaria(prisma);

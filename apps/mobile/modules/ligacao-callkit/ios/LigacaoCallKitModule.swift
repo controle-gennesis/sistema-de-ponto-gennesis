@@ -2,125 +2,40 @@ import ExpoModulesCore
 import CallKit
 import AVFoundation
 
-/// Reporta a ligação ao CallKit SÓ para o iOS mostrar que há ligação ativa (pílula verde
-/// "Toque para voltar à ligação" e Dynamic Island). O áudio continua sendo do react-native-webrtc:
-/// este módulo não mexe na AVAudioSession; apenas avisa o JS quando o sistema ativa/desativa o áudio.
+/// Ligações no CallKit. O CXProvider é único e fica em `GerenteCallKit.shared`.
+/// - Ligação em andamento: só mostra o indicador do sistema (pílula verde / Dynamic Island).
+///   O áudio continua sendo do react-native-webrtc; o módulo apenas avisa o JS quando o sistema ativa/desativa o áudio.
+/// - Ligação recebida: chega por VoIP push (PushKit) e aparece na tela nativa; atender/recusar viram eventos.
 public class LigacaoCallKitModule: Module {
-  private var provider: CXProvider?
-  private let controller = CXCallController()
-  private var delegado: Delegado?
-  private var chamada: UUID?
-
   public func definition() -> ModuleDefinition {
     Name("LigacaoCallKit")
-    Events("aoDesligar", "aoAtivarAudio", "aoDesativarAudio")
+    Events("aoDesligar", "aoAtivarAudio", "aoDesativarAudio", "aoTokenVoip", "aoAcaoDeChamada")
+
+    OnCreate {
+      GerenteCallKit.shared.modulo = self
+    }
 
     // estado: "chamando" | "conectando" | "emCurso"
     Function("iniciar") { (nome: String, estado: String, video: Bool) in
-      self.iniciar(nome: nome, estado: estado, video: video)
+      GerenteCallKit.shared.iniciar(nome: nome, estado: estado, video: video)
     }
     Function("parar") {
-      self.parar()
+      GerenteCallKit.shared.parar()
+    }
+    Function("registrarVoip") { () -> String? in
+      return GerenteCallKit.shared.registrarVoip()
+    }
+    Function("tomarAcaoPendente") { () -> [String: String]? in
+      return GerenteCallKit.shared.tomarAcaoPendente()
+    }
+    Function("terminarRecebendo") { (callId: String) in
+      GerenteCallKit.shared.terminarRecebendo(callId: callId)
     }
     OnDestroy {
-      self.parar()
-    }
-  }
-
-  private func garantirProvider() -> CXProvider {
-    if let p = provider { return p }
-    let config = CXProviderConfiguration()
-    config.supportsVideo = true
-    config.maximumCallGroups = 1
-    config.maximumCallsPerCallGroup = 1
-    config.supportedHandleTypes = [.generic]
-    config.includesCallsInRecents = false
-    let d = Delegado(modulo: self)
-    let p = CXProvider(configuration: config)
-    p.setDelegate(d, queue: nil)
-    delegado = d
-    provider = p
-    return p
-  }
-
-  private func iniciar(nome: String, estado: String, video: Bool) {
-    let p = garantirProvider()
-    let update = CXCallUpdate()
-    update.remoteHandle = CXHandle(type: .generic, value: nome)
-    update.localizedCallerName = nome
-    update.hasVideo = video
-    update.supportsHolding = false
-    update.supportsGrouping = false
-    update.supportsUngrouping = false
-    update.supportsDTMF = false
-
-    if let id = chamada {
-      p.reportCall(with: id, updated: update)
-      if estado == "emCurso" { p.reportOutgoingCall(with: id, connectedAt: nil) }
-      return
-    }
-
-    let id = UUID()
-    chamada = id
-    let handle = CXHandle(type: .generic, value: nome)
-    let acao = CXStartCallAction(call: id, handle: handle)
-    acao.isVideo = video
-    acao.contactIdentifier = nome
-    controller.request(CXTransaction(action: acao)) { [weak self] erro in
-      guard let self = self, self.chamada == id else { return }
-      if erro != nil {
-        // Sem CallKit a ligação segue normal, só sem o indicador do sistema.
-        self.chamada = nil
-        return
+      GerenteCallKit.shared.parar()
+      if GerenteCallKit.shared.modulo === self {
+        GerenteCallKit.shared.modulo = nil
       }
-      p.reportCall(with: id, updated: update)
-      if estado == "emCurso" {
-        p.reportOutgoingCall(with: id, connectedAt: nil)
-      } else {
-        p.reportOutgoingCall(with: id, startedConnectingAt: nil)
-      }
-    }
-  }
-
-  private func parar() {
-    guard let id = chamada else { return }
-    chamada = nil
-    provider?.reportCall(with: id, endedAt: nil, reason: .remoteEnded)
-  }
-
-  fileprivate func desligarPeloSistema(_ id: UUID) {
-    guard chamada == id else { return }
-    chamada = nil
-    sendEvent("aoDesligar")
-  }
-
-  fileprivate func audio(ativou: Bool) {
-    sendEvent(ativou ? "aoAtivarAudio" : "aoDesativarAudio")
-  }
-
-  private class Delegado: NSObject, CXProviderDelegate {
-    weak var modulo: LigacaoCallKitModule?
-    init(modulo: LigacaoCallKitModule) { self.modulo = modulo }
-
-    func providerDidReset(_ provider: CXProvider) {
-      modulo?.chamada = nil
-    }
-
-    func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
-      action.fulfill()
-    }
-
-    func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-      modulo?.desligarPeloSistema(action.callUUID)
-      action.fulfill()
-    }
-
-    func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
-      modulo?.audio(ativou: true)
-    }
-
-    func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
-      modulo?.audio(ativou: false)
     }
   }
 }

@@ -1,6 +1,7 @@
 import { ChatType } from '@prisma/client';
 import { prisma } from './prisma';
 import { sendPushToUsers } from '../services/PushNotificationService';
+import { enviarVoipLigacao } from '../services/VoipPushService';
 import { criarTokensDeResposta } from './chatReply';
 import { signMediaToken, PUBLIC_UPLOAD_PREFIXES } from './mediaToken';
 
@@ -104,7 +105,16 @@ export async function avisarLigacao(userId: string, chamada: Record<string, unkn
     const autor = de?.name?.trim() || quemLiga?.nome || 'Alguém';
     // Em grupo, o aviso diz de qual grupo é: nome do grupo em cima e quem está ligando embaixo.
     const doGrupo = grupo ? await dadosDoGrupo(chamada.chatId, userId) : null;
+    // iPhone: a ligação chega pela tela nativa (VoIP push); onde isso deu certo, o aviso comum não vai.
+    const porVoip = await enviarVoipLigacao(userId, {
+      callId: String(chamada.callId ?? ''),
+      nome: doGrupo?.grupo ?? autor,
+      video,
+      grupo,
+      chatId: String(chamada.chatId ?? ''),
+    });
     await sendPushToUsers([userId], {
+      ...(porVoip > 0 ? { skipPlatforms: ['ios'] } : {}),
       title: doGrupo?.grupo ?? autor,
       ...(doGrupo ? { subtitle: autor } : {}),
       body: `${video ? '📹' : '📞'} ${tipo}${grupo ? ' em grupo' : ''} · chamando você`,

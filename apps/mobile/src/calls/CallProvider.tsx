@@ -15,11 +15,19 @@ import {
   mostrarLigacaoEmAndamento,
 } from '../../modules/ligacao-em-andamento';
 import {
+  aoAcaoDeChamada as aoAcaoDoCallKit,
   aoAudioDoCallKit,
   aoDesligarPeloCallKit,
   esconderLigacaoCallKit,
   mostrarLigacaoCallKit,
+  tomarAcaoPendente as tomarAcaoDoCallKit,
+  terminarRecebendo,
 } from '../../modules/ligacao-callkit';
+import {
+  aoAcaoDeChamada as aoAcaoDaNotificacao,
+  cancelarChamadaRecebida,
+  tomarAcaoPendente as tomarAcaoDaNotificacao,
+} from '../../modules/ligacao-recebendo';
 
 // Mesma sinalização do site (`/ws/calls`), para um ligar para o outro.
 const SERVIDORES_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
@@ -343,6 +351,37 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   // "Desligar" na notificação.
   const desligarRef = useRef(desligar);
   desligarRef.current = desligar;
+  const atenderRef = useRef<() => void>(() => undefined);
+
+  // Ligação recebida pela tela nativa (iPhone: CallKit; Android: notificação em tela cheia). Atender/Recusar
+  // pode chegar antes de a ligação aparecer aqui (app que acabou de abrir): guardo e aplico quando ela chegar.
+  const acoesNativas = useRef(new Map<string, 'atender' | 'recusar'>());
+  const tratarAcaoNativa = useCallback((a: { tipo: string; callId: string } | null | undefined) => {
+    if (!a || (a.tipo !== 'atender' && a.tipo !== 'recusar')) return;
+    const c = atual.current;
+    if (c && c.callId === a.callId && c.fase === 'recebendo') {
+      if (a.tipo === 'atender') atenderRef.current();
+      else desligarRef.current();
+      return;
+    }
+    if (!c || c.callId !== a.callId) acoesNativas.current.set(a.callId, a.tipo);
+  }, []);
+  useEffect(() => {
+    tratarAcaoNativa(tomarAcaoDoCallKit());
+    tratarAcaoNativa(tomarAcaoDaNotificacao());
+    const a = aoAcaoDoCallKit((x) => tratarAcaoNativa(x));
+    const b = aoAcaoDaNotificacao((x) => tratarAcaoNativa(x));
+    return () => {
+      a();
+      b();
+    };
+  }, [tratarAcaoNativa]);
+  // Atendeu/recusou/acabou: some a tela nativa de ligação recebida e o toque dela.
+  useEffect(() => {
+    if (!ligacao || ligacao.fase === 'recebendo') return;
+    terminarRecebendo(ligacao.callId);
+    cancelarChamadaRecebida(ligacao.callId);
+  }, [ligacao?.callId, ligacao?.fase]);
   useEffect(() => aoDesligarPelaNotificacao(() => desligarRef.current()), []);
   // iOS (CallKit): botão de desligar do sistema e aviso ao WebRTC de que o sistema ativou/desativou o áudio.
   useEffect(() => aoDesligarPeloCallKit(() => desligarRef.current()), []);
@@ -605,6 +644,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     enviar({ type: 'call:accept', callId: c.callId });
     esperarConexao();
   }, [abrirMidia, ajustar, encerrar, enviar, esperarConexao, iniciarAudio, soltarMidia]);
+  atenderRef.current = atender;
 
   const mostrarReacao = useCallback((de: string, emoji: string) => {
     const id = novoId();
@@ -636,10 +676,23 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         audioDaChamada?.startRingtone('_DEFAULT_', [0, 800, 400, 800], 'playback', 45);
         prazo.current = setTimeout(() => encerrar('Chamada perdida'), SEM_RESPOSTA_MS);
         carregarFotos(nova.callId, nova.chatId);
+        // Já atendeu/recusou pela tela nativa antes de a ligação chegar aqui.
+        const antes = acoesNativas.current.get(nova.callId);
+        if (antes) {
+          acoesNativas.current.delete(nova.callId);
+          setTimeout(() => (antes === 'atender' ? atenderRef.current() : desligarRef.current()), 0);
+        }
         return;
       }
 
-      if (!c || msg.callId !== c.callId || c.fase === 'encerrada') return;
+      if (!c || msg.callId !== c.callId || c.fase === 'encerrada') {
+        // Quem ligou desistiu e eu nem cheguei a mostrar a ligação: tira a tela nativa que ficou tocando.
+        if (msg.type === 'call:ended' && msg.callId) {
+          terminarRecebendo(String(msg.callId));
+          cancelarChamadaRecebida(String(msg.callId));
+        }
+        return;
+      }
       const de: string = msg.from ?? c.peerId;
       switch (msg.type) {
         case 'call:accepted':

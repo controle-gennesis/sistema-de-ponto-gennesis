@@ -11,5 +11,7 @@ Pod::Spec.new do |s|
 
   s.dependency 'ExpoModulesCore'
 
+  s.frameworks = 'PushKit', 'CallKit'
+
   s.source_files = '**/*.{h,m,swift}'
 end
