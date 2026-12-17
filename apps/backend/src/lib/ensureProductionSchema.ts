@@ -84,6 +84,17 @@ async function ensurePleitoBudgetComplement(prisma: PrismaClient): Promise<void>
   `);
 }
 
+/** Tipo de solicitação "Material de limpeza" (Administração). */
+async function ensureDpRequestMaterialLimpeza(prisma: PrismaClient): Promise<void> {
+  const rows = (await prisma.$queryRawUnsafe(
+    `SELECT 1 AS ok FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+     WHERE t.typname = 'DpRequestType' AND e.enumlabel = 'ADM_MATERIAL_LIMPEZA' LIMIT 1`,
+  )) as unknown[];
+  if (rows.length) return;
+  console.warn('[Schema] Valor ADM_MATERIAL_LIMPEZA ausente em DpRequestType — adicionando.');
+  await prisma.$executeRawUnsafe(`ALTER TYPE "DpRequestType" ADD VALUE IF NOT EXISTS 'ADM_MATERIAL_LIMPEZA'`);
+}
+
 async function ensurePleitoRevisoesExtras(prisma: PrismaClient): Promise<void> {
   if (await columnExists(prisma, 'pleitos', 'budgetRevisionsExtra')) return;
   console.warn('[Schema] Coluna pleitos.budgetRevisionsExtra ausente — adicionando.');
@@ -3739,6 +3750,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensurePleitoBudgetAdditives(prisma);
     await ensurePleitoBudgetComplement(prisma);
     await ensurePleitoRevisoesExtras(prisma);
+    await ensureDpRequestMaterialLimpeza(prisma);
     await ensurePleitoBudgetValueConfirmed(prisma);
     await ensurePleitoObra(prisma);
     await ensurePleitoOsTemporaria(prisma);

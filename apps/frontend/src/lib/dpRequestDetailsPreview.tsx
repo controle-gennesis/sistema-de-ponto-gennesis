@@ -809,6 +809,32 @@ function DpRequestDetailsContent({ requestType, details, employeeNameById }: Pro
     );
   }
 
+  if (requestType === 'ADM_MATERIAL_LIMPEZA') {
+    const itens = parseObjectArray(d, 'itens');
+    return (
+      <div className={sectionBaseCls}>
+        <h3 className={titleCls}>Materiais solicitados</h3>
+        {itens.length === 0 ? (
+          <div className={keyValueCls}>—</div>
+        ) : (
+          <ul className="space-y-3">
+            {itens.map((row, index) => (
+              <li key={index} className={personItemCls}>
+                <div className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                  {renderValueOrDash(toTrimmedString(row.material))}
+                </div>
+                <div className="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                  Quantidade: {renderValueOrDash(toTrimmedString(row.quantidade))}
+                  {toTrimmedString(row.detalhes) ? ` — ${toTrimmedString(row.detalhes)}` : ''}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
+
   if (
     requestType.startsWith('ADM_') &&
     requestType !== 'ADM_ASOS' &&

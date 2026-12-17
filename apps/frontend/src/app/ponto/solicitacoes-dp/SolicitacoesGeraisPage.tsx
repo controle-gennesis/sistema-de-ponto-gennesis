@@ -968,6 +968,14 @@ export function SolicitacoesGeraisPage() {
         if (!String(d.descricao ?? '').trim()) throw new Error('Descreva a solicitação');
         if (!String(d.colaboradorEmployeeId ?? '').trim()) delete d.colaboradorEmployeeId;
       }
+      if (form.requestType === 'ADM_MATERIAL_LIMPEZA') {
+        const itensMaterial = Array.isArray(d.itens) ? (d.itens as Record<string, unknown>[]) : [];
+        if (!itensMaterial.length) throw new Error('Informe ao menos um material');
+        itensMaterial.forEach((it, i) => {
+          if (!String(it.material ?? '').trim()) throw new Error(`Informe o material do item ${i + 1}`);
+          if (!String(it.quantidade ?? '').trim()) throw new Error(`Informe a quantidade do item ${i + 1}`);
+        });
+      }
       if (isAdmTstRequestType(form.requestType)) {
         const anexosPayload: Record<string, unknown>[] = [];
         for (let i = 0; i < admAnexos.length; i++) {
