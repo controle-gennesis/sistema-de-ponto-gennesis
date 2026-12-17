@@ -14,6 +14,10 @@ export type ItemCaixaEntrada = {
   tamanho: number;
   origem: string | null;
   createdAt: string;
+  situacao: 'PENDENTE' | 'IMPORTADO';
+  tratadoEm: string | null;
+  tratadoPorNome: string | null;
+  temArquivo: boolean;
 };
 
 export const CAIXA_ENTRADA_QUERY_KEY = ['orcamento-caixa-entrada'];
@@ -40,6 +44,7 @@ export function CaixaEntradaOrcamentosModal({
 }) {
   const queryClient = useQueryClient();
   const [carregandoId, setCarregandoId] = useState<string | null>(null);
+  const [aba, setAba] = useState<'aguardando' | 'importados'>('aguardando');
 
   const { data, isFetching, error } = useQuery<ItemCaixaEntrada[]>({
     queryKey: CAIXA_ENTRADA_QUERY_KEY,
@@ -74,8 +79,31 @@ export function CaixaEntradaOrcamentosModal({
     }
   };
 
+  const aguardando = (data ?? []).filter((i) => i.situacao === 'PENDENTE');
+  const importados = (data ?? []).filter((i) => i.situacao === 'IMPORTADO');
+  const lista = aba === 'aguardando' ? aguardando : importados;
+
+  const abaBotao = (id: 'aguardando' | 'importados', titulo: string, total: number) => (
+    <button
+      type="button"
+      onClick={() => setAba(id)}
+      className={`flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-semibold transition-colors ${
+        aba === id
+          ? 'border-red-600 text-red-600 dark:border-red-500 dark:text-red-400'
+          : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'
+      }`}
+    >
+      {titulo}
+      <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-bold text-gray-600 dark:bg-gray-800 dark:text-gray-300">{total}</span>
+    </button>
+  );
+
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Caixa de entrada" size="xl">
+      <div className="mb-3 flex gap-1 border-b border-gray-200 dark:border-gray-700">
+        {abaBotao('aguardando', 'Aguardando', aguardando.length)}
+        {abaBotao('importados', 'Já importados', importados.length)}
+      </div>
       {isFetching && !data ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-600 dark:text-gray-300">
           <Loader2 className="h-5 w-5 animate-spin" /> Carregando...
@@ -84,13 +112,13 @@ export function CaixaEntradaOrcamentosModal({
         <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
           Não consegui carregar a caixa de entrada.
         </div>
-      ) : !data || data.length === 0 ? (
+      ) : lista.length === 0 ? (
         <div className="rounded-lg border border-gray-200 p-8 text-center text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300">
-          Nenhum orçamento esperando.
+          {aba === 'aguardando' ? 'Nenhum orçamento esperando.' : 'Nenhum orçamento importado ainda.'}
         </div>
       ) : (
         <ul className="max-h-[60vh] space-y-2 overflow-auto">
-          {data.map((item) => (
+          {lista.map((item) => (
             <li key={item.id} className="flex items-center gap-3 rounded-lg border border-gray-200 p-3 dark:border-gray-700">
               <FileSpreadsheet className="h-6 w-6 shrink-0 text-green-600 dark:text-green-400" aria-hidden />
               <div className="min-w-0 flex-1">
@@ -99,6 +127,12 @@ export function CaixaEntradaOrcamentosModal({
                   {formatarData(item.createdAt)} · {formatarTamanho(item.tamanho)}
                   {item.origem ? ` · ${item.origem}` : ''}
                 </div>
+                {item.situacao === 'IMPORTADO' ? (
+                  <div className="truncate text-xs font-medium text-green-700 dark:text-green-400">
+                    Importado{item.tratadoEm ? ` em ${formatarData(item.tratadoEm)}` : ''}
+                    {item.tratadoPorNome ? ` por ${item.tratadoPorNome}` : ''}
+                  </div>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -110,6 +144,7 @@ export function CaixaEntradaOrcamentosModal({
               >
                 <Trash2 className="h-4 w-4" />
               </button>
+              {item.temArquivo ? (
               <button
                 type="button"
                 onClick={() => void escolher(item)}
@@ -117,8 +152,9 @@ export function CaixaEntradaOrcamentosModal({
                 className="flex h-9 items-center gap-2 rounded-lg bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
               >
                 {carregandoId === item.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Importar
+                {item.situacao === 'IMPORTADO' ? 'Importar de novo' : 'Importar'}
               </button>
+              ) : null}
             </li>
           ))}
         </ul>

@@ -1348,7 +1348,7 @@ export default function OrcamentosPage() {
                     texto: 'Orçamentos enviados por outro sistema, esperando você completar',
                     Icone: Inbox,
                     fundo: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400',
-                    selo: caixaPendentes?.length ?? null,
+                    selo: caixaPendentes?.filter((i) => i.situacao === 'PENDENTE').length ?? null,
                   },
                 ] as const
               ).map(({ origem, titulo, texto, Icone, fundo, selo }) => (

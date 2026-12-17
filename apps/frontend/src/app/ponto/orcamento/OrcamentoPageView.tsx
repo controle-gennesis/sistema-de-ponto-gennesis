@@ -3630,6 +3630,8 @@ type OrcamentoMeta = {
   unidade?: string;
   localObra?: string;
   setor?: string;
+  /** Encargos lidos do cabeçalho da planilha importada ("ENCARGOS SOCIAIS"). */
+  encargosPlanilha?: 'onerado' | 'desonerado';
   solicitante?: string;
   descricaoDetalhada?: string;
   descontoPercentual: string; // ex.: "25,01"
@@ -6429,7 +6431,22 @@ type MetaPlanilhaImportada = {
   responsavelOrcamento?: string;
   orcamentoRealizadoPor?: string;
   bdiPercentual?: string;
+  unidade?: string;
+  localObra?: string;
+  setor?: string;
+  solicitante?: string;
+  encargosPlanilha?: 'onerado' | 'desonerado';
 };
+
+/** "ONERADO", "DESONERADO", "COM DESONERAÇÃO", "SEM DESONERAÇÃO"... → onerado ou desonerado. */
+function encargosDeTextoPlanilha(raw: string): 'onerado' | 'desonerado' | '' {
+  const t = normalizarTextoBusca(raw);
+  if (!t) return '';
+  if (t.includes('sem desoner')) return 'onerado';
+  if (t.includes('desoner')) return 'desonerado';
+  if (t.includes('oner')) return 'onerado';
+  return '';
+}
 
 function extrairMetaCabecalhoPlanilha(rows: any[][], headerRow: number): MetaPlanilhaImportada {
   const maxRow = Math.min(rows.length, headerRow);
@@ -6447,7 +6464,19 @@ function extrairMetaCabecalhoPlanilha(rows: any[][], headerRow: number): MetaPla
     maxRow
   );
   const bdiRaw = valorAoLadoDoRotuloPlanilha(rows, ['b.d.i', 'bdi'], maxRow);
+  const unidade = valorAoLadoDoRotuloPlanilha(rows, ['unidade'], maxRow);
+  const localObra = valorAoLadoDoRotuloPlanilha(rows, ['local'], maxRow);
+  const setor = valorAoLadoDoRotuloPlanilha(rows, ['setor'], maxRow);
+  const solicitante = valorAoLadoDoRotuloPlanilha(rows, ['solicitante'], maxRow);
+  const encargos = encargosDeTextoPlanilha(
+    valorAoLadoDoRotuloPlanilha(rows, ['encargos sociais', 'encargos'], maxRow)
+  );
   return {
+    ...(unidade ? { unidade: unidade.slice(0, 160) } : {}),
+    ...(localObra ? { localObra: localObra.slice(0, 160) } : {}),
+    ...(setor ? { setor: setor.slice(0, 120) } : {}),
+    ...(solicitante ? { solicitante: solicitante.slice(0, 120) } : {}),
+    ...(encargos ? { encargosPlanilha: encargos } : {}),
     ...(osNumeroPasta ? { osNumeroPasta: osNumeroPasta.slice(0, 60) } : {}),
     ...(descricao ? { descricao: descricao.slice(0, 240) } : {}),
     ...(prazoDiasDeTextoPlanilha(prazoRaw) ? { prazoExecucaoDias: prazoDiasDeTextoPlanilha(prazoRaw) } : {}),
@@ -12161,6 +12190,11 @@ export function OrcamentoPageView({
         orcamentoRealizadoPor: parsed.metaPlanilha.orcamentoRealizadoPor || currentUserName || '',
         descontoPercentual: cpu?.descontoPercentual ?? '0',
         bdiPercentual: parsed.metaPlanilha.bdiPercentual || '0',
+        ...(parsed.metaPlanilha.unidade ? { unidade: parsed.metaPlanilha.unidade } : {}),
+        ...(parsed.metaPlanilha.localObra ? { localObra: parsed.metaPlanilha.localObra } : {}),
+        ...(parsed.metaPlanilha.setor ? { setor: parsed.metaPlanilha.setor } : {}),
+        ...(parsed.metaPlanilha.solicitante ? { solicitante: parsed.metaPlanilha.solicitante } : {}),
+        ...(parsed.metaPlanilha.encargosPlanilha ? { encargosPlanilha: parsed.metaPlanilha.encargosPlanilha } : {}),
         ...(cpu ? { numeracaoPlanilha: cpu.numeracao } : {}),
         ...(importPlanilhaRequerDesconto ? { requerConfigDesconto: true } : {}),
         reajustes: [],
@@ -20798,6 +20832,10 @@ export function OrcamentoPageView({
                                     </DadosCampo>
                                     <DadosCampo label="UF">{orcafascioDadosExibicao?.state || '—'}</DadosCampo>
                                   </>
+                                ) : meta.encargosPlanilha ? (
+                                  <DadosCampo label="Encargos">
+                                    {meta.encargosPlanilha === 'desonerado' ? 'Desonerado' : 'Onerado'}
+                                  </DadosCampo>
                                 ) : null}
                                 <DadosCampo label="Orçamento realizado por">{meta.orcamentoRealizadoPor || '—'}</DadosCampo>
                                 <DadosCampo label="Responsável pelo orçamento">{meta.responsavelOrcamento || '—'}</DadosCampo>

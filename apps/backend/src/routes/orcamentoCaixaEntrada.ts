@@ -79,15 +79,22 @@ type LinhaCaixa = {
   tamanho: number;
   origem: string | null;
   createdAt: Date;
+  situacao: string;
+  tratadoEm: Date | null;
+  tratadoPorNome: string | null;
+  temArquivo: boolean;
 };
 
 router.get('/', async (_req: AuthRequest, res: Response, next: NextFunction) => {
   try {
+    // Aguardando e já importados (os descartados saem da lista).
     const rows = await prisma.$queryRaw<LinhaCaixa[]>`
-      SELECT "id","nome","fileName","tamanho","origem","createdAt"
-      FROM "orcamento_caixa_entrada"
-      WHERE "situacao" = 'PENDENTE'
-      ORDER BY "createdAt" DESC
+      SELECT c."id", c."nome", c."fileName", c."tamanho", c."origem", c."createdAt", c."situacao", c."tratadoEm",
+             u."name" AS "tratadoPorNome", (octet_length(c."conteudo") > 0) AS "temArquivo"
+      FROM "orcamento_caixa_entrada" c
+      LEFT JOIN "users" u ON u."id" = c."tratadoPor"
+      WHERE c."situacao" IN ('PENDENTE', 'IMPORTADO')
+      ORDER BY c."createdAt" DESC
       LIMIT 500
     `;
     res.json({ success: true, data: rows });
@@ -100,7 +107,7 @@ router.get('/:id/arquivo', async (req: AuthRequest, res: Response, next: NextFun
   try {
     const rows = await prisma.$queryRaw<Array<{ fileName: string; mimeType: string | null; conteudo: Buffer }>>`
       SELECT "fileName","mimeType","conteudo" FROM "orcamento_caixa_entrada"
-      WHERE "id" = ${req.params.id} AND "situacao" = 'PENDENTE'
+      WHERE "id" = ${req.params.id} AND "situacao" IN ('PENDENTE', 'IMPORTADO') AND octet_length("conteudo") > 0
     `;
     const r = rows[0];
     if (!r) throw createError('Orçamento não encontrado na caixa de entrada', 404);
@@ -112,14 +119,20 @@ router.get('/:id/arquivo', async (req: AuthRequest, res: Response, next: NextFun
   }
 });
 
-/** Marca como importado (sai da caixa) ou descartado. */
+/** Marca como importado (vai para "Já importados", mantendo o arquivo) ou descartado (some e apaga o arquivo). */
 async function tratar(id: string, situacao: 'IMPORTADO' | 'DESCARTADO', userId: string | undefined) {
-  const n = await prisma.$executeRaw`
+  if (situacao === 'IMPORTADO') {
+    return prisma.$executeRaw`
+      UPDATE "orcamento_caixa_entrada"
+      SET "situacao" = 'IMPORTADO', "tratadoEm" = NOW(), "tratadoPor" = ${userId ?? null}
+      WHERE "id" = ${id} AND "situacao" = 'PENDENTE'
+    `;
+  }
+  return prisma.$executeRaw`
     UPDATE "orcamento_caixa_entrada"
-    SET "situacao" = ${situacao}, "tratadoEm" = NOW(), "tratadoPor" = ${userId ?? null}, "conteudo" = ''::bytea
-    WHERE "id" = ${id} AND "situacao" = 'PENDENTE'
+    SET "situacao" = 'DESCARTADO', "tratadoEm" = NOW(), "tratadoPor" = ${userId ?? null}, "conteudo" = ''::bytea
+    WHERE "id" = ${id} AND "situacao" IN ('PENDENTE', 'IMPORTADO')
   `;
-  return n;
 }
 
 router.post('/:id/importado', async (req: AuthRequest, res: Response, next: NextFunction) => {
