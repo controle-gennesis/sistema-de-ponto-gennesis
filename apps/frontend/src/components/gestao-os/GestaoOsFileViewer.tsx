@@ -388,16 +388,19 @@ function ImageViewer({ src, alt }: { src: string; alt: string }) {
 export function GestaoOsFileViewerModal({
   url,
   name,
+  title: titleProp,
   onClose,
 }: {
   url: string;
   name?: string | null;
+  /** Título da janela; sem ele usa o nome do arquivo. */
+  title?: string;
   onClose: () => void;
 }) {
   const kind = fileViewKind(name, url);
   const ext = extensionOf(name || '') || extensionOf(url);
   const src = resolveApiMediaUrl(url) || '';
-  const title = name || 'Arquivo';
+  const title = titleProp || name || 'Arquivo';
 
   return (
     <Modal isOpen onClose={onClose} title={title} size="full">
