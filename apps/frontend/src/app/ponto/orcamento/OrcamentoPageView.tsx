@@ -6525,13 +6525,16 @@ function parseMemorialDaAba(rows: any[][]): Record<string, DimensoesItem> {
       });
       i += 1;
     }
-    if (linhas.length > 0) {
-      out[rotulo] = {
-        tipoUnidade,
-        linhas,
-        ...(Object.keys(rotulosColunas).length > 0 ? { rotulosColunas } : {})
-      };
+    // Bloco com o cabeçalho mas sem medidas (planilha que vem zerada de propósito): cria o memorial com uma
+    // linha em branco para a pessoa preencher no sistema, em vez de descartar o bloco.
+    if (linhas.length === 0) {
+      linhas.push({ descricao: '', C: 0, L: 0, H: 0, N: 0, empolamento: 1 });
     }
+    out[rotulo] = {
+      tipoUnidade,
+      linhas,
+      ...(Object.keys(rotulosColunas).length > 0 ? { rotulosColunas } : {})
+    };
   }
   return out;
 }

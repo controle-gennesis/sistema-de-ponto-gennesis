@@ -21,6 +21,7 @@ import {
   XCircle,
   FileSpreadsheet,
   Inbox,
+  ChevronRight,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
@@ -1321,20 +1322,36 @@ export default function OrcamentosPage() {
             title="Importar orçamento"
             size="md"
           >
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-2.5">
+              <p className="pb-1 text-sm text-gray-500 dark:text-gray-400">De onde vem o orçamento?</p>
               {(
                 [
-                  { origem: 'orcafascio', titulo: 'Orçafascio', texto: 'Buscar no Orçafascio', Icone: Upload, cor: 'text-red-600 dark:text-red-400' },
-                  { origem: 'planilha', titulo: 'Planilha', texto: 'Enviar um arquivo Excel', Icone: FileSpreadsheet, cor: 'text-green-600 dark:text-green-400' },
+                  {
+                    origem: 'orcafascio',
+                    titulo: 'Orçafascio',
+                    texto: 'Buscar um orçamento já feito no Orçafascio',
+                    Icone: Upload,
+                    fundo: 'bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400',
+                    selo: null as number | null,
+                  },
+                  {
+                    origem: 'planilha',
+                    titulo: 'Planilha',
+                    texto: 'Enviar um arquivo Excel (.xlsx, .xls ou .csv)',
+                    Icone: FileSpreadsheet,
+                    fundo: 'bg-green-50 text-green-600 dark:bg-green-950/40 dark:text-green-400',
+                    selo: null as number | null,
+                  },
                   {
                     origem: 'caixa',
-                    titulo: caixaPendentes?.length ? `Caixa de entrada (${caixaPendentes.length})` : 'Caixa de entrada',
-                    texto: 'Orçamentos enviados por outro sistema',
+                    titulo: 'Caixa de entrada',
+                    texto: 'Orçamentos enviados por outro sistema, esperando você completar',
                     Icone: Inbox,
-                    cor: 'text-blue-600 dark:text-blue-400',
+                    fundo: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400',
+                    selo: caixaPendentes?.length ?? null,
                   },
                 ] as const
-              ).map(({ origem, titulo, texto, Icone, cor }) => (
+              ).map(({ origem, titulo, texto, Icone, fundo, selo }) => (
                 <button
                   key={origem}
                   type="button"
@@ -1346,11 +1363,21 @@ export default function OrcamentosPage() {
                     }
                     abrirFluxoImportar(origem);
                   }}
-                  className="flex flex-col items-center gap-2 rounded-lg border border-gray-300 bg-white p-5 text-center transition-colors hover:border-red-400 hover:bg-red-50 dark:border-gray-600 dark:bg-gray-800 dark:hover:border-red-700 dark:hover:bg-red-950/30"
+                  className="group flex w-full items-center gap-4 rounded-xl border border-gray-200 bg-white p-4 text-left transition-all hover:border-red-300 hover:bg-red-50/40 hover:shadow-sm dark:border-gray-700 dark:bg-gray-800 dark:hover:border-red-700 dark:hover:bg-red-950/20"
                 >
-                  <Icone className={`h-7 w-7 ${cor}`} aria-hidden />
-                  <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">{titulo}</span>
-                  <span className="text-xs text-gray-500 dark:text-gray-400">{texto}</span>
+                  <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${fundo}`}>
+                    <Icone className="h-6 w-6" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-gray-900 dark:text-gray-100">{titulo}</span>
+                    <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">{texto}</span>
+                  </span>
+                  {selo ? (
+                    <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-red-600 px-2 text-xs font-bold text-white">
+                      {selo}
+                    </span>
+                  ) : null}
+                  <ChevronRight className="h-5 w-5 shrink-0 text-gray-400 transition-transform group-hover:translate-x-0.5 group-hover:text-red-500" aria-hidden />
                 </button>
               ))}
             </div>
