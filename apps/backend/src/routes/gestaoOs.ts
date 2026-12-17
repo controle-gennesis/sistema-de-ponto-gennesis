@@ -32,6 +32,8 @@ import gestaoOsDemonstrativoRouter from './gestaoOsDemonstrativo';
 import painelRoutes from './gestaoOsPainel';
 import fileAccessRoutes from './gestaoOsFileAccess';
 import acervoRoutes from './gestaoOsAcervo';
+import previsaoRoutes from './gestaoOsPrevisao';
+import { dataRouter as biDataRouter, adminRouter as biAdminRouter } from './gestaoOsBi';
 import referenciasRoutes from './gestaoOsReferencias';
 import { loadUserScopeBuildingIds, OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
 
@@ -51,6 +53,9 @@ const upload = multer({
     cb(new Error('Tipo de arquivo não permitido'));
   }
 });
+
+// API de dados para BI (POC E2, req 45): autenticada só pelo token de BI, por isso vem antes do login.
+router.use('/bi', biDataRouter);
 
 router.use(authenticate);
 
@@ -130,6 +135,10 @@ router.use('/painel', painelRoutes);
 router.use('/file-access', fileAccessRoutes);
 // Acervo digital das OS (POC 2.9, req 31 e 33).
 router.use('/acervo', acervoRoutes);
+// Análise preditiva (POC E2, req 45).
+router.use('/previsao', previsaoRoutes);
+// Gestão dos tokens de BI (só administrador).
+router.use('/bi-tokens', biAdminRouter);
 router.use('/referencias', referenciasRoutes);
 router.get('/me', (req, res, next) => gestaoOsController.myAccess(req, res, next));
 router.get('/summary', (req, res, next) => gestaoOsController.summary(req, res, next));

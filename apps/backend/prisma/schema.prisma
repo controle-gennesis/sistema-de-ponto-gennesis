@@ -7164,3 +7164,26 @@ model GestaoOsFileAccess {
 
   @@map("gestao_os_file_access")
 }
+
+/// Token de acesso à API de dados para BI (POC E2, req 45). Só leitura; guarda apenas o hash do token.
+/// O token vale como o usuário indicado em userId (abrangência e permissões dele).
+model GestaoOsBiToken {
+  id            String    @id @default(cuid())
+  name          String
+  tokenHash     String    @unique
+  /// Primeiros caracteres, só para o administrador reconhecer o token na lista.
+  tokenPrefix   String
+  /// Usuário cujas permissões e abrangência o token herda (sem @relation: usuário é de outro dono).
+  userId        String
+  createdById   String?
+  createdByName String?
+  expiresAt     DateTime?
+  revokedAt     DateTime?
+  revokedByName String?
+  lastUsedAt    DateTime?
+  requestCount  Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  @@index([userId])
+  @@map("gestao_os_bi_tokens")
+}
