@@ -164,6 +164,20 @@ async function ensureMaterialRequestObservacaoSolicitante(prisma: PrismaClient):
   `);
 }
 
+/** Catálogo de naturezas de Gastos Operacionais (antes num arquivo JSON que se perdia a cada deploy). */
+async function ensureGastosOperacionaisNaturezasConfig(prisma: PrismaClient): Promise<void> {
+  if (await tableExists(prisma, 'gastos_operacionais_naturezas_config')) return;
+  console.warn('[Schema] Tabela gastos_operacionais_naturezas_config ausente — criando.');
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "gastos_operacionais_naturezas_config" (
+      "id" TEXT NOT NULL,
+      "data" JSONB NOT NULL DEFAULT '{}'::jsonb,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "gastos_operacionais_naturezas_config_pkey" PRIMARY KEY ("id")
+    );
+  `);
+}
+
 /** Agenda de Pagamentos (Controladoria): cópia da última leitura da consulta CONTASAPAGAR (somente consulta). */
 async function ensureMetricasAgendaPagamentosSnapshot(prisma: PrismaClient): Promise<void> {
   if (await tableExists(prisma, 'metricas_agenda_pagamentos_snapshot')) return;
@@ -3720,6 +3734,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensureMaterialRequestObservacaoSolicitante(prisma);
     await ensureMetricasPreviaFolhaSnapshot(prisma);
     await ensureMetricasAgendaPagamentosSnapshot(prisma);
+    await ensureGastosOperacionaisNaturezasConfig(prisma);
     await ensureMaterialRequestColumns(prisma);
     await ensureMaterialRequestItemColumns(prisma);
     await ensureUserReleasedIdentityColumns(prisma);

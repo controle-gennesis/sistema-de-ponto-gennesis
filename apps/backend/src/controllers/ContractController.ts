@@ -880,10 +880,11 @@ export class ContractController {
       }
 
       try {
-        const { getGastosNaturezasConfigHash } = await import(
+        const { getGastosNaturezasConfigHash, refreshGastosNaturezasConfigFromDb } = await import(
           '../services/gastosOperacionaisNaturezasConfigStore'
         );
-        const configHash = getGastosNaturezasConfigHash();
+        // Catálogo atual do banco (a cópia em memória pode ser de antes de outra pessoa incluir uma natureza).
+        const configHash = getGastosNaturezasConfigHash(await refreshGastosNaturezasConfigFromDb());
         // Montar este relatório é pesado e trava o servidor enquanto calcula: o resultado é reaproveitado
         // e quem pedir durante o cálculo espera o mesmo, em vez de começar outro.
         const data = await cachedGastos(configHash, async () => {
@@ -945,11 +946,11 @@ export class ContractController {
       }
 
       const {
-        loadGastosNaturezasConfigStore,
+        refreshGastosNaturezasConfigFromDb,
         getGastosNaturezasConfigHash
       } = await import('../services/gastosOperacionaisNaturezasConfigStore');
 
-      const store = loadGastosNaturezasConfigStore();
+      const store = await refreshGastosNaturezasConfigFromDb();
       res.json({
         success: true,
         data: store,
@@ -973,11 +974,18 @@ export class ContractController {
       }
 
       const {
-        saveGastosNaturezasConfigStore,
+        mergeGastosNaturezasConfigChanges,
         getGastosNaturezasConfigHash
       } = await import('../services/gastosOperacionaisNaturezasConfigStore');
 
-      const saved = saveGastosNaturezasConfigStore(req.body ?? {});
+      // Formato novo: { store, baseline } — só o que mudou desde a última cópia recebida é aplicado.
+      // Formato antigo (o catálogo inteiro, de uma tela ainda não atualizada): só soma, nunca apaga.
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const novoFormato = body.store && typeof body.store === 'object';
+      const saved = await mergeGastosNaturezasConfigChanges(
+        (novoFormato ? body.store : body) as never,
+        (novoFormato ? body.baseline ?? null : null) as never
+      );
       res.json({
         success: true,
         data: saved,
