@@ -76,6 +76,7 @@
     "plugins": [
       "./plugins/withOptionalHardware",
       "./plugins/withCompartilharTela",
+      "./plugins/withPictureInPicture",
       "@bacons/apple-targets",
       [
         "@react-native-community/datetimepicker",

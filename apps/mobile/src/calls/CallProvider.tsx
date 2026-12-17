@@ -14,6 +14,12 @@ import {
   esconderLigacaoEmAndamento,
   mostrarLigacaoEmAndamento,
 } from '../../modules/ligacao-em-andamento';
+import {
+  aoAudioDoCallKit,
+  aoDesligarPeloCallKit,
+  esconderLigacaoCallKit,
+  mostrarLigacaoCallKit,
+} from '../../modules/ligacao-callkit';
 
 // Mesma sinalização do site (`/ws/calls`), para um ligar para o outro.
 const SERVIDORES_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
@@ -319,17 +325,35 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     const c = ligacao;
     if (!c || c.callId === ID_SIMULACAO || c.fase === 'recebendo' || c.fase === 'encerrada') {
       esconderLigacaoEmAndamento();
+      esconderLigacaoCallKit();
       return;
     }
+    mostrarLigacaoCallKit(c.nome, c.fase === 'emCurso' ? 'emCurso' : c.fase === 'chamando' ? 'chamando' : 'conectando', c.video || cameraAberta);
     const estado =
       c.fase === 'chamando' ? 'Chamando...' : c.fase === 'conectando' ? 'Conectando...' : c.video ? 'Chamada de vídeo' : 'Ligação de voz';
     mostrarLigacaoEmAndamento(c.nome, estado, c.fase === 'emCurso' ? (c.desde ?? 0) : 0, c.video || cameraAberta);
   }, [ligacao?.callId, ligacao?.fase, ligacao?.nome, ligacao?.desde, ligacao?.video, cameraAberta]);
-  useEffect(() => () => esconderLigacaoEmAndamento(), []);
+  useEffect(
+    () => () => {
+      esconderLigacaoEmAndamento();
+      esconderLigacaoCallKit();
+    },
+    [],
+  );
   // "Desligar" na notificação.
   const desligarRef = useRef(desligar);
   desligarRef.current = desligar;
   useEffect(() => aoDesligarPelaNotificacao(() => desligarRef.current()), []);
+  // iOS (CallKit): botão de desligar do sistema e aviso ao WebRTC de que o sistema ativou/desativou o áudio.
+  useEffect(() => aoDesligarPeloCallKit(() => desligarRef.current()), []);
+  useEffect(
+    () =>
+      aoAudioDoCallKit(
+        () => webrtc?.RTCAudioSession?.audioSessionDidActivate(),
+        () => webrtc?.RTCAudioSession?.audioSessionDidDeactivate(),
+      ),
+    [],
+  );
 
   const falhar = useCallback(
     (motivo: string) => {
@@ -369,7 +393,9 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   /** Liga o áudio no modo de chamada. */
   const iniciarAudio = useCallback((video: boolean, chamando: boolean) => {
-    audioDaChamada?.start({ media: video ? 'video' : 'audio', ringback: chamando ? '_DEFAULT_' : '' });
+    // Quem liga ouve o "tu... tu..." de chamando. Com '_DEFAULT_' o Android tocava o toque de música do próprio
+    // aparelho; '_DTMF_' é o tom de chamada no Android e o mesmo som padrão do app no iPhone.
+    audioDaChamada?.start({ media: video ? 'video' : 'audio', ringback: chamando ? '_DTMF_' : '' });
     audioDaChamada?.setForceSpeakerphoneOn(video);
     audioDaChamada?.setKeepScreenOn(true);
   }, []);

@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { PermissionsAndroid, Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
 type Nativo = {
@@ -15,11 +15,20 @@ const nativo = Platform.OS === 'android' ? requireOptionalNativeModule<Nativo>('
  * app em segundo plano. `desde` = quando a ligação foi atendida (0 enquanto chama).
  */
 export function mostrarLigacaoEmAndamento(nome: string, estado: string, desde: number, video: boolean) {
+  pedirPermissaoDeAvisos();
   try {
     nativo?.iniciar(nome, estado, desde, video);
   } catch {
     /* sem a notificação a ligação continua normalmente */
   }
+}
+
+/** Android 13+: sem a permissão de avisos a notificação da ligação não aparece. Pede uma vez por abertura do app. */
+let pediuAvisos = false;
+function pedirPermissaoDeAvisos() {
+  if (pediuAvisos || Platform.OS !== 'android' || Number(Platform.Version) < 33) return;
+  pediuAvisos = true;
+  PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS' as never).catch(() => undefined);
 }
 
 export function esconderLigacaoEmAndamento() {
