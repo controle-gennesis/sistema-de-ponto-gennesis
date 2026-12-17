@@ -150,7 +150,7 @@ import { clsx } from 'clsx';
 import toast from 'react-hot-toast';
 import { useKanbanColaboracao } from './useKanbanColaboracao';
 import { coverHex, normalizeCoverSize } from '@/components/kanban/kanbanCover';
-import { startKanbanCardDragGhost } from '@/components/kanban/kanbanCardDragGhost';
+import { startKanbanCardDragGhost, startKanbanColumnDragGhost } from '@/components/kanban/kanbanCardDragGhost';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import {
   KanbanPresenceBar,
@@ -500,27 +500,6 @@ function resolveColumnInsertIndex(
   let insertIndex = bounded;
   if (insertIndex > sourceIndex) insertIndex -= 1;
   return Math.max(0, Math.min(insertIndex, boardColumns.length - 1));
-}
-
-function setKanbanColumnDragGhost(
-  e: React.DragEvent,
-  ghostRef: React.MutableRefObject<HTMLElement | null>,
-) {
-  const columnEl = e.currentTarget;
-  if (!(columnEl instanceof HTMLElement)) return;
-
-  ghostRef.current?.remove();
-  const ghost = columnEl.cloneNode(true) as HTMLElement;
-  ghost.setAttribute('aria-hidden', 'true');
-  ghost.classList.add('kanban-column-drag-ghost');
-  ghost.style.position = 'fixed';
-  ghost.style.top = '-10000px';
-  ghost.style.left = '-10000px';
-  ghost.style.width = `${columnEl.offsetWidth}px`;
-  ghost.style.zIndex = '9999';
-  document.body.appendChild(ghost);
-  ghostRef.current = ghost;
-  e.dataTransfer.setDragImage(ghost, 48, 36);
 }
 
 function shouldStartColumnDrag(target: EventTarget | null): boolean {
@@ -1077,6 +1056,8 @@ interface KanbanCardItemProps {
   onDragStart: (e: React.DragEvent, cardId: string, columnId: string) => void;
   onDragEnd: () => void;
   isDragging: boolean;
+  /** O card arrastado sai do lugar no mesmo instante em que o "Soltar aqui" aparece. */
+  recolher?: boolean;
   /** Outras pessoas que estão com este cartão aberto ou arrastando agora. */
   presence?: KanbanPresenceUser[];
 }
@@ -1097,6 +1078,7 @@ function KanbanCardItem({
   onDragStart,
   onDragEnd,
   isDragging,
+  recolher = false,
   presence,
 }: KanbanCardItemProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1147,6 +1129,10 @@ function KanbanCardItem({
           : (e) => {
               e.stopPropagation();
               suppressClickRef.current = true;
+              // Durante o arrasto o navegador não avisa que o mouse saiu: sem isto o card ficava "com o mouse em cima"
+              // (título deslocado e bolinha de concluir aparecendo) e mexia na hora de pegar e de soltar.
+              setHovered(false);
+              setSuppressHoverPad(true);
               startKanbanCardDragGhost(e);
               onDragStart(e, card.id, columnId);
             }
@@ -1155,6 +1141,7 @@ function KanbanCardItem({
         readOnly
           ? undefined
           : () => {
+              setHovered(false);
               onDragEnd();
               window.setTimeout(() => {
                 suppressClickRef.current = false;
@@ -1163,6 +1150,7 @@ function KanbanCardItem({
       }
       onMouseEnter={() => {
         setHovered(true);
+        setSuppressHoverPad(false);
         onPrefetch?.(card.id);
       }}
       onMouseLeave={() => {
@@ -1182,6 +1170,19 @@ function KanbanCardItem({
       style={{
         ...(presence && presence.length > 0 ? { boxShadow: `0 0 0 2px ${presence[0].color}` } : {}),
         ...(coverFull && coverColorHex ? { backgroundColor: coverColorHex } : {}),
+        ...(recolher
+          ? {
+              height: 0,
+              minHeight: 0,
+              padding: 0,
+              margin: 0,
+              borderWidth: 0,
+              overflow: 'hidden',
+              opacity: 0,
+              boxShadow: 'none',
+              pointerEvents: 'none' as const,
+            }
+          : {}),
       }}
       className={clsx(
         'group relative rounded-2xl border border-transparent p-4',
@@ -1426,6 +1427,7 @@ const KanbanCardItemMemo = React.memo(
   (prev, next) =>
     prev.columnId === next.columnId &&
     prev.isDragging === next.isDragging &&
+    prev.recolher === next.recolher &&
     prev.readOnly === next.readOnly &&
     prev.cardViewMode === next.cardViewMode &&
     prev.onToggleCardComplete === next.onToggleCardComplete &&
@@ -1436,34 +1438,61 @@ const KanbanCardItemMemo = React.memo(
 );
 
 /** Espaço tracejado do tamanho do card arrastado, no lugar onde ele vai entrar. */
-function KanbanDropSlot({ className }: { className?: string }) {
+function KanbanDropSlot({ open, instant = false }: { open: boolean; instant?: boolean }) {
+  // Sempre montado, só muda de altura: o espaço que fecha e o que abre deslizam juntos, sem pulo.
   return (
     <div
-      data-kanban-drop-slot
-      className={clsx(
-        'kanban-card-drop-slot flex items-center justify-center rounded-2xl border-2 border-dashed border-gray-400/70 bg-white/60 dark:border-gray-500/70 dark:bg-gray-800/40',
-        className,
-      )}
-      style={{ height: 'var(--kanban-drag-h, 96px)' }}
       aria-hidden
+      className="overflow-hidden"
+      style={{
+        height: open ? 'calc(var(--kanban-drag-h, 96px) + 0.5rem)' : 0,
+        opacity: open ? 1 : 0,
+        pointerEvents: open ? undefined : 'none',
+        // No lugar de origem o card some na hora, então o espaço também abre na hora.
+        transition:
+          open && instant
+            ? 'none'
+            : 'height 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease-out',
+      }}
     >
-      <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Soltar aqui</span>
+      <div
+        data-kanban-drop-slot
+        className="mb-2 flex items-center justify-center rounded-2xl border-2 border-dashed border-gray-400/70 bg-white/60 dark:border-gray-500/70 dark:bg-gray-800/40"
+        style={{ height: 'var(--kanban-drag-h, 96px)' }}
+      >
+        <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Soltar aqui</span>
+      </div>
     </div>
   );
 }
 
 function KanbanColumnDropGutter({
   active,
+  instant = false,
   onDragOver,
   onDrop,
 }: {
   active: boolean;
+  /** Lugar de origem: a coluna some na hora, então o espaço também abre na hora. */
+  instant?: boolean;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: (e: React.DragEvent) => void;
 }) {
   return (
     <div
-      className="relative z-[3] w-8 shrink-0 self-stretch min-h-[200px] -mx-4"
+      className="relative z-[3] shrink-0 self-start overflow-hidden"
+      // Sempre montado, só muda de largura: o espaço que fecha e o que abre deslizam juntos.
+      // A margem negativa cancela o vão entre colunas enquanto está fechado.
+      style={{
+        height: 'min(var(--kanban-col-drag-h, 240px), 75vh)',
+        width: active ? 340 : 0,
+        marginRight: active ? 0 : '-1.25rem',
+        pointerEvents: active ? undefined : 'none',
+        transition:
+          active && instant
+            ? 'none'
+            : 'width 0.26s cubic-bezier(0.22, 1, 0.36, 1), margin-right 0.26s cubic-bezier(0.22, 1, 0.36, 1)',
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1475,13 +1504,16 @@ function KanbanColumnDropGutter({
         onDrop(e);
       }}
     >
+      {/* Mesmo visual do espaço do card, no tamanho da coluna que vai ficar ali. */}
       <div
         className={clsx(
-          'pointer-events-none absolute inset-y-6 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-red-500/90 transition-opacity duration-200',
-          active && 'kanban-column-drop-gutter-line opacity-100',
-          !active && 'scale-y-0 opacity-0',
+          'pointer-events-none absolute inset-0 flex items-center justify-center rounded-2xl border-2 border-dashed',
+          'border-gray-400/70 bg-white/60 dark:border-gray-500/70 dark:bg-gray-800/40',
+          !active && 'opacity-0',
         )}
-      />
+      >
+        <span className="text-sm font-medium text-gray-500 dark:text-gray-400">Soltar aqui</span>
+      </div>
     </div>
   );
 }
@@ -1569,40 +1601,7 @@ function KanbanColumnComponent({
   const visibleCards = column.cards.slice(0, visibleCount);
   const hasMoreCards = column.cards.length > visibleCount;
 
-  // Durante o arraste, quem está na lista desliza para abrir ou fechar o espaço.
-  const slidePositionsRef = useRef(new Map<HTMLElement, number>());
-  const slideSlotRef = useRef<number | null>(null);
-  const slotKey = dragState.draggingCardId && isTarget ? overIndex : null;
-  useLayoutEffect(() => {
-    const list = cardsScrollRef.current;
-    if (!list || !dragState.draggingCardId) {
-      slidePositionsRef.current.clear();
-      slideSlotRef.current = null;
-      return;
-    }
-    const slotChanged = slideSlotRef.current !== slotKey;
-    slideSlotRef.current = slotKey;
-    const animate = slotChanged && !kanbanPrefersReducedMotion();
-    const next = new Map<HTMLElement, number>();
-    list.querySelectorAll<HTMLElement>('[data-kanban-card-id], [data-kanban-add-card]').forEach((el) => {
-      // offsetTop ignora transformações: é o lugar real, mesmo no meio de um deslize.
-      const wrapperTop = el.hasAttribute('data-kanban-card-id') ? (el.parentElement?.offsetTop ?? 0) : 0;
-      const top = el.offsetTop + wrapperTop;
-      next.set(el, top);
-      const before = slidePositionsRef.current.get(el);
-      if (!animate || before == null || before === top) return;
-      // Se ainda estava deslizando, continua de onde está.
-      const current = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
-      el.getAnimations().forEach((a) => a.id === 'kanban-slide' && a.cancel());
-      const animation = el.animate(
-        [{ transform: `translateY(${before - top + current}px)` }, { transform: 'translateY(0)' }],
-        { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', id: 'kanban-slide' },
-      );
-      el.dataset.sliding = '1';
-      animation.onfinish = () => delete el.dataset.sliding;
-    });
-    slidePositionsRef.current = next;
-  });
+  // O deslize dos cards ao abrir/fechar o espaço é feito pela altura do próprio KanbanDropSlot.
 
   const loadMoreCards = useCallback(() => {
     setVisibleCount((current) =>
@@ -2052,22 +2051,28 @@ function KanbanColumnComponent({
           )}
         >
         {visibleCards.map((card, index) => {
-          // Soltar logo acima ou abaixo de onde o card já está não muda nada: sem espaço.
-          const draggedIndex = visibleCards.findIndex((c) => c.id === dragState.draggingCardId);
+          // O card arrastado some do lugar, então o espaço também aparece onde ele estava.
           const showSlot =
             !cardDnDDisabled &&
             !!dragState.draggingCardId &&
-            dragState.overColumnId === column.id &&
-            !(draggedIndex >= 0 && (overIndex === draggedIndex || overIndex === draggedIndex + 1));
+            dragState.overColumnId === column.id;
           const showSlotBefore = showSlot && overIndex === index;
           const showSlotAfter =
             showSlot && overIndex === index + 1 && index === visibleCards.length - 1;
+          const ehOrigem = dragState.draggingCardId === card.id;
 
           return (
             <div
               key={card.id}
               // py-1 no lugar de gap: o vão entre cards também é área de drop (sem zona morta).
               className={clsx('relative shrink-0', index === 0 ? 'pb-1' : 'py-1')}
+              // Card arrastado que sumiu: tira a folga de baixo da caixa dele, senão ela soma com a do
+              // "Soltar aqui" e o vão para o card seguinte fica maior que o normal (e dá um pulo ao soltar).
+              style={
+                ehOrigem && dragState.overColumnId !== null
+                  ? { paddingBottom: 0, marginBottom: '-0.25rem' }
+                  : undefined
+              }
               onDragOver={
                 cardDnDDisabled
                   ? undefined
@@ -2099,7 +2104,9 @@ function KanbanColumnComponent({
                     }
               }
             >
-              {showSlotBefore ? <KanbanDropSlot className="mb-2" /> : null}
+              {!cardDnDDisabled && !!dragState.draggingCardId ? (
+                <KanbanDropSlot open={showSlotBefore} instant={ehOrigem} />
+              ) : null}
               <KanbanCardItemMemo
                 card={card}
                 columnId={column.id}
@@ -2116,9 +2123,12 @@ function KanbanColumnComponent({
                 onDragStart={onDragStart}
                 onDragEnd={onDragEnd}
                 isDragging={dragState.draggingCardId === card.id}
+                recolher={dragState.draggingCardId === card.id && dragState.overColumnId !== null}
                 presence={presenceByCard?.[card.id]}
               />
-              {showSlotAfter ? <KanbanDropSlot className="mt-2" /> : null}
+              {index === visibleCards.length - 1 && !cardDnDDisabled && !!dragState.draggingCardId ? (
+                <KanbanDropSlot open={showSlotAfter} />
+              ) : null}
             </div>
           );
         })}
@@ -2147,7 +2157,7 @@ function KanbanColumnComponent({
           >
             {!!dragState.draggingCardId &&
               dragState.overColumnId === column.id &&
-              overIndex === 0 && <KanbanDropSlot className="mb-2" />}
+              overIndex === 0 && <KanbanDropSlot open />}
           </div>
         )}
         {!readOnly && !isChecklistView && (
@@ -3502,6 +3512,13 @@ function KanbanPage() {
     draggingColumnId: null,
     overIndex: null,
   });
+  /** Coluna que acabou de ser solta: volta ao tamanho normal sem animar, no mesmo instante em que o espaço tracejado some. */
+  const [columnSettleId, setColumnSettleId] = useState<string | null>(null);
+  const settleColumn = useCallback((id: string | null) => {
+    if (!id) return;
+    setColumnSettleId(id);
+    window.setTimeout(() => setColumnSettleId((cur) => (cur === id ? null : cur)), 250);
+  }, []);
   const dragRef = useRef(dragState);
   const columnDragRef = useRef(columnDrag);
   const cardDragOverRafRef = useRef<number | null>(null);
@@ -3511,7 +3528,6 @@ function KanbanPage() {
   const cardDropPendingRef = useRef(false);
   const columnDragIdRef = useRef<string | null>(null);
   const columnDragOverIndexRef = useRef<number | null>(null);
-  const columnDragGhostRef = useRef<HTMLElement | null>(null);
   const [collapsedColumnIds, setCollapsedColumnIds] = useState<Set<string>>(() => new Set());
 
   /** Atualiza state + ref na hora — drop não pode ler overColumnId stale do useEffect. */
@@ -4021,7 +4037,8 @@ function KanbanPage() {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', columnId);
       e.stopPropagation();
-      setKanbanColumnDragGhost(e, columnDragGhostRef);
+      boardCardsRef.current?.style.setProperty('--kanban-col-drag-h', `${(e.currentTarget as HTMLElement).offsetHeight}px`);
+      startKanbanColumnDragGhost(e);
       columnDropHandledRef.current = false;
       columnDragIdRef.current = columnId;
       columnDragOverIndexRef.current = null;
@@ -4037,17 +4054,17 @@ function KanbanPage() {
   );
 
   const handleColumnDragEnd = useCallback(() => {
-    columnDragGhostRef.current?.remove();
-    columnDragGhostRef.current = null;
+    const arrastada = columnDragIdRef.current;
     window.setTimeout(() => {
       if (!columnDropHandledRef.current) {
+        settleColumn(arrastada);
         columnDragIdRef.current = null;
         columnDragOverIndexRef.current = null;
         setColumnDrag({ draggingColumnId: null, overIndex: null });
       }
       columnDropHandledRef.current = false;
     }, 0);
-  }, []);
+  }, [settleColumn]);
 
   const handleColumnDragOver = useCallback((e: React.DragEvent, index: number) => {
     if (!columnDragIdRef.current) return;
@@ -4083,6 +4100,7 @@ function KanbanPage() {
       const overIndex = columnDragOverIndexRef.current ?? columnDragRef.current.overIndex;
       columnDragIdRef.current = null;
       columnDragOverIndexRef.current = null;
+      settleColumn(draggingColumnId);
       setColumnDrag({ draggingColumnId: null, overIndex: null });
       if (!draggingColumnId) return;
 
@@ -4115,7 +4133,7 @@ function KanbanPage() {
         toast.error('Não foi possível mover a coluna');
       }
     },
-    [columns, queryClient, kanbanBoardQueryKey, beginBoardMutation, rollbackBoardMutation],
+    [columns, queryClient, kanbanBoardQueryKey, beginBoardMutation, rollbackBoardMutation, settleColumn],
   );
 
   const handleBoardColumnDrop = useCallback(
@@ -5137,10 +5155,10 @@ function KanbanPage() {
               filteredColumns.map((column, columnIndex) => (
               <React.Fragment key={column.id}>
                 {!boardReadOnly &&
-                  columnDrag.draggingColumnId &&
-                  columnDrag.overIndex === columnIndex && (
+                  columnDrag.draggingColumnId && (
                   <KanbanColumnDropGutter
-                    active
+                    active={columnDrag.overIndex === columnIndex}
+                    instant={columnDrag.draggingColumnId === column.id}
                     onDragOver={(e) => handleColumnDragOver(e, columnIndex)}
                     onDrop={(e) => handleColumnDrop(e, columnIndex)}
                   />
@@ -5153,9 +5171,21 @@ function KanbanPage() {
                       !collapsedColumnIds.has(column.id) &&
                       'h-full min-h-0',
                   )}
-                  style={{
-                    width: collapsedColumnIds.has(column.id) ? 52 : 340,
-                  }}
+                  style={
+                    columnDrag.draggingColumnId === column.id && columnDrag.overIndex !== null
+                      ? {
+                          // A coluna arrastada sai do lugar na mesma hora em que o espaço tracejado aparece (sem
+                          // animar, para o layout não se mexer e a posição de queda não ficar tremendo).
+                          width: 0,
+                          marginRight: '-1.25rem',
+                          visibility: 'hidden' as const,
+                          transition: 'none',
+                        }
+                      : {
+                          width: collapsedColumnIds.has(column.id) ? 52 : 340,
+                          ...(columnSettleId === column.id ? { transition: 'none' } : {}),
+                        }
+                  }
                   onDragOver={
                     boardReadOnly || !columnDrag.draggingColumnId
                       ? undefined
@@ -5227,10 +5257,9 @@ function KanbanPage() {
             ))
             )}
             {!showBoardSkeleton && !boardReadOnly &&
-              columnDrag.draggingColumnId &&
-              columnDrag.overIndex === filteredColumns.length && (
+              columnDrag.draggingColumnId && (
               <KanbanColumnDropGutter
-                active
+                active={columnDrag.overIndex === filteredColumns.length}
                 onDragOver={(e) => handleColumnDragOver(e, filteredColumns.length)}
                 onDrop={(e) => handleColumnDrop(e, filteredColumns.length)}
               />

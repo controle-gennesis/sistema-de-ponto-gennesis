@@ -185,12 +185,18 @@ export async function avisarMensagem(
 
     const remetente = await pessoa(mensagem.senderId);
     const autor = mensagem.sender?.name?.trim() || remetente.nome;
-    const fotoDoGrupo = grupo
-      ? await fotoDoGrupoParaAviso(
-          (await prisma.chat.findUnique({ where: { id: chat.id }, select: { groupAvatarUrl: true } }))?.groupAvatarUrl,
-          destinatarios[0]
-        )
+    const fotoCadastrada = grupo
+      ? (await prisma.chat.findUnique({ where: { id: chat.id }, select: { groupAvatarUrl: true } }))?.groupAvatarUrl
       : undefined;
+    const fotoDoGrupo = grupo ? await fotoDoGrupoParaAviso(fotoCadastrada, destinatarios[0]) : undefined;
+    // Diagnóstico da foto do grupo no aviso (não grava o endereço, que leva a chave temporária).
+    if (grupo) {
+      console.log(
+        `[push] grupo ${chat.id}: foto cadastrada=${!!fotoCadastrada}, endereço montado=${!!fotoDoGrupo}, origem=${
+          fotoCadastrada?.startsWith('/uploads/') ? 'local' : fotoCadastrada?.includes('amazonaws.com') ? 's3' : 'outra'
+        }, API_PUBLIC_URL=${!!process.env.API_PUBLIC_URL?.trim()}`
+      );
+    }
     await sendPushToUsers(destinatarios, {
       // Grupo: nome do grupo em cima, quem mandou embaixo e a mensagem por último.
       title: grupo ? chat.groupName?.trim() || 'Grupo' : autor,
