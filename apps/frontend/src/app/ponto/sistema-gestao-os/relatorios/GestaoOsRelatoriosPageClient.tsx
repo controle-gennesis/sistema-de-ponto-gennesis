@@ -272,7 +272,7 @@ export default function GestaoOsRelatoriosPageClient() {
       <MainLayout userRole={user.role} userName={user.name} onLogout={handleLogout}>
         <PageStack>
           <ListPageHeader
-            title="Relatórios e Indicadores"
+            title="Relatórios e Análises"
             description="Indicadores de backlog, atraso, MTTR, volume mensal, insumos e pendências."
           />
           <RelatoriosTabs current="relatorios" />

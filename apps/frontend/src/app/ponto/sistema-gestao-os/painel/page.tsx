@@ -396,7 +396,7 @@ export default function PainelPage() {
       <MainLayout userRole={user.role} userName={user.name} onLogout={handleLogout}>
         <PageStack>
           <ListPageHeader
-            title="Relatórios e Indicadores"
+            title="Relatórios e Análises"
             description="Acompanhamento operacional e financeiro, com filtros, comparação entre períodos e os registros de cada número."
           />
           <RelatoriosTabs current="painel" />

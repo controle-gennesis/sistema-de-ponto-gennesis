@@ -10,6 +10,7 @@ import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
+import { RelatoriosTabs } from '../painel/RelatoriosTabs';
 import { GestaoOsFileViewerModal, canViewFile } from '@/components/gestao-os/GestaoOsFileViewer';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 
@@ -355,9 +356,10 @@ export default function AcervoPage() {
       <MainLayout userRole={user.role} userName={user.name} onLogout={handleLogout}>
         <PageStack>
           <ListPageHeader
-            title="Acervo de documentos"
-            description="Todos os documentos das OS num só lugar: anexos, fotos e assinaturas da execução, orçamentos, propostas e documentos dos imóveis."
+            title="Relatórios e Análises"
+            description="Acervo de documentos: anexos, fotos e assinaturas da execução, orçamentos, propostas e documentos dos imóveis, num só lugar."
           />
+          <RelatoriosTabs current="acervo" />
           <Acervo />
         </PageStack>
       </MainLayout>
