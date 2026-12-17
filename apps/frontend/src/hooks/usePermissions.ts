@@ -884,6 +884,13 @@ export function useRoutePermission(route: string) {
       can(pk('/ponto/sistema-gestao-os/relatorios')) ||
       can(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
       can(pk('/ponto/controle/gestao-os-aprovar-orcamento')),
+    '/ponto/sistema-gestao-os/previsoes':
+      isAdministrator ||
+      can(pk('/ponto/sistema-gestao-os')) ||
+      can(pk('/ponto/sistema-gestao-os/relatorios')) ||
+      can(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
+      can(pk('/ponto/controle/gestao-os-aprovar-orcamento')),
+    '/ponto/sistema-gestao-os/integracao-bi': isAdministrator,
     '/ponto/sistema-gestao-os/acervo':
       isAdministrator ||
       can(pk('/ponto/sistema-gestao-os')) ||
