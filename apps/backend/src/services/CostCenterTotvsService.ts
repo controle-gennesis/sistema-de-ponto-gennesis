@@ -9,6 +9,8 @@ export type CentroCustoTotvs = {
   active: boolean;
   /** Código que o TOTVS manda junto, quando houver (ex.: coligada). */
   coligada: string;
+  /** Polo sugerido pelo código (vazio se não deu para saber). */
+  polo: string;
 };
 
 export type CentrosCustoTotvsResultado = {
@@ -20,10 +22,43 @@ export type CentrosCustoTotvsResultado = {
   ignorados: number;
   /** Nomes das colunas da consulta (ajuda a conferir se a consulta é a certa). */
   colunas: string[];
+  /** Polos que já existem nos centros cadastrados (para escolher na lista). */
+  polos: string[];
   consultadoEm: string;
 };
 
 const norm = (s: string) => s.trim().toUpperCase();
+
+/**
+ * Descobre o polo pelo código: os códigos seguem um desenho (ex.: 02.02.01.01.xxx = RN), então olha os centros
+ * já cadastrados com o mesmo começo de código (do mais específico para o mais geral) e usa o polo mais comum.
+ */
+function criarSugestorDePolo(cadastrados: Array<{ code: string; polo: string | null }>) {
+  const porPrefixo = new Map<string, Map<string, number>>();
+  for (const c of cadastrados) {
+    const polo = (c.polo ?? '').trim();
+    if (!polo) continue;
+    const partes = c.code.trim().split('.');
+    for (let n = Math.min(4, partes.length - 1); n >= 2; n--) {
+      const chave = partes.slice(0, n).join('.');
+      const contagem = porPrefixo.get(chave) ?? new Map<string, number>();
+      contagem.set(polo, (contagem.get(polo) ?? 0) + 1);
+      porPrefixo.set(chave, contagem);
+    }
+  }
+  return (code: string): string => {
+    const partes = code.trim().split('.');
+    for (let n = Math.min(4, partes.length - 1); n >= 2; n--) {
+      const contagem = porPrefixo.get(partes.slice(0, n).join('.'));
+      if (!contagem) continue;
+      let melhor = '';
+      let max = 0;
+      for (const [polo, qtd] of contagem) if (qtd > max) { melhor = polo; max = qtd; }
+      if (melhor) return melhor;
+    }
+    return '';
+  };
+}
 
 function lerAtivo(row: Record<string, unknown>): boolean {
   const v = pickRmField(row, 'ATIVO', 'INATIVO', 'STATUS', 'SITUACAO');
@@ -43,8 +78,10 @@ export async function buscarCentrosCustoNovosDoTotvs(): Promise<CentrosCustoTotv
     fetchRmConsultaRows('003', 'TOTVS_RM_CENTROSCUSTO_PATH')
   );
 
-  const existentes = await prisma.costCenter.findMany({ select: { code: true } });
+  const existentes = await prisma.costCenter.findMany({ select: { code: true, polo: true } });
   const jaTem = new Set(existentes.map((c) => norm(c.code)));
+  const sugerirPolo = criarSugestorDePolo(existentes);
+  const polos = [...new Set(existentes.map((c) => (c.polo ?? '').trim()).filter(Boolean))].sort();
 
   const vistos = new Set<string>();
   const novos: CentroCustoTotvs[] = [];
@@ -65,7 +102,7 @@ export async function buscarCentrosCustoNovosDoTotvs(): Promise<CentrosCustoTotv
       jaCadastrados += 1;
       continue;
     }
-    novos.push({ code, name, active: lerAtivo(row), coligada: pickRmField(row, 'CODCOLIGADA', 'COLIGADA') });
+    novos.push({ code, name, active: lerAtivo(row), coligada: pickRmField(row, 'CODCOLIGADA', 'COLIGADA'), polo: sugerirPolo(code) });
   }
 
   novos.sort((a, b) => a.code.localeCompare(b.code, 'pt-BR', { numeric: true }));
@@ -75,13 +112,14 @@ export async function buscarCentrosCustoNovosDoTotvs(): Promise<CentrosCustoTotv
     jaCadastrados,
     ignorados,
     colunas: rows[0] ? Object.keys(rows[0]) : [],
+    polos,
     consultadoEm: new Date().toISOString(),
   };
 }
 
 /** Cadastra só os códigos escolhidos; quem já existe é pulado (nunca duplica nem sobrescreve). */
 export async function adicionarCentrosCustoDoTotvs(
-  itens: Array<{ code: string; name: string; active?: boolean }>
+  itens: Array<{ code: string; name: string; active?: boolean; polo?: string }>
 ): Promise<{ criados: number; jaExistiam: number }> {
   let criados = 0;
   let jaExistiam = 0;
@@ -96,7 +134,8 @@ export async function adicionarCentrosCustoDoTotvs(
       jaExistiam += 1;
       continue;
     }
-    await prisma.costCenter.create({ data: { code, name, isActive: item.active !== false } });
+    await prisma.costCenter.create({ data: { code, name, polo: String(item.polo ?? '').trim() || null, isActive: item.active !== false },
+    });
     criados += 1;
   }
   return { criados, jaExistiam };

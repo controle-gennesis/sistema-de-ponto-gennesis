@@ -6,15 +6,18 @@ import { Loader2, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { Modal } from '@/components/ui/Modal';
+import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
+import { POLOS_LIST } from '@/constants/payrollFilters';
 import { CheckboxIndicator } from '@/components/ui/Checkbox';
 
-type Item = { code: string; name: string; active: boolean; coligada: string };
+type Item = { code: string; name: string; active: boolean; coligada: string; polo: string };
 type Resposta = {
   novos: Item[];
   totalNoTotvs: number;
   jaCadastrados: number;
   ignorados: number;
   colunas: string[];
+  polos: string[];
   consultadoEm: string;
 };
 
@@ -30,6 +33,8 @@ export function ImportarDoTotvsModal({
 }) {
   const [busca, setBusca] = useState('');
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  /** Polo escolhido na mão (vale mais que o sugerido pelo código). */
+  const [poloEscolhido, setPoloEscolhido] = useState<Record<string, string>>({});
 
   const { data, isFetching, error, refetch } = useQuery<Resposta>({
     queryKey: ['cost-centers-totvs-novos'],
@@ -51,7 +56,9 @@ export function ImportarDoTotvsModal({
 
   const adicionar = useMutation({
     mutationFn: async () => {
-      const itens = (data?.novos ?? []).filter((i) => marcados.has(i.code));
+      const itens = (data?.novos ?? [])
+        .filter((i) => marcados.has(i.code))
+        .map((i) => ({ ...i, polo: poloEscolhido[i.code] ?? i.polo }));
       const res = await api.post('/cost-centers/totvs/adicionar', { itens });
       return res.data.data as { criados: number; jaExistiam: number };
     },
@@ -130,6 +137,7 @@ export function ImportarDoTotvsModal({
                         </th>
                         <th className="px-3 py-2">Código</th>
                         <th className="px-3 py-2">Nome</th>
+                        <th className="px-3 py-2">Polo</th>
                         <th className="px-3 py-2">Situação no TOTVS</th>
                       </tr>
                     </thead>
@@ -143,6 +151,17 @@ export function ImportarDoTotvsModal({
                           </td>
                           <td className="px-3 py-2 font-medium text-gray-900 dark:text-gray-100">{i.code}</td>
                           <td className="px-3 py-2 text-gray-800 dark:text-gray-200">{i.name}</td>
+                          <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                            <StringSingleSelectDropdown
+                              value={poloEscolhido[i.code] ?? i.polo}
+                              onChange={(polo) => setPoloEscolhido((a) => ({ ...a, [i.code]: polo }))}
+                              options={Array.from(new Set([...POLOS_LIST, ...(data?.polos ?? []), ...(i.polo ? [i.polo] : [])]))}
+                              placeholder="Selecione"
+                              emptyOptionLabel="Sem polo"
+                              className="w-36"
+                              matchTriggerWidth
+                            />
+                          </td>
                           <td className="px-3 py-2 text-gray-600 dark:text-gray-400">{i.active ? 'Ativo' : 'Inativo'}</td>
                         </tr>
                       ))}
