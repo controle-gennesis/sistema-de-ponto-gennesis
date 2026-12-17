@@ -17,6 +17,7 @@
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
     "@hookform/resolvers": "^3.3.2",
+    "@mlightcad/libredwg-web": "^0.9.12",
     "@sistema-ponto/permission-modules": "file:../../packages/permission-modules",
     "@tanstack/react-query": "^5.14.2",
     "@types/leaflet": "^1.9.22",
@@ -27,6 +28,7 @@
     "d3-scale": "^4.0.2",
     "d3-shape": "^3.2.0",
     "date-fns": "^2.30.0",
+    "dxf-viewer": "^1.0.51",
     "elkjs": "^0.11.1",
     "exceljs": "^4.4.0",
     "html-to-image": "^1.11.11",
@@ -53,6 +55,8 @@
     "sonner": "^2.0.7",
     "styled-jsx": "^5.1.1",
     "tailwind-merge": "^2.2.0",
+    "three": "^0.187.0",
+    "web-ifc": "^0.0.81",
     "xlsx": "^0.18.5",
     "zod": "^3.22.4",
     "zustand": "^4.4.7"
@@ -64,6 +68,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.187.0",
     "@typescript-eslint/eslint-plugin": "^6.21.0",
     "@typescript-eslint/parser": "^6.21.0",
     "autoprefixer": "^10.4.16",

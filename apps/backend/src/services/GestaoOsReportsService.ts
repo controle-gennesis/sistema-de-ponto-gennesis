@@ -19,7 +19,7 @@ export type GestaoOsReportFilters = {
   unitPortal?: boolean;
 };
 
-function applyReportFilters(
+export function applyReportFilters(
   visibility: ReturnType<typeof workOrderVisibilityWhere>,
   filters: GestaoOsReportFilters,
   unitIds?: string[]

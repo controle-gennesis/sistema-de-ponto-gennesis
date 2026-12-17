@@ -31,6 +31,7 @@ import {
   BookPlus,
   BookImage,
   BarChart3,
+  FolderOpen,
   FileText,
   Search,
   LayoutDashboard,
@@ -1330,6 +1331,19 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             href: '/ponto/sistema-gestao-os/painel',
             icon: BarChart3,
             description: 'Painel de indicadores e Relatórios de Chamados',
+            permission:
+              isAdministrator ||
+              can(pk('/ponto/sistema-gestao-os')) ||
+              can(pk('/ponto/sistema-gestao-os/relatorios')) ||
+              can(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
+              can(pk('/ponto/controle/gestao-os-aprovar-orcamento')),
+            section: 'Central de Chamados'
+          },
+          {
+            name: 'Acervo de documentos',
+            href: '/ponto/sistema-gestao-os/acervo',
+            icon: FolderOpen,
+            description: 'Todos os documentos das OS num só lugar, com busca combinada',
             permission:
               isAdministrator ||
               can(pk('/ponto/sistema-gestao-os')) ||
