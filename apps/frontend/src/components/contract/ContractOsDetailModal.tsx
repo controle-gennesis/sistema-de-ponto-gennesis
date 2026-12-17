@@ -21,7 +21,7 @@ import {
   getPleitoBilledAmount,
   getPleitoRemainingBalance,
   historicoEtiquetaBadgeClass,
-  parseBudgetToNumberSafe,
+  orcamentoTotalDaOs,
   type ContractBillingHistorico,
   type ContractPleitoHistorico,
 } from '@/lib/contractHistoricoPleitos';
@@ -45,6 +45,10 @@ export type ContractOsDetailPleito = ContractPleitoHistorico & {
   budgetAmount2?: number | null;
   budgetAmount3?: number | null;
   budgetAmount4?: number | null;
+  /** Revisões além da R04, sem limite: [R05, R06, ...]. */
+  budgetRevisionsExtra?: number[] | null;
+  /** Complemento (+) ou glosa (−) somado ao orçamento. */
+  budgetComplement?: number | null;
   /** Aditivos e, com `tipo: 'orcamento'`, outros orçamentos da mesma OS definitiva (somam no total). */
   budgetAdditives?: { orcamentoId: string; descricao: string; valor: number; tipo?: 'orcamento' }[] | null;
   /** OS temporárias que viraram esta OS definitiva (registro mantido após a troca). */
@@ -337,7 +341,7 @@ export function ContractOsDetailModal({
     ? formatOsSePasta(pleito.divSe, pleito.folderNumber) || pleito.divSe || '—'
     : '—';
 
-  const orcamento = pleito ? parseBudgetToNumberSafe(pleito.budget) : 0;
+  const orcamento = pleito ? orcamentoTotalDaOs(pleito) : 0;
   const acumuladoFaturado = linkedBillings.reduce((sum, b) => sum + Number(b.grossValue || 0), 0);
   const statusFaturamentoPct = orcamento > 0 ? (acumuladoFaturado / orcamento) * 100 : null;
   const pendenteFaturamento = Math.max(0, orcamento - acumuladoFaturado);
@@ -409,6 +413,10 @@ export function ContractOsDetailModal({
       'Orçamento R04',
       pleito.budgetAmount4 != null ? formatOsCurrency(Number(pleito.budgetAmount4)) : null
     );
+    (pleito.budgetRevisionsExtra ?? []).forEach((valor, i) => {
+      const n = Number(valor);
+      push(`Orçamento R${String(5 + i).padStart(2, '0')}`, n > 0 ? formatOsCurrency(n) : null);
+    });
     const additives = Array.isArray(pleito.budgetAdditives) ? pleito.budgetAdditives : [];
     additives.forEach((aditivo, index) => {
       const ehOrcamento = aditivo.tipo === 'orcamento';
@@ -420,6 +428,10 @@ export function ContractOsDetailModal({
       const soma =
         base + additives.reduce((sum, item) => sum + (Number(item.valor) || 0), 0);
       push('Orçamento + aditivos', formatOsCurrency(soma));
+    }
+    if (pleito.budgetComplement != null && Number(pleito.budgetComplement) !== 0) {
+      push('Complemento/Glosa', formatOsCurrency(Number(pleito.budgetComplement)));
+      push('Total (orçamento + complemento/glosa)', formatOsCurrency(orcamentoTotalDaOs(pleito)));
     }
     push('Acumulado faturado', formatOsCurrency(acumuladoFaturado));
     push(

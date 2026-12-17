@@ -17,10 +17,14 @@ export type OsImportRow = {
   executionStatus: string;
   startDate: string;
   endDate: string;
+  /** Revisões além da R04, sem limite: [R05, R06, ...]. Colunas opcionais "Orçamento R05", "Orçamento R06"... */
+  budgetExtras: number[];
   budgetAmount1: number;
   budgetAmount2: number;
   budgetAmount3: number;
   budgetAmount4: number;
+  /** Complemento (+) ou glosa (−) sobre o orçamento. Opcional. */
+  budgetComplement: number;
   engineer: string;
   supervisor: string;
   pv: string;
@@ -72,6 +76,7 @@ const OS_HEADERS = [
   'Orçamento R02',
   'Orçamento R03',
   'Orçamento R04',
+  'Complemento/Glosa',
   'Engenheiro',
   'Encarregado',
   'RVI',
@@ -331,6 +336,8 @@ export function downloadOsPleitoBillingTemplate(): void {
       '',
     ],
   ];
+  // A coluna opcional Complemento/Glosa entra em branco, na ordem do cabeçalho.
+  (osExample[1] as string[]).splice(OS_HEADERS.indexOf('Complemento/Glosa'), 0, '');
   const pleitoExample = [[...PLEITO_HEADERS], ['AD-725', '5000,00']];
   const fatExample = [
     [...FATURAMENTO_HEADERS],
@@ -372,12 +379,27 @@ export async function parseOsPleitoBillingWorkbook(file: File): Promise<OsImport
     if (creationYear.length === 2) {
       creationYear = String(expandTwoDigitYear(Number(creationYear)));
     }
+    // Revisões R05, R06, ... (quantas colunas houver na planilha).
+    const budgetExtras: number[] = [];
+    for (const k of Object.keys(row)) {
+      const m = /^or[cç]amento\s*r0*(\d+)\s*\*?$/i.exec(k.trim());
+      const n = m ? Number(m[1]) : 0;
+      if (n >= 5) budgetExtras[n - 5] = parseMoney(cell(row, k));
+    }
+    for (let i = 0; i < budgetExtras.length; i++) budgetExtras[i] = budgetExtras[i] || 0;
     const budgetAmount1 = parseMoney(cell(row, 'Orçamento R01', 'Orcamento R01', 'Orçamento'));
     const budgetAmount2 = parseMoney(cell(row, 'Orçamento R02', 'Orcamento R02'));
     const budgetAmount3 = parseMoney(cell(row, 'Orçamento R03', 'Orcamento R03'));
     const budgetAmount4 = parseMoney(cell(row, 'Orçamento R04', 'Orcamento R04'));
+    const budgetComplement = parseMoney(
+      cell(row, 'Complemento/Glosa', 'Complemento / Glosa', 'Complemento', 'Glosa')
+    );
     const hasAnyBudget =
-      budgetAmount1 > 0 || budgetAmount2 > 0 || budgetAmount3 > 0 || budgetAmount4 > 0;
+      budgetAmount1 > 0 ||
+      budgetAmount2 > 0 ||
+      budgetAmount3 > 0 ||
+      budgetAmount4 > 0 ||
+      budgetExtras.some((v) => v > 0);
 
     const empty =
       !divSe && !serviceDescription && !creationMonth && !creationYear && !hasAnyBudget;
@@ -387,7 +409,7 @@ export async function parseOsPleitoBillingWorkbook(file: File): Promise<OsImport
     if (!serviceDescription) reasons.push('Informe a descrição do serviço');
     if (!creationMonth) reasons.push('Informe o mês de criação (01–12)');
     if (!creationYear || creationYear.length !== 4) reasons.push('Informe o ano de criação (AAAA)');
-    if (!hasAnyBudget) reasons.push('Informe ao menos um orçamento (R01–R04)');
+    if (!hasAnyBudget) reasons.push('Informe ao menos um orçamento (R01 em diante)');
 
     if (reasons.length) {
       skipped.push({ sheet: 'OS', line, reasons, preview: rowPreview(row) });
@@ -415,6 +437,8 @@ export async function parseOsPleitoBillingWorkbook(file: File): Promise<OsImport
       budgetAmount2,
       budgetAmount3,
       budgetAmount4,
+      budgetExtras,
+      budgetComplement,
       engineer: cell(row, 'Engenheiro'),
       supervisor: cell(row, 'Encarregado'),
       pv: cell(row, 'RVI'),
@@ -513,6 +537,11 @@ export function osImportRowToPayload(row: OsImportRow, contractId: string) {
     budgetAmount2: money(row.budgetAmount2),
     budgetAmount3: money(row.budgetAmount3),
     budgetAmount4: money(row.budgetAmount4),
+    ...Object.fromEntries(row.budgetExtras.map((v, i) => [`budgetAmount${5 + i}`, money(v)])),
+    budgetComplement:
+      row.budgetComplement !== 0
+        ? row.budgetComplement.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        : '',
     pv: row.pv,
     ipi: row.ipi,
     reportsBilling: '',

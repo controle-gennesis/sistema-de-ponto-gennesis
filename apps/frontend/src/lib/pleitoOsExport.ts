@@ -30,6 +30,8 @@ export interface PleitoOsExportRow {
   budgetAmount2: number | null;
   budgetAmount3: number | null;
   budgetAmount4: number | null;
+  /** Complemento (+) ou glosa (−) somado ao orçamento da OS. */
+  budgetComplement?: number | null;
   pv: string | null;
   ipi: string | null;
   reportsBilling: string | null;
@@ -52,6 +54,14 @@ function parseBudgetToNumberSafe(v: string | null | undefined): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** Valor total da OS: orçamento + complemento (ou − glosa). */
+export function getOsOrcamentoTotal(p: { budget?: string | null; budgetComplement?: number | string | null }): number {
+  const base = parseBudgetToNumberSafe(p.budget);
+  if (base <= 0) return 0;
+  const comp = p.budgetComplement != null ? Number(p.budgetComplement) : 0;
+  return Math.max(0, base + (Number.isFinite(comp) ? comp : 0));
+}
+
 export type BillingForOsCheck = { serviceOrder?: string | null; grossValue: number };
 
 export function getOsFaturamentoAcumulado(
@@ -66,10 +76,10 @@ export function getOsFaturamentoAcumulado(
 }
 
 export function isOsConcluida(
-  p: Pick<PleitoOsExportRow, 'divSe' | 'budget'>,
+  p: Pick<PleitoOsExportRow, 'divSe' | 'budget' | 'budgetComplement'>,
   billings: BillingForOsCheck[]
 ): boolean {
-  const orcamento = parseBudgetToNumberSafe(p.budget);
+  const orcamento = getOsOrcamentoTotal(p);
   if (orcamento <= 0) return false;
   const acumulado = getOsFaturamentoAcumulado(p, billings);
   return acumulado >= orcamento - 0.01;
@@ -78,7 +88,7 @@ export function isOsConcluida(
 export type OsEtiquetaAbertura = 'Aberta' | 'Concluída';
 
 export function getOsEtiquetaAbertura(
-  p: Pick<PleitoOsExportRow, 'divSe' | 'budget'>,
+  p: Pick<PleitoOsExportRow, 'divSe' | 'budget' | 'budgetComplement'>,
   billings: BillingForOsCheck[]
 ): OsEtiquetaAbertura {
   return isOsConcluida(p, billings) ? 'Concluída' : 'Aberta';
@@ -92,7 +102,7 @@ export type OsStatus = OsStatusPleito;
 
 /** Status do pleito (independente do faturamento). */
 export function getOsStatus(
-  p: Pick<PleitoOsExportRow, 'divSe' | 'budget'>,
+  p: Pick<PleitoOsExportRow, 'divSe' | 'budget' | 'budgetComplement'>,
   _billings: BillingForOsCheck[],
   allPleitos: PleitoForOsPleiteadoSum[]
 ): OsStatusPleito {
@@ -107,10 +117,10 @@ export function getOsStatus(
 
 /** Status de faturamento da OS (independente do pleito). */
 export function getOsStatusFaturamento(
-  p: Pick<PleitoOsExportRow, 'divSe' | 'budget'>,
+  p: Pick<PleitoOsExportRow, 'divSe' | 'budget' | 'budgetComplement'>,
   billings: BillingForOsCheck[]
 ): OsStatusFaturamento {
-  const orcamento = parseBudgetToNumberSafe(p.budget);
+  const orcamento = getOsOrcamentoTotal(p);
   const acumulado = getOsFaturamentoAcumulado(p, billings);
   if (acumulado <= 0.01) return 'Pendente';
   if (orcamento > 0 && acumulado >= orcamento - 0.01) return 'Faturado 100%';
@@ -142,10 +152,10 @@ export function osStatusBadgeClass(status: string): string {
 }
 
 export function getOsStatusFaturamentoPct(
-  p: Pick<PleitoOsExportRow, 'divSe' | 'budget'>,
+  p: Pick<PleitoOsExportRow, 'divSe' | 'budget' | 'budgetComplement'>,
   billings: BillingForOsCheck[]
 ): number | null {
-  const orcamento = parseBudgetToNumberSafe(p.budget);
+  const orcamento = getOsOrcamentoTotal(p);
   if (orcamento <= 0) return null;
   const acumulado = getOsFaturamentoAcumulado(p, billings);
   return (acumulado / orcamento) * 100;
@@ -171,27 +181,27 @@ export function sumOsPleiteadoTotal(
 }
 
 export function getOsPleiteadoPct(
-  p: Pick<PleitoOsExportRow, 'divSe' | 'budget'>,
+  p: Pick<PleitoOsExportRow, 'divSe' | 'budget' | 'budgetComplement'>,
   allPleitos: PleitoForOsPleiteadoSum[]
 ): number | null {
-  const orcamento = parseBudgetToNumberSafe(p.budget);
+  const orcamento = getOsOrcamentoTotal(p);
   if (orcamento <= 0) return null;
   const pleiteado = sumOsPleiteadoTotal(allPleitos, p.divSe);
   return (pleiteado / orcamento) * 100;
 }
 
 export function getOsRestantePleitear(
-  p: Pick<PleitoOsExportRow, 'divSe' | 'budget'>,
+  p: Pick<PleitoOsExportRow, 'divSe' | 'budget' | 'budgetComplement'>,
   allPleitos: PleitoForOsPleiteadoSum[]
 ): number | null {
-  const orcamento = parseBudgetToNumberSafe(p.budget);
+  const orcamento = getOsOrcamentoTotal(p);
   if (orcamento <= 0) return null;
   return Math.max(0, orcamento - sumOsPleiteadoTotal(allPleitos, p.divSe));
 }
 
 /** OS com orçamento totalmente pleiteado — não há mais nada a pleitear. */
 export function isOsPleiteada100(
-  p: Pick<PleitoOsExportRow, 'divSe' | 'budget'>,
+  p: Pick<PleitoOsExportRow, 'divSe' | 'budget' | 'budgetComplement'>,
   allPleitos: PleitoForOsPleiteadoSum[]
 ): boolean {
   const restante = getOsRestantePleitear(p, allPleitos);
@@ -199,10 +209,10 @@ export function isOsPleiteada100(
 }
 
 export function getOsRestanteFaturar(
-  p: Pick<PleitoOsExportRow, 'divSe' | 'budget'>,
+  p: Pick<PleitoOsExportRow, 'divSe' | 'budget' | 'budgetComplement'>,
   billings: BillingForOsCheck[]
 ): number | null {
-  const orcamento = parseBudgetToNumberSafe(p.budget);
+  const orcamento = getOsOrcamentoTotal(p);
   if (orcamento <= 0) return null;
   return Math.max(0, orcamento - getOsFaturamentoAcumulado(p, billings));
 }
@@ -213,7 +223,7 @@ export function getPleitoOsSituacao(
 ): string {
   void billings;
   const marker = (p.reportsBilling || '').trim();
-  const orc = parseBudgetToNumberSafe(p.budget);
+  const orc = getOsOrcamentoTotal(p);
   const br = p.billingRequest != null ? Number(p.billingRequest) : 0;
   if (marker === PLEITO_HISTORY_MARKER_GERADO_100 || (orc > 0 && br >= orc - 0.01)) {
     return 'Pleiteado 100%';
@@ -260,6 +270,8 @@ function pleitoToXlsxRow(p: PleitoOsExportRow, billings: BillingForOsCheck[]): (
     p.budgetStatus ?? '',
     p.executionStatus ?? '',
     p.budget ?? '',
+    numOrEmpty(p.budgetComplement),
+    getOsOrcamentoTotal(p) > 0 ? getOsOrcamentoTotal(p) : '',
     valorFaturado > 0 ? valorFaturado : '',
     statusFatPct != null ? Number(statusFatPct.toFixed(2)) : '',
     numOrEmpty(p.billingRequest),
@@ -297,6 +309,8 @@ const PLEITO_OS_XLSX_HEADERS = [
   'Status Orçamento',
   'Status Execução',
   'Orçamento',
+  'Complemento/Glosa',
+  'Total',
   'Valor faturado',
   'Status Faturamento (%)',
   'Valor pleiteado',
@@ -334,8 +348,9 @@ export function exportPleitosOsToXlsx(
   XLSX.writeFile(wb, `${filenamePrefix}-${date}.xlsx`);
 }
 
-export function getPleitoOrcamentoValor(p: Pick<PleitoOsExportRow, 'budget'>): number {
-  return parseBudgetToNumberSafe(p.budget);
+/** Valor da OS usado como base (orçamento + complemento/glosa). */
+export function getPleitoOrcamentoValor(p: Pick<PleitoOsExportRow, 'budget' | 'budgetComplement'>): number {
+  return getOsOrcamentoTotal(p);
 }
 
 export function getPleitoCreationYear(p: PleitoOsExportRow): number | null {

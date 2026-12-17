@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
-import { CheckCircle, Download, FileSpreadsheet, Loader2, Upload } from 'lucide-react';
+import { CheckCircle, Download, FileSpreadsheet, Loader2, Trash2, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Modal } from '@/components/ui/Modal';
 import api from '@/lib/api';
+import { ApagarImportacaoModal, type ApagarImportacaoBilling } from './ApagarImportacaoModal';
 import {
   buildGerarPleitoPayload,
   downloadOsPleitoBillingTemplate,
@@ -39,6 +40,7 @@ type ExistingPleito = {
   engineer?: string | null;
   supervisor?: string | null;
   reportsBilling?: string | null;
+  createdAt?: string;
 };
 
 type Props = {
@@ -46,6 +48,10 @@ type Props = {
   onClose: () => void;
   contractId: string;
   existingPleitos: ExistingPleito[];
+  /** Faturamentos do contrato (para o botão "Apagar o que foi importado"). */
+  billings?: ApagarImportacaoBilling[];
+  /** Quem pode apagar OS vê o botão "Apagar o que foi importado". */
+  canDelete?: boolean;
   onImported: () => void;
 };
 
@@ -61,8 +67,11 @@ export function OsPleitoBillingImportModal({
   onClose,
   contractId,
   existingPleitos,
+  billings = [],
+  canDelete = false,
   onImported,
 }: Props) {
+  const [showApagar, setShowApagar] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -384,7 +393,18 @@ export function OsPleitoBillingImportModal({
           </div>
         ) : null}
 
-        <div className="flex justify-end gap-2 border-t border-gray-200 pt-3 dark:border-gray-700">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-gray-200 pt-3 dark:border-gray-700">
+          {canDelete ? (
+            <button
+              type="button"
+              onClick={() => setShowApagar(true)}
+              disabled={isImporting}
+              className="mr-auto inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-950/30"
+            >
+              <Trash2 className="h-4 w-4" />
+              Apagar o que foi importado
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={handleClose}
@@ -408,6 +428,15 @@ export function OsPleitoBillingImportModal({
           </button>
         </div>
       </div>
+
+      <ApagarImportacaoModal
+        isOpen={showApagar}
+        onClose={() => setShowApagar(false)}
+        contractId={contractId}
+        pleitos={existingPleitos}
+        billings={billings}
+        onDone={onImported}
+      />
     </Modal>
   );
 }

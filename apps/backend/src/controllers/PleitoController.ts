@@ -11,7 +11,8 @@ import { parseMedicaoFaturamento } from '../utils/contractBillingMedicao';
 import { ensureContractBillingMeasurementColumns } from '../lib/ensureProductionSchema';
 import {
   resolvePleitoCreateCore,
-  type ResolvePleitoContractContext
+  type ResolvePleitoContractContext,
+  normalizeRevisionsExtra,
 } from '../utils/pleitoCreateHelpers';
 import {
   assertPleitoBillingAmount,
@@ -52,6 +53,8 @@ function serializePleito(p: any) {
     budgetAmount2: dec(p.budgetAmount2),
     budgetAmount3: dec(p.budgetAmount3),
     budgetAmount4: dec(p.budgetAmount4),
+    budgetRevisionsExtra: normalizeRevisionsExtra(p.budgetRevisionsExtra),
+    budgetComplement: dec(p.budgetComplement),
   };
 }
 
@@ -265,6 +268,8 @@ export class PleitoController {
         budgetAmount2: toDec(b.budgetAmount2),
         budgetAmount3: toDec(b.budgetAmount3),
         budgetAmount4: toDec(b.budgetAmount4),
+        budgetRevisionsExtra: normalizeRevisionsExtra(b.budgetRevisionsExtra),
+        budgetComplement: toDec(b.budgetComplement),
         budgetValueConfirmed:
           b.budgetValueConfirmed === true ||
           b.budgetValueConfirmed === 'true' ||
@@ -326,6 +331,8 @@ export class PleitoController {
       if (b.budgetAmount2 !== undefined) data.budgetAmount2 = toDec(b.budgetAmount2);
       if (b.budgetAmount3 !== undefined) data.budgetAmount3 = toDec(b.budgetAmount3);
       if (b.budgetAmount4 !== undefined) data.budgetAmount4 = toDec(b.budgetAmount4);
+      if (b.budgetRevisionsExtra !== undefined) data.budgetRevisionsExtra = normalizeRevisionsExtra(b.budgetRevisionsExtra);
+      if (b.budgetComplement !== undefined) data.budgetComplement = toDec(b.budgetComplement);
       if (b.budgetValueConfirmed !== undefined) {
         data.budgetValueConfirmed =
           b.budgetValueConfirmed === true ||
@@ -405,7 +412,8 @@ export class PleitoController {
             {
               id: updated.id,
               billingRequest: updated.billingRequest,
-              budget: updated.budget
+              budget: updated.budget,
+              budgetComplement: updated.budgetComplement
             },
           );
           if (remaining < 0.005) {
@@ -442,7 +450,8 @@ export class PleitoController {
               updatedContractId: updated.updatedContractId,
               divSe: updated.divSe,
               billingRequest: updated.billingRequest,
-              budget: updated.budget
+              budget: updated.budget,
+              budgetComplement: updated.budgetComplement
             },
             updated.updatedContractId,
             valorFaturamento

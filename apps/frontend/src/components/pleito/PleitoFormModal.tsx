@@ -24,7 +24,9 @@ import {
   getLatestBudgetFromForm,
   parseBudgetToNumber,
   currencyChange,
+  signedCurrencyChange,
   type PleitoFormData,
+  maxBudgetRevisionIndex,
 } from '@/lib/pleitoForm';
 import { budgetStatusPillClass, executionStatusPillClass } from '@/lib/pleitoStatusStyles';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -63,16 +65,18 @@ const RVI_RVF_SELECT_OPTIONS = labeledToSelectOptions([
   ...RVI_RVF_OPCOES.map((op) => ({ value: op, label: op })),
 ]);
 
-const BUDGET_REVISION_FIELDS = [
-  { key: 'budgetAmount2', label: 'Orçamento R02' },
-  { key: 'budgetAmount3', label: 'Orçamento R03' },
-  { key: 'budgetAmount4', label: 'Orçamento R04' },
-] as const;
+/** Revisões além da R01 (R02, R03, ...): sem limite. `quantidade` = quantas estão na tela. */
+function budgetRevisionFields(quantidade: number): { key: string; label: string }[] {
+  return Array.from({ length: quantidade }, (_, i) => ({
+    key: `budgetAmount${i + 2}`,
+    label: `Orçamento R${String(i + 2).padStart(2, '0')}`,
+  }));
+}
 
 function countFilledBudgetRevisions(f: Record<string, string>): number {
   let lastFilled = 0;
-  for (let i = 0; i < BUDGET_REVISION_FIELDS.length; i++) {
-    if (parseBudgetToNumber(f[BUDGET_REVISION_FIELDS[i].key] || '') !== 0) lastFilled = i + 1;
+  for (let n = 2; n <= maxBudgetRevisionIndex(f); n++) {
+    if (parseBudgetToNumber(f[`budgetAmount${n}`] || '') !== 0) lastFilled = n - 1;
   }
   return lastFilled;
 }
@@ -332,7 +336,10 @@ export function PleitoFormModal({
       linkedOrcamentoId: id,
       // O valor da OS passa a ser o do orçamento (revisões antigas saem); sem vínculo, fica o que estava.
       ...(valor !== null
-        ? { budgetAmount1: valorEmReais(valor), budgetAmount2: '', budgetAmount3: '', budgetAmount4: '' }
+        ? {
+            ...Object.fromEntries(Object.keys(form).filter((k) => /^budgetAmount\d+$/.test(k)).map((k) => [k, ''])),
+            budgetAmount1: valorEmReais(valor),
+          }
         : {}),
     });
   };
@@ -613,7 +620,7 @@ export function PleitoFormModal({
                       </div>
                     </div>
 
-                    {BUDGET_REVISION_FIELDS.slice(0, visibleBudgetRevisions).map(({ key, label }, index) => (
+                    {budgetRevisionFields(visibleBudgetRevisions).map(({ key, label }, index) => (
                       <div key={key}>
                         <div className="mb-1.5 flex items-center justify-between gap-2">
                           <label className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</label>
@@ -649,16 +656,14 @@ export function PleitoFormModal({
                     ))}
                   </div>
 
-                  {visibleBudgetRevisions < BUDGET_REVISION_FIELDS.length ? (
-                    <button
-                      type="button"
-                      onClick={() => setVisibleBudgetRevisions((n) => Math.min(BUDGET_REVISION_FIELDS.length, n + 1))}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:border-gray-500 dark:hover:bg-gray-700/40"
-                    >
-                      <Plus className="h-4 w-4" />
-                      Adicionar {BUDGET_REVISION_FIELDS[visibleBudgetRevisions].label}
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setVisibleBudgetRevisions((n) => n + 1)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:border-gray-500 dark:hover:bg-gray-700/40"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Adicionar Orçamento R{String(visibleBudgetRevisions + 2).padStart(2, '0')}
+                  </button>
 
                   {parseBudgetToNumber(getLatestBudgetFromForm(form)) > 0 ? (
                     <Checkbox
@@ -670,6 +675,26 @@ export function PleitoFormModal({
                   ) : null}
                 </div>
               )}
+              {/* Ajuste sobre o orçamento: o total da OS (e o limite de faturamento) é orçamento + complemento/glosa. */}
+              <div className="mt-4">
+                <label className={OS_FORM_LABEL_CLS}>Complemento / Glosa</label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-gray-500 dark:text-gray-400">
+                    R$
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={form.budgetComplement || ''}
+                    onChange={signedCurrencyChange(form, setForm, 'budgetComplement')}
+                    placeholder="0,00"
+                    className={`${FORM_FIELD_INPUT_CLS} pl-10`}
+                  />
+                </div>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Valor positivo é complemento; com sinal de menos (-), é glosa. O total da OS é o orçamento somado a este valor.
+                </p>
+              </div>
             </OsFormSection>
 
             <OsFormSection title="Equipe e relatórios">

@@ -1898,8 +1898,12 @@ model Pleito {
   budgetAmount2      Decimal?  @db.Decimal(15, 2)
   budgetAmount3      Decimal?  @db.Decimal(15, 2)
   budgetAmount4      Decimal?  @db.Decimal(15, 2)
+  /// Revisões do orçamento além da R04, sem limite: [valor R05, valor R06, ...]. R01–R04 ficam nos campos acima.
+  budgetRevisionsExtra Json?
   /// Aditivos do orçamento vinculados a esta OS: [{ orcamentoId, descricao, valor }].
   budgetAdditives    Json?
+  /// Complemento (positivo) ou glosa (negativo) sobre o orçamento da OS. Total = orçamento + complemento/glosa.
+  budgetComplement   Decimal?  @db.Decimal(15, 2)
   /// Confirmação explícita do valor do orçamento na OS (cadastro/detalhe em Contratos).
   budgetValueConfirmed Boolean @default(false)
   /// ID do orçamento vinculado a esta OS (UUID do índice de orçamentos do centro de custo).

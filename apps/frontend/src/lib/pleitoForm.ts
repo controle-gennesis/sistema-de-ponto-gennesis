@@ -71,8 +71,18 @@ export function formatBudgetForInput(v: string | null): string {
   return n === 0 ? '' : n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+/** Maior número de revisão presente no formulário (R01, R02, ... sem limite). */
+export function maxBudgetRevisionIndex(f: Record<string, string>): number {
+  let max = 4;
+  for (const k of Object.keys(f)) {
+    const m = /^budgetAmount(\d+)$/.exec(k);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return max;
+}
+
 export function getLatestBudgetFromForm(f: Record<string, string>): string {
-  for (let i = 4; i >= 1; i--) {
+  for (let i = maxBudgetRevisionIndex(f); i >= 1; i--) {
     const n = parseBudgetToNumber(f[`budgetAmount${i}`]);
     if (n !== 0) return formatBudgetForInput(String(n));
   }
@@ -109,6 +119,7 @@ export function emptyForm(): Record<string, string> {
     budgetAmount2: '',
     budgetAmount3: '',
     budgetAmount4: '',
+    budgetComplement: '',
     pv: '',
     ipi: '',
     reportsBilling: '',
@@ -141,6 +152,10 @@ export interface PleitoFormData {
   budgetAmount2: number | null;
   budgetAmount3: number | null;
   budgetAmount4: number | null;
+  /** Revisões além da R04, sem limite: [R05, R06, ...]. */
+  budgetRevisionsExtra?: number[] | null;
+  /** Complemento (+) ou glosa (−) sobre o orçamento. */
+  budgetComplement?: number | null;
   budgetValueConfirmed?: boolean | null;
   linkedOrcamentoId?: string | null;
   pv: string | null;
@@ -176,6 +191,13 @@ export function pleitoToForm(p: PleitoFormData): Record<string, string> {
     budgetAmount2: formatBudgetForInput(p.budgetAmount2 != null ? String(p.budgetAmount2) : null),
     budgetAmount3: formatBudgetForInput(p.budgetAmount3 != null ? String(p.budgetAmount3) : null),
     budgetAmount4: formatBudgetForInput(p.budgetAmount4 != null ? String(p.budgetAmount4) : null),
+    ...Object.fromEntries(
+      (p.budgetRevisionsExtra ?? []).map((v, i) => [
+        `budgetAmount${5 + i}`,
+        formatBudgetForInput(Number(v) > 0 ? String(v) : null),
+      ])
+    ),
+    budgetComplement: formatBudgetForInput(p.budgetComplement != null ? String(p.budgetComplement) : null),
     pv: p.pv || '',
     ipi: p.ipi || '',
     reportsBilling: p.reportsBilling || '',
@@ -216,6 +238,13 @@ export function formToPayload(
     budgetAmount2: toPayloadNum(f.budgetAmount2),
     budgetAmount3: toPayloadNum(f.budgetAmount3),
     budgetAmount4: toPayloadNum(f.budgetAmount4),
+    budgetRevisionsExtra: (() => {
+      const nums: number[] = [];
+      for (let i = 5; i <= maxBudgetRevisionIndex(f); i++) nums.push(parseBudgetToNumber(f[`budgetAmount${i}`]));
+      while (nums.length > 0 && nums[nums.length - 1] === 0) nums.pop();
+      return nums;
+    })(),
+    budgetComplement: toPayloadNum(f.budgetComplement),
     ...(opts?.budgetValueConfirmed !== undefined
       ? { budgetValueConfirmed: opts.budgetValueConfirmed }
       : {}),
@@ -227,6 +256,16 @@ export function formToPayload(
     linkedOrcamentoId: toPayloadStr(f.linkedOrcamentoId)
   };
 }
+
+/** Como o currencyChange, mas aceita sinal "−" (glosa). Complemento é positivo; glosa, negativo. */
+export const signedCurrencyChange = (form: Record<string, string>, setForm: (f: Record<string, string>) => void, key: string) =>
+  (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    const negativo = raw.includes('-');
+    const v = raw.replace(/\D/g, '');
+    const texto = v ? (Number(v) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '';
+    setForm({ ...form, [key]: negativo ? `-${texto}` : texto });
+  };
 
 export const currencyChange = (form: Record<string, string>, setForm: (f: Record<string, string>) => void, key: string) =>
   (e: React.ChangeEvent<HTMLInputElement>) => {

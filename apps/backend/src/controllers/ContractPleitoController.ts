@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 import { Decimal } from '@prisma/client/runtime/library';
 import { parseDateInput } from '../utils/dateInput';
 import { assertContractModulePermission, assertLiberadoContractAccess } from '../lib/contractAccess';
-import { resolvePleitoCreateCore } from '../utils/pleitoCreateHelpers';
+import { normalizeRevisionsExtra, resolvePleitoCreateCore } from '../utils/pleitoCreateHelpers';
 import { OrcamentoService } from '../services/OrcamentoService';
 import { propagateOsChangeToDiarios } from '../lib/diarioObraOsSync';
 import { levarOsParaOrcamento } from '../lib/orcamentoOsVinculada';
@@ -118,6 +118,8 @@ function serializePleito(p: any) {
     budgetAmount2: dec(p.budgetAmount2),
     budgetAmount3: dec(p.budgetAmount3),
     budgetAmount4: dec(p.budgetAmount4),
+    budgetRevisionsExtra: normalizeRevisionsExtra(p.budgetRevisionsExtra),
+    budgetComplement: dec(p.budgetComplement),
     budgetAdditives: parseBudgetAdditives(p.budgetAdditives),
   };
 }
@@ -205,6 +207,8 @@ export class ContractPleitoController {
         budgetAmount2: toDec(b.budgetAmount2),
         budgetAmount3: toDec(b.budgetAmount3),
         budgetAmount4: toDec(b.budgetAmount4),
+        budgetRevisionsExtra: normalizeRevisionsExtra(b.budgetRevisionsExtra),
+        budgetComplement: toDec(b.budgetComplement),
         budgetValueConfirmed:
           b.budgetValueConfirmed === true ||
           b.budgetValueConfirmed === 'true' ||
@@ -269,6 +273,8 @@ export class ContractPleitoController {
             budgetAmount2: data.budgetAmount2,
             budgetAmount3: data.budgetAmount3,
             budgetAmount4: data.budgetAmount4,
+            budgetRevisionsExtra: data.budgetRevisionsExtra,
+            budgetComplement: data.budgetComplement,
             pv: data.pv,
             ipi: data.ipi,
             reportsBilling: reportsBillingToPersist,

@@ -142,8 +142,10 @@ function valorOrcadoFromPleito(p: {
   budgetAmount2: unknown;
   budgetAmount3: unknown;
   budgetAmount4: unknown;
+  budgetRevisionsExtra?: unknown;
 }): number {
-  const amounts = [p.budgetAmount4, p.budgetAmount3, p.budgetAmount2, p.budgetAmount1];
+  const extras = Array.isArray(p.budgetRevisionsExtra) ? [...(p.budgetRevisionsExtra as unknown[])].reverse() : [];
+  const amounts = [...extras, p.budgetAmount4, p.budgetAmount3, p.budgetAmount2, p.budgetAmount1];
   for (const v of amounts) {
     if (v != null && Number(v) !== 0) return Number(v);
   }
@@ -691,6 +693,7 @@ export class ContractController {
               budgetAmount2: true,
               budgetAmount3: true,
               budgetAmount4: true,
+              budgetRevisionsExtra: true,
               reportsBilling: true
             }
           },

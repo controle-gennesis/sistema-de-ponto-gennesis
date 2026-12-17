@@ -76,6 +76,20 @@ async function ensurePleitoBudgetAdditives(prisma: PrismaClient): Promise<void> 
   `);
 }
 
+async function ensurePleitoBudgetComplement(prisma: PrismaClient): Promise<void> {
+  if (await columnExists(prisma, 'pleitos', 'budgetComplement')) return;
+  console.warn('[Schema] Coluna pleitos.budgetComplement ausente — adicionando.');
+  await prisma.$executeRawUnsafe(`
+    ALTER TABLE "pleitos" ADD COLUMN IF NOT EXISTS "budgetComplement" DECIMAL(15,2);
+  `);
+}
+
+async function ensurePleitoRevisoesExtras(prisma: PrismaClient): Promise<void> {
+  if (await columnExists(prisma, 'pleitos', 'budgetRevisionsExtra')) return;
+  console.warn('[Schema] Coluna pleitos.budgetRevisionsExtra ausente — adicionando.');
+  await prisma.$executeRawUnsafe(`ALTER TABLE "pleitos" ADD COLUMN IF NOT EXISTS "budgetRevisionsExtra" JSONB;`);
+}
+
 async function ensurePleitoObra(prisma: PrismaClient): Promise<void> {
   if (await columnExists(prisma, 'pleitos', 'obra')) return;
   console.warn('[Schema] Coluna pleitos.obra ausente — adicionando.');
@@ -3709,6 +3723,8 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensureContractDefaultTituloFundo(prisma);
     await ensureAppFeedbackTable(prisma);
     await ensurePleitoBudgetAdditives(prisma);
+    await ensurePleitoBudgetComplement(prisma);
+    await ensurePleitoRevisoesExtras(prisma);
     await ensurePleitoBudgetValueConfirmed(prisma);
     await ensurePleitoObra(prisma);
     await ensurePleitoOsTemporaria(prisma);

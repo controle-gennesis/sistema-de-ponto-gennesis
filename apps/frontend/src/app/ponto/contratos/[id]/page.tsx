@@ -120,7 +120,7 @@ import {
 } from '@/lib/formatOsSePasta';
 import { loadPdfBrandingLogoDataUrl } from '@/lib/loadPdfBrandingLogo';
 import { isUnbRelatedLabel } from '@/lib/unbBranding';
-import { exportHistoricoOsPdf, exportPleitosOsToXlsx, getOsFaturamentoAcumulado, getOsPleiteadoPct, getOsRestanteFaturar, getOsRestantePleitear, getOsStatus, getOsStatusFaturamento, isOsConcluida, isOsPleiteada100, osStatusBadgeClass, sumOsPleiteadoTotal, type BillingForOsCheck, type PleitoOsExportRow } from '@/lib/pleitoOsExport';
+import { exportHistoricoOsPdf, exportPleitosOsToXlsx, getOsOrcamentoTotal, getOsFaturamentoAcumulado, getOsPleiteadoPct, getOsRestanteFaturar, getOsRestantePleitear, getOsStatus, getOsStatusFaturamento, isOsConcluida, isOsPleiteada100, osStatusBadgeClass, sumOsPleiteadoTotal, type BillingForOsCheck, type PleitoOsExportRow } from '@/lib/pleitoOsExport';
 import { exportContractBillingsToXlsx } from '@/lib/contractBillingExport';
 import { productionWeekDate, formatProductionWeekRange } from '@/lib/contractWeeklyProduction';
 import { CONTRACT_PAGE_ACCENTS } from '@/lib/contractPageSurface';
@@ -220,6 +220,8 @@ interface ContractPleito {
   budgetAmount2: number | null;
   budgetAmount3: number | null;
   budgetAmount4: number | null;
+  /** Complemento (+) ou glosa (−) somado ao orçamento da OS. */
+  budgetComplement?: number | null;
   reportsBilling: string | null;
   pv: string | null;
   ipi: string | null;
@@ -884,7 +886,7 @@ function isNetValueMissing(b: ContractBilling): boolean {
 function getPleitoBillableTotal(p: ContractPleito): number {
   const br = p.billingRequest != null ? Number(p.billingRequest) : 0;
   if (Number.isFinite(br) && br > 0) return br;
-  return parseBudgetToNumberSafe(p.budget);
+  return getOsOrcamentoTotal(p);
 }
 
 function getPleitoBilledAmount(p: ContractPleito, billings: ContractBilling[]): number {
@@ -6189,7 +6191,9 @@ export default function ContractDetailPage() {
                         <th className={`${cadastroListClasses.th} align-middle`}>Descrição</th>
                         <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Local</th>
                         <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Unidade</th>
+                        <th className={`${cadastroListClasses.thNumeric} align-middle`}>Total</th>
                         <th className={`${cadastroListClasses.thNumeric} align-middle`}>Orçamento</th>
+                        <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Complemento/Glosa</th>
                         <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>% Pleiteado</th>
                         {/* <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>Pleito</th> */}
                         <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Valor pleiteado</th>
@@ -6293,8 +6297,22 @@ export default function ContractDetailPage() {
                           </td>
                           <td className={`${cadastroListClasses.td} align-middle`}>{(p.location || '').trim() || '—'}</td>
                           <td className={`${cadastroListClasses.td} align-middle`}>{(p.unit || '').trim() || '—'}</td>
+                          <td className={`${cadastroListClasses.tdNumeric} align-middle font-semibold text-gray-900 dark:text-gray-100`}>
+                            {getOsOrcamentoTotal(p) > 0 ? formatCurrency(getOsOrcamentoTotal(p)) : '-'}
+                          </td>
                           <td className={`${cadastroListClasses.tdNumeric} align-middle font-medium text-gray-900 dark:text-gray-100`}>
                             {p.budget ? formatCurrency(Number(p.budget)) : '-'}
+                          </td>
+                          <td
+                            className={`${cadastroListClasses.tdNumeric} align-middle font-medium ${
+                              Number(p.budgetComplement) < 0
+                                ? 'text-red-600 dark:text-red-400'
+                                : 'text-gray-900 dark:text-gray-100'
+                            }`}
+                          >
+                            {p.budgetComplement != null && Number(p.budgetComplement) !== 0
+                              ? formatCurrency(Number(p.budgetComplement))
+                              : '—'}
                           </td>
                           <td className={`${cadastroListClasses.tdCenter} align-middle text-gray-900 dark:text-gray-100`}>
                             {pctPleiteado != null ? `${pctPleiteado.toFixed(1)}%` : '—'}
@@ -7335,6 +7353,8 @@ export default function ContractDetailPage() {
             onClose={() => setShowOsImportModal(false)}
             contractId={contractId}
             existingPleitos={allPleitos}
+            billings={billings}
+            canDelete={canDeleteOs}
             onImported={() => {
               void queryClient.invalidateQueries({ queryKey: ['contract-pleitos', contractId] });
               void queryClient.invalidateQueries({ queryKey: ['contract-billings', contractId] });
