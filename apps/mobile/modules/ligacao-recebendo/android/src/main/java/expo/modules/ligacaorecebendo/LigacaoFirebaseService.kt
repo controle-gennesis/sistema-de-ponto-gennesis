@@ -3,8 +3,10 @@ package expo.modules.ligacaorecebendo
 import android.app.ActivityManager
 import android.app.ActivityManager.RunningAppProcessInfo
 import android.content.Context
+import android.content.ContextWrapper
+import android.util.Log
+import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
-import expo.modules.notifications.service.ExpoFirebaseMessagingService
 import org.json.JSONObject
 
 /**
@@ -12,7 +14,31 @@ import org.json.JSONObject
  * pelo WebSocket); com o app em segundo plano ou fechado mostra a notificação em tela cheia.
  * Qualquer outra mensagem segue para o expo-notifications.
  */
-class LigacaoFirebaseService : ExpoFirebaseMessagingService() {
+class LigacaoFirebaseService : FirebaseMessagingService() {
+  /** Serviço do expo-notifications, criado por reflexão (não dá para depender dele em tempo de compilação). */
+  private val expo: FirebaseMessagingService? by lazy {
+    try {
+      val servico = Class.forName("expo.modules.notifications.service.ExpoFirebaseMessagingService")
+        .getDeclaredConstructor()
+        .newInstance() as FirebaseMessagingService
+      ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java).apply {
+        isAccessible = true
+      }.invoke(servico, this)
+      servico
+    } catch (e: Throwable) {
+      Log.w("LigacaoFirebase", "Não consegui repassar ao expo-notifications", e)
+      null
+    }
+  }
+
+  override fun onNewToken(token: String) {
+    expo?.onNewToken(token)
+  }
+
+  override fun onDeletedMessages() {
+    expo?.onDeletedMessages()
+  }
+
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     val dados = try {
       // O Expo manda o `data` do servidor como JSON dentro da chave "body".
@@ -21,7 +47,7 @@ class LigacaoFirebaseService : ExpoFirebaseMessagingService() {
       null
     }
     if (dados == null || dados.optString("type") != "call") {
-      super.onMessageReceived(remoteMessage)
+      expo?.onMessageReceived(remoteMessage)
       return
     }
     if (emPrimeiroPlano()) return

@@ -16,7 +16,6 @@ android {
 
 dependencies {
   implementation "androidx.core:core-ktx:1.13.1"
-  // Mesma versão do expo-notifications (a classe ExpoFirebaseMessagingService vem dele).
+  // Mesma versão do expo-notifications. O serviço do expo é chamado por reflexão (o SDK 58 não expõe o projeto).
   implementation "com.google.firebase:firebase-messaging:25.0.1"
-  implementation project(':expo-notifications')
 }
