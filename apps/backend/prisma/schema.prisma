@@ -7187,3 +7187,50 @@ model GestaoOsBiToken {
   @@index([userId])
   @@map("gestao_os_bi_tokens")
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Trilha 2 (POC 2.10, req 35): assinatura eletrônica de documentos
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Assinatura eletrônica de um arquivo (req 35). Registro imutável: guarda quem, quando, a finalidade e o
+/// hash (SHA-256) do arquivo no momento. Se o arquivo mudar, a verificação marca a assinatura como invalidada.
+model GestaoOsAssinatura {
+  id              String   @id @default(cuid())
+  /// Caminho do arquivo (/uploads/gestao-os/...), como no acervo.
+  fileUrl         String
+  /// Quando o arquivo é um documento de imóvel/ativo (sem @relation), e a versão dele na hora da assinatura.
+  documentId      String?
+  documentVersion Int      @default(1)
+  fileName        String?
+  sha256          String
+  /// ELABORACAO | CONFERENCIA | APROVACAO | VALIDACAO | HOMOLOGACAO
+  purpose         String
+  comment         String?  @db.Text
+  signerId        String
+  signerName      String
+  signerPosition  String?
+  signedAt        DateTime @default(now())
+
+  @@index([fileUrl])
+  @@index([documentId])
+  @@index([signerId])
+  @@map("gestao_os_assinaturas")
+}
+
+/// Histórico de versões de um documento de imóvel/ativo (req 35). A versão atual é a do próprio documento.
+model GestaoOsDocumentVersion {
+  id            String   @id @default(cuid())
+  documentId    String
+  version       Int
+  fileUrl       String
+  fileName      String?
+  mimeType      String?
+  note          String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  @@unique([documentId, version])
+  @@index([documentId])
+  @@map("gestao_os_document_versions")
+}
