@@ -483,8 +483,10 @@ export function FichaDemandaDetailModal({
         <Plus className="h-4 w-4 shrink-0" />
       </button>
     ) : null;
+  // Qualquer pessoa com acesso à ficha pode juntar uma OC nova, inclusive depois de finalizada.
+  const podeAnexarOcLivre = allowPendingUpload && !isCancelled && (!allowAddOrdemCompra || !canCancel);
   const ordemCompraAddButton =
-    allowAddOrdemCompra && ordemCompraEditavel ? (
+    (allowAddOrdemCompra && ordemCompraEditavel) || podeAnexarOcLivre ? (
       <button
         type="button"
         onClick={() => {
@@ -848,15 +850,20 @@ export function FichaDemandaDetailModal({
 
         <div className="space-y-4">
           {/* Em edição as OCs ficam no bloco de cima; aqui só a consulta, quando há OC. */}
-          {(!allowAddOrdemCompra || !canCancel) && ordensCompra.length > 0 ? (
+          {(!allowAddOrdemCompra || !canCancel) && (ordensCompra.length > 0 || podeAnexarOcLivre) ? (
             <div className="rounded-xl border border-gray-200 dark:border-gray-700">
-              <div className="border-b border-gray-200 px-4 py-3 dark:border-gray-700">
+              <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-700">
                 <div className="flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-gray-100">
                   <Paperclip className="h-4 w-4 text-gray-500" />
                   Ordens de compra
                 </div>
+                {podeAnexarOcLivre ? ordemCompraAddButton : null}
               </div>
-              <div className="p-4">{ordemCompraCards}</div>
+              {ordemCompraCards ? (
+                <div className="p-4">{ordemCompraCards}</div>
+              ) : (
+                <div className="px-4 py-4 text-sm text-gray-500 dark:text-gray-400">Nenhuma ordem de compra.</div>
+              )}
             </div>
           ) : null}
           {/* Fichas de demanda e Demais anexos lado a lado (menos rolagem vertical). */}
@@ -867,7 +874,8 @@ export function FichaDemandaDetailModal({
                 <Paperclip className="h-4 w-4 text-gray-500" />
                 Fichas de demanda
               </div>
-              {editavelAnexos ? (
+              {/* Qualquer pessoa com acesso à ficha pode juntar mais fichas, inclusive depois de finalizada. */}
+              {editavelAnexos || (allowPendingUpload && !isCancelled) ? (
                 <AddFileButton
                   label="Adicionar ficha"
                   disabled={uploadMutation.isPending}

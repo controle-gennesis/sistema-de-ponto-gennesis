@@ -386,9 +386,9 @@ async function podeReabrirItemFd(userId: string, isAdmin: boolean, contratoId: s
  * IDs de RMs que batem com a busca da lista de FDs: número da RM, número da OC ou IdMov/Nº movimento
  * TOTVS da OC. Aceita "RM 10", "OC 10", "IdMov 65964" ou só o número. Limitado para não pesar a busca.
  */
-async function materialRequestIdsForFdSearch(search: string): Promise<string[]> {
+async function materialRequestIdsForFdSearch(search: string): Promise<{ ids: string[]; fdCodes: string[] }> {
   const termo = search.replace(/^\s*(rm|req|oc|id\s*mov|idmov)\s*[-:#nº°]*\s*/i, '').trim();
-  if (!termo) return [];
+  if (!termo) return { ids: [], fdCodes: [] };
   const numero = /^\d+$/.test(termo) ? Number(termo) : null;
 
   const [rms, ocs] = await Promise.all([
@@ -420,7 +420,17 @@ async function materialRequestIdsForFdSearch(search: string): Promise<string[]> 
       if (it.materialRequestItem?.materialRequestId) ids.add(it.materialRequestItem.materialRequestId);
     }
   }
-  return [...ids].slice(0, 300);
+  const idsFinal = [...ids].slice(0, 300);
+  // Também guarda o código da FD escrito na própria RM: encontra a FD mesmo quando o pedido não ficou
+  // registrado dentro dela.
+  const comFd = idsFinal.length
+    ? await prisma.materialRequest.findMany({
+        where: { id: { in: idsFinal }, demandSheet: { not: null } },
+        select: { demandSheet: true },
+      })
+    : [];
+  const fdCodes = [...new Set(comFd.map((r) => (r.demandSheet || '').trim()).filter(Boolean))].slice(0, 100);
+  return { ids: idsFinal, fdCodes };
 }
 
 type FdMaterialCustoReal = {
@@ -1163,7 +1173,7 @@ export class DemandSheetApprovalController {
 
       if (search) {
         // Também encontra a FD pela RM, OC ou IdMov TOTVS gerados a partir dela (só leitura em RM/OC).
-        const rmIdsDaBusca = await materialRequestIdsForFdSearch(search);
+        const { ids: rmIdsDaBusca, fdCodes: fdCodesDaBusca } = await materialRequestIdsForFdSearch(search);
         where.AND = [
           {
             OR: [
@@ -1178,6 +1188,9 @@ export class DemandSheetApprovalController {
               { solicitanteNome: { contains: search, mode: 'insensitive' } },
               ...rmIdsDaBusca.map((rmId) => ({
                 itensPedidos: { array_contains: [{ materialRequestId: rmId }] },
+              })),
+              ...fdCodesDaBusca.map((cod) => ({
+                codFichaDemanda: { equals: cod, mode: 'insensitive' as const },
               })),
             ],
           },

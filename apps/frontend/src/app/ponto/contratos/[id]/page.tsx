@@ -6189,8 +6189,7 @@ export default function ContractDetailPage() {
                         <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>OS</th>
                         <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Pasta</th>
                         <th className={`${cadastroListClasses.th} align-middle`}>Descrição</th>
-                        <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Local</th>
-                        <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Unidade</th>
+                        <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Local / Unidade</th>
                         <th className={`${cadastroListClasses.thNumeric} align-middle`}>Total</th>
                         <th className={`${cadastroListClasses.thNumeric} align-middle`}>Orçamento</th>
                         <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Complemento/Glosa</th>
@@ -6295,8 +6294,18 @@ export default function ContractDetailPage() {
                               )}
                             </div>
                           </td>
-                          <td className={`${cadastroListClasses.td} align-middle`}>{(p.location || '').trim() || '—'}</td>
-                          <td className={`${cadastroListClasses.td} align-middle`}>{(p.unit || '').trim() || '—'}</td>
+                          <td className={`${cadastroListClasses.td} align-middle`}>
+                            {(p.location || '').trim() || (p.unit || '').trim() ? (
+                              <>
+                                {(p.location || '').trim() ? <span className="block">{(p.location || '').trim()}</span> : null}
+                                {(p.unit || '').trim() ? (
+                                  <span className="block text-xs text-gray-500 dark:text-gray-400">{(p.unit || '').trim()}</span>
+                                ) : null}
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
                           <td className={`${cadastroListClasses.tdNumeric} align-middle font-semibold text-gray-900 dark:text-gray-100`}>
                             {getOsOrcamentoTotal(p) > 0 ? formatCurrency(getOsOrcamentoTotal(p)) : '-'}
                           </td>
