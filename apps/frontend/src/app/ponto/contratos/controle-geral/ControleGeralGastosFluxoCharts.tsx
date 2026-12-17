@@ -24,8 +24,16 @@ import {
   type ControleGeralFluxoPoint
 } from './controleGeralGastosFluxo';
 
-function seriesLabel(mode: 'acumulado' | 'periodo', kind: 'entrada' | 'saida' | 'valor'): string {
+type SerieKind = 'faturado' | 'entrada' | 'saida' | 'valor';
+
+function serieKind(name: unknown): SerieKind {
+  if (name === 'faturado' || name === 'entrada' || name === 'saida') return name;
+  return 'valor';
+}
+
+function seriesLabel(mode: 'acumulado' | 'periodo', kind: SerieKind): string {
   const suffix = mode === 'acumulado' ? 'acumulado' : 'mês';
+  if (kind === 'faturado') return `Faturado (${suffix})`;
   if (kind === 'entrada') return `Recebidos (${suffix})`;
   if (kind === 'saida') return `Gastos (${suffix})`;
   return `Lucro líquido (${suffix})`;
@@ -46,10 +54,11 @@ function GastosFluxoMensalChart({
     title ??
     (mode === 'acumulado' ? 'Evolução Mensal (Acumulado)' : 'Evolução mensal — por mês');
   const suffix = titleSuffix ? ` — ${titleSuffix}` : '';
+  const comFaturado = Boolean(input.faturadoMensal);
   const resolvedSubtitle =
     mode === 'acumulado'
-      ? 'Recebidos, gastos e lucro líquido acumulados mês a mês.'
-      : 'Recebidos, gastos e lucro líquido de cada mês de apuração.';
+      ? `${comFaturado ? 'Faturado, recebidos' : 'Recebidos'}, gastos e lucro líquido acumulados mês a mês.`
+      : `${comFaturado ? 'Faturado (emissão), recebidos' : 'Recebidos'}, gastos e lucro líquido de cada mês.`;
 
   const series = useMemo(
     () =>
@@ -100,10 +109,10 @@ function GastosFluxoMensalChart({
               width={52}
             />
             <Tooltip
-              formatter={(value, name) => {
-                const kind = name === 'entrada' ? 'entrada' : name === 'saida' ? 'saida' : 'valor';
-                return [formatExtratoFluxoCurrency(Number(value ?? 0)), seriesLabel(mode, kind)];
-              }}
+              formatter={(value, name) => [
+                formatExtratoFluxoCurrency(Number(value ?? 0)),
+                seriesLabel(mode, serieKind(name))
+              ]}
               labelFormatter={(_, payload) => {
                 const monthKey = payload?.[0]?.payload?.monthKey as string | undefined;
                 if (!monthKey) return '';
@@ -118,13 +127,19 @@ function GastosFluxoMensalChart({
             />
             <Legend
               wrapperStyle={{ fontSize: 11 }}
-              formatter={(value) =>
-                seriesLabel(
-                  mode,
-                  value === 'entrada' ? 'entrada' : value === 'saida' ? 'saida' : 'valor'
-                )
-              }
+              formatter={(value) => seriesLabel(mode, serieKind(value))}
             />
+            {comFaturado ? (
+              <Line
+                type="monotone"
+                dataKey="faturado"
+                name="faturado"
+                stroke="#d97706"
+                strokeWidth={2}
+                dot={series.length <= 24}
+                activeDot={{ r: 4 }}
+              />
+            ) : null}
             <Line
               type="monotone"
               dataKey="entrada"

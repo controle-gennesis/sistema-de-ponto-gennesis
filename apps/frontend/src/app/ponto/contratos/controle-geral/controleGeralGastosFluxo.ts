@@ -1,5 +1,8 @@
 import type { QueryGastosDetailRow, QueryGastosNaturezaDetailRow } from './buildQueryGastosRows';
-import type { RecebidoMensalByGastosContractEntry } from './recebidoMensalTypes';
+import type {
+  FaturadoMensalByGastosContractEntry,
+  RecebidoMensalByGastosContractEntry
+} from './recebidoMensalTypes';
 import {
   normalizeContractOrderKey,
   normalizeGastosOperacionaisContractName,
@@ -13,6 +16,8 @@ export type ControleGeralFluxoPoint = {
   entrada: number;
   saida: number;
   valor: number;
+  /** Faturado (Valor Bruto das NF's); só existe quando o modal recebeu o faturado mensal. */
+  faturado?: number;
 };
 
 export type ControleGeralFluxoProjecaoPoint = ControleGeralFluxoPoint & {
@@ -35,6 +40,7 @@ export type ControleGeralFluxoProjecaoSeries = {
 export type ControleGeralFluxoBuildInput = {
   gastosRows: readonly QueryGastosDetailRow[];
   recebidoMensal?: readonly RecebidoMensalByGastosContractEntry[];
+  faturadoMensal?: readonly FaturadoMensalByGastosContractEntry[];
 };
 
 /** Totais exibidos na linha da tabela — o modal deve espelhar estes valores. */
@@ -48,6 +54,7 @@ type MonthlyPeriodoRow = {
   monthKey: string;
   label: string;
   entradaMes: number;
+  faturadoMes: number;
   /** Soma assinada DFC do mês (despesa negativa / crédito positivo). */
   gastoSignedMes: number;
   /** Gasto do mês na mesma convenção da tabela: −gastoSigned. */
@@ -294,6 +301,37 @@ export function filterRecebidoMensalForContract(
 }
 
 /** Evita somar o mesmo mês mais de uma vez (aliases / abas NF's — espelha Math.max da linha). */
+/** Faturado mensal do contrato (mesma chave do recebido; aliases duplicados ficam com o maior valor do mês). */
+export function filterFaturadoMensalForContractExact(
+  entries: readonly FaturadoMensalByGastosContractEntry[],
+  contract: string
+): FaturadoMensalByGastosContractEntry[] {
+  const targetKey = contractLookupKey(contract);
+  const map = new Map<string, FaturadoMensalByGastosContractEntry>();
+  for (const entry of entries) {
+    if (contractLookupKey(entry.contract) !== targetKey) continue;
+    const monthKey = `${entry.year}-${String(entry.month).padStart(2, '0')}`;
+    const existing = map.get(monthKey);
+    if (!existing) map.set(monthKey, { ...entry });
+    else existing.faturado = Math.max(existing.faturado, entry.faturado);
+  }
+  return Array.from(map.values()).sort((a, b) => a.year - b.year || a.month - b.month);
+}
+
+/** Mantém só os meses dentro do período (datas YYYY-MM-DD; vazio = sem limite). */
+export function clipMensalToPeriod<T extends { year: number; month: number }>(
+  entries: readonly T[],
+  periodFrom?: string,
+  periodTo?: string
+): T[] {
+  const de = periodFrom?.slice(0, 7) || '';
+  const ate = periodTo?.slice(0, 7) || '';
+  return entries.filter((entry) => {
+    const key = `${entry.year}-${String(entry.month).padStart(2, '0')}`;
+    return (!de || key >= de) && (!ate || key <= ate);
+  });
+}
+
 export function mergeRecebidoMensalByMonth(
   entries: readonly RecebidoMensalByGastosContractEntry[]
 ): RecebidoMensalByGastosContractEntry[] {
@@ -361,11 +399,11 @@ export function alignRecebidoMensalSeriesToTotal(
 }
 
 function buildMonthlyPeriodoRows(input: ControleGeralFluxoBuildInput): MonthlyPeriodoRow[] {
-  const map = new Map<string, { entrada: number; gastoSigned: number }>();
+  const map = new Map<string, { entrada: number; gastoSigned: number; faturado: number }>();
 
   for (const row of input.gastosRows) {
     const key = monthKeyFromRow(row);
-    const cur = map.get(key) ?? { entrada: 0, gastoSigned: 0 };
+    const cur = map.get(key) ?? { entrada: 0, gastoSigned: 0, faturado: 0 };
     // Não usar Math.abs por linha: créditos DFC reduziriam o total da tabela
     // (Math.abs(soma)) mas inflariam o gráfico (soma(Math.abs)).
     cur.gastoSigned += row.total;
@@ -374,8 +412,15 @@ function buildMonthlyPeriodoRows(input: ControleGeralFluxoBuildInput): MonthlyPe
 
   for (const entry of input.recebidoMensal ?? []) {
     const key = monthKeyFromRecebido(entry);
-    const cur = map.get(key) ?? { entrada: 0, gastoSigned: 0 };
+    const cur = map.get(key) ?? { entrada: 0, gastoSigned: 0, faturado: 0 };
     cur.entrada += entry.recebido;
+    map.set(key, cur);
+  }
+
+  for (const entry of input.faturadoMensal ?? []) {
+    const key = `${entry.year}-${String(entry.month).padStart(2, '0')}`;
+    const cur = map.get(key) ?? { entrada: 0, gastoSigned: 0, faturado: 0 };
+    cur.faturado += entry.faturado;
     map.set(key, cur);
   }
 
@@ -388,6 +433,7 @@ function buildMonthlyPeriodoRows(input: ControleGeralFluxoBuildInput): MonthlyPe
         monthKey,
         label: formatMonthChartLabel(monthKey),
         entradaMes: totals.entrada,
+        faturadoMes: totals.faturado,
         gastoSignedMes: totals.gastoSigned,
         saidaMes,
         valorMes: totals.entrada - Math.abs(totals.gastoSigned)
@@ -403,7 +449,8 @@ export function buildControleGeralFluxoMensalPeriodoSeries(
     label: row.label,
     entrada: row.entradaMes,
     saida: row.saidaMes,
-    valor: row.valorMes
+    valor: row.valorMes,
+    ...(input.faturadoMensal ? { faturado: row.faturadoMes } : {})
   }));
 }
 
@@ -414,10 +461,12 @@ export function buildControleGeralFluxoMensalSeries(
 
   let entradaAcumulada = 0;
   let gastoSignedAcumulado = 0;
+  let faturadoAcumulado = 0;
 
   return monthly.map((row) => {
     entradaAcumulada += row.entradaMes;
     gastoSignedAcumulado += row.gastoSignedMes;
+    faturadoAcumulado += row.faturadoMes;
     // Espelha a linha: Gastos = |soma assinada|; Lucro = Recebido − |Gastos|.
     const saidaAcumulada = Math.abs(gastoSignedAcumulado);
     return {
@@ -425,7 +474,8 @@ export function buildControleGeralFluxoMensalSeries(
       label: row.label,
       entrada: entradaAcumulada,
       saida: saidaAcumulada,
-      valor: entradaAcumulada - saidaAcumulada
+      valor: entradaAcumulada - saidaAcumulada,
+      ...(input.faturadoMensal ? { faturado: faturadoAcumulado } : {})
     };
   });
 }

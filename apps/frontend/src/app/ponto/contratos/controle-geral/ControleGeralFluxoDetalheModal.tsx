@@ -1,13 +1,23 @@
 'use client';
 
-import React, { useMemo } from 'react';
-import { Loader2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import toast from 'react-hot-toast';
+import { Download, Loader2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
-import type { QueryGastosDetailRow } from './buildQueryGastosRows';
+import type { QueryGastosDetailRow, QueryGastosNaturezaDetailRow } from './buildQueryGastosRows';
+import { buildNaturezaMensal, LINHA_SEM_NATUREZA, rotuloMesCurto, type NaturezaMensal } from './contratoNaturezaMensal';
 import type { NfsContractTotals } from './buildFaturamentoByContractLookup';
-import type { RecebidoMensalByGastosContractEntry } from './recebidoMensalTypes';
+import type {
+  FaturadoMensalByGastosContractEntry,
+  RecebidoMensalByGastosContractEntry
+} from './recebidoMensalTypes';
 import { ControleGeralGastosFluxoCharts } from './ControleGeralGastosFluxoCharts';
-import { summarizeControleGeralGastosFluxo, type ControleGeralFluxoRowSnapshot } from './controleGeralGastosFluxo';
+import {
+  buildControleGeralFluxoMensalPeriodoSeries,
+  buildControleGeralFluxoMensalSeries,
+  summarizeControleGeralGastosFluxo,
+  type ControleGeralFluxoRowSnapshot
+} from './controleGeralGastosFluxo';
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('pt-BR', {
@@ -21,15 +31,30 @@ function formatCurrency(value: number) {
 function FluxoStatCards({
   totalSaida,
   totalEntrada,
-  totalValor
+  totalValor,
+  totalFaturado
 }: {
   totalSaida: number;
   totalEntrada: number;
   totalValor: number;
+  /** Quando informado, aparece o card Faturado antes de Gastos. */
+  totalFaturado?: number;
 }) {
   return (
     <div className="mb-4 overflow-hidden rounded-lg border border-gray-200 bg-gray-50/50 dark:border-gray-700 dark:bg-gray-900/30">
-      <div className="grid grid-cols-1 divide-y divide-gray-200 dark:divide-gray-700 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <div
+        className={`grid grid-cols-1 divide-y divide-gray-200 dark:divide-gray-700 sm:divide-x sm:divide-y-0 ${
+          totalFaturado != null ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+        }`}
+      >
+        {totalFaturado != null ? (
+          <div className="min-w-0 px-4 py-3.5 sm:px-5">
+            <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Faturado</p>
+            <p className="mt-1 truncate text-base font-semibold tabular-nums text-amber-600 sm:text-lg dark:text-amber-400">
+              {formatCurrency(totalFaturado)}
+            </p>
+          </div>
+        ) : null}
         <div className="min-w-0 px-4 py-3.5 sm:px-5">
           <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Gastos</p>
           <p className="mt-1 truncate text-base font-semibold tabular-nums text-red-600 sm:text-lg dark:text-red-400">
@@ -59,6 +84,73 @@ function FluxoStatCards({
   );
 }
 
+/** Histórico do contrato por mês × natureza orçamentária, com subtotal por grupo e total de cada mês. */
+function TabelaNaturezaMensal({ dados }: { dados: NaturezaMensal }) {
+  const fmt = (v: number | undefined) =>
+    v == null || Math.abs(v) < 0.005
+      ? '—'
+      : v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const celulas = (valores: Record<string, number>, total: number, classe: string) => (
+    <>
+      {dados.meses.map((ym) => (
+        <td key={ym} className={`whitespace-nowrap px-3 py-1.5 text-right tabular-nums ${classe}`}>
+          {fmt(valores[ym])}
+        </td>
+      ))}
+      <td className={`whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums ${classe}`}>{fmt(total)}</td>
+    </>
+  );
+  const colunaFixa = 'sticky left-0 z-10 min-w-[16rem] max-w-[22rem] px-3 py-1.5 text-left';
+  return (
+    <div className="max-h-[60vh] overflow-auto rounded-lg border border-gray-200 dark:border-gray-700">
+      <table className="min-w-full text-xs">
+        <thead className="sticky top-0 z-20 bg-gray-100 text-gray-600 dark:bg-gray-900 dark:text-gray-300">
+          <tr>
+            <th className={`${colunaFixa} bg-gray-100 font-semibold dark:bg-gray-900`}>Natureza orçamentária</th>
+            {dados.meses.map((ym) => (
+              <th key={ym} className="whitespace-nowrap px-3 py-2 text-right font-semibold">
+                {rotuloMesCurto(ym)}
+              </th>
+            ))}
+            <th className="whitespace-nowrap px-3 py-2 text-right font-semibold">Total</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+          {dados.grupos.map((g) => {
+            const unica = g.linhas.length === 1 && g.linhas[0].natureza === g.label;
+            return (
+              <React.Fragment key={g.label}>
+                <tr className="bg-gray-50 font-semibold text-gray-900 dark:bg-gray-800/80 dark:text-gray-100">
+                  <td className={`${colunaFixa} bg-gray-50 dark:bg-gray-800`} title={g.label}>
+                    {g.label === LINHA_SEM_NATUREZA ? <span className="italic">{g.label}</span> : g.label}
+                  </td>
+                  {celulas(g.subtotalPorMes, g.subtotal, '')}
+                </tr>
+                {unica
+                  ? null
+                  : g.linhas.map((l) => (
+                      <tr key={`${g.label}:${l.natureza}`} className="text-gray-700 dark:text-gray-300">
+                        <td className={`${colunaFixa} bg-white pl-7 dark:bg-gray-800`} title={l.natureza}>
+                          <span className="line-clamp-1">{l.natureza}</span>
+                        </td>
+                        {celulas(l.porMes, l.total, '')}
+                      </tr>
+                    ))}
+              </React.Fragment>
+            );
+          })}
+        </tbody>
+        <tfoot className="sticky bottom-0 z-20 bg-gray-200 font-bold text-gray-900 dark:bg-gray-900 dark:text-gray-100">
+          <tr>
+            <td className={`${colunaFixa} bg-gray-200 dark:bg-gray-900`}>Total do mês</td>
+            {celulas(dados.totalPorMes, dados.total, '')}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
 type ControleGeralFluxoDetalheModalProps = {
   isOpen: boolean;
   onClose: () => void;
@@ -66,11 +158,23 @@ type ControleGeralFluxoDetalheModalProps = {
   contractName: string | null;
   rows: QueryGastosDetailRow[];
   recebidoMensal?: RecebidoMensalByGastosContractEntry[];
+  /** Faturado (Valor Bruto das NF's) por mês de emissão; com ele o modal mostra a linha e o card Faturado. */
+  faturadoMensal?: FaturadoMensalByGastosContractEntry[];
+  /** Total faturado do card (o mesmo da tabela). Sem ele, soma o faturado mensal. */
+  totalFaturado?: number;
   nfsTotals?: NfsContractTotals;
   /** Totais da linha selecionada na tabela (prioridade sobre recálculo da série). */
   rowSnapshot?: ControleGeralFluxoRowSnapshot;
   titleSuffix?: string;
   loadingRecebido?: boolean;
+  /** Linhas do TOTVS por natureza deste contrato: com elas o modal mostra o histórico mês × natureza. */
+  naturezaRows?: QueryGastosNaturezaDetailRow[];
+  periodFrom?: string;
+  periodTo?: string;
+  /** Texto do período no PDF (ex.: "Período: 01/2025 a 12/2026"). */
+  periodoLabel?: string;
+  /** Telas sem faturamento (Gastos Operacionais): mostra só o card de Gastos. */
+  somenteGastos?: boolean;
 };
 
 export function ControleGeralFluxoDetalheModal({
@@ -79,14 +183,60 @@ export function ControleGeralFluxoDetalheModal({
   title,
   rows,
   recebidoMensal = [],
+  faturadoMensal,
+  totalFaturado,
   nfsTotals,
   rowSnapshot,
   titleSuffix,
-  loadingRecebido = false
+  loadingRecebido = false,
+  contractName,
+  naturezaRows,
+  periodFrom = '',
+  periodTo = '',
+  periodoLabel,
+  somenteGastos = false
 }: ControleGeralFluxoDetalheModalProps) {
+  const [exportando, setExportando] = useState(false);
+  const naturezaMensal = useMemo(
+    () => (naturezaRows ? buildNaturezaMensal(naturezaRows, rows, periodFrom, periodTo) : null),
+    [naturezaRows, rows, periodFrom, periodTo]
+  );
+  const exportarPdf = async () => {
+    if (!naturezaMensal) return;
+    setExportando(true);
+    try {
+      const { exportContratoNaturezaMensalPdf } = await import('@/lib/exportContratoNaturezaMensalPdf');
+      await exportContratoNaturezaMensalPdf({
+        contrato: contractName ?? title,
+        periodoLabel:
+          periodoLabel ??
+          (naturezaMensal.meses.length
+            ? `Período: ${rotuloMesCurto(naturezaMensal.meses[0])} a ${rotuloMesCurto(naturezaMensal.meses[naturezaMensal.meses.length - 1])}`
+            : 'Sem período'),
+        dados: naturezaMensal,
+        resumo: somenteGastos
+          ? undefined
+          : {
+              faturado: faturadoCard,
+              gastos: stats.totalSaida,
+              recebido: stats.totalEntrada,
+              lucro: stats.totalValor
+            },
+        graficos: {
+          acumulado: buildControleGeralFluxoMensalSeries(fluxoInput),
+          mensal: buildControleGeralFluxoMensalPeriodoSeries(fluxoInput)
+        }
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Não foi possível gerar o PDF.');
+    } finally {
+      setExportando(false);
+    }
+  };
+
   const fluxoInput = useMemo(
-    () => ({ gastosRows: rows, recebidoMensal }),
-    [rows, recebidoMensal]
+    () => ({ gastosRows: rows, recebidoMensal, faturadoMensal }),
+    [rows, recebidoMensal, faturadoMensal]
   );
 
   const stats = useMemo(
@@ -104,20 +254,33 @@ export function ControleGeralFluxoDetalheModal({
 
   if (!isOpen) return null;
 
-  const hasData = rows.length > 0 || recebidoMensal.length > 0;
+  const hasData = rows.length > 0 || recebidoMensal.length > 0 || (faturadoMensal?.length ?? 0) > 0;
+  const faturadoCard = faturadoMensal
+    ? totalFaturado ?? faturadoMensal.reduce((soma, e) => soma + e.faturado, 0)
+    : undefined;
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} size="xl" closeOnOverlayClick>
-      <FluxoStatCards
-        totalSaida={stats.totalSaida}
-        totalEntrada={stats.totalEntrada}
-        totalValor={stats.totalValor}
-      />
+    <Modal isOpen={isOpen} onClose={onClose} title={title} size={naturezaMensal ? 'full' : 'xl'} closeOnOverlayClick>
+      {somenteGastos ? (
+        <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50/50 px-4 py-3.5 dark:border-gray-700 dark:bg-gray-900/30 sm:px-5">
+          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Gastos</p>
+          <p className="mt-1 text-base font-semibold tabular-nums text-red-600 sm:text-lg dark:text-red-400">
+            {formatCurrency(stats.totalSaida)}
+          </p>
+        </div>
+      ) : (
+        <FluxoStatCards
+          totalSaida={stats.totalSaida}
+          totalEntrada={stats.totalEntrada}
+          totalValor={stats.totalValor}
+          totalFaturado={faturadoCard}
+        />
+      )}
 
       {loadingRecebido ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm text-gray-500 dark:text-gray-400">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Carregando recebidos das NF&apos;s...
+          Carregando faturamento e recebidos das NF&apos;s...
         </div>
       ) : !hasData ? (
         <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
@@ -126,10 +289,41 @@ export function ControleGeralFluxoDetalheModal({
       ) : (
         <>
           <p className="mb-4 text-sm text-gray-600 dark:text-gray-400">
-            {gastosMonthCount} mês(es) de apuração com gastos · {recebidoMensal.length} mês(es) com
-            recebimentos na coluna Recebido das NF&apos;s.
+            {gastosMonthCount} mês(es) de apuração com gastos
+            {faturadoMensal ? ` · ${faturadoMensal.length} mês(es) com faturamento (emissão das NF's)` : ''} ·{' '}
+            {recebidoMensal.length} mês(es) com recebimentos na coluna Recebido das NF&apos;s.
           </p>
           <ControleGeralGastosFluxoCharts input={fluxoInput} titleSuffix={titleSuffix} />
+          {naturezaMensal ? (
+            <section className="mt-6 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+                    Gastos por natureza orçamentária
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Cada mês do período, com subtotal por grupo e o total do mês (igual ao da tabela).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void exportarPdf()}
+                  disabled={exportando || naturezaMensal.meses.length === 0}
+                  className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+                >
+                  {exportando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                  {exportando ? 'Gerando PDF…' : 'Exportar PDF'}
+                </button>
+              </div>
+              {naturezaMensal.meses.length === 0 ? (
+                <p className="py-4 text-center text-sm text-gray-500 dark:text-gray-400">
+                  Nenhum gasto por natureza no período.
+                </p>
+              ) : (
+                <TabelaNaturezaMensal dados={naturezaMensal} />
+              )}
+            </section>
+          ) : null}
         </>
       )}
     </Modal>
