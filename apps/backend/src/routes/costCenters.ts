@@ -1,11 +1,37 @@
 import { Router } from 'express';
 import { CostCenterController } from '../controllers/CostCenterController';
 import { authenticate } from '../middleware/auth';
+import { requireModuleAccess } from '../middleware/permissionAuth';
+import { pathToModuleKey } from '@sistema-ponto/permission-modules';
+import { buscarCentrosCustoNovosDoTotvs, adicionarCentrosCustoDoTotvs } from '../services/CostCenterTotvsService';
 
 const router = Router();
 const costCenterController = new CostCenterController();
 
 router.use(authenticate);
+
+// Centros de custo do TOTVS que ainda não existem aqui (só mostra; não cadastra nada)
+router.get('/totvs/novos', requireModuleAccess(pathToModuleKey('/ponto/centros-custo')), async (_req, res, next) => {
+  try {
+    res.json({ success: true, data: await buscarCentrosCustoNovosDoTotvs() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Cadastra só os que o usuário escolheu na lista do TOTVS
+router.post('/totvs/adicionar', requireModuleAccess(pathToModuleKey('/ponto/centros-custo')), async (req, res, next) => {
+  try {
+    const itens = Array.isArray(req.body?.itens) ? req.body.itens : [];
+    if (itens.length === 0) {
+      res.status(400).json({ success: false, message: 'Escolha ao menos um centro de custo' });
+      return;
+    }
+    res.json({ success: true, data: await adicionarCentrosCustoDoTotvs(itens.slice(0, 2000)) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // Listar todos os centros de custo
 router.get('/', (req, res, next) => 

@@ -34,6 +34,8 @@ import AuthGradientBackground from '../components/AuthGradientBackground';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
 
 const SUPPORT_WHATSAPP = '5561981622021';
+const TERMOS_URL = 'https://gennesisattendance.blogspot.com/p/termos-e-condicoes-gennesis-attendance.html';
+const PRIVACIDADE_URL = 'https://gennesisattendance.blogspot.com/p/politica-de-privacidade-gennesis.html';
 const SUPPORT_URL = `https://wa.me/${SUPPORT_WHATSAPP}?text=${encodeURIComponent(
   'Olá! Esqueci minha senha do sistema Gennesis e preciso de ajuda para alterar.',
 )}`;
@@ -301,11 +303,6 @@ export default function LoginScreen({ fromBootSplash = true, active = true }: Pr
     setBioLoading(true);
     try {
       await loginWithBiometrics();
-      Toast.show({
-        type: 'success',
-        text1: 'Bem-vindo',
-        text2: 'Login realizado com sucesso.',
-      });
     } catch (err: any) {
       setError(err?.message || 'Não foi possível entrar com biometria.');
     } finally {
@@ -336,11 +333,6 @@ export default function LoginScreen({ fromBootSplash = true, active = true }: Pr
     setLoading(true);
     try {
       await login(trimmedIdentifier, password, rememberMe);
-      Toast.show({
-        type: 'success',
-        text1: 'Bem-vindo',
-        text2: 'Login realizado com sucesso.',
-      });
       offerBiometrics(trimmedIdentifier, password);
     } catch (err: any) {
       const message = String(err?.message || '');
@@ -564,7 +556,16 @@ export default function LoginScreen({ fromBootSplash = true, active = true }: Pr
                 // Fim real do conteúdo (o ScrollView estica o conteúdo até a base, então não dá pra medir por ele).
                 contentHeightRef.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height;
               }}
-            >© {new Date().getFullYear()} Gennesis Conecta
+            >
+              Ao entrar, você concorda com os{' '}
+              <Text style={styles.footerLink} onPress={() => void Linking.openURL(TERMOS_URL)}>
+                Termos e Condições
+              </Text>{' '}
+              e a{' '}
+              <Text style={styles.footerLink} onPress={() => void Linking.openURL(PRIVACIDADE_URL)}>
+                Política de Privacidade
+              </Text>
+              {'\n'}© {new Date().getFullYear()} Gennesis Conecta
             </Text>
           </ScrollView>
           </KeyboardAvoidingView>
@@ -801,6 +802,12 @@ const getStyles = (bottomInset: number, isDark: boolean) => {
       textAlign: 'center',
       fontSize: 12,
       color: '#9ca3af',
+      lineHeight: 19,
+    },
+    footerLink: {
+      color: isDark ? '#f87171' : '#dc2626',
+      fontWeight: '600',
+      textDecorationLine: 'underline',
     },
   });
 };

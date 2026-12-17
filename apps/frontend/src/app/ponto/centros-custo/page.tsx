@@ -27,6 +27,7 @@ import { normalizeCostCentersResponse } from '@/lib/costCenters';
 import { POLOS_LIST, COMPANIES_LIST } from '@/constants/payrollFilters';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
 import { filterOptionsWithAll, labeledToSelectOptions } from '@/lib/selectOptionBuilders';
+import { ImportarDoTotvsModal } from './ImportarDoTotvsModal';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { ListPagination } from '@/components/ui/ListPagination';
 
@@ -80,6 +81,7 @@ export default function CentrosCustoPage() {
   });
   const [showDeleteModal, setShowDeleteModal] = useState<string | null>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isTotvsModalOpen, setIsTotvsModalOpen] = useState(false);
   const [isFiltersModalOpen, setIsFiltersModalOpen] = useState(false);
   const [showPermissionReminder, setShowPermissionReminder] = useState(false);
 
@@ -297,7 +299,7 @@ export default function CentrosCustoPage() {
         <div className="space-y-6">
           {/* Header */}
           <div className="text-center">
-            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-gray-100">Gerenciar Centros de Custo</h1>
+            <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-gray-100">Centros de Custo</h1>
             <p className="mt-2 text-sm sm:text-base text-gray-600 dark:text-gray-400">Cadastre e gerencie os centros de custo da empresa</p>
           </div>
 
@@ -422,6 +424,16 @@ export default function CentrosCustoPage() {
                       <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
                     ) : null}
                   </button>
+                  {canCreate && (
+                  <button
+                    type="button"
+                    onClick={() => setIsTotvsModalOpen(true)}
+                    className="flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
+                  >
+                    <Download className="h-4 w-4 shrink-0" />
+                    <span>Buscar do TOTVS</span>
+                  </button>
+                  )}
                   {canCreate && (
                   <button
                     type="button"
@@ -653,6 +665,16 @@ export default function CentrosCustoPage() {
             </div>
           </AppModalOverlay>
         )}
+
+        <ImportarDoTotvsModal
+          isOpen={isTotvsModalOpen}
+          onClose={() => setIsTotvsModalOpen(false)}
+          onSuccess={() => {
+            queryClient.invalidateQueries({ queryKey: ['cost-centers-admin'] });
+            queryClient.invalidateQueries({ queryKey: ['cost-centers'] });
+            setIsTotvsModalOpen(false);
+          }}
+        />
 
         {/* Modal de Importação */}
         <ImportCostCentersModal
