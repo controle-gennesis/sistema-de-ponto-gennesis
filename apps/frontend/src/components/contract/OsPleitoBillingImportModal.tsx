@@ -192,9 +192,11 @@ export function OsPleitoBillingImportModal({
       for (const row of faturamentoRows) {
         setProgress(`Faturando ${row.divSe}…`);
         const key = normalizeOsKey(row.divSe);
+        // O faturamento é da própria OS (limite = orçamento + complemento/glosa). O pleito importado é só o
+        // que ainda falta pleitear; se o faturamento fosse nele, o limite seria esse valor pendente.
         const pleito =
-          historicoByKey.get(key) ||
           osByKey.get(key) ||
+          historicoByKey.get(key) ||
           existingPleitos.find((p) => normalizeOsKey(p.divSe) === key);
         if (!pleito?.id) {
           failures.push(
