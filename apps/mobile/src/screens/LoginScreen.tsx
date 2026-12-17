@@ -565,7 +565,6 @@ export default function LoginScreen({ fromBootSplash = true, active = true }: Pr
               <Text style={styles.footerLink} onPress={() => void Linking.openURL(PRIVACIDADE_URL)}>
                 Política de Privacidade
               </Text>
-              {'\n'}© {new Date().getFullYear()} Gennesis Conecta
             </Text>
           </ScrollView>
           </KeyboardAvoidingView>

@@ -1,0 +1,63 @@
+diff --git a/node_modules/react-native-webrtc/android/src/main/java/com/oney/WebRTCModule/RTCVideoViewManager.java b/node_modules/react-native-webrtc/android/src/main/java/com/oney/WebRTCModule/RTCVideoViewManager.java
+index 5556094..a8fee9d 100644
+--- a/node_modules/react-native-webrtc/android/src/main/java/com/oney/WebRTCModule/RTCVideoViewManager.java
++++ b/node_modules/react-native-webrtc/android/src/main/java/com/oney/WebRTCModule/RTCVideoViewManager.java
+@@ -71,6 +71,12 @@ public class RTCVideoViewManager extends SimpleViewManager<WebRTCView> {
+      * to be set.
+      * @param zOrder The z-order to set on the specified {@code WebRTCView}.
+      */
++    /** Raio dos cantos em dp (0 = quadrado). Recorta a superfície do vídeo, que ignora o borderRadius do RN. */
++    @ReactProp(name = "cornerRadius", defaultFloat = 0f)
++    public void setCornerRadius(WebRTCView view, float radiusDp) {
++        view.setCornerRadius(radiusDp);
++    }
++
+     @ReactProp(name = "zOrder")
+     public void setZOrder(WebRTCView view, int zOrder) {
+         view.setZOrder(zOrder);
+diff --git a/node_modules/react-native-webrtc/android/src/main/java/com/oney/WebRTCModule/WebRTCView.java b/node_modules/react-native-webrtc/android/src/main/java/com/oney/WebRTCModule/WebRTCView.java
+index 01c82d2..2361b40 100644
+--- a/node_modules/react-native-webrtc/android/src/main/java/com/oney/WebRTCModule/WebRTCView.java
++++ b/node_modules/react-native-webrtc/android/src/main/java/com/oney/WebRTCModule/WebRTCView.java
+@@ -3,10 +3,12 @@ package com.oney.WebRTCModule;
+ import android.annotation.SuppressLint;
+ import android.content.Context;
+ import android.graphics.Color;
++import android.graphics.Outline;
+ import android.graphics.Point;
+ import android.util.Log;
+ import android.view.View;
+ import android.view.ViewGroup;
++import android.view.ViewOutlineProvider;
+ 
+ import androidx.core.view.ViewCompat;
+ 
+@@ -598,6 +600,28 @@ public class WebRTCView extends ViewGroup {
+      *
+      * @param zOrder The z-order to set on this {@code WebRTCView}.
+      */
++    public void setCornerRadius(float radiusDp) {
++        final float radiusPx = radiusDp * getResources().getDisplayMetrics().density;
++        if (radiusPx <= 0f) {
++            setOutlineProvider(ViewOutlineProvider.BACKGROUND);
++            setClipToOutline(false);
++            surfaceViewRenderer.setClipToOutline(false);
++            return;
++        }
++        ViewOutlineProvider provider = new ViewOutlineProvider() {
++            @Override
++            public void getOutline(View v, Outline outline) {
++                outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radiusPx);
++            }
++        };
++        setOutlineProvider(provider);
++        setClipToOutline(true);
++        surfaceViewRenderer.setOutlineProvider(provider);
++        surfaceViewRenderer.setClipToOutline(true);
++        invalidateOutline();
++        surfaceViewRenderer.invalidateOutline();
++    }
++
+     public void setZOrder(int zOrder) {
+         switch (zOrder) {
+             case 0:

@@ -341,6 +341,8 @@ function MiniaturaArrastavel({
             // Android: cada vídeo em um nível diferente (a miniatura sempre acima do grande, que fica no 1).
             // No mesmo nível uma das duas superfícies ficava preta.
             zOrder={Platform.OS === 'android' ? 2 : 1}
+            // Android: a superfície do vídeo ignora o borderRadius do RN; o raio vai por um ajuste nativo (patches/).
+            {...({ cornerRadius: 18 } as object)}
           />
         ) : (
           <ChatAvatar uri={foto} size={56} />
