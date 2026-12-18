@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import {
+  AlertTriangle,
   BarChart3,
   Check,
   CheckCircle,
@@ -447,6 +448,73 @@ function fuelRefuelTotalValue(
   return litersNum * priceNum;
 }
 
+/** Faixa normal do preço por litro; fora dela a Fila mostra um aviso (não bloqueia). */
+const FUEL_PRICE_NORMAL_MIN = 4;
+const FUEL_PRICE_NORMAL_MAX = 9;
+/** Abastecido acima do liberado só gera aviso acima desta diferença (centavos do cupom). */
+const FUEL_OVER_RELEASED_TOLERANCE = 1;
+
+function plateKey(plate?: string | null): string {
+  return (plate || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+/** Placa genérica de galão (ex.: OOO-0000): hodômetro não se aplica. */
+function isGenericPlate(plate?: string | null): boolean {
+  const key = plateKey(plate);
+  return !key || /^[O0]+$/.test(key);
+}
+
+/**
+ * Para cada abastecimento concluído, o hodômetro do abastecimento anterior da mesma placa
+ * (ordem em que foram informados).
+ */
+function buildPreviousOdometerById(rows: FuelRefuelRequest[]): Map<string, number> {
+  const byPlate = new Map<string, FuelRefuelRequest[]>();
+  for (const row of rows) {
+    if (row.status !== 'COMPLETED' || row.odometerKm == null || isGenericPlate(row.vehiclePlate)) continue;
+    const key = plateKey(row.vehiclePlate);
+    const list = byPlate.get(key) ?? [];
+    list.push(row);
+    byPlate.set(key, list);
+  }
+  const previous = new Map<string, number>();
+  for (const list of byPlate.values()) {
+    list.sort((a, b) => {
+      const ta = new Date(a.refuelReportedAt || a.refuelDate || a.requestedAt).getTime();
+      const tb = new Date(b.refuelReportedAt || b.refuelDate || b.requestedAt).getTime();
+      return ta - tb;
+    });
+    for (let i = 1; i < list.length; i += 1) {
+      previous.set(list[i].id, list[i - 1].odometerKm as number);
+    }
+  }
+  return previous;
+}
+
+/** Avisos de valores fora do padrão num abastecimento concluído (para o Suprimentos conferir o cupom). */
+function fuelReportWarnings(row: FuelRefuelRequest, previousOdometerKm?: number): string[] {
+  if (row.status !== 'COMPLETED') return [];
+  const warnings: string[] = [];
+  const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const price = row.pricePerLiter != null ? Number(row.pricePerLiter) : null;
+  if (price != null && Number.isFinite(price) && (price < FUEL_PRICE_NORMAL_MIN || price > FUEL_PRICE_NORMAL_MAX)) {
+    warnings.push(
+      `Preço por litro de ${brl(price)}, fora da faixa normal (${brl(FUEL_PRICE_NORMAL_MIN)} a ${brl(FUEL_PRICE_NORMAL_MAX)}).`,
+    );
+  }
+  const total = fuelRefuelTotalValue(row.litersRefueled, row.pricePerLiter);
+  const released = row.releasedAmountReais != null ? Number(row.releasedAmountReais) : null;
+  if (total != null && released != null && released > 0 && total - released > FUEL_OVER_RELEASED_TOLERANCE) {
+    warnings.push(`Abastecido ${brl(total)}, acima do liberado (${brl(released)}): +${brl(total - released)}.`);
+  }
+  if (row.odometerKm != null && previousOdometerKm != null && row.odometerKm < previousOdometerKm) {
+    warnings.push(
+      `Hodômetro ${row.odometerKm.toLocaleString('pt-BR')} km, menor que o do abastecimento anterior da placa (${previousOdometerKm.toLocaleString('pt-BR')} km).`,
+    );
+  }
+  return warnings;
+}
+
 function formatRefuelDeadline(
   amount?: number | null,
   unit?: FuelRefuelDeadlineUnit | null,
@@ -505,6 +573,11 @@ function SolicitacoesCombustivelPageContent() {
   const [reportForm, setReportForm] = useState<ReportFormState>(EMPTY_REPORT_FORM);
   const [isReplacingReceipt, setIsReplacingReceipt] = useState(false);
   const [receiptReplacePhoto, setReceiptReplacePhoto] = useState('');
+  const [correctionForm, setCorrectionForm] = useState<{
+    litersRefueled: string;
+    pricePerLiter: string;
+    odometerKm: string;
+  } | null>(null);
   const [actionMenu, setActionMenu] = useState<{
     requestId: string;
     top: number;
@@ -720,6 +793,55 @@ function SolicitacoesCombustivelPageContent() {
     },
   });
 
+  const reportCorrectionMutation = useMutation({
+    mutationFn: async ({
+      id,
+      ...body
+    }: {
+      id: string;
+      litersRefueled: number;
+      pricePerLiter: number;
+      odometerKm: number;
+    }) => {
+      const res = await api.put(`/fuel-refuel-requests/${id}/report-correction`, body);
+      return res.data?.data as FuelRefuelRequest;
+    },
+    onSuccess: (updated) => {
+      toast.success('Dados do abastecimento corrigidos');
+      setSelected(updated);
+      setCorrectionForm(null);
+      void queryClient.invalidateQueries({ queryKey: ['fuel-refuel-requests'] });
+      void queryClient.invalidateQueries({ queryKey: ['fuel-refuel-requests-supplies'] });
+    },
+    onError: (err: { response?: { data?: { error?: string; message?: string } } }) => {
+      toast.error(
+        err.response?.data?.message ||
+          err.response?.data?.error ||
+          'Erro ao corrigir os dados do abastecimento',
+      );
+    },
+  });
+
+  const submitReportCorrection = () => {
+    if (!selected || !correctionForm) return;
+    const litersRefueled = parseFlexibleDecimal(correctionForm.litersRefueled);
+    if (litersRefueled == null || litersRefueled <= 0 || litersRefueled > FUEL_LITERS_MAX) {
+      toast.error(`Informe os litros (máximo ${FUEL_LITERS_MAX} L)`);
+      return;
+    }
+    const pricePerLiter = parseFlexibleDecimal(correctionForm.pricePerLiter);
+    if (pricePerLiter == null || pricePerLiter <= 0) {
+      toast.error('Informe o valor por litro');
+      return;
+    }
+    const odometerKm = Number(correctionForm.odometerKm.replace(/\D/g, ''));
+    if (!Number.isFinite(odometerKm) || odometerKm <= 0) {
+      toast.error('Informe o hodômetro em km');
+      return;
+    }
+    reportCorrectionMutation.mutate({ id: selected.id, litersRefueled, pricePerLiter, odometerKm });
+  };
+
   const contractId = selected?.contract?.id;
   const costCenterLabel = selected?.costCenter || selected?.contract?.name || '';
 
@@ -775,6 +897,11 @@ function SolicitacoesCombustivelPageContent() {
           .join(' '),
       })),
     [gasStations],
+  );
+
+  const previousOdometerById = useMemo(
+    () => buildPreviousOdometerById(statsData ?? []),
+    [statsData],
   );
 
   const records = useMemo(
@@ -834,6 +961,7 @@ function SolicitacoesCombustivelPageContent() {
     if (!opts?.reject) setRejectReason('');
     setIsReplacingReceipt(!!opts?.replaceReceipt);
     setReceiptReplacePhoto('');
+    setCorrectionForm(null);
   };
 
   const openReportForm = (row: FuelRefuelRequest) => {
@@ -1229,12 +1357,24 @@ function SolicitacoesCombustivelPageContent() {
                                     : '—'}
                                 </td>
                                 <td className={`${cadastroListClasses.tdCenter} whitespace-nowrap tabular-nums font-medium text-gray-900 dark:text-gray-100`}>
-                                  {totalValue != null
-                                    ? totalValue.toLocaleString('pt-BR', {
-                                        style: 'currency',
-                                        currency: 'BRL',
-                                      })
-                                    : '—'}
+                                  {(() => {
+                                    const warnings = fuelReportWarnings(row, previousOdometerById.get(row.id));
+                                    return (
+                                      <span className="inline-flex items-center gap-1">
+                                        {totalValue != null
+                                          ? totalValue.toLocaleString('pt-BR', {
+                                              style: 'currency',
+                                              currency: 'BRL',
+                                            })
+                                          : '—'}
+                                        {warnings.length > 0 ? (
+                                          <span title={warnings.join('\n')} className="text-amber-500">
+                                            <AlertTriangle className="h-3.5 w-3.5" aria-label="Valores fora do padrão" />
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                    );
+                                  })()}
                                 </td>
                               </>
                             ) : null}
@@ -1376,6 +1516,7 @@ function SolicitacoesCombustivelPageContent() {
           isOpen={!!selected}
           onClose={() => {
             setSelected(null);
+            setCorrectionForm(null);
             setSuppliesComment('');
             setApproveGasStationId('');
             setReleasedAmountInput('');
@@ -1706,7 +1847,100 @@ function SolicitacoesCombustivelPageContent() {
                     ) : null}
                   </div>
                   {selected.refuelReportObservations ? (
-                    <p className="mt-2 text-sm">{selected.refuelReportObservations}</p>
+                    <p className="mt-2 whitespace-pre-line text-sm">{selected.refuelReportObservations}</p>
+                  ) : null}
+                  {(() => {
+                    const warnings = fuelReportWarnings(selected, previousOdometerById.get(selected.id));
+                    if (warnings.length === 0) return null;
+                    return (
+                      <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-sm text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-200">
+                        <p className="flex items-center gap-1.5 font-medium">
+                          <AlertTriangle className="h-4 w-4" />
+                          Confira no cupom fiscal
+                        </p>
+                        <ul className="mt-1 list-disc space-y-0.5 pl-6">
+                          {warnings.map((w) => (
+                            <li key={w}>{w}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })()}
+                  {correctionForm ? (
+                    <div className="mt-3 space-y-3 rounded-md border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900/40">
+                      <p className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                        Corrigir dados do abastecimento
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+                            Litros
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={correctionForm.litersRefueled}
+                            onChange={(e) =>
+                              setCorrectionForm((f) => (f ? { ...f, litersRefueled: e.target.value } : f))
+                            }
+                            className={FORM_FIELD_INPUT_CLS}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+                            Valor por litro (R$)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            value={correctionForm.pricePerLiter}
+                            onChange={(e) =>
+                              setCorrectionForm((f) => (f ? { ...f, pricePerLiter: e.target.value } : f))
+                            }
+                            className={FORM_FIELD_INPUT_CLS}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
+                            Hodômetro (km)
+                          </label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={correctionForm.odometerKm}
+                            onChange={(e) =>
+                              setCorrectionForm((f) =>
+                                f ? { ...f, odometerKm: e.target.value.replace(/\D/g, '') } : f,
+                              )
+                            }
+                            className={FORM_FIELD_INPUT_CLS}
+                          />
+                        </div>
+                      </div>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        A correção fica registrada nas observações, com o valor anterior.
+                      </p>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={reportCorrectionMutation.isPending}
+                          onClick={() => setCorrectionForm(null)}
+                        >
+                          Cancelar
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          loading={reportCorrectionMutation.isPending}
+                          disabled={reportCorrectionMutation.isPending}
+                          onClick={submitReportCorrection}
+                        >
+                          Salvar correção
+                        </Button>
+                      </div>
+                    </div>
                   ) : null}
                   {isReplacingReceipt ? (
                     <div className="mt-3 space-y-3">
@@ -1777,7 +2011,30 @@ function SolicitacoesCombustivelPageContent() {
                             Nenhuma foto de cupom cadastrada.
                           </p>
                         )}
-                      <div className="mt-3">
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {!correctionForm ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            icon={<Pencil className="h-3.5 w-3.5" />}
+                            onClick={() =>
+                              setCorrectionForm({
+                                litersRefueled:
+                                  selected.litersRefueled != null
+                                    ? String(selected.litersRefueled).replace('.', ',')
+                                    : '',
+                                pricePerLiter:
+                                  selected.pricePerLiter != null
+                                    ? Number(selected.pricePerLiter).toFixed(2).replace('.', ',')
+                                    : '',
+                                odometerKm: selected.odometerKm != null ? String(selected.odometerKm) : '',
+                              })
+                            }
+                          >
+                            Corrigir dados
+                          </Button>
+                        ) : null}
                         <Button
                           type="button"
                           variant="outline"

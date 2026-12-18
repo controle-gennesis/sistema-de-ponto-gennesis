@@ -14,7 +14,7 @@ import { carregarPrevisaoCustoObra } from './previsaoCustoObra';
 
 /**
  * Controladoria → Controle Gennesis: resumo dos módulos da Controladoria (Custo e Faturamento,
- * Folha de Pagamento, Previsão de Custo Boletos, Previsão de Custo em Obra e Combustível). Somente leitura.
+ * Folha de Pagamento, Previsão de Custo em Boletos, Previsão de Custo em Obra e Combustível). Somente leitura.
  * Permissão própria: quem tem o Controle Gennesis vê os resumos mesmo sem a permissão de cada módulo.
  * A Folha e a Agenda de Pagamentos usam a cópia já guardada no Conecta — nenhuma consulta nova ao TOTVS.
  */
@@ -122,7 +122,8 @@ router.get('/boletos', async (req: AuthRequest, res: Response, next: NextFunctio
 
 /**
  * Combustível: abastecimentos concluídos com litros e preço (mesma conta da Análise de Abastecimento:
- * litros × preço do litro). A data é a do abastecimento informado (ou a data prevista / do pedido).
+ * litros × preço do litro). A data é a mesma da Fila de Abastecimento: a data marcada para abastecer
+ * (ou a do pedido).
  */
 router.get('/combustivel', async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
@@ -133,7 +134,6 @@ router.get('/combustivel', async (req: AuthRequest, res: Response, next: NextFun
         id: true,
         requestedAt: true,
         refuelDate: true,
-        refuelReportedAt: true,
         costCenter: true,
         litersRefueled: true,
         pricePerLiter: true,
@@ -141,7 +141,7 @@ router.get('/combustivel', async (req: AuthRequest, res: Response, next: NextFun
       },
     });
     const data = rows.map((r) => {
-      const quando = r.refuelReportedAt || r.refuelDate || r.requestedAt;
+      const quando = r.refuelDate || r.requestedAt;
       // Data no fuso de Brasília (AAAA-MM-DD), igual à tela da análise.
       const ymd = quando
         ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(quando)

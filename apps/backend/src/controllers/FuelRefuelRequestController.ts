@@ -112,6 +112,15 @@ const createSchema = z.object({
   driverUserId: z.string().optional(),
 });
 
+const reportCorrectionSchema = z.object({
+  litersRefueled: z.coerce
+    .number()
+    .positive('Informe os litros abastecidos')
+    .max(FUEL_LITERS_MAX, `Litros inválidos (máximo ${FUEL_LITERS_MAX} L por abastecimento)`),
+  pricePerLiter: z.coerce.number().positive('Informe o valor por litro'),
+  odometerKm: z.coerce.number().int().positive('Informe o hodômetro em km'),
+});
+
 const receiptPhotoSchema = z.object({
   receiptPhotoBase64: z.string().min(1, 'Envie a foto do cupom fiscal'),
 });
@@ -818,6 +827,31 @@ export class FuelRefuelRequestController {
       });
       const presented = await fuelRefuelRequestService.getByIdForApi(row.id);
       res.json({ success: true, data: presented, message: 'Foto do cupom fiscal atualizada' });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /** Suprimentos corrige litros, preço por litro e hodômetro de um abastecimento concluído (conferindo o cupom). */
+  async correctReport(req: AuthRequest, res: Response, next: NextFunction) {
+    try {
+      const user = req.user;
+      if (!user?.id) throw createError('Usuário não autenticado', 401);
+      await assertUserHasFuelSuppliesAccess(user.id, user.isAdmin);
+
+      const body = reportCorrectionSchema.parse(req.body);
+      const row = await fuelRefuelRequestService.correctReport({
+        requestId: req.params.id,
+        litersRefueled: body.litersRefueled,
+        pricePerLiter: body.pricePerLiter,
+        odometerKm: body.odometerKm,
+        correctedByName:
+          (await prisma.user.findUnique({ where: { id: user.id }, select: { name: true } }))?.name ||
+          user.email ||
+          'Suprimentos',
+      });
+      const presented = await fuelRefuelRequestService.getByIdForApi(row.id);
+      res.json({ success: true, data: presented, message: 'Dados do abastecimento corrigidos' });
     } catch (error) {
       next(error);
     }

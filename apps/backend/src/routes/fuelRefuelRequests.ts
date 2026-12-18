@@ -98,6 +98,9 @@ router.put('/:id/admin-update', requireFuelSuppliesAccess, (req, res, next) =>
 router.put('/:id/receipt-photo', requireFuelSuppliesAccess, (req, res, next) =>
   fuelRefuelRequestController.updateReceiptPhoto(req, res, next),
 );
+router.put('/:id/report-correction', requireFuelSuppliesAccess, (req, res, next) =>
+  fuelRefuelRequestController.correctReport(req, res, next),
+);
 router.get('/:id', (req, res, next) => fuelRefuelRequestController.getById(req, res, next));
 router.put('/:id/manager-approve', requireFuelApproverAccess, (req, res, next) =>
   fuelRefuelRequestController.approve(req, res, next),

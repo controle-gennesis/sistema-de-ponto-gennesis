@@ -842,6 +842,61 @@ export class FuelRefuelRequestService {
     return updated;
   }
 
+  /**
+   * Corrige litros, preço por litro e hodômetro de um abastecimento concluído.
+   * O que mudou fica registrado nas observações do abastecimento.
+   */
+  async correctReport(input: {
+    requestId: string;
+    litersRefueled: number;
+    pricePerLiter: number;
+    odometerKm: number;
+    correctedByName: string;
+  }) {
+    const row = await this.getById(input.requestId);
+    if (row.status !== FuelRefuelRequestStatus.COMPLETED) {
+      throw createError('Só é possível corrigir uma solicitação concluída', 400);
+    }
+    if (!(input.litersRefueled > 0) || input.litersRefueled > FUEL_LITERS_MAX) {
+      throw createError(`Litros inválidos (máximo ${FUEL_LITERS_MAX} L).`, 400);
+    }
+
+    const fmt = (value: unknown, digits: number) =>
+      value == null || value === ''
+        ? '—'
+        : Number(value).toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    const changes: string[] = [];
+    if (Number(row.litersRefueled ?? NaN) !== input.litersRefueled) {
+      changes.push(`litros ${fmt(row.litersRefueled, 3)} → ${fmt(input.litersRefueled, 3)}`);
+    }
+    if (Number(row.pricePerLiter ?? NaN) !== input.pricePerLiter) {
+      changes.push(`R$/L ${fmt(row.pricePerLiter, 2)} → ${fmt(input.pricePerLiter, 2)}`);
+    }
+    if ((row.odometerKm ?? null) !== input.odometerKm) {
+      changes.push(`hodômetro ${fmt(row.odometerKm, 0)} → ${fmt(input.odometerKm, 0)} km`);
+    }
+    if (changes.length === 0) return row;
+
+    const when = new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      dateStyle: 'short',
+      timeStyle: 'short',
+    }).format(new Date());
+    const note = `Corrigido por ${input.correctedByName} em ${when}: ${changes.join('; ')}.`;
+    const previous = row.refuelReportObservations?.trim();
+
+    return prisma.fuelRefuelRequest.update({
+      where: { id: input.requestId },
+      data: {
+        litersRefueled: input.litersRefueled,
+        pricePerLiter: input.pricePerLiter,
+        odometerKm: input.odometerKm,
+        refuelReportObservations: previous ? `${previous}\n${note}` : note,
+      },
+      include: fuelRefuelInclude,
+    });
+  }
+
   async listForManagerApprovals(params: {
     phase: 'PENDING' | 'APPROVED' | 'REJECTED' | 'ALL';
     contractScope: Prisma.FuelRefuelRequestWhereInput;

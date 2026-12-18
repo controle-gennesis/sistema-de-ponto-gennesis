@@ -58,10 +58,14 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+/** Diferença até a qual o abastecido acima do liberado ainda conta como o liberado (arredondamento do cupom). */
+const QUOTA_OVER_RELEASED_TOLERANCE_REAIS = 1;
+
 /**
  * Gasto que conta na cota semanal.
- * Prefere o valor liberado pelo Suprimentos — o cupom (litros × R$/L) pode
- * ficar 1 centavo acima e pintava a cota de vermelho sem necessidade.
+ * Usa o valor liberado pelo Suprimentos — o cupom (litros × R$/L) pode ficar
+ * centavos acima e pintava a cota de vermelho sem necessidade. Se o abastecimento
+ * concluído passou do liberado em mais de R$ 1, conta o valor abastecido.
  */
 function spendOfRow(row: {
   status: string;
@@ -70,17 +74,21 @@ function spendOfRow(row: {
   ppl: unknown;
 }): number {
   const released = asNumber(row.released);
-  if (released != null && released > 0) {
-    return roundMoney(released);
-  }
+  let refueled: number | null = null;
   if (row.status === 'COMPLETED') {
     const liters = asNumber(row.liters);
     const ppl = asNumber(row.ppl);
     if (liters != null && ppl != null && liters > 0 && ppl > 0) {
-      return roundMoney(liters * ppl);
+      refueled = roundMoney(liters * ppl);
     }
   }
-  return 0;
+  if (released != null && released > 0) {
+    if (refueled != null && refueled - released > QUOTA_OVER_RELEASED_TOLERANCE_REAIS) {
+      return refueled;
+    }
+    return roundMoney(released);
+  }
+  return refueled ?? 0;
 }
 
 type QuotaContractRow = {

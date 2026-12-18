@@ -238,7 +238,8 @@ function formatPrice(value: number) {
 }
 
 function resolveRowDate(row: FuelRefuelRequest): Date | null {
-  const dateRaw = row.refuelReportedAt || row.refuelDate || row.requestedAt;
+  // Mesma data da Fila de Abastecimento: a data marcada para abastecer (ou a do pedido).
+  const dateRaw = row.refuelDate || row.requestedAt;
   if (!dateRaw) return null;
   try {
     const dte = typeof dateRaw === 'string' ? parseISO(dateRaw) : new Date(dateRaw);
@@ -255,6 +256,22 @@ function resolveRowYmd(row: FuelRefuelRequest): string | null {
   const m = String(dte.getMonth() + 1).padStart(2, '0');
   const d = String(dte.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+/** Nome do condutor como digitado, sem espaços sobrando. */
+function driverDisplayName(row: FuelRefuelRequest): string {
+  return row.driverName?.replace(/\s+/g, ' ').trim() || 'Sem condutor';
+}
+
+/**
+ * Chave do condutor no ranking: ignora maiúsculas, acentos e espaços extras,
+ * para "José Alef" e "José alef" contarem como a mesma pessoa.
+ */
+function driverKey(row: FuelRefuelRequest): string {
+  return driverDisplayName(row)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 }
 
 function shortContractName(row: FuelRefuelRequest): string {
@@ -718,7 +735,7 @@ function buildInsights(rows: FuelRefuelRequest[]) {
   const weightedAvgPrice = totalLiters > 0 ? totalSpend / totalLiters : 0;
 
   const byContract = new Map<string, { label: string; spend: number; liters: number; count: number }>();
-  const byDriver = new Map<string, { label: string; spend: number; count: number }>();
+  const byDriver = new Map<string, { spellings: Map<string, number>; spend: number; count: number }>();
   const byPlate = new Map<string, { label: string; spend: number; liters: number; count: number }>();
   const byVehicleType = { COMPANY: 0, PRIVATE: 0, OTHER: 0 };
   const byMonth = new Map<string, { label: string; spend: number; liters: number; count: number; priceSum: number }>();
@@ -734,8 +751,10 @@ function buildInsights(rows: FuelRefuelRequest[]) {
     c.count += 1;
     byContract.set(cKey, c);
 
-    const dKey = row.driverName?.trim() || 'Sem condutor';
-    const d = byDriver.get(dKey) ?? { label: dKey, spend: 0, count: 0 };
+    const dKey = driverKey(row);
+    const d = byDriver.get(dKey) ?? { spellings: new Map<string, number>(), spend: 0, count: 0 };
+    const spelling = driverDisplayName(row);
+    d.spellings.set(spelling, (d.spellings.get(spelling) ?? 0) + 1);
     d.spend += total;
     d.count += 1;
     byDriver.set(dKey, d);
@@ -751,28 +770,23 @@ function buildInsights(rows: FuelRefuelRequest[]) {
     else if (row.vehicleType === 'PRIVATE') byVehicleType.PRIVATE += total;
     else byVehicleType.OTHER += total;
 
-    const dateRaw = row.refuelReportedAt || row.refuelDate || row.requestedAt;
-    try {
-      const dte = typeof dateRaw === 'string' ? parseISO(dateRaw) : new Date(dateRaw);
-      if (!Number.isNaN(dte.getTime())) {
-        const monthStart = startOfMonth(dte);
-        const mKey = format(monthStart, 'yyyy-MM');
-        const mLabel = format(monthStart, "MMM/yy", { locale: ptBR });
-        const m = byMonth.get(mKey) ?? {
-          label: mLabel,
-          spend: 0,
-          liters: 0,
-          count: 0,
-          priceSum: 0,
-        };
-        m.spend += total;
-        m.liters += liters;
-        m.count += 1;
-        m.priceSum += price;
-        byMonth.set(mKey, m);
-      }
-    } catch {
-      // ignore bad dates
+    const dte = resolveRowDate(row);
+    if (dte) {
+      const monthStart = startOfMonth(dte);
+      const mKey = format(monthStart, 'yyyy-MM');
+      const mLabel = format(monthStart, "MMM/yy", { locale: ptBR });
+      const m = byMonth.get(mKey) ?? {
+        label: mLabel,
+        spend: 0,
+        liters: 0,
+        count: 0,
+        priceSum: 0,
+      };
+      m.spend += total;
+      m.liters += liters;
+      m.count += 1;
+      m.priceSum += price;
+      byMonth.set(mKey, m);
     }
   }
 
@@ -789,7 +803,11 @@ function buildInsights(rows: FuelRefuelRequest[]) {
   }));
 
   const topDrivers = [...byDriver.entries()]
-    .map(([key, v]) => ({ key, label: v.label, value: v.spend, meta: `${v.count}×` }))
+    .map(([key, v]) => {
+      // Mostra a grafia mais usada do nome.
+      const label = [...v.spellings.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? key;
+      return { key, label, value: v.spend, meta: `${v.count}×` };
+    })
     .sort((a, b) => b.value - a.value)
     .slice(0, 8);
 
@@ -1022,7 +1040,7 @@ function AnalisesCombustivelContent({ abrirNaFila }: { abrirNaFila: boolean }) {
       .filter((r) => r.status === 'COMPLETED')
       .filter((r) => {
         if (rankDrillDown.kind === 'driver') {
-          return (r.driverName?.trim() || 'Sem condutor') === rankDrillDown.key;
+          return driverKey(r) === rankDrillDown.key;
         }
         if (rankDrillDown.kind === 'plate') {
           return (r.vehiclePlate?.trim().toUpperCase() || 'SEM PLACA') === rankDrillDown.key;
