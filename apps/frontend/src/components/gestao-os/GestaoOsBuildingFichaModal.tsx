@@ -10,6 +10,7 @@ import { AppUnderlineTabButton, AppUnderlineTabList } from '@/components/ui/AppT
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { GestaoOsFileViewerModal, canViewFile } from '@/components/gestao-os/GestaoOsFileViewer';
 import { GestaoOsAssinaturasButton, signatureKey, useSignatureCounts } from '@/components/gestao-os/GestaoOsAssinaturas';
+import { GestaoOsQuantitativosButton, canExtractQuantities } from '@/components/gestao-os/GestaoOsQuantitativos';
 import { GestaoOsFileAccessButton, RestrictedBadge, useGestaoOsFileAccess } from '@/components/gestao-os/GestaoOsFileAccess';
 import {
   DOCUMENT_KIND_LABELS,
@@ -120,6 +121,7 @@ function FichaDocRow({ doc, canEdit, onRemove, signCount }: { doc: GestaoOsDocum
           <GestaoOsFileViewerModal url={doc.fileUrl} name={doc.title} onClose={() => setViewing(false)} />
         ) : null}
         <GestaoOsFileAccessButton url={doc.fileUrl} status={access} />
+        {!blocked && canExtractQuantities(null, doc.fileUrl) ? <GestaoOsQuantitativosButton url={doc.fileUrl} name={doc.title} /> : null}
         {!blocked ? (
           <GestaoOsAssinaturasButton url={doc.fileUrl} name={doc.title} documentId={doc.id} canNewVersion={canEdit} count={signCount} />
         ) : null}

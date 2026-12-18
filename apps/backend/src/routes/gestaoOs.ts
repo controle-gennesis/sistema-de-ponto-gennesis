@@ -34,6 +34,7 @@ import fileAccessRoutes from './gestaoOsFileAccess';
 import acervoRoutes from './gestaoOsAcervo';
 import previsaoRoutes from './gestaoOsPrevisao';
 import assinaturasRoutes from './gestaoOsAssinaturas';
+import levantamentosRoutes from './gestaoOsLevantamentos';
 import { dataRouter as biDataRouter, adminRouter as biAdminRouter } from './gestaoOsBi';
 import referenciasRoutes from './gestaoOsReferencias';
 import { loadUserScopeBuildingIds, OUT_OF_SCOPE_MESSAGE, scopeAllowsWorkOrder } from '../lib/gestaoOsScope';
@@ -140,6 +141,7 @@ router.use('/acervo', acervoRoutes);
 router.use('/previsao', previsaoRoutes);
 // Assinatura eletrônica de documentos (POC 2.10, req 35).
 router.use('/assinaturas', assinaturasRoutes);
+router.use('/levantamentos', levantamentosRoutes);
 // Gestão dos tokens de BI (só administrador).
 router.use('/bi-tokens', biAdminRouter);
 router.use('/referencias', referenciasRoutes);
