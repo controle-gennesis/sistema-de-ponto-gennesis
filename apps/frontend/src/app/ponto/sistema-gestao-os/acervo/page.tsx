@@ -12,6 +12,7 @@ import { Loading } from '@/components/ui/Loading';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 import { RelatoriosTabs } from '../painel/RelatoriosTabs';
 import { GestaoOsAssinaturasButton, signatureKey, useSignatureCounts } from '@/components/gestao-os/GestaoOsAssinaturas';
+import { GestaoOsQuantitativosButton, canExtractQuantities } from '@/components/gestao-os/GestaoOsQuantitativos';
 import { GestaoOsFileViewerModal, canViewFile } from '@/components/gestao-os/GestaoOsFileViewer';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 
@@ -138,6 +139,7 @@ function Row({ it, onView, signCount }: { it: Item; onView: (it: Item) => void; 
               <FileText className="h-5 w-5" />
             </a>
           ) : null}
+          {it.canOpen && it.url && canExtractQuantities(it.name, it.url) ? <GestaoOsQuantitativosButton url={it.url} name={it.name} /> : null}
           {it.canOpen && it.url ? (
             <GestaoOsAssinaturasButton
               url={it.url}

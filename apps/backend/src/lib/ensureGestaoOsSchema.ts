@@ -511,6 +511,48 @@ export async function ensureGestaoOsSchema(prisma: PrismaClient): Promise<void> 
 );`);
   await prisma.$executeRawUnsafe(`CREATE UNIQUE INDEX IF NOT EXISTS "gestao_os_document_versions_documentId_version_key" ON "gestao_os_document_versions"("documentId", "version");`);
   await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "gestao_os_document_versions_documentId_idx" ON "gestao_os_document_versions"("documentId");`);
+  // POC 2.11 (req 44): levantamento de quantitativos
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "gestao_os_levantamentos" (
+  "id" TEXT NOT NULL,
+  "fileUrl" TEXT NOT NULL,
+  "fileName" TEXT,
+  "fileKind" TEXT NOT NULL,
+  "fileSha256" TEXT NOT NULL,
+  "status" TEXT NOT NULL DEFAULT 'PRELIMINAR',
+  "warnings" JSONB NOT NULL DEFAULT '[]',
+  "details" JSONB NOT NULL DEFAULT '[]',
+  "createdById" TEXT NOT NULL,
+  "createdByName" TEXT NOT NULL,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "checkedById" TEXT,
+  "checkedByName" TEXT,
+  "checkedAt" TIMESTAMP(3),
+  "checkNote" TEXT,
+  "workOrderId" TEXT,
+  "budgetId" TEXT,
+  "incorporatedAt" TIMESTAMP(3),
+  CONSTRAINT "gestao_os_levantamentos_pkey" PRIMARY KEY ("id")
+);`);
+  await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "gestao_os_levantamentos_fileUrl_idx" ON "gestao_os_levantamentos"("fileUrl");`);
+  await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "gestao_os_levantamentos_status_idx" ON "gestao_os_levantamentos"("status");`);
+  await prisma.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS "gestao_os_levantamento_itens" (
+  "id" TEXT NOT NULL,
+  "levantamentoId" TEXT NOT NULL,
+  "position" INTEGER NOT NULL,
+  "element" TEXT NOT NULL,
+  "measure" TEXT NOT NULL,
+  "unit" TEXT NOT NULL,
+  "extractedQuantity" DECIMAL(18,4) NOT NULL,
+  "quantity" DECIMAL(18,4) NOT NULL,
+  "note" TEXT,
+  "included" BOOLEAN NOT NULL DEFAULT true,
+  "referenceCode" TEXT,
+  "referenceBase" TEXT,
+  "referenceDesc" TEXT,
+  "referenceUnit" TEXT,
+  CONSTRAINT "gestao_os_levantamento_itens_pkey" PRIMARY KEY ("id")
+);`);
+  await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "gestao_os_levantamento_itens_levantamentoId_idx" ON "gestao_os_levantamento_itens"("levantamentoId");`);
   // POC 1.6 (req 26): conversa com a credenciada
   await prisma.$executeRawUnsafe(
     `ALTER TABLE IF EXISTS "gestao_os_work_order_comments" ADD COLUMN IF NOT EXISTS "internal" BOOLEAN NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS "authorCompany" TEXT;`

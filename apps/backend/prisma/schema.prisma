@@ -7234,3 +7234,50 @@ model GestaoOsDocumentVersion {
   @@index([documentId])
   @@map("gestao_os_document_versions")
 }
+
+/// Levantamento de quantitativos extraído de um projeto (req 44). Fica vinculado ao arquivo de origem
+/// (URL + SHA-256 no momento da extração) e só vira orçamento depois de conferido por um responsável.
+model GestaoOsLevantamento {
+  id             String    @id @default(cuid())
+  fileUrl        String
+  fileName       String?
+  fileKind       String
+  fileSha256     String
+  status         String    @default("PRELIMINAR")
+  warnings       Json      @default("[]")
+  details        Json      @default("[]")
+  createdById    String
+  createdByName  String
+  createdAt      DateTime  @default(now())
+  checkedById    String?
+  checkedByName  String?
+  checkedAt      DateTime?
+  checkNote      String?   @db.Text
+  workOrderId    String?
+  budgetId       String?
+  incorporatedAt DateTime?
+
+  @@index([fileUrl])
+  @@index([status])
+  @@map("gestao_os_levantamentos")
+}
+
+model GestaoOsLevantamentoItem {
+  id                 String  @id @default(cuid())
+  levantamentoId     String
+  position           Int
+  element            String
+  measure            String
+  unit               String
+  extractedQuantity  Decimal @db.Decimal(18, 4)
+  quantity           Decimal @db.Decimal(18, 4)
+  note               String?
+  included           Boolean @default(true)
+  referenceCode      String?
+  referenceBase      String?
+  referenceDesc      String?
+  referenceUnit      String?
+
+  @@index([levantamentoId])
+  @@map("gestao_os_levantamento_itens")
+}
