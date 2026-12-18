@@ -12,9 +12,8 @@ import type {
   RecebidoMensalByGastosContractEntry
 } from './recebidoMensalTypes';
 import { ControleGeralGastosFluxoCharts } from './ControleGeralGastosFluxoCharts';
+import { buildContratoNaturezaPdfInput, totalFaturadoDoCard } from './contratoNaturezaPdfInput';
 import {
-  buildControleGeralFluxoMensalPeriodoSeries,
-  buildControleGeralFluxoMensalSeries,
   summarizeControleGeralGastosFluxo,
   type ControleGeralFluxoRowSnapshot
 } from './controleGeralGastosFluxo';
@@ -206,27 +205,25 @@ export function ControleGeralFluxoDetalheModal({
     setExportando(true);
     try {
       const { exportContratoNaturezaMensalPdf } = await import('@/lib/exportContratoNaturezaMensalPdf');
-      await exportContratoNaturezaMensalPdf({
-        contrato: contractName ?? title,
-        periodoLabel:
-          periodoLabel ??
-          (naturezaMensal.meses.length
-            ? `Período: ${rotuloMesCurto(naturezaMensal.meses[0])} a ${rotuloMesCurto(naturezaMensal.meses[naturezaMensal.meses.length - 1])}`
-            : 'Sem período'),
-        dados: naturezaMensal,
-        resumo: somenteGastos
-          ? undefined
-          : {
-              faturado: faturadoCard,
-              gastos: stats.totalSaida,
-              recebido: stats.totalEntrada,
-              lucro: stats.totalValor
-            },
-        graficos: {
-          acumulado: buildControleGeralFluxoMensalSeries(fluxoInput),
-          mensal: buildControleGeralFluxoMensalPeriodoSeries(fluxoInput)
-        }
-      });
+      await exportContratoNaturezaMensalPdf(
+        buildContratoNaturezaPdfInput({
+          contrato: contractName ?? title,
+          dados: {
+            gastosRows: rows,
+            naturezaRows: naturezaRows ?? [],
+            recebidoMensal,
+            faturadoMensal,
+            totalFaturado,
+            nfsTotals,
+            rowSnapshot
+          },
+          periodFrom,
+          periodTo,
+          periodoLabel,
+          somenteGastos,
+          naturezaMensal
+        })
+      );
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Não foi possível gerar o PDF.');
     } finally {
@@ -255,9 +252,7 @@ export function ControleGeralFluxoDetalheModal({
   if (!isOpen) return null;
 
   const hasData = rows.length > 0 || recebidoMensal.length > 0 || (faturadoMensal?.length ?? 0) > 0;
-  const faturadoCard = faturadoMensal
-    ? totalFaturado ?? faturadoMensal.reduce((soma, e) => soma + e.faturado, 0)
-    : undefined;
+  const faturadoCard = totalFaturadoDoCard(faturadoMensal, totalFaturado);
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title} size={naturezaMensal ? 'full' : 'xl'} closeOnOverlayClick>

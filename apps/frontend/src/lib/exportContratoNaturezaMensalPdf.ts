@@ -242,141 +242,170 @@ const brl = (n: number) =>
   n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export async function exportContratoNaturezaMensalPdf(input: ExportContratoNaturezaMensalPdfInput): Promise<void> {
-  const { contrato, periodoLabel, dados } = input;
-  const layout = escolherLayout(dados.meses.length);
+  return exportContratosNaturezaMensalPdf([input]);
+}
+
+/**
+ * Vários contratos no mesmo PDF: cada um sai igual ao PDF individual (resumo com gráficos e
+ * depois a tabela por natureza), um depois do outro, com numeração de páginas contínua.
+ */
+export async function exportContratosNaturezaMensalPdf(inputs: ExportContratoNaturezaMensalPdfInput[]): Promise<void> {
+  if (inputs.length === 0) return;
+  const layout = escolherLayout(Math.max(...inputs.map((i) => i.dados.meses.length)));
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: layout.formato });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const margin = MARGEM;
-  const logo = await loadPdfGennesisLogoStrip(12).catch(() => null);
-  const geradoEm = (input.generatedAt ?? new Date()).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-
-  // Partes de meses (a última leva a coluna Total).
-  const partes: string[][] = [];
-  for (let i = 0; i < Math.max(1, dados.meses.length); i += layout.mesesPorParte) {
-    partes.push(dados.meses.slice(i, i + layout.mesesPorParte));
-  }
-
-  const rowH = 5.2;
-
-  const cabecalho = (parte: number, titulo = 'Histórico de gastos por natureza orçamentária') => {
-    let y = 8;
-    if (logo) {
-      doc.addImage(logo.dataUrl, 'PNG', margin, y, logo.wMm, logo.hMm);
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
-    doc.setTextColor(20, 20, 20);
-    doc.text(titulo, pageW - margin, y + 4, { align: 'right' });
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(80, 80, 80);
-    doc.text(`Contrato: ${contrato}`, pageW - margin, y + 9, { align: 'right' });
-    doc.text(
-      `${periodoLabel}${parte >= 0 && partes.length > 1 ? ` · parte ${parte + 1} de ${partes.length}` : ''}`,
-      pageW - margin,
-      y + 13,
-      { align: 'right' }
-    );
-    y += Math.max(logo?.hMm ?? 0, 15) + 4;
-    return y;
+  const logo = await loadPdfGennesisLogoStrip(15).catch(() => null);
+  const geradoEm = (inputs[0].generatedAt ?? new Date()).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+  let primeiraPagina = true;
+  const novaPagina = () => {
+    if (primeiraPagina) primeiraPagina = false;
+    else doc.addPage();
   };
 
-  // 1ª página: quadros e os dois gráficos do modal; a tabela começa na página seguinte.
-  const temResumo = Boolean(input.resumo || input.graficos);
-  if (temResumo) {
-    let y = cabecalho(-1, 'Histórico do contrato');
-    const largura = pageW - 2 * margin;
-    if (input.resumo) y = desenharQuadros(doc, margin, y, largura, input.resumo) + 5;
-    if (input.graficos) {
-      // Um abaixo do outro, largura toda: acumulado em cima, por mês embaixo.
-      const gap = 4;
-      const w = largura;
-      const h = (pageH - y - 12 - gap) / 2;
-      const comFaturado = input.graficos.acumulado.some((p) => p.faturado != null);
-      const nomes = comFaturado ? 'Faturado, recebidos, gastos e lucro líquido' : 'Recebidos, gastos e lucro líquido';
-      desenharGrafico(doc, margin, y, w, h, 'Evolução mensal (acumulado)', `${nomes} acumulados mês a mês.`, input.graficos.acumulado, 'acumulado');
-      desenharGrafico(doc, margin, y + h + gap, w, h, 'Evolução mensal — por mês', `${nomes} de cada mês.`, input.graficos.mensal, 'mês');
+  for (const input of inputs) {
+    const { contrato, periodoLabel, dados } = input;
+    // Partes de meses (a última leva a coluna Total).
+    const partes: string[][] = [];
+    for (let i = 0; i < Math.max(1, dados.meses.length); i += layout.mesesPorParte) {
+      partes.push(dados.meses.slice(i, i + layout.mesesPorParte));
     }
-  }
 
-  for (let p = 0; p < partes.length; p++) {
-    if (p > 0 || temResumo) doc.addPage();
-    const meses = partes[p];
-    const ultimaParte = p === partes.length - 1;
-    const colunas = [...meses, ...(ultimaParte ? ['__total'] : [])];
-    // Largura: meses dividem o espaço; a coluna Total é um pouco maior (valores do período todo).
-    const util = pageW - 2 * margin;
-    const totalW = ultimaParte ? TOTAL_W : 0;
-    const qtdMeses = Math.max(1, meses.length);
-    const colW = Math.min(COL_W_MAX, (util - NAT_W_MIN - totalW) / qtdMeses);
-    const totalEfetivo = ultimaParte ? Math.max(totalW, colW) : 0;
-    const natW = Math.min(NAT_W_MAX, util - totalEfetivo - colW * qtdMeses);
-    const larguraColuna = (i: number) => (colunas[i] === '__total' ? totalEfetivo : colW);
-    const xDireita = (i: number) => {
-      let x = margin + natW;
-      for (let k = 0; k <= i; k++) x += larguraColuna(k);
-      return x - 1.2;
-    };
-    const larguraTabela = xDireita(colunas.length - 1) + 1.2 - margin;
-    const fonteValor = colW >= 19 ? 7 : 6.4;
-    let y = cabecalho(p);
+    const rowH = 5.2;
 
-    const desenharCabecalhoTabela = () => {
-      doc.setFillColor(235, 235, 235);
-      doc.rect(margin, y, larguraTabela, rowH + 1, 'F');
+    const cabecalho = (parte: number, titulo = 'Histórico de gastos por natureza orçamentária') => {
+      let y = 8;
+      const altura = Math.max(logo?.hMm ?? 0, 15);
+      // Logo à esquerda; ao lado, o nome do relatório e o da empresa.
+      if (logo) {
+        doc.addImage(logo.dataUrl, 'PNG', margin, y, logo.wMm, logo.hMm);
+      }
+      const xTexto = margin + (logo ? logo.wMm + 6 : 0);
+      const meio = y + altura / 2;
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(fonteValor + 0.5);
-      doc.setTextColor(40, 40, 40);
-      doc.text('Natureza orçamentária', margin + 1.5, y + 4.2);
-      colunas.forEach((c, i) => {
-        const x = xDireita(i);
-        doc.text(c === '__total' ? 'Total' : rotuloMesCurto(c), x, y + 4.2, { align: 'right' });
-      });
-      y += rowH + 1;
-    };
-
-    const linha = (
-      rotulo: string,
-      valores: Record<string, number>,
-      total: number,
-      estilo: 'grupo' | 'linha' | 'total'
-    ) => {
-      if (y + rowH > pageH - 12) {
-        doc.addPage();
-        y = cabecalho(p);
-        desenharCabecalhoTabela();
-      }
-      if (estilo !== 'linha') {
-        doc.setFillColor(estilo === 'total' ? 220 : 245, estilo === 'total' ? 220 : 245, estilo === 'total' ? 220 : 245);
-        doc.rect(margin, y, larguraTabela, rowH, 'F');
-      }
-      doc.setFont('helvetica', estilo === 'linha' ? 'normal' : 'bold');
-      doc.setFontSize(fonteValor);
+      doc.setFontSize(15);
+      doc.setTextColor(20, 20, 20);
+      doc.text(titulo, xTexto, meio - 0.8);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(70, 70, 70);
+      doc.text(EXPORT_COMPANY, xTexto, meio + 4.6);
+      // Contrato e período à direita.
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
       doc.setTextColor(30, 30, 30);
-      const texto = doc.splitTextToSize(estilo === 'linha' ? `   ${rotulo}` : rotulo, natW - 2)[0] as string;
-      doc.text(texto, margin + 1.5, y + 3.7);
-      colunas.forEach((c, i) => {
-        const v = c === '__total' ? total : valores[c] ?? 0;
-        const x = xDireita(i);
-        doc.text(Math.abs(v) < 0.005 ? '—' : brl(v), x, y + 3.7, { align: 'right' });
-      });
-      doc.setDrawColor(225, 225, 225);
-      doc.line(margin, y + rowH, margin + larguraTabela, y + rowH);
-      y += rowH;
+      doc.text(`Contrato: ${contrato}`, pageW - margin, meio - 0.8, { align: 'right' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(80, 80, 80);
+      doc.text(
+        `${periodoLabel}${parte >= 0 && partes.length > 1 ? ` · parte ${parte + 1} de ${partes.length}` : ''}`,
+        pageW - margin,
+        meio + 4.6,
+        { align: 'right' }
+      );
+      y += altura + 5;
+      return y;
     };
 
-    desenharCabecalhoTabela();
-    for (const g of dados.grupos) {
-      const unicaIgual = g.linhas.length === 1 && g.linhas[0].natureza === g.label;
-      if (unicaIgual) {
-        linha(g.label, g.subtotalPorMes, g.subtotal, 'grupo');
-        continue;
+    // 1ª página: quadros e os dois gráficos do modal; a tabela começa na página seguinte.
+    const temResumo = Boolean(input.resumo || input.graficos);
+    if (temResumo) {
+      novaPagina();
+      let y = cabecalho(-1, 'Histórico do contrato');
+      const largura = pageW - 2 * margin;
+      if (input.resumo) y = desenharQuadros(doc, margin, y, largura, input.resumo) + 5;
+      if (input.graficos) {
+        // Um abaixo do outro, largura toda: acumulado em cima, por mês embaixo.
+        const gap = 4;
+        const w = largura;
+        const h = (pageH - y - 12 - gap) / 2;
+        const comFaturado = input.graficos.acumulado.some((p) => p.faturado != null);
+        const nomes = comFaturado ? 'Faturado, recebidos, gastos e lucro líquido' : 'Recebidos, gastos e lucro líquido';
+        desenharGrafico(doc, margin, y, w, h, 'Evolução mensal (acumulado)', `${nomes} acumulados mês a mês.`, input.graficos.acumulado, 'acumulado');
+        desenharGrafico(doc, margin, y + h + gap, w, h, 'Evolução mensal — por mês', `${nomes} de cada mês.`, input.graficos.mensal, 'mês');
       }
-      linha(g.label, g.subtotalPorMes, g.subtotal, 'grupo');
-      for (const l of g.linhas) linha(l.natureza, l.porMes, l.total, 'linha');
     }
-    linha('Total do mês', dados.totalPorMes, dados.total, 'total');
+
+    for (let p = 0; p < partes.length; p++) {
+      novaPagina();
+      const meses = partes[p];
+      const ultimaParte = p === partes.length - 1;
+      const colunas = [...meses, ...(ultimaParte ? ['__total'] : [])];
+      // Largura: meses dividem o espaço; a coluna Total é um pouco maior (valores do período todo).
+      const util = pageW - 2 * margin;
+      const totalW = ultimaParte ? TOTAL_W : 0;
+      const qtdMeses = Math.max(1, meses.length);
+      const colW = Math.min(COL_W_MAX, (util - NAT_W_MIN - totalW) / qtdMeses);
+      const totalEfetivo = ultimaParte ? Math.max(totalW, colW) : 0;
+      const natW = Math.min(NAT_W_MAX, util - totalEfetivo - colW * qtdMeses);
+      const larguraColuna = (i: number) => (colunas[i] === '__total' ? totalEfetivo : colW);
+      const xDireita = (i: number) => {
+        let x = margin + natW;
+        for (let k = 0; k <= i; k++) x += larguraColuna(k);
+        return x - 1.2;
+      };
+      const larguraTabela = xDireita(colunas.length - 1) + 1.2 - margin;
+      const fonteValor = colW >= 19 ? 7 : 6.4;
+      let y = cabecalho(p);
+
+      const desenharCabecalhoTabela = () => {
+        doc.setFillColor(235, 235, 235);
+        doc.rect(margin, y, larguraTabela, rowH + 1, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(fonteValor + 0.5);
+        doc.setTextColor(40, 40, 40);
+        doc.text('Natureza orçamentária', margin + 1.5, y + 4.2);
+        colunas.forEach((c, i) => {
+          const x = xDireita(i);
+          doc.text(c === '__total' ? 'Total' : rotuloMesCurto(c), x, y + 4.2, { align: 'right' });
+        });
+        y += rowH + 1;
+      };
+
+      const linha = (
+        rotulo: string,
+        valores: Record<string, number>,
+        total: number,
+        estilo: 'grupo' | 'linha' | 'total'
+      ) => {
+        if (y + rowH > pageH - 12) {
+          doc.addPage();
+          y = cabecalho(p);
+          desenharCabecalhoTabela();
+        }
+        if (estilo !== 'linha') {
+          doc.setFillColor(estilo === 'total' ? 220 : 245, estilo === 'total' ? 220 : 245, estilo === 'total' ? 220 : 245);
+          doc.rect(margin, y, larguraTabela, rowH, 'F');
+        }
+        doc.setFont('helvetica', estilo === 'linha' ? 'normal' : 'bold');
+        doc.setFontSize(fonteValor);
+        doc.setTextColor(30, 30, 30);
+        const texto = doc.splitTextToSize(estilo === 'linha' ? `   ${rotulo}` : rotulo, natW - 2)[0] as string;
+        doc.text(texto, margin + 1.5, y + 3.7);
+        colunas.forEach((c, i) => {
+          const v = c === '__total' ? total : valores[c] ?? 0;
+          const x = xDireita(i);
+          doc.text(Math.abs(v) < 0.005 ? '—' : brl(v), x, y + 3.7, { align: 'right' });
+        });
+        doc.setDrawColor(225, 225, 225);
+        doc.line(margin, y + rowH, margin + larguraTabela, y + rowH);
+        y += rowH;
+      };
+
+      desenharCabecalhoTabela();
+      for (const g of dados.grupos) {
+        const unicaIgual = g.linhas.length === 1 && g.linhas[0].natureza === g.label;
+        if (unicaIgual) {
+          linha(g.label, g.subtotalPorMes, g.subtotal, 'grupo');
+          continue;
+        }
+        linha(g.label, g.subtotalPorMes, g.subtotal, 'grupo');
+        for (const l of g.linhas) linha(l.natureza, l.porMes, l.total, 'linha');
+      }
+      linha('Total do mês', dados.totalPorMes, dados.total, 'total');
+    }
   }
 
   // Rodapé com empresa, data e página.
@@ -390,6 +419,9 @@ export async function exportContratoNaturezaMensalPdf(input: ExportContratoNatur
     doc.text(`Página ${i} de ${paginas}`, pageW - margin, pageH - 5, { align: 'right' });
   }
 
-  const nomeArquivo = `historico-naturezas-${contrato.replace(/[^\w\d-]+/g, '-').replace(/-+/g, '-').toLowerCase()}.pdf`;
+  const nomeArquivo =
+    inputs.length === 1
+      ? `historico-naturezas-${inputs[0].contrato.replace(/[^\w\d-]+/g, '-').replace(/-+/g, '-').toLowerCase()}.pdf`
+      : `historico-naturezas-${inputs.length}-contratos.pdf`;
   doc.save(nomeArquivo);
 }

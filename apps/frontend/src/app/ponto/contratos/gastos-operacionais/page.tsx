@@ -12,6 +12,9 @@ import { ControleGeralGastosOperacionaisPanel } from '../controle-geral/Controle
 import { GASTOS_OPERACIONAIS_TOTVS_QUERY_KEY } from '../controle-geral/fetchGastosOperacionaisTotvs';
 import { useGastosOperacionaisTotvsQuery } from '../controle-geral/useGastosOperacionaisTotvsQuery';
 
+/** Polos já marcados ao abrir a tela. */
+const GASTOS_OPERACIONAIS_POLOS_PADRAO = ['BA', 'DF', 'GO'];
+
 export default function GastosOperacionaisPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -91,6 +94,9 @@ export default function GastosOperacionaisPage() {
             readOnlyPoloColumn
             showPdfExport
             enableContractFluxoModal
+            enableBatchContractPdf
+            defaultCurrentMonthPeriod
+            defaultPolos={GASTOS_OPERACIONAIS_POLOS_PADRAO}
             showNaturezasCatalogButton
             onNaturezasTotalsRefresh={() => {
               void queryClient.invalidateQueries({ queryKey: GASTOS_OPERACIONAIS_TOTVS_QUERY_KEY });

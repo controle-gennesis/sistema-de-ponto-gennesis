@@ -144,6 +144,7 @@ import {
   resolveGastosContractDetailPath,
   type ContractDetailLookupSource
 } from './buildGastosContractDetailLookup';
+import { buildContratoNaturezaPdfInput, type ContratoFluxoDados } from './contratoNaturezaPdfInput';
 import { ControleGeralFluxoDetalheModal } from './ControleGeralFluxoDetalheModal';
 import {
   alignRecebidoMensalSeriesToTotal,
@@ -308,6 +309,12 @@ type ControleGeralGastosOperacionaisPanelProps = {
   primaryExportButton?: boolean;
   /** Habilita modal de detalhes/gráficos ao clicar no contrato (Controle Geral). */
   enableContractFluxoModal?: boolean;
+  /** Checkboxes nas linhas e botão para gerar um PDF com o histórico de todos os contratos marcados. */
+  enableBatchContractPdf?: boolean;
+  /** Abre com Data inicial e Data final no mês atual (Gastos Operacionais). */
+  defaultCurrentMonthPeriod?: boolean;
+  /** Polos já marcados ao abrir a tela (Gastos Operacionais). */
+  defaultPolos?: string[];
   /** Cada contrato pode ser aberto para mostrar linhas de detalhe (ex.: prédios) com valores digitados, por mês e ano. */
   enableContractBreakdown?: boolean;
   /** Exibe o quadrante Previsão de Gastos Mensal (mesmos CC / filtros / ocultos). */
@@ -505,11 +512,11 @@ function HiddenContractsPanel({
   onRestoreAll,
   onRestoreOne
 }: {
-  contracts: string[];
+  contracts: Array<{ key: string; label: string }>;
   minimized: boolean;
   onToggleMinimized: () => void;
   onRestoreAll: () => void;
-  onRestoreOne: (contract: string) => void;
+  onRestoreOne: (key: string, label: string) => void;
 }) {
   if (contracts.length === 0) return null;
 
@@ -555,13 +562,13 @@ function HiddenContractsPanel({
         <div className="flex flex-wrap gap-2">
           {contracts.map((contract) => (
             <button
-              key={contract}
+              key={contract.key}
               type="button"
-              onClick={() => onRestoreOne(contract)}
+              onClick={() => onRestoreOne(contract.key, contract.label)}
               className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white px-2.5 py-1 text-xs text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/50"
               title="Restaurar na visualização"
             >
-              {contract}
+              {contract.label}
               <RotateCcw className="h-3 w-3 shrink-0" aria-hidden />
             </button>
           ))}
@@ -873,6 +880,12 @@ type SubitemDraft = {
 };
 
 const EMPTY_SUBITENS: ContratoSubitem[] = [];
+/**
+ * Listas vazias fixas: um `[]` novo a cada render muda as dependências dos useMemo e
+ * refaz toda a tabela a cada clique (ex.: checkbox em Gastos Operacionais, sem NF's carregadas).
+ */
+const EMPTY_CONTRACT_LOOKUP: readonly ContractDetailLookupSource[] = [];
+const EMPTY_LIST: readonly never[] = [];
 const MESES_SUBITEM = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
@@ -914,11 +927,14 @@ export function ControleGeralGastosOperacionaisPanel({
   showTetoOrcamentarioColumn = false,
   dataRefreshNonce = 0,
   showContractDetails = false,
-  contractsForDetailLookup = [],
+  contractsForDetailLookup = EMPTY_CONTRACT_LOOKUP,
   hideDataRefreshControls = false,
   inlineFilters = false,
   primaryExportButton = false,
   enableContractFluxoModal = false,
+  enableBatchContractPdf = false,
+  defaultCurrentMonthPeriod = false,
+  defaultPolos,
   enableContractBreakdown = false,
   showPrevisaoGastosMensal = false,
   allowedContracts,
@@ -927,6 +943,10 @@ export function ControleGeralGastosOperacionaisPanel({
 }: ControleGeralGastosOperacionaisPanelProps) {
   /** Controles de ocultar contratos (a lista de ocultos vale mesmo sem eles). */
   const rowExclusionUi = enableRowExclusion && !readOnly;
+  /** Marcar contratos para gerar um PDF só com todos eles. */
+  const batchPdfUi = enableBatchContractPdf && enableContractFluxoModal;
+  /** Coluna de checkboxes: para ocultar contratos e/ou gerar o PDF dos selecionados. */
+  const rowSelectionUi = rowExclusionUi || batchPdfUi;
   const nfsMetricColumnCount = showFaturamentoColumn ? 4 : 0;
   const lucroLiquidoColumnCount = showFaturamentoColumn ? 1 : 0;
   const gastoRatioColumnCount = showFaturamentoColumn ? 2 : 0;
@@ -939,7 +959,7 @@ export function ControleGeralGastosOperacionaisPanel({
     gastoRatioColumnCount +
     tetoOrcamentarioColumnCount +
     (hideLocalityColumn ? 0 : 1) +
-    (rowExclusionUi ? 1 : 0) +
+    (rowSelectionUi ? 1 : 0) +
     (enableContractBreakdown ? 1 : 0);
   const tableAmountColumnCount =
     1 +
@@ -951,7 +971,7 @@ export function ControleGeralGastosOperacionaisPanel({
     tableColumnCount - tableAmountColumnCount - (enableContractBreakdown ? 1 : 0);
   const resizableColumns = useMemo((): ControleGeralColumnWidth[] => {
     const columns: ControleGeralColumnWidth[] = [];
-    if (rowExclusionUi) columns.push({ key: 'select', defaultWidth: 56, minWidth: 48 });
+    if (rowSelectionUi) columns.push({ key: 'select', defaultWidth: 56, minWidth: 48 });
     columns.push({ key: 'contrato', defaultWidth: 260, minWidth: 140 });
     columns.push(
       { key: 'mes', defaultWidth: 118, minWidth: 104 },
@@ -986,7 +1006,7 @@ export function ControleGeralGastosOperacionaisPanel({
       );
     }
     return columns;
-  }, [rowExclusionUi, hideLocalityColumn, showFaturamentoColumn, showTetoOrcamentarioColumn]);
+  }, [rowSelectionUi, hideLocalityColumn, showFaturamentoColumn, showTetoOrcamentarioColumn]);
   const { widths: columnWidths, totalWidth: tableWidth, setColumnWidth } =
     useControleGeralColumnWidths(
       readOnlyPoloColumn
@@ -998,11 +1018,17 @@ export function ControleGeralGastosOperacionaisPanel({
     (key: string) => resizableColumns.find((column) => column.key === key)?.minWidth ?? 60,
     [resizableColumns]
   );
-  const [filters, setFilters] = useState<GastosOperacionaisFilters>(() =>
-    showFaturamentoColumn
-      ? createControleGeralDefaultPeriodFilters()
-      : EMPTY_GASTOS_OPERACIONAIS_FILTERS
-  );
+  const [filters, setFilters] = useState<GastosOperacionaisFilters>(() => {
+    if (showFaturamentoColumn) return createControleGeralDefaultPeriodFilters();
+    const inicial: GastosOperacionaisFilters = { ...EMPTY_GASTOS_OPERACIONAIS_FILTERS };
+    if (defaultCurrentMonthPeriod) {
+      const { from, to } = getCurrentCalendarMonthPeriodBounds();
+      inicial.periodFrom = from;
+      inicial.periodTo = to;
+    }
+    if (defaultPolos?.length) inicial.polos = [...defaultPolos];
+    return inicial;
+  });
   const externalFiltersKey = externalFilters ? JSON.stringify(externalFilters) : '';
   useEffect(() => {
     if (!externalFiltersKey) return;
@@ -1334,7 +1360,10 @@ export function ControleGeralGastosOperacionaisPanel({
     isLoading: loadingFaturamento
   } = useQuery({
     // Sem a coluna de faturamento (Gastos Operacionais), as NF's só são lidas quando o modal do contrato abre.
-    enabled: showFaturamentoColumn || (enableContractFluxoModal && fluxoModalContract !== null),
+    enabled:
+      showFaturamentoColumn ||
+      (enableContractFluxoModal && fluxoModalContract !== null) ||
+      (batchPdfUi && selectedRowKeys.size > 0),
     queryKey: [
       'controle-geral-faturamento-by-contract-v33-load-error-not-zero',
       emissaoFilter.emissaoPeriodFrom,
@@ -1403,10 +1432,11 @@ export function ControleGeralGastosOperacionaisPanel({
   );
 
   // A tabela só usa as NF's quando mostra a coluna de faturamento; o modal usa sempre que tiver.
-  const faturamentoByContract = showFaturamentoColumn ? faturamentoQueryData?.entries ?? [] : [];
-  const recebidoMensalByContract = faturamentoQueryData?.recebidoMensal ?? [];
-  const faturadoMensalByContract = faturamentoQueryData?.faturadoMensal ?? [];
-  const nfsLoadErrors = showFaturamentoColumn ? faturamentoQueryData?.loadErrors ?? [] : [];
+  const faturamentoByContract =
+    (showFaturamentoColumn ? faturamentoQueryData?.entries : undefined) ?? EMPTY_LIST;
+  const recebidoMensalByContract = faturamentoQueryData?.recebidoMensal ?? EMPTY_LIST;
+  const faturadoMensalByContract = faturamentoQueryData?.faturadoMensal ?? EMPTY_LIST;
+  const nfsLoadErrors = (showFaturamentoColumn ? faturamentoQueryData?.loadErrors : undefined) ?? EMPTY_LIST;
   const nfsLoadErrorCount = useMemo(
     () => faturamentoByContract.filter((entry) => Boolean(entry.loadError)).length,
     [faturamentoByContract]
@@ -1691,110 +1721,122 @@ export function ControleGeralGastosOperacionaisPanel({
     return Array.from(names).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [visibleRows, tetoOrcamentarioEntries]);
 
-  const fluxoModalGastosRows = useMemo(() => {
-    if (!fluxoModalContract) return [];
-    const filtered = readOnlyPoloColumn
-      ? filterGastosDetailRowsByPolo(scopedDetailRows, filters)
-      : filterGastosDetailRows(
-          scopedDetailRows,
-          filters,
-          inferredLocalityOverrides,
-          visibleLocalities,
-          allowedContracts?.length ? undefined : extraContracts
-        );
-    return filterGastosDetailRowsForContract(filtered, fluxoModalContract);
-  }, [
-    scopedDetailRows,
-    filters,
-    fluxoModalContract,
-    inferredLocalityOverrides,
-    readOnlyPoloColumn,
-    visibleLocalities,
-    allowedContracts,
-    extraContracts
-  ]);
+  /** Gastos já filtrados (período, polo, localidade), base dos dados por contrato. */
+  const fluxoFilteredDetailRows = useMemo(
+    () =>
+      readOnlyPoloColumn
+        ? filterGastosDetailRowsByPolo(scopedDetailRows, filters)
+        : filterGastosDetailRows(
+            scopedDetailRows,
+            filters,
+            inferredLocalityOverrides,
+            visibleLocalities,
+            allowedContracts?.length ? undefined : extraContracts
+          ),
+    [
+      scopedDetailRows,
+      filters,
+      inferredLocalityOverrides,
+      readOnlyPoloColumn,
+      visibleLocalities,
+      allowedContracts,
+      extraContracts
+    ]
+  );
 
-  /** Linhas por natureza do contrato aberto no modal (histórico mês × natureza). */
-  const fluxoModalNaturezaRows = useMemo(() => {
-    if (!fluxoModalContract) return [];
-    void naturezasConfigVersion;
-    const contractKey = normalizeContractOrderKey(normalizeGastosOperacionaisContractName(fluxoModalContract));
-    return naturezaRowsByContractKey.get(contractKey) ?? [];
-  }, [fluxoModalContract, naturezaRowsByContractKey, naturezasConfigVersion]);
+  /**
+   * Dados de um contrato (gastos, naturezas, faturado e recebido), os mesmos para o modal
+   * do contrato e para o PDF de vários contratos.
+   */
+  const buildContratoFluxoDados = useCallback(
+    (contract: string): ContratoFluxoDados => {
+      void naturezasConfigVersion;
+      const gastosRows = filterGastosDetailRowsForContract(fluxoFilteredDetailRows, contract);
+      const contractKey = normalizeContractOrderKey(normalizeGastosOperacionaisContractName(contract));
+      const naturezaRows = naturezaRowsByContractKey.get(contractKey) ?? [];
+      const nfsTotals = resolveContractNfsTotals(contract, faturamentoLookup);
 
-  const fluxoModalNfsTotals = useMemo(() => {
-    if (!fluxoModalContract) return undefined;
-    return resolveContractNfsTotals(fluxoModalContract, faturamentoLookup);
-  }, [fluxoModalContract, faturamentoLookup]);
+      // Gastos Operacionais: faturado e recebido ficam no mesmo período dos gastos.
+      const recebidoEntries = filterRecebidoMensalForContractExact(recebidoMensalByContract, contract);
+      const recebidoBruto = showFaturamentoColumn
+        ? recebidoEntries
+        : clipMensalToPeriod(recebidoEntries, filters.periodFrom, filters.periodTo);
 
-  // Gastos Operacionais: faturado e recebido ficam no mesmo período dos gastos.
-  const fluxoModalRecebidoBruto = useMemo(() => {
-    if (!fluxoModalContract) return [];
-    const entries = filterRecebidoMensalForContractExact(recebidoMensalByContract, fluxoModalContract);
-    return showFaturamentoColumn ? entries : clipMensalToPeriod(entries, filters.periodFrom, filters.periodTo);
-  }, [recebidoMensalByContract, fluxoModalContract, showFaturamentoColumn, filters.periodFrom, filters.periodTo]);
+      let faturadoMensal: ContratoFluxoDados['faturadoMensal'];
+      if (faturamentoQueryData) {
+        const entries = filterFaturadoMensalForContractExact(faturadoMensalByContract, contract);
+        faturadoMensal = showFaturamentoColumn
+          ? entries
+          : clipMensalToPeriod(entries, filters.periodFrom, filters.periodTo);
+      }
 
-  const fluxoModalFaturadoMensal = useMemo(() => {
-    if (!fluxoModalContract || !faturamentoQueryData) return undefined;
-    const entries = filterFaturadoMensalForContractExact(faturadoMensalByContract, fluxoModalContract);
-    return showFaturamentoColumn ? entries : clipMensalToPeriod(entries, filters.periodFrom, filters.periodTo);
-  }, [
-    faturadoMensalByContract,
-    faturamentoQueryData,
-    fluxoModalContract,
-    showFaturamentoColumn,
-    filters.periodFrom,
-    filters.periodTo
-  ]);
+      const row = visibleRowsWithFaturamento.find((item) => item.contract === contract);
+      let rowSnapshot: ControleGeralFluxoRowSnapshot | undefined;
+      if (row) {
+        const recebido = showFaturamentoColumn
+          ? row.recebidoAcumulado ?? 0
+          : recebidoBruto.reduce((soma, e) => soma + e.recebido, 0);
+        rowSnapshot = {
+          gastos: Math.abs(row.totalAcumulado),
+          recebido,
+          lucroLiquido: calcLucroLiquido(recebido, row.totalAcumulado)
+        };
+      }
 
-  const fluxoModalRowSnapshot = useMemo((): ControleGeralFluxoRowSnapshot | undefined => {
-    if (!fluxoModalContract) return undefined;
-    const row = visibleRowsWithFaturamento.find((item) => item.contract === fluxoModalContract);
-    if (!row) return undefined;
-    const recebido = showFaturamentoColumn
-      ? row.recebidoAcumulado ?? 0
-      : fluxoModalRecebidoBruto.reduce((soma, e) => soma + e.recebido, 0);
-    return {
-      gastos: Math.abs(row.totalAcumulado),
-      recebido,
-      lucroLiquido: calcLucroLiquido(recebido, row.totalAcumulado)
-    };
-  }, [fluxoModalContract, visibleRowsWithFaturamento, showFaturamentoColumn, fluxoModalRecebidoBruto]);
+      const totalFaturado = showFaturamentoColumn
+        ? row?.faturamentoAcumulado ?? nfsTotals?.faturamento
+        : undefined;
 
-  const fluxoModalTotalFaturado = useMemo(() => {
-    if (!fluxoModalContract || !showFaturamentoColumn) return undefined;
-    const row = visibleRowsWithFaturamento.find((item) => item.contract === fluxoModalContract);
-    return row?.faturamentoAcumulado ?? fluxoModalNfsTotals?.faturamento;
-  }, [fluxoModalContract, showFaturamentoColumn, visibleRowsWithFaturamento, fluxoModalNfsTotals]);
+      let recebidoMensal = recebidoBruto;
+      if (showFaturamentoColumn) {
+        const targetRecebido = rowSnapshot?.recebido ?? nfsTotals?.recebido ?? 0;
+        if (targetRecebido > 0) recebidoMensal = alignRecebidoMensalSeriesToTotal(recebidoBruto, targetRecebido);
+      }
 
-  const fluxoModalRecebidoMensal = useMemo(() => {
-    if (!fluxoModalContract) return [];
-    const entries = fluxoModalRecebidoBruto;
-    if (!showFaturamentoColumn) return entries;
-    const targetRecebido =
-      fluxoModalRowSnapshot?.recebido ?? fluxoModalNfsTotals?.recebido ?? 0;
-    if (targetRecebido > 0) {
-      return alignRecebidoMensalSeriesToTotal(entries, targetRecebido);
-    }
-    return entries;
-  }, [
-    fluxoModalRecebidoBruto,
-    fluxoModalContract,
-    showFaturamentoColumn,
-    fluxoModalRowSnapshot,
-    fluxoModalNfsTotals
-  ]);
+      return { gastosRows, naturezaRows, recebidoMensal, faturadoMensal, totalFaturado, nfsTotals, rowSnapshot };
+    },
+    [
+      naturezasConfigVersion,
+      fluxoFilteredDetailRows,
+      naturezaRowsByContractKey,
+      faturamentoLookup,
+      recebidoMensalByContract,
+      faturadoMensalByContract,
+      faturamentoQueryData,
+      showFaturamentoColumn,
+      filters.periodFrom,
+      filters.periodTo,
+      visibleRowsWithFaturamento
+    ]
+  );
 
+  const fluxoModalDados = useMemo(
+    () => (fluxoModalContract ? buildContratoFluxoDados(fluxoModalContract) : null),
+    [fluxoModalContract, buildContratoFluxoDados]
+  );
+
+  /**
+   * Lista de ocultos: cada item guarda a chave salva (para restaurar exatamente ela)
+   * e mostra o mesmo nome da tabela. O nome do catálogo vem antes do nome do cadastro
+   * de Contratos, senão "SEDES NORTE" (centro de custo) aparecia como "SEDES - LOTE 02".
+   */
   const excludedContractLabels = useMemo(() => {
     if (!enableRowExclusion || excludedContracts.size === 0) return [];
+    const catalogLabelByKey = new Map<string, string>(
+      GASTOS_OPERACIONAIS_CONTRACT_ORDER.map((name) => [normalizeContractOrderKey(name), name])
+    );
     return Array.from(excludedContracts)
-      .map(
-        (key) =>
+      .map((key) => {
+        const normalized = normalizeContractOrderKey(key);
+        const label =
+          catalogLabelByKey.get(key) ??
+          catalogLabelByKey.get(normalized) ??
           contractLabelByKey.get(key) ??
-          contractLabelByKey.get(normalizeContractOrderKey(key)) ??
-          key
-      )
-      .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+          contractLabelByKey.get(normalized) ??
+          key;
+        return { key, label };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
   }, [contractLabelByKey, excludedContracts, enableRowExclusion]);
 
   const localityGroups = useMemo(() => {
@@ -2024,9 +2066,40 @@ export function ControleGeralGastosOperacionaisPanel({
     );
   };
 
-  const handleRestoreExcluded = (contract: string) => {
-    setExcludedContracts((prev) => removeControleGeralExcludedContract(contract, prev));
-    toast.success(`"${contract}" restaurado na visualização.`);
+  const [batchPdfGerando, setBatchPdfGerando] = useState(false);
+  /** Sem a coluna de faturamento, as NF's são lidas quando há contrato marcado; o PDF espera por elas. */
+  const batchPdfAguardando =
+    anyValuesPending || (!showFaturamentoColumn && !faturamentoQueryData && fetchingFaturamento);
+  const batchPdfDisabled =
+    batchPdfGerando || batchPdfAguardando || !enableNaturezaBreakdown || selectedRows.length === 0;
+
+  const handleBatchContractPdf = async () => {
+    if (batchPdfDisabled) return;
+    setBatchPdfGerando(true);
+    try {
+      const inputs = selectedRows.map((row) =>
+        buildContratoNaturezaPdfInput({
+          contrato: row.contract,
+          dados: buildContratoFluxoDados(row.contract),
+          periodFrom: filters.periodFrom,
+          periodTo: filters.periodTo
+        })
+      );
+      const { exportContratosNaturezaMensalPdf } = await import('@/lib/exportContratoNaturezaMensalPdf');
+      await exportContratosNaturezaMensalPdf(inputs);
+      toast.success(
+        inputs.length === 1 ? 'PDF do contrato gerado.' : `PDF com ${inputs.length} contratos gerado.`
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Não foi possível gerar o PDF.');
+    } finally {
+      setBatchPdfGerando(false);
+    }
+  };
+
+  const handleRestoreExcluded = (key: string, label: string = key) => {
+    setExcludedContracts((prev) => removeControleGeralExcludedContract(key, prev));
+    toast.success(`"${label}" restaurado na visualização.`);
   };
 
   const handleRestoreAllExcluded = () => {
@@ -2808,7 +2881,7 @@ export function ControleGeralGastosOperacionaisPanel({
               </div>
             ) : (
               <>
-                {rowExclusionUi && selectedRows.length > 0 ? (
+                {rowSelectionUi && selectedRows.length > 0 ? (
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/80 px-4 py-3 dark:border-blue-900/40 dark:bg-blue-950/20">
                     <p className="text-sm text-blue-900 dark:text-blue-200">
                       {selectedRows.length}{' '}
@@ -2823,20 +2896,49 @@ export function ControleGeralGastosOperacionaisPanel({
                         <X className="h-3.5 w-3.5" aria-hidden />
                         Desmarcar todos
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleExcludeSelected}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"
-                      >
-                        <EyeOff className="h-3.5 w-3.5" aria-hidden />
-                        Excluir da visualização
-                      </button>
+                      {batchPdfUi ? (
+                        <button
+                          type="button"
+                          onClick={() => void handleBatchContractPdf()}
+                          disabled={batchPdfDisabled}
+                          title={
+                            !enableNaturezaBreakdown
+                              ? 'Sem dados por natureza para montar o PDF.'
+                              : batchPdfAguardando
+                                ? 'Aguardando os valores carregarem.'
+                                : 'Um PDF com o histórico de cada contrato marcado'
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-md border border-blue-600 bg-white px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-blue-400 dark:bg-transparent dark:text-blue-300 dark:hover:bg-blue-900/40"
+                        >
+                          {batchPdfGerando || batchPdfAguardando ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" aria-hidden />
+                          )}
+                          {batchPdfGerando ? 'Gerando PDF…' : 'Gerar PDF dos selecionados'}
+                        </button>
+                      ) : null}
+                      {rowExclusionUi ? (
+                        <button
+                          type="button"
+                          onClick={handleExcludeSelected}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600"
+                        >
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden />
+                          Excluir da visualização
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 ) : rowExclusionUi ? (
                   <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
                     Marque os contratos com o checkbox e use &quot;Excluir da visualização&quot; para
-                    ocultá-los.
+                    ocultá-los{batchPdfUi ? ' ou "Gerar PDF dos selecionados" para um PDF com todos eles' : ''}.
+                  </p>
+                ) : rowSelectionUi ? (
+                  <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+                    Marque os contratos com o checkbox e use &quot;Gerar PDF dos selecionados&quot; para
+                    um PDF com o histórico de todos eles.
                   </p>
                 ) : null}
 
@@ -2862,7 +2964,7 @@ export function ControleGeralGastosOperacionaisPanel({
                     </colgroup>
                     <thead className="border-b border-gray-200 bg-gray-50/90 dark:border-gray-700 dark:bg-gray-900/50">
                       <tr>
-                        {rowExclusionUi ? (
+                        {rowSelectionUi ? (
                           <ResizableTh
                             className="px-2 py-2.5 text-center"
                             width={columnWidths.select}
@@ -3042,12 +3144,12 @@ export function ControleGeralGastosOperacionaisPanel({
                             <React.Fragment key={row.rowKey}>
                             <tr
                               className={`transition-colors hover:bg-gray-50 dark:hover:bg-gray-700/50 ${
-                                rowExclusionUi && selectedRowKeys.has(row.rowKey)
+                                rowSelectionUi && selectedRowKeys.has(row.rowKey)
                                   ? 'bg-blue-50/70 dark:bg-blue-950/20'
                                   : ''
                               }`}
                             >
-                              {rowExclusionUi ? (
+                              {rowSelectionUi ? (
                                 <td className="px-2 py-2 text-center">
                                   <div
                                     onClick={(event) => event.stopPropagation()}
@@ -3401,7 +3503,7 @@ export function ControleGeralGastosOperacionaisPanel({
                                             key={item.id}
                                             className={`${celulaPadrao} transition-colors hover:bg-gray-100/80 dark:hover:bg-gray-700/40`}
                                           >
-                                            {rowExclusionUi ? <td className="px-2 py-2" /> : null}
+                                            {rowSelectionUi ? <td className="px-2 py-2" /> : null}
                                             <td className={contractCellClassName}>
                                               <div className="flex items-center gap-1.5 pl-8">
                                                 <span className="truncate text-gray-700 dark:text-gray-200">{item.nome}</span>
@@ -3863,15 +3965,15 @@ export function ControleGeralGastosOperacionaisPanel({
           onClose={() => setFluxoModalContract(null)}
           title={fluxoModalContract ? `Contrato: ${fluxoModalContract}` : 'Detalhes do contrato'}
           contractName={fluxoModalContract}
-          rows={fluxoModalGastosRows}
-          recebidoMensal={fluxoModalRecebidoMensal}
-          faturadoMensal={fluxoModalFaturadoMensal}
-          totalFaturado={fluxoModalTotalFaturado}
-          nfsTotals={fluxoModalNfsTotals}
-          rowSnapshot={fluxoModalRowSnapshot}
+          rows={fluxoModalDados?.gastosRows ?? []}
+          recebidoMensal={fluxoModalDados?.recebidoMensal ?? []}
+          faturadoMensal={fluxoModalDados?.faturadoMensal}
+          totalFaturado={fluxoModalDados?.totalFaturado}
+          nfsTotals={fluxoModalDados?.nfsTotals}
+          rowSnapshot={fluxoModalDados?.rowSnapshot}
           titleSuffix={fluxoModalContract ?? undefined}
           loadingRecebido={!faturamentoQueryData && (loadingFaturamento || fetchingFaturamento)}
-          naturezaRows={enableNaturezaBreakdown ? fluxoModalNaturezaRows : undefined}
+          naturezaRows={enableNaturezaBreakdown ? fluxoModalDados?.naturezaRows ?? [] : undefined}
           periodFrom={filters.periodFrom}
           periodTo={filters.periodTo}
         />

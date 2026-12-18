@@ -85,6 +85,7 @@ export default function ControleGeralContratosPage() {
             showContractDetails
             contractsForDetailLookup={rawList}
             enableContractFluxoModal
+            enableBatchContractPdf
           />
         </div>
       </MainLayout>
