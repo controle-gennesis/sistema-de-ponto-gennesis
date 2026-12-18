@@ -4,8 +4,8 @@ import React, { useMemo } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 /**
- * Peças da Previsão de Custo Boletos (grupos por mês de vencimento, subtotais e lista).
- * Usadas no módulo Previsão de Custo Boletos e no Controle Gennesis.
+ * Peças da Previsão de Custo em Boletos (grupos por mês de vencimento, subtotais e lista).
+ * Usadas no módulo Previsão de Custo em Boletos e no Controle Gennesis.
  */
 export type Situacao = 'VENCIDO' | 'A_VENCER';
 export type Boleto = {

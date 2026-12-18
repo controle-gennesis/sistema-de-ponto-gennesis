@@ -10,7 +10,7 @@ import { prisma } from '../lib/prisma';
 import { todayBrasilia } from '../lib/contractCommitments';
 
 /**
- * Controladoria → Previsão de Custo Boletos: boletos ainda não pagos do Controle de Boletos
+ * Controladoria → Previsão de Custo em Boletos: boletos ainda não pagos do Controle de Boletos
  * (Suprimentos), vencidos e a vencer. Somente leitura.
  * Mesma regra de status do Controle de Boletos: confirmado pelo técnico = pago (fica de fora);
  * senão vencido se o vencimento já passou; senão a vencer.
@@ -32,7 +32,7 @@ async function assertAcesso(req: AuthRequest): Promise<void> {
     },
     select: { id: true },
   });
-  if (!row) throw createError('Você não tem permissão para acessar a Previsão de Custo Boletos', 403);
+  if (!row) throw createError('Você não tem permissão para acessar a Previsão de Custo em Boletos', 403);
 }
 
 /** Boletos não pagos do Controle de Boletos (usado também pelo Controle Gennesis). */

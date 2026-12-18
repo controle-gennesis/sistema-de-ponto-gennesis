@@ -89,9 +89,7 @@ type Filtros = {
   folha: Periodo & { polos: string[] };
   boletos: Periodo & { polo: string; centroCusto: string };
   obra: Periodo & { centroCusto: string };
-  combustivel: Periodo;
-  /** Card do total do mês: um mês só (AAAA-MM). */
-  total: { mes: string };
+  combustivel: Periodo & { contrato: string };
 };
 type QuadroKey = keyof Filtros;
 
@@ -143,8 +141,7 @@ function filtrosPadrao(): Filtros {
     folha: { ...periodoPadrao(), polos: ['DF', 'GO'] },
     boletos: { ...periodoPadrao(), polo: '', centroCusto: '' },
     obra: { ...periodoPadrao(), centroCusto: '' },
-    combustivel: periodoPadrao(),
-    total: { mes: mesAtual() },
+    combustivel: { ...periodoPadrao(), contrato: '' },
   };
 }
 
@@ -160,7 +157,6 @@ function lerFiltrosSalvos(): Filtros | null {
       boletos: { ...padrao.boletos, ...salvo.boletos },
       obra: { ...padrao.obra, ...salvo.obra },
       combustivel: { ...padrao.combustivel, ...salvo.combustivel },
-      total: { ...padrao.total, ...salvo.total },
     };
   } catch {
     return null;
@@ -411,7 +407,7 @@ function CardResumo({
   );
 }
 
-/** Parcela do Total do mês: valor, % do total e barrinha de proporção. */
+/** Parcela do Total: valor, % do total e barrinha de proporção. */
 function ParcelaTotal({
   titulo,
   valor,
@@ -439,7 +435,7 @@ function ParcelaTotal({
       {!carregando && !erro ? (
         <div className="mt-3">
           <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-            <span>do total do mês</span>
+            <span>do total</span>
             <span className="font-semibold tabular-nums text-gray-700 dark:text-gray-200">
               {pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%
             </span>
@@ -454,28 +450,11 @@ function ParcelaTotal({
   );
 }
 
-function CampoMes({ valor, onChange }: { valor: string; onChange: (ym: string) => void }) {
-  const [ano, mes] = valor.split('-');
-  return (
-    <div className="grid grid-cols-2 gap-2">
-      <StringSingleSelectDropdown
-        value={mes}
-        onChange={(m) => onChange(`${ano}-${m}`)}
-        options={MESES.map((nome, i) => ({ value: String(i + 1).padStart(2, '0'), label: nome }))}
-        allowEmpty={false}
-        disableSearch
-        placeholder="Mês"
-      />
-      <StringSingleSelectDropdown value={ano} onChange={(a) => onChange(`${a}-${mes}`)} options={ANOS} allowEmpty={false} disableSearch placeholder="Ano" />
-    </div>
-  );
-}
-
 const SECOES: { id: string; titulo: string }[] = [
   { id: 'custo-faturamento', titulo: 'Custo e Faturamento' },
   { id: 'agenda-pagamentos', titulo: 'Agenda de Pagamentos' },
   { id: 'folha', titulo: 'Folha de Pagamento' },
-  { id: 'boletos', titulo: 'Previsão de Custo Boletos' },
+  { id: 'boletos', titulo: 'Previsão de Custo em Boletos' },
   { id: 'obra', titulo: 'Previsão de Custo em Obra' },
   { id: 'combustivel', titulo: 'Combustível' },
 ];
@@ -731,11 +710,9 @@ export default function ControleGennesisPage() {
     setFiltros((f) => {
       const folhaMes = ajustar(mesesFolha, f.folha.mes);
       const obraMes = ajustar([...new Set((obraQ.data?.relatorios ?? []).map((r) => r.monthKey).filter(Boolean))], f.obra.mes);
-      const totalMes = ajustar(mesesFolha, f.total.mes);
-      if (folhaMes === f.folha.mes && obraMes === f.obra.mes && totalMes === f.total.mes) return f;
+      if (folhaMes === f.folha.mes && obraMes === f.obra.mes) return f;
       return {
         ...f,
-        total: { mes: totalMes },
         folha: { ...f.folha, mes: folhaMes, de: `${folhaMes}-01`, ate: ultimoDia(folhaMes) },
         obra: { ...f.obra, mes: obraMes, de: `${obraMes}-01`, ate: ultimoDia(obraMes) },
       };
@@ -897,9 +874,16 @@ export default function ControleGennesisPage() {
 
   // ---- Combustível ----
   const abastecimentos = useMemo(() => combustivelQ.data ?? [], [combustivelQ.data]);
+  const contratosCombustivel = useMemo(
+    () => [...new Set(abastecimentos.map((a) => nomeCurtoContrato(a.contrato)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')),
+    [abastecimentos]
+  );
   const combustivel = useMemo(() => {
     const { de, ate } = intervalo(filtros.combustivel);
-    const doPeriodo = abastecimentos.filter((a) => a.data && a.data >= de && a.data <= ate);
+    const contrato = filtros.combustivel.contrato;
+    const doPeriodo = abastecimentos.filter(
+      (a) => a.data && a.data >= de && a.data <= ate && (!contrato || nomeCurtoContrato(a.contrato) === contrato)
+    );
     const porContrato = new Map<string, { contrato: string; valor: number; litros: number; qtd: number }>();
     for (const a of doPeriodo) {
       const c = porContrato.get(a.contratoKey) ?? { contrato: nomeCurtoContrato(a.contrato), valor: 0, litros: 0, qtd: 0 };
@@ -919,53 +903,29 @@ export default function ControleGennesisPage() {
     };
   }, [abastecimentos, filtros.combustivel]);
 
-  // ---- Total do mês: folha + previsão de custo em obra + boletos (vencidos e a vencer no mês) + combustível ----
-  const totalMes = useMemo(() => {
-    const ym = filtros.total.mes;
-    const polos = new Set(filtros.folha.polos);
-    const colPolo = folhaCols.polo;
-    const folhaDoMes = folhaRows.filter(
-      (r) => competenciaDaLinha(r) === ym && (!polos.size || !colPolo || polos.has(poloDaSecao(r[colPolo])))
-    );
-    const folha = montarResumoFolha(folhaDoMes, {
-      empresa: folhaCols.empresa,
-      polo: folhaCols.polo,
-      cc: folhaCols.cc,
-      valor: folhaCols.valor,
-      pessoa: folhaCols.pessoa,
-      evento: folhaCols.evento,
-      tipoEvento: folhaCols.tipoEvento,
-    }).empresa.resultado;
-
+  // ---- Total: folha + previsão de custo em obra + boletos + combustível, cada um com os filtros da sua seção ----
+  const totalCards = useMemo(() => {
+    const folha = resumoFolha.empresa.resultado;
     // Material, Equipamentos, Veículos e Empreita (as perguntas "Previsão de Custo - ...").
-    const obraDoMes = relatoriosObra.filter((r) => r.monthKey === ym);
-    const itensObra = perguntasObra
-      .filter((p) => p.key.startsWith('previsao de custo '))
-      .map((p) => ({
-        titulo: p.titulo.replace(/^Previsão de Custo\s*-\s*/i, ''),
-        valor: (p.numerica ? totalDaPergunta(p, obraDoMes)?.valor : null) ?? 0,
-      }));
+    const itensObra = perguntasObraCusto.map((p) => ({
+      titulo: p.titulo.replace(/^Previsão de Custo\s*-\s*/i, ''),
+      valor: (p.numerica ? totalDaPergunta(p, relatoriosObraPeriodo)?.valor : null) ?? 0,
+    }));
     const obra = itensObra.reduce((s, i) => s + i.valor, 0);
-
-    const soma = (l: Boleto[]) => l.reduce((s, b) => s + b.valor, 0);
-    const vencidos = soma(boletosFiltrados.filter((b) => b.status === 'VENCIDO'));
-    const aVencer = soma(boletosFiltrados.filter((b) => b.status === 'A_VENCER' && b.vencimento?.slice(0, 7) === ym));
-    const doMesCombustivel = abastecimentos.filter((a) => a.data?.slice(0, 7) === ym);
-    const combustivelMes = doMesCombustivel.reduce((s, a) => s + a.valor, 0);
-
+    const vencidos = cartoesBoletos.vencidos.valor;
+    const aVencer = cartoesBoletos.noPeriodo.valor;
     return {
-      mes: ym,
       folha,
       obra,
       itensObra,
-      relatoriosObra: obraDoMes.length,
+      relatoriosObra: relatoriosObraPeriodo.length,
       vencidos,
       aVencer,
-      combustivel: combustivelMes,
-      abastecimentos: doMesCombustivel.length,
-      total: folha + obra + vencidos + aVencer + combustivelMes,
+      combustivel: combustivel.valor,
+      abastecimentos: combustivel.qtd,
+      total: folha + obra + vencidos + aVencer + combustivel.valor,
     };
-  }, [filtros.total.mes, filtros.folha.polos, folhaRows, folhaCols, competenciaDaLinha, relatoriosObra, perguntasObra, boletosFiltrados, abastecimentos]);
+  }, [resumoFolha, perguntasObraCusto, relatoriosObraPeriodo, cartoesBoletos, combustivel]);
 
   // ---- Selos ----
   const seloCusto = `${rotuloPeriodo(filtros.custo, false)}${filtros.custo.contrato ? ` · ${filtros.custo.contrato}` : ''}`;
@@ -974,7 +934,13 @@ export default function ControleGennesisPage() {
     filtros.boletos.centroCusto ? ` · ${filtros.boletos.centroCusto}` : ''
   }`;
   const seloObra = `Competência ${rotuloPeriodo(filtros.obra, true)}${filtros.obra.centroCusto ? ` · ${filtros.obra.centroCusto}` : ''}`;
-  const seloCombustivel = `${filtros.combustivel.modo === 'mes' ? 'Competência ' : ''}${rotuloPeriodo(filtros.combustivel, false)}`;
+  const seloCombustivel = `${filtros.combustivel.modo === 'mes' ? 'Competência ' : ''}${rotuloPeriodo(filtros.combustivel, false)}${
+    filtros.combustivel.contrato ? ` · ${filtros.combustivel.contrato}` : ''
+  }`;
+  const polosFolhaTexto = filtros.folha.polos.length ? filtros.folha.polos.join(', ') : 'todos os polos';
+  const detalheBoletos = `${rotuloPeriodo(filtros.boletos, false)}${filtros.boletos.polo ? ` · ${filtros.boletos.polo}` : ''}${
+    filtros.boletos.centroCusto ? ` · ${filtros.boletos.centroCusto}` : ''
+  }`;
 
   const exportarPdf = async () => {
     setExportando(true);
@@ -982,15 +948,15 @@ export default function ControleGennesisPage() {
       const custo = custoPdfRef.current?.() ?? null;
       await exportControleGennesisPdf({
         totalMes: {
-          periodo: `Competência ${rotuloMes(totalMes.mes)}`,
+          periodo: 'Cada parcela com os filtros da sua seção',
           linhas: [
-            { rotulo: `Folha de pagamento (${filtros.folha.polos.length ? filtros.folha.polos.join(', ') : 'todos os polos'})`, valor: totalMes.folha },
-            ...totalMes.itensObra.map((i) => ({ rotulo: `Previsão de custo em obra — ${i.titulo}`, valor: i.valor })),
-            { rotulo: `Boletos vencidos (até ${dataBr(hojeBoletos)})`, valor: totalMes.vencidos },
-            { rotulo: `Boletos a vencer em ${rotuloMes(totalMes.mes)}`, valor: totalMes.aVencer },
-            { rotulo: 'Combustível (abastecimentos concluídos no mês)', valor: totalMes.combustivel },
+            { rotulo: `Folha de pagamento (${seloFolha})`, valor: totalCards.folha },
+            ...totalCards.itensObra.map((i) => ({ rotulo: `Previsão de custo em obra — ${i.titulo} (${seloObra})`, valor: i.valor })),
+            { rotulo: `Boletos vencidos (até ${dataBr(hojeBoletos)})`, valor: totalCards.vencidos },
+            { rotulo: `Boletos a vencer em ${detalheBoletos}`, valor: totalCards.aVencer },
+            { rotulo: `Combustível (${seloCombustivel})`, valor: totalCards.combustivel },
           ],
-          total: totalMes.total,
+          total: totalCards.total,
         },
         custo: {
           periodo: seloCusto,
@@ -1093,32 +1059,28 @@ export default function ControleGennesisPage() {
             </nav>
           </div>
 
-          {/* ---------- Total do mês ---------- */}
+          {/* ---------- Total (cada card segue os filtros da sua seção) ---------- */}
           <section className="rounded-3xl border border-red-200 bg-gradient-to-br from-red-50 via-white to-white p-5 shadow-sm dark:border-red-900/40 dark:from-red-950/30 dark:via-gray-900 dark:to-gray-900 sm:p-7">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-red-700 dark:text-red-300">
                   <Sigma className="h-4 w-4" aria-hidden />
-                  Total do mês
+                  Total
                 </p>
                 <p className="mt-1 text-3xl font-bold tabular-nums text-gray-900 dark:text-gray-50 sm:text-4xl">
-                  {carregandoAlgo ? <Loader2 className="h-7 w-7 animate-spin text-gray-400" /> : brl(totalMes.total)}
+                  {carregandoAlgo ? <Loader2 className="h-7 w-7 animate-spin text-gray-400" /> : brl(totalCards.total)}
                 </p>
                 <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-                  Folha + previsão de custo em obra + boletos vencidos e a vencer no mês + combustível
+                  Folha + previsão de custo em obra + boletos vencidos e a vencer + combustível, cada um com o período e os filtros da sua seção
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-white px-3 py-1 text-sm font-semibold text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
-                <CalendarDays className="h-4 w-4" aria-hidden />
-                Competência {rotuloMes(totalMes.mes)}
-              </span>
             </div>
             <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <ParcelaTotal
                 titulo="Folha de pagamento"
-                valor={totalMes.folha}
-                total={totalMes.total}
-                detalhe={filtros.folha.polos.length ? `Polos ${filtros.folha.polos.join(', ')}` : 'Todos os polos'}
+                valor={totalCards.folha}
+                total={totalCards.total}
+                detalhe={seloFolha}
                 icone={Wallet}
                 tom="violet"
                 carregando={folhaQ.isLoading}
@@ -1126,16 +1088,16 @@ export default function ControleGennesisPage() {
               />
               <ParcelaTotal
                 titulo="Previsão de custo em obra"
-                valor={totalMes.obra}
-                total={totalMes.total}
-                detalhe={qtdRelatorios(totalMes.relatoriosObra)}
+                valor={totalCards.obra}
+                total={totalCards.total}
+                detalhe={`${seloObra} · ${qtdRelatorios(totalCards.relatoriosObra)}`}
                 icone={HardHat}
                 tom="red"
                 carregando={obraQ.isLoading}
                 erro={obraQ.isError}
               >
                 <ul className="mt-3 space-y-1 border-t border-gray-100 pt-3 text-xs text-gray-600 dark:border-gray-700 dark:text-gray-300">
-                  {totalMes.itensObra.map((i) => (
+                  {totalCards.itensObra.map((i) => (
                     <li key={i.titulo} className="flex justify-between gap-2">
                       <span>{i.titulo}</span>
                       <span className="font-medium tabular-nums">{brl(i.valor)}</span>
@@ -1145,9 +1107,9 @@ export default function ControleGennesisPage() {
               </ParcelaTotal>
               <ParcelaTotal
                 titulo="Boletos"
-                valor={totalMes.vencidos + totalMes.aVencer}
-                total={totalMes.total}
-                detalhe="Vencidos e a vencer no mês"
+                valor={totalCards.vencidos + totalCards.aVencer}
+                total={totalCards.total}
+                detalhe={`Vencidos e a vencer em ${detalheBoletos}`}
                 icone={Banknote}
                 tom="amber"
                 carregando={boletosQ.isLoading}
@@ -1159,33 +1121,28 @@ export default function ControleGennesisPage() {
                       <AlertTriangle className="h-3.5 w-3.5 text-rose-500" aria-hidden />
                       Vencidos (até {dataBr(hojeBoletos)})
                     </span>
-                    <span className="font-medium tabular-nums">{brl(totalMes.vencidos)}</span>
+                    <span className="font-medium tabular-nums">{brl(totalCards.vencidos)}</span>
                   </li>
                   <li className="flex justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5">
                       <CalendarDays className="h-3.5 w-3.5 text-amber-500" aria-hidden />
-                      A vencer em {rotuloMes(totalMes.mes)}
+                      A vencer em {rotuloPeriodo(filtros.boletos, false)}
                     </span>
-                    <span className="font-medium tabular-nums">{brl(totalMes.aVencer)}</span>
+                    <span className="font-medium tabular-nums">{brl(totalCards.aVencer)}</span>
                   </li>
                 </ul>
               </ParcelaTotal>
               <ParcelaTotal
                 titulo="Combustível"
-                valor={totalMes.combustivel}
-                total={totalMes.total}
-                detalhe={`${totalMes.abastecimentos} abastecimento(s) no mês`}
+                valor={totalCards.combustivel}
+                total={totalCards.total}
+                detalhe={`${seloCombustivel} · ${totalCards.abastecimentos} abastecimento(s)`}
                 icone={Fuel}
                 tom="teal"
                 carregando={combustivelQ.isLoading}
                 erro={combustivelQ.isError}
               />
             </div>
-            {filtros.obra.centroCusto || filtros.boletos.polo || filtros.boletos.centroCusto ? (
-              <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-                Usa também os filtros de polo e centro de custo das seções Folha, Boletos e Obra.
-              </p>
-            ) : null}
           </section>
 
           {/* ---------- Custo e Faturamento ---------- */}
@@ -1347,7 +1304,7 @@ export default function ControleGennesisPage() {
           {/* ---------- Boletos ---------- */}
           <Secao
             id="boletos"
-            titulo="Previsão de Custo Boletos"
+            titulo="Previsão de Custo em Boletos"
             descricao="Tudo o que está vencido ou a vencer, mês a mês — clique no mês para ver os boletos"
             icone={Banknote}
             cor="bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400"
@@ -1533,14 +1490,6 @@ export default function ControleGennesisPage() {
           }
         >
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div className="lg:col-span-2">
-              <SecaoFiltro titulo="Total do mês (folha + obra + boletos + combustível)" icone={Sigma}>
-                <div className="max-w-md">
-                  <Rotulo>Competência</Rotulo>
-                  <CampoMes valor={rascunho.total.mes} onChange={(mes) => mudar('total', { mes })} />
-                </div>
-              </SecaoFiltro>
-            </div>
             <SecaoFiltro titulo="Custo e Faturamento" icone={LayoutDashboard}>
               <CampoPeriodo valor={rascunho.custo} onChange={(p) => mudar('custo', { ...rascunho.custo, ...p })} competencia={false} />
               <div>
@@ -1574,7 +1523,7 @@ export default function ControleGennesisPage() {
               </div>
             </SecaoFiltro>
 
-            <SecaoFiltro titulo="Previsão de Custo Boletos" icone={Banknote}>
+            <SecaoFiltro titulo="Previsão de Custo em Boletos" icone={Banknote}>
               <CampoPeriodo valor={rascunho.boletos} onChange={(p) => mudar('boletos', { ...rascunho.boletos, ...p })} competencia={false} />
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 O período vale para o cartão &quot;A vencer&quot;; a lista mostra todos os meses.
@@ -1629,6 +1578,19 @@ export default function ControleGennesisPage() {
             <SecaoFiltro titulo="Combustível" icone={Fuel}>
               <CampoPeriodo valor={rascunho.combustivel} onChange={(p) => mudar('combustivel', { ...rascunho.combustivel, ...p })} competencia={false} />
               <p className="text-xs text-gray-500 dark:text-gray-400">Vale a data do abastecimento.</p>
+              <div>
+                <Rotulo>Contrato</Rotulo>
+                <StringSingleSelectDropdown
+                  value={rascunho.combustivel.contrato}
+                  onChange={(contrato) => mudar('combustivel', { ...rascunho.combustivel, contrato })}
+                  options={contratosCombustivel}
+                  allowEmpty
+                  emptyOptionLabel="Todos os contratos"
+                  placeholder="Todos os contratos"
+                  searchPlaceholder="Pesquisar contrato..."
+                  emptyOptionsMessage="Nenhum contrato."
+                />
+              </div>
             </SecaoFiltro>
           </div>
         </Modal>

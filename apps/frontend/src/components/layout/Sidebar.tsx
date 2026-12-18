@@ -1185,31 +1185,6 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
         icon: ShieldCheck,
         items: [
           {
-            name: 'Balanço Financeiro',
-            section: 'Financeiro',
-            href: '/ponto/financeiro/analise-extrato',
-            icon: BarChart3,
-            description: 'Acompanhe o balanço financeiro',
-            permission: isAdministrator || can(pk('/ponto/financeiro/analise-extrato'))
-          },
-          {
-            name: "Controle de NF's",
-            href: '/ponto/financeiro/controle-nfs',
-            icon: FileSpreadsheet,
-            description: 'Controle de notas fiscais por contrato (planilha Relatório de Custos)',
-            permission:
-              isAdministrator || can(pk('/ponto/financeiro/controle-nfs'))
-          },
-          {
-            name: 'Entrada Fiscal',
-            section: 'Financeiro',
-            href: '/ponto/financeiro/nfs-recebidas',
-            icon: FileText,
-            description: 'Notas fiscais emitidas contra a empresa (SEFAZ)',
-            permission:
-              isAdministrator || can(pk('/ponto/financeiro/nfs-recebidas'))
-          },
-          {
             name: 'Controle Gennesis',
             section: 'Controladoria',
             href: '/ponto/metricas/controle-gennesis',
@@ -1275,7 +1250,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
           },
           {
             name: 'Gastos Operacionais',
-            section: 'Contratos',
+            section: 'Controladoria',
             href: '/ponto/contratos/gastos-operacionais',
             icon: Wallet,
             description: 'Gastos operacionais por contrato (QUERY BASE DE GASTOS)',
@@ -1288,6 +1263,33 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             icon: FileSpreadsheet,
             description: 'Respostas dos relatórios mensais de todos os contratos',
             permission: isAdministrator || can(pk('/ponto/metricas/relatorios-mensais'))
+          },
+          // Seções na ordem da 1ª aparição: Controladoria, Contratos, Financeiro.
+          {
+            name: "Controle de NF's",
+            section: 'Financeiro',
+            href: '/ponto/financeiro/controle-nfs',
+            icon: FileSpreadsheet,
+            description: 'Controle de notas fiscais por contrato (planilha Relatório de Custos)',
+            permission:
+              isAdministrator || can(pk('/ponto/financeiro/controle-nfs'))
+          },
+          {
+            name: 'Balanço Financeiro',
+            section: 'Financeiro',
+            href: '/ponto/financeiro/analise-extrato',
+            icon: BarChart3,
+            description: 'Acompanhe o balanço financeiro',
+            permission: isAdministrator || can(pk('/ponto/financeiro/analise-extrato'))
+          },
+          {
+            name: 'Entrada Fiscal',
+            section: 'Financeiro',
+            href: '/ponto/financeiro/nfs-recebidas',
+            icon: FileText,
+            description: 'Notas fiscais emitidas contra a empresa (SEFAZ)',
+            permission:
+              isAdministrator || can(pk('/ponto/financeiro/nfs-recebidas'))
           },
           {
             // key estável (legado `ponto_metricas_ocs-boleto-pix`) — href atualizado sem invalidar permissões no banco

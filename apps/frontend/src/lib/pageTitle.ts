@@ -51,7 +51,7 @@ const EXTRA_PAGE_TITLES: Record<
   '/ponto/metricas/analise-abastecimento': { title: 'Registro de Abastecimento', category: 'Controladoria' },
   '/ponto/metricas/agenda-pagamentos': { title: 'Agenda de Pagamentos', category: 'Controladoria' },
   '/ponto/metricas/previsao-custo-obra': { title: 'Previsão de Custo em Obra', category: 'Controladoria' },
-  '/ponto/metricas/previsao-custo-boletos': { title: 'Previsão de Custo Boletos', category: 'Controladoria' },
+  '/ponto/metricas/previsao-custo-boletos': { title: 'Previsão de Custo em Boletos', category: 'Controladoria' },
   '/ponto/seguranca-do-trabalho': {
     title: 'Segurança do Trabalho',
     category: 'Departamento Pessoal',

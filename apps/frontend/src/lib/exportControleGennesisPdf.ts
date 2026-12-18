@@ -16,7 +16,7 @@ import {
 
 /**
  * PDF completo do Controle Gennesis: Custo e Faturamento (mesma tabela do módulo), Folha de Pagamento
- * (por empresa, polo e centro de custo, com os eventos), Previsão de Custo Boletos (mês a mês) e
+ * (por empresa, polo e centro de custo, com os eventos), Previsão de Custo em Boletos (mês a mês) e
  * Previsão de Custo em Obra (totais e respostas) e Combustível (gasto por contrato). Só o logo da Gennesis.
  */
 export type ControleGennesisPdfInput = {
@@ -163,13 +163,13 @@ function tabela(doc: jsPDF, y: number, margin: number, cols: Col[], linhas: Linh
 }
 
 function secaoTotalMes(doc: jsPDF, y: number, margin: number, t: ControleGennesisPdfInput['totalMes']): number {
-  y = tituloSecao(doc, y, margin, 'Total do mês', `${t.periodo} — folha + previsão de custo em obra + boletos vencidos e a vencer no mês + combustível`, false);
+  y = tituloSecao(doc, y, margin, 'Total', `${t.periodo} — folha + previsão de custo em obra + boletos vencidos e a vencer + combustível`, false);
   y = tabela(
     doc,
     y,
     margin,
     [{ label: 'Parcela', width: 70 }, { label: 'Valor', width: 20, align: 'right' }],
-    [...t.linhas.map((l) => ({ cells: [l.rotulo, brl(l.valor)] })), { cells: ['Total do mês', brl(t.total)], estilo: 'total' as const }]
+    [...t.linhas.map((l) => ({ cells: [l.rotulo, brl(l.valor)] })), { cells: ['Total', brl(t.total)], estilo: 'total' as const }]
   );
   return y + 2;
 }
@@ -208,7 +208,7 @@ function secaoFolha(doc: jsPDF, y: number, margin: number, f: ControleGennesisPd
 }
 
 function secaoBoletos(doc: jsPDF, y: number, margin: number, b: ControleGennesisPdfInput['boletos']): number {
-  y = tituloSecao(doc, y, margin, 'Previsão de Custo Boletos', b.periodo, true);
+  y = tituloSecao(doc, y, margin, 'Previsão de Custo em Boletos', b.periodo, true);
   if (b.aviso) return aviso(doc, y, margin, b.aviso);
   if (!b.grupos.length) return aviso(doc, y, margin, 'Nenhum boleto vencido ou a vencer.');
   const total = b.grupos.reduce((s, g) => s + g.total, 0);

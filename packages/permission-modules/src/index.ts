@@ -151,7 +151,7 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
   { key: pathToModuleKey('/ponto/metricas/previsao-custo-obra'), name: 'Previsão de Custo em Obra', href: '/ponto/metricas/previsao-custo-obra', category: 'Controladoria' },
   // Mesma tela da Análise de Abastecimento do Suprimentos, só consulta.
   { key: pathToModuleKey('/ponto/metricas/analise-abastecimento'), name: 'Registro de Abastecimento', href: '/ponto/metricas/analise-abastecimento', category: 'Controladoria' },
-  { key: pathToModuleKey('/ponto/metricas/previsao-custo-boletos'), name: 'Previsão de Custo Boletos', href: '/ponto/metricas/previsao-custo-boletos', category: 'Controladoria' },
+  { key: pathToModuleKey('/ponto/metricas/previsao-custo-boletos'), name: 'Previsão de Custo em Boletos', href: '/ponto/metricas/previsao-custo-boletos', category: 'Controladoria' },
   // Contas a pagar do TOTVS (consulta CONTASAPAGAR), só leitura.
   { key: pathToModuleKey('/ponto/metricas/agenda-pagamentos'), name: 'Agenda de Pagamentos', href: '/ponto/metricas/agenda-pagamentos', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/andamento-da-os'), name: 'Ordem de Serviço', href: '/ponto/andamento-da-os', category: 'Engenharia' },

@@ -6,19 +6,14 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  CalendarClock,
   CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  FileText,
   List,
   Search,
-  TrendingUp,
-  Wallet,
   X,
 } from 'lucide-react';
-import { FilterStatCard } from '@/components/ui/FilterStatCard';
 import { MultiSelectSearchDropdown } from '@/components/ui/MultiSelectSearchDropdown';
 import { AppSegmentedButton, AppSegmentedControl, AppTabButton } from '@/components/ui/AppTabButton';
 
@@ -791,70 +786,6 @@ export function AgendaPagamentosView({
               </p>
             </div>
           ) : null}
-
-          {/* Indicadores */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
-            <FilterStatCard
-              label="Total a pagar"
-              count={brl(indicadores.total)}
-              subtitle={`${indicadores.qtdTotal.toLocaleString('pt-BR')} título(s)`}
-              icon={Wallet}
-              iconBg="bg-sky-50 dark:bg-sky-950/40"
-              iconColor="text-sky-600 dark:text-sky-400"
-              loading={isLoading}
-            />
-            <FilterStatCard
-              label="Vencido"
-              count={brl(indicadores.vencido)}
-              subtitle={`${indicadores.qtdVencido.toLocaleString('pt-BR')} título(s) antes de hoje`}
-              icon={AlertTriangle}
-              iconBg="bg-red-50 dark:bg-red-950/40"
-              iconColor="text-red-600 dark:text-red-400"
-              loading={isLoading}
-              isActive={situacao === 'vencidos'}
-              onClick={() => setSituacao((s) => (s === 'vencidos' ? 'todos' : 'vencidos'))}
-            />
-            <FilterStatCard
-              label="Vence hoje"
-              count={brl(indicadores.hoje)}
-              subtitle={`${indicadores.qtdHoje.toLocaleString('pt-BR')} título(s) · ${dataBr(hoje)}`}
-              icon={CalendarClock}
-              iconBg="bg-amber-50 dark:bg-amber-950/40"
-              iconColor="text-amber-600 dark:text-amber-400"
-              loading={isLoading}
-              isActive={situacao === 'hoje'}
-              onClick={() => setSituacao((s) => (s === 'hoje' ? 'todos' : 'hoje'))}
-            />
-            <FilterStatCard
-              label="Próximos 7 dias"
-              count={brl(indicadores.semana)}
-              subtitle={`${indicadores.qtdSemana.toLocaleString('pt-BR')} título(s) até ${dataBr(fim7)}`}
-              icon={CalendarDays}
-              iconBg="bg-violet-50 dark:bg-violet-950/40"
-              iconColor="text-violet-600 dark:text-violet-400"
-              loading={isLoading}
-              isActive={situacao === 'semana'}
-              onClick={() => setSituacao((s) => (s === 'semana' ? 'todos' : 'semana'))}
-            />
-            <FilterStatCard
-              label={`No mês · ${rotuloMes(mes)}`}
-              count={brl(indicadores.mes)}
-              subtitle={`${indicadores.qtdMes.toLocaleString('pt-BR')} título(s)`}
-              icon={FileText}
-              iconBg="bg-emerald-50 dark:bg-emerald-950/40"
-              iconColor="text-emerald-600 dark:text-emerald-400"
-              loading={isLoading}
-            />
-            <FilterStatCard
-              label="Maior credor do mês"
-              count={indicadores.maior ? brl(indicadores.maior[1]) : '—'}
-              subtitle={indicadores.maior ? indicadores.maior[0] : 'Sem títulos no mês'}
-              icon={TrendingUp}
-              iconBg="bg-rose-50 dark:bg-rose-950/40"
-              iconColor="text-rose-600 dark:text-rose-400"
-              loading={isLoading}
-            />
-          </div>
 
           {/* Filtros */}
           <div className="space-y-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-800">

@@ -24,7 +24,7 @@ import {
 } from '@/components/controladoria/BoletosViews';
 
 /**
- * Controladoria → Previsão de Custo Boletos: boletos vencidos e a vencer do Controle de Boletos
+ * Controladoria → Previsão de Custo em Boletos: boletos vencidos e a vencer do Controle de Boletos
  * (Suprimentos), agrupados por mês de vencimento. Somente leitura.
  */
 const ROUTE = '/ponto/metricas/previsao-custo-boletos';
@@ -132,7 +132,7 @@ export default function PrevisaoCustoBoletosPage() {
         <div className="space-y-6">
           <div className="flex w-full flex-col items-center text-center">
             <h1 className="w-full text-center text-2xl font-bold text-gray-900 dark:text-gray-100 sm:text-3xl">
-              Previsão de Custo Boletos
+              Previsão de Custo em Boletos
             </h1>
             <p className="mt-2 w-full text-center text-sm text-gray-600 dark:text-gray-400 sm:text-base">
               Boletos vencidos e a vencer do Controle de Boletos, por mês de vencimento
