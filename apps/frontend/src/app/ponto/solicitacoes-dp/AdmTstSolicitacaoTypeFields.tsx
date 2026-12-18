@@ -8,6 +8,7 @@ import { DP_SOLICITACOES_NO_FOCUS_CLS } from '@/lib/dpSolicitacoesUi';
 import { toPersonSelectOptions } from '@/lib/personSelectOptions';
 import {
   AdmAsosRepeatableFields,
+  AdmMaterialRepeatableFields,
   AdmSimpleRepeatableFields,
   AdmViagensRepeatableFields,
   ASO_TIPO_LABELS,
@@ -18,6 +19,7 @@ export type AdmFormRequestType =
   | 'ADM_EPI_FARDAMENTO'
   | 'ADM_MANUTENCAO_ESCRITORIO'
   | 'ADM_MATERIAL_ESCRITORIO'
+  | 'ADM_MATERIAL_LIMPEZA'
   | 'ADM_INFORMATICA'
   | 'ADM_TREINAMENTOS_NR'
   | 'ADM_ASOS'
@@ -28,6 +30,7 @@ export const ADM_TYPE_LABELS: Record<AdmFormRequestType, string> = {
   ADM_EPI_FARDAMENTO: "EPI's e fardamento",
   ADM_MANUTENCAO_ESCRITORIO: 'Manutenção do escritório',
   ADM_MATERIAL_ESCRITORIO: 'Material de escritório',
+  ADM_MATERIAL_LIMPEZA: 'Material de limpeza',
   ADM_INFORMATICA: 'Informática',
   ADM_TREINAMENTOS_NR: "Treinamentos e NR's",
   ADM_ASOS: "ASO's",
@@ -309,6 +312,14 @@ function AdmTstCamposDoTipo({
     return (
       <div className="md:col-span-2">
         <AdmViagensRepeatableFields details={details} patchDetails={patchDetails} employees={employees} />
+      </div>
+    );
+  }
+
+  if (requestType === 'ADM_MATERIAL_LIMPEZA') {
+    return (
+      <div className="md:col-span-2">
+        <AdmMaterialRepeatableFields details={details} patchDetails={patchDetails} />
       </div>
     );
   }

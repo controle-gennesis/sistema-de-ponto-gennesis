@@ -801,6 +801,7 @@ enum DpRequestType {
   ADM_EPI_FARDAMENTO
   ADM_MANUTENCAO_ESCRITORIO
   ADM_MATERIAL_ESCRITORIO
+  ADM_MATERIAL_LIMPEZA
   ADM_INFORMATICA
   ADM_TREINAMENTOS_NR
   ADM_ASOS
@@ -7162,4 +7163,121 @@ model GestaoOsFileAccess {
   updatedAt        DateTime @updatedAt
 
   @@map("gestao_os_file_access")
+}
+
+/// Token de acesso à API de dados para BI (POC E2, req 45). Só leitura; guarda apenas o hash do token.
+/// O token vale como o usuário indicado em userId (abrangência e permissões dele).
+model GestaoOsBiToken {
+  id            String    @id @default(cuid())
+  name          String
+  tokenHash     String    @unique
+  /// Primeiros caracteres, só para o administrador reconhecer o token na lista.
+  tokenPrefix   String
+  /// Usuário cujas permissões e abrangência o token herda (sem @relation: usuário é de outro dono).
+  userId        String
+  createdById   String?
+  createdByName String?
+  expiresAt     DateTime?
+  revokedAt     DateTime?
+  revokedByName String?
+  lastUsedAt    DateTime?
+  requestCount  Int       @default(0)
+  createdAt     DateTime  @default(now())
+
+  @@index([userId])
+  @@map("gestao_os_bi_tokens")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Trilha 2 (POC 2.10, req 35): assinatura eletrônica de documentos
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Assinatura eletrônica de um arquivo (req 35). Registro imutável: guarda quem, quando, a finalidade e o
+/// hash (SHA-256) do arquivo no momento. Se o arquivo mudar, a verificação marca a assinatura como invalidada.
+model GestaoOsAssinatura {
+  id              String   @id @default(cuid())
+  /// Caminho do arquivo (/uploads/gestao-os/...), como no acervo.
+  fileUrl         String
+  /// Quando o arquivo é um documento de imóvel/ativo (sem @relation), e a versão dele na hora da assinatura.
+  documentId      String?
+  documentVersion Int      @default(1)
+  fileName        String?
+  sha256          String
+  /// ELABORACAO | CONFERENCIA | APROVACAO | VALIDACAO | HOMOLOGACAO
+  purpose         String
+  comment         String?  @db.Text
+  signerId        String
+  signerName      String
+  signerPosition  String?
+  signedAt        DateTime @default(now())
+
+  @@index([fileUrl])
+  @@index([documentId])
+  @@index([signerId])
+  @@map("gestao_os_assinaturas")
+}
+
+/// Histórico de versões de um documento de imóvel/ativo (req 35). A versão atual é a do próprio documento.
+model GestaoOsDocumentVersion {
+  id            String   @id @default(cuid())
+  documentId    String
+  version       Int
+  fileUrl       String
+  fileName      String?
+  mimeType      String?
+  note          String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  @@unique([documentId, version])
+  @@index([documentId])
+  @@map("gestao_os_document_versions")
+}
+
+/// Levantamento de quantitativos extraído de um projeto (req 44). Fica vinculado ao arquivo de origem
+/// (URL + SHA-256 no momento da extração) e só vira orçamento depois de conferido por um responsável.
+model GestaoOsLevantamento {
+  id             String    @id @default(cuid())
+  fileUrl        String
+  fileName       String?
+  fileKind       String
+  fileSha256     String
+  status         String    @default("PRELIMINAR")
+  warnings       Json      @default("[]")
+  details        Json      @default("[]")
+  createdById    String
+  createdByName  String
+  createdAt      DateTime  @default(now())
+  checkedById    String?
+  checkedByName  String?
+  checkedAt      DateTime?
+  checkNote      String?   @db.Text
+  workOrderId    String?
+  budgetId       String?
+  incorporatedAt DateTime?
+
+  @@index([fileUrl])
+  @@index([status])
+  @@map("gestao_os_levantamentos")
+}
+
+model GestaoOsLevantamentoItem {
+  id                 String  @id @default(cuid())
+  levantamentoId     String
+  position           Int
+  element            String
+  measure            String
+  unit               String
+  extractedQuantity  Decimal @db.Decimal(18, 4)
+  quantity           Decimal @db.Decimal(18, 4)
+  note               String?
+  included           Boolean @default(true)
+  referenceCode      String?
+  referenceBase      String?
+  referenceDesc      String?
+  referenceUnit      String?
+
+  @@index([levantamentoId])
+  @@map("gestao_os_levantamento_itens")
 }

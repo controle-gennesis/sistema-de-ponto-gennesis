@@ -14,7 +14,12 @@ import { usePermissions } from '../hooks/usePermissions';
 import { dpStatusLabel, fetchMyDpRequests } from '../services/dpRequests';
 import { fetchMyWorkOrders } from '../services/gestaoOs';
 import { useRealtimeUpdates } from './useRealtimeUpdates';
-import { hasRegisteredPushToken, registerPushTokenWithServer } from './pushRegistration';
+import {
+  avisarPermissaoTelaCheia,
+  hasRegisteredPushToken,
+  iniciarRegistroVoip,
+  registerPushTokenWithServer,
+} from './pushRegistration';
 import { navigationRef } from '../navigation/navigationRef';
 import api from '../services/api';
 import {
@@ -497,6 +502,10 @@ ${i.preview}` : ''}`,
   useEffect(() => {
     if (!isAuthenticated || Platform.OS === 'web') return;
     void registerPushTokenWithServer();
+    // Ligação com a tela nativa: iPhone registra o endereço VoIP; Android avisa da permissão de tela cheia.
+    const parar = iniciarRegistroVoip();
+    void avisarPermissaoTelaCheia();
+    return parar;
   }, [isAuthenticated, user?.id]);
 
   const unreadCount = useMemo(

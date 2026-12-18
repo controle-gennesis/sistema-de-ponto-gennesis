@@ -20,6 +20,8 @@ import {
   X,
   XCircle,
   FileSpreadsheet,
+  Inbox,
+  ChevronRight,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
@@ -49,6 +51,7 @@ import {
   ListRowNavigableLabel,
 } from '@/components/ui/listTableUi';
 import { OrcamentoPageView } from '@/app/ponto/orcamento/OrcamentoPageView';
+import { CaixaEntradaOrcamentosModal, CAIXA_ENTRADA_QUERY_KEY, type ItemCaixaEntrada } from './CaixaEntradaOrcamentosModal';
 import { chaveNumeroOrcamento, buscarNumeracaoOrcamentos } from '@/lib/orcamentoNumeracao';
 import {
   formatOrcamentoRevisao,
@@ -370,6 +373,16 @@ export default function OrcamentosPage() {
   /** Janela de importação aberta: do Orçafascio ou de planilha. */
   const [importShell, setImportShell] = useState<'orcafascio' | 'planilha' | null>(null);
   const [escolhaImportAberta, setEscolhaImportAberta] = useState(false);
+  /** Caixa de entrada: orçamentos enviados por outro sistema, esperando alguém completar e importar. */
+  const [caixaAberta, setCaixaAberta] = useState(false);
+  const [arquivoCaixa, setArquivoCaixa] = useState<{ arquivo: File; id: string } | null>(null);
+  const { data: caixaPendentes } = useQuery<ItemCaixaEntrada[]>({
+    queryKey: CAIXA_ENTRADA_QUERY_KEY,
+    enabled: escolhaImportAberta,
+    staleTime: 0,
+    retry: false,
+    queryFn: async () => (await api.get('/orcamento-caixa')).data.data as ItemCaixaEntrada[],
+  });
   const [currentPage, setCurrentPage] = useState(1);
   const [statusCard, setStatusCard] = useState<StatusCard>('all');
   const [deleteTarget, setDeleteTarget] = useState<OrcamentoListItem | null>(null);
@@ -1259,8 +1272,17 @@ export default function OrcamentosPage() {
 
           {importShell ? (
             <OrcamentoPageView
-              key={`import-shell-${importShell}-${contratoFiltro || 'all'}`}
+              key={`import-shell-${importShell}-${contratoFiltro || 'all'}-${arquivoCaixa?.id ?? ''}`}
               importarDePlanilha={importShell === 'planilha'}
+              arquivoInicialImport={arquivoCaixa?.arquivo ?? null}
+              onImportPlanilhaConcluida={() => {
+                const id = arquivoCaixa?.id;
+                if (!id) return;
+                void api
+                  .post(`/orcamento-caixa/${encodeURIComponent(id)}/importado`)
+                  .catch(() => undefined)
+                  .finally(() => queryClient.invalidateQueries({ queryKey: CAIXA_ENTRADA_QUERY_KEY }));
+              }}
               importShellOnly
               deferContractOnImport
               autoOpenImportOrcamento
@@ -1274,10 +1296,25 @@ export default function OrcamentosPage() {
               }
               onImportShellDismiss={() => {
                 setImportShell(null);
+                setArquivoCaixa(null);
                 void queryClient.invalidateQueries({ queryKey: ['orcamentos-todos'] });
               }}
             />
           ) : null}
+
+          <CaixaEntradaOrcamentosModal
+            isOpen={caixaAberta}
+            onClose={() => setCaixaAberta(false)}
+            onEscolher={(arquivo, id) => {
+              setCaixaAberta(false);
+              if (contractsComOrcamento.length === 0) {
+                toast.error('Nenhum contrato com permissão de orçamento.');
+                return;
+              }
+              setArquivoCaixa({ arquivo, id });
+              setImportShell('planilha');
+            }}
+          />
 
           <Modal
             isOpen={escolhaImportAberta}
@@ -1285,22 +1322,62 @@ export default function OrcamentosPage() {
             title="Importar orçamento"
             size="md"
           >
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2.5">
+              <p className="pb-1 text-sm text-gray-500 dark:text-gray-400">De onde vem o orçamento?</p>
               {(
                 [
-                  { origem: 'orcafascio', titulo: 'Orçafascio', texto: 'Buscar no Orçafascio', Icone: Upload, cor: 'text-red-600 dark:text-red-400' },
-                  { origem: 'planilha', titulo: 'Planilha', texto: 'Enviar um arquivo Excel', Icone: FileSpreadsheet, cor: 'text-green-600 dark:text-green-400' },
+                  {
+                    origem: 'orcafascio',
+                    titulo: 'Orçafascio',
+                    texto: 'Buscar um orçamento já feito no Orçafascio',
+                    Icone: Upload,
+                    fundo: 'bg-red-50 text-red-600 dark:bg-red-950/40 dark:text-red-400',
+                    selo: null as number | null,
+                  },
+                  {
+                    origem: 'planilha',
+                    titulo: 'Planilha',
+                    texto: 'Enviar um arquivo Excel (.xlsx, .xls ou .csv)',
+                    Icone: FileSpreadsheet,
+                    fundo: 'bg-green-50 text-green-600 dark:bg-green-950/40 dark:text-green-400',
+                    selo: null as number | null,
+                  },
+                  {
+                    origem: 'caixa',
+                    titulo: 'Caixa de entrada',
+                    texto: 'Orçamentos enviados por outro sistema, esperando você completar',
+                    Icone: Inbox,
+                    fundo: 'bg-blue-50 text-blue-600 dark:bg-blue-950/40 dark:text-blue-400',
+                    selo: caixaPendentes?.filter((i) => i.situacao === 'PENDENTE').length ?? null,
+                  },
                 ] as const
-              ).map(({ origem, titulo, texto, Icone, cor }) => (
+              ).map(({ origem, titulo, texto, Icone, fundo, selo }) => (
                 <button
                   key={origem}
                   type="button"
-                  onClick={() => abrirFluxoImportar(origem)}
-                  className="flex flex-col items-center gap-2 rounded-lg border border-gray-300 bg-white p-5 text-center transition-colors hover:border-red-400 hover:bg-red-50 dark:border-gray-600 dark:bg-gray-800 dark:hover:border-red-700 dark:hover:bg-red-950/30"
+                  onClick={() => {
+                    if (origem === 'caixa') {
+                      setEscolhaImportAberta(false);
+                      setCaixaAberta(true);
+                      return;
+                    }
+                    abrirFluxoImportar(origem);
+                  }}
+                  className="group flex w-full items-center gap-4 rounded-xl border border-gray-200 bg-white p-4 text-left transition-all hover:border-red-300 hover:bg-red-50/40 hover:shadow-sm dark:border-gray-700 dark:bg-gray-800 dark:hover:border-red-700 dark:hover:bg-red-950/20"
                 >
-                  <Icone className={`h-7 w-7 ${cor}`} aria-hidden />
-                  <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">{titulo}</span>
-                  <span className="text-xs text-gray-500 dark:text-gray-400">{texto}</span>
+                  <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${fundo}`}>
+                    <Icone className="h-6 w-6" aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-gray-900 dark:text-gray-100">{titulo}</span>
+                    <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">{texto}</span>
+                  </span>
+                  {selo ? (
+                    <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-red-600 px-2 text-xs font-bold text-white">
+                      {selo}
+                    </span>
+                  ) : null}
+                  <ChevronRight className="h-5 w-5 shrink-0 text-gray-400 transition-transform group-hover:translate-x-0.5 group-hover:text-red-500" aria-hidden />
                 </button>
               ))}
             </div>

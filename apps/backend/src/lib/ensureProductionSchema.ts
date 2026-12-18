@@ -84,6 +84,55 @@ async function ensurePleitoBudgetComplement(prisma: PrismaClient): Promise<void>
   `);
 }
 
+/** Endereço do aviso de ligação do iPhone (VoIP push). */
+async function ensurePushVoipTokens(prisma: PrismaClient): Promise<void> {
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "push_voip_tokens" (
+      "token" TEXT NOT NULL,
+      "userId" TEXT NOT NULL,
+      "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "push_voip_tokens_pkey" PRIMARY KEY ("token")
+    )
+  `);
+  await prisma.$executeRawUnsafe(
+    `CREATE INDEX IF NOT EXISTS "push_voip_tokens_userId_idx" ON "push_voip_tokens"("userId")`,
+  );
+}
+
+/** Caixa de entrada de orçamentos enviados por sistemas externos. */
+async function ensureOrcamentoCaixaEntrada(prisma: PrismaClient): Promise<void> {
+  await prisma.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "orcamento_caixa_entrada" (
+      "id" TEXT NOT NULL,
+      "nome" TEXT NOT NULL,
+      "fileName" TEXT NOT NULL,
+      "mimeType" TEXT,
+      "tamanho" INTEGER NOT NULL DEFAULT 0,
+      "conteudo" BYTEA NOT NULL,
+      "origem" TEXT,
+      "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "tratadoEm" TIMESTAMP(3),
+      "tratadoPor" TEXT,
+      "situacao" TEXT NOT NULL DEFAULT 'PENDENTE',
+      CONSTRAINT "orcamento_caixa_entrada_pkey" PRIMARY KEY ("id")
+    )
+  `);
+  await prisma.$executeRawUnsafe(
+    `CREATE INDEX IF NOT EXISTS "orcamento_caixa_entrada_situacao_createdAt_idx" ON "orcamento_caixa_entrada"("situacao", "createdAt")`,
+  );
+}
+
+/** Tipo de solicitação "Material de limpeza" (Administração). */
+async function ensureDpRequestMaterialLimpeza(prisma: PrismaClient): Promise<void> {
+  const rows = (await prisma.$queryRawUnsafe(
+    `SELECT 1 AS ok FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
+     WHERE t.typname = 'DpRequestType' AND e.enumlabel = 'ADM_MATERIAL_LIMPEZA' LIMIT 1`,
+  )) as unknown[];
+  if (rows.length) return;
+  console.warn('[Schema] Valor ADM_MATERIAL_LIMPEZA ausente em DpRequestType — adicionando.');
+  await prisma.$executeRawUnsafe(`ALTER TYPE "DpRequestType" ADD VALUE IF NOT EXISTS 'ADM_MATERIAL_LIMPEZA'`);
+}
+
 async function ensurePleitoRevisoesExtras(prisma: PrismaClient): Promise<void> {
   if (await columnExists(prisma, 'pleitos', 'budgetRevisionsExtra')) return;
   console.warn('[Schema] Coluna pleitos.budgetRevisionsExtra ausente — adicionando.');
@@ -3739,6 +3788,9 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensurePleitoBudgetAdditives(prisma);
     await ensurePleitoBudgetComplement(prisma);
     await ensurePleitoRevisoesExtras(prisma);
+    await ensureDpRequestMaterialLimpeza(prisma);
+    await ensurePushVoipTokens(prisma);
+    await ensureOrcamentoCaixaEntrada(prisma);
     await ensurePleitoBudgetValueConfirmed(prisma);
     await ensurePleitoObra(prisma);
     await ensurePleitoOsTemporaria(prisma);

@@ -10,6 +10,9 @@ import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
+import { RelatoriosTabs } from '../painel/RelatoriosTabs';
+import { GestaoOsAssinaturasButton, signatureKey, useSignatureCounts } from '@/components/gestao-os/GestaoOsAssinaturas';
+import { GestaoOsQuantitativosButton, canExtractQuantities } from '@/components/gestao-os/GestaoOsQuantitativos';
 import { GestaoOsFileViewerModal, canViewFile } from '@/components/gestao-os/GestaoOsFileViewer';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 
@@ -79,7 +82,7 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-function Row({ it, onView }: { it: Item; onView: (it: Item) => void }) {
+function Row({ it, onView, signCount }: { it: Item; onView: (it: Item) => void; signCount?: number }) {
   const origin = it.osId ? `/ponto/sistema-gestao-os?id=${it.osId}` : '/ponto/sistema-gestao-os/locais';
   return (
     <tr className="border-b border-gray-100 align-top last:border-0 dark:border-gray-700">
@@ -136,6 +139,15 @@ function Row({ it, onView }: { it: Item; onView: (it: Item) => void }) {
               <FileText className="h-5 w-5" />
             </a>
           ) : null}
+          {it.canOpen && it.url && canExtractQuantities(it.name, it.url) ? <GestaoOsQuantitativosButton url={it.url} name={it.name} /> : null}
+          {it.canOpen && it.url ? (
+            <GestaoOsAssinaturasButton
+              url={it.url}
+              name={it.name}
+              documentId={it.id.startsWith('doc:') ? it.id.slice(4) : null}
+              count={signCount}
+            />
+          ) : null}
           <Link
             href={origin}
             title={it.osId ? 'Ir para a OS de origem' : 'Ir para os locais (imóvel)'}
@@ -174,6 +186,8 @@ function Acervo() {
     placeholderData: (prev) => prev,
     refetchOnMount: 'always',
   });
+
+  const signCounts = useSignatureCounts((data?.items ?? []).map((i) => i.url));
 
   const groups = useMemo(() => {
     if (!data || !groupBy) return [];
@@ -229,7 +243,7 @@ function Acervo() {
         </thead>
         <tbody>
           {items.map((it) => (
-            <Row key={it.id} it={it} onView={setViewing} />
+            <Row key={it.id} it={it} onView={setViewing} signCount={signCounts[signatureKey(it.url)]} />
           ))}
         </tbody>
       </table>
@@ -355,9 +369,10 @@ export default function AcervoPage() {
       <MainLayout userRole={user.role} userName={user.name} onLogout={handleLogout}>
         <PageStack>
           <ListPageHeader
-            title="Acervo de documentos"
-            description="Todos os documentos das OS num só lugar: anexos, fotos e assinaturas da execução, orçamentos, propostas e documentos dos imóveis."
+            title="Relatórios e Análises"
+            description="Acervo de documentos: anexos, fotos e assinaturas da execução, orçamentos, propostas e documentos dos imóveis, num só lugar."
           />
+          <RelatoriosTabs current="acervo" />
           <Acervo />
         </PageStack>
       </MainLayout>

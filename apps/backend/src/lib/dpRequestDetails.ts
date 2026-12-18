@@ -139,6 +139,13 @@ const admSimpleItemSchema = z.object({
   detalhes: str,
 });
 
+/** Material de limpeza: o que precisa e quanto, sem escolher colaborador. */
+const admMaterialItemSchema = z.object({
+  material: str,
+  quantidade: str,
+  detalhes: strOpt,
+});
+
 const admAsosItemSchema = z
   .object({
     asoTipo: z.enum(['ADMISSIONAL', 'DEMISSIONAL', 'PERIODICO', 'ALTERACAO_FUNCAO']),
@@ -557,6 +564,7 @@ export const dpDetailsSchemas = {
   ADM_MATERIAL_ESCRITORIO: z
     .object({ itens: employeeArraySchema(admSimpleItemSchema) })
     .superRefine((data, ctx) => uniqueEmployeeRefine('itens', data, ctx)),
+  ADM_MATERIAL_LIMPEZA: z.object({ itens: employeeArraySchema(admMaterialItemSchema) }),
   ADM_INFORMATICA: z
     .object({ itens: employeeArraySchema(admSimpleItemSchema) })
     .superRefine((data, ctx) => uniqueEmployeeRefine('itens', data, ctx)),

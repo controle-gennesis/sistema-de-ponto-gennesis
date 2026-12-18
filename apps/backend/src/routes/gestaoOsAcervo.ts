@@ -18,7 +18,7 @@ import { buildAcervo } from '../lib/gestaoOsAcervo';
  */
 const router = Router();
 
-const requireChamadosAccess = async (req: AuthRequest, _res: Response, next: NextFunction) => {
+export const requireChamadosAccess = async (req: AuthRequest, _res: Response, next: NextFunction) => {
   try {
     if (!req.user) return next(createError('Usuário não autenticado', 401));
     if (req.user.isAdmin) return next();

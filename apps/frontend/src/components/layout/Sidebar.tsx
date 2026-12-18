@@ -31,7 +31,7 @@ import {
   BookPlus,
   BookImage,
   BarChart3,
-  FolderOpen,
+  KeyRound,
   FileText,
   Search,
   LayoutDashboard,
@@ -1329,10 +1329,10 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
-            name: 'Relatórios e Indicadores',
+            name: 'Relatórios e Análises',
             href: '/ponto/sistema-gestao-os/painel',
             icon: BarChart3,
-            description: 'Painel de indicadores e Relatórios de Chamados',
+            description: 'Indicadores, relatórios, previsões de demanda e custo e acervo de documentos',
             permission:
               isAdministrator ||
               can(pk('/ponto/sistema-gestao-os')) ||
@@ -1342,16 +1342,11 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
-            name: 'Acervo de documentos',
-            href: '/ponto/sistema-gestao-os/acervo',
-            icon: FolderOpen,
-            description: 'Todos os documentos das OS num só lugar, com busca combinada',
-            permission:
-              isAdministrator ||
-              can(pk('/ponto/sistema-gestao-os')) ||
-              can(pk('/ponto/sistema-gestao-os/relatorios')) ||
-              can(pk('/ponto/controle/gestao-os-validar-orcamento')) ||
-              can(pk('/ponto/controle/gestao-os-aprovar-orcamento')),
+            name: 'Integração com BI',
+            href: '/ponto/sistema-gestao-os/integracao-bi',
+            icon: KeyRound,
+            description: 'Tokens e roteiro para ligar o Power BI aos dados da Gestão de OS',
+            permission: isAdministrator,
             section: 'Central de Chamados'
           },
           {
@@ -2119,7 +2114,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
       // Detalhe do contrato e subpáginas (orçamento, permissões, etc.)
       return /^\/ponto\/contratos\/[^/]+/.test(pathname);
     }
-    // Relatórios de Chamados é uma aba de Relatórios e Indicadores.
+    // Relatórios de Chamados é uma aba de Relatórios e Análises.
     if (href === '/ponto/sistema-gestao-os/painel') {
       return pathname === href || pathname === '/ponto/sistema-gestao-os/relatorios';
     }

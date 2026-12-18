@@ -120,6 +120,8 @@ class LigacaoService : Service() {
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setPriority(NotificationCompat.PRIORITY_LOW)
       .setOngoing(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .setOnlyAlertOnce(true)
       .setSilent(true)
       .setContentIntent(tocar)

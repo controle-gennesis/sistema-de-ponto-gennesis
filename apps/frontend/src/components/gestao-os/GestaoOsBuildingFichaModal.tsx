@@ -9,6 +9,8 @@ import { Modal } from '@/components/ui/Modal';
 import { AppUnderlineTabButton, AppUnderlineTabList } from '@/components/ui/AppTabButton';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { GestaoOsFileViewerModal, canViewFile } from '@/components/gestao-os/GestaoOsFileViewer';
+import { GestaoOsAssinaturasButton, signatureKey, useSignatureCounts } from '@/components/gestao-os/GestaoOsAssinaturas';
+import { GestaoOsQuantitativosButton, canExtractQuantities } from '@/components/gestao-os/GestaoOsQuantitativos';
 import { GestaoOsFileAccessButton, RestrictedBadge, useGestaoOsFileAccess } from '@/components/gestao-os/GestaoOsFileAccess';
 import {
   DOCUMENT_KIND_LABELS,
@@ -74,7 +76,7 @@ const dt = (iso: string) => new Date(iso).toLocaleString('pt-BR', { dateStyle: '
 const d = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
 
 /** Linha de documento do imóvel: cadeado de acesso e "Documento restrito" para quem não pode abrir. */
-function FichaDocRow({ doc, canEdit, onRemove }: { doc: GestaoOsDocument; canEdit: boolean; onRemove: () => void }) {
+function FichaDocRow({ doc, canEdit, onRemove, signCount }: { doc: GestaoOsDocument; canEdit: boolean; onRemove: () => void; signCount?: number }) {
   const access = useGestaoOsFileAccess(doc.fileUrl);
   const [viewing, setViewing] = useState(false);
   const blocked = access.restricted && !access.canOpen;
@@ -119,6 +121,10 @@ function FichaDocRow({ doc, canEdit, onRemove }: { doc: GestaoOsDocument; canEdi
           <GestaoOsFileViewerModal url={doc.fileUrl} name={doc.title} onClose={() => setViewing(false)} />
         ) : null}
         <GestaoOsFileAccessButton url={doc.fileUrl} status={access} />
+        {!blocked && canExtractQuantities(null, doc.fileUrl) ? <GestaoOsQuantitativosButton url={doc.fileUrl} name={doc.title} /> : null}
+        {!blocked ? (
+          <GestaoOsAssinaturasButton url={doc.fileUrl} name={doc.title} documentId={doc.id} canNewVersion={canEdit} count={signCount} />
+        ) : null}
         {canEdit ? (
           <button
             type="button"
@@ -181,6 +187,8 @@ export function GestaoOsBuildingFichaModal({
       return res.data?.data ?? [];
     }
   });
+
+  const signCounts = useSignatureCounts(docs.map((x) => x.fileUrl));
 
   const upload = useMutation({
     mutationFn: async (file: File) => {
@@ -418,7 +426,7 @@ export function GestaoOsBuildingFichaModal({
               ) : (
                 <ul className="divide-y divide-gray-100 dark:divide-gray-700">
                   {docs.map((doc) => (
-                    <FichaDocRow key={doc.id} doc={doc} canEdit={canEdit} onRemove={() => remove.mutate(doc.id)} />
+                    <FichaDocRow key={doc.id} doc={doc} canEdit={canEdit} onRemove={() => remove.mutate(doc.id)} signCount={signCounts[signatureKey(doc.fileUrl)]} />
                   ))}
                 </ul>
               )}

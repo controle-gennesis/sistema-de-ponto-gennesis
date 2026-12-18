@@ -1,0 +1,7 @@
+{
+  "name": "ligacao-callkit",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.ts",
+  "description": "iOS: reporta a ligação em andamento ao CallKit para o sistema mostrar a barra/pílula 'Toque para voltar à ligação'."
+}

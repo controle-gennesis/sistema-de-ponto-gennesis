@@ -190,10 +190,11 @@ function extractCriadoPorFromMeta(meta: Record<string, unknown> | undefined): st
 /** Encargos do orçamento (campo "Encargos" em Dados): desonerado quando o OrçaFascio marca `exempt`. */
 function extractEncargosFromMeta(meta: Record<string, unknown> | undefined): 'onerado' | 'desonerado' | '' {
   const dados = meta?.orcafascioDados;
-  if (!dados || typeof dados !== 'object') return '';
-  const exempt = (dados as { exempt?: unknown }).exempt;
-  if (typeof exempt !== 'boolean') return '';
-  return exempt ? 'desonerado' : 'onerado';
+  const exempt = dados && typeof dados === 'object' ? (dados as { exempt?: unknown }).exempt : undefined;
+  if (typeof exempt === 'boolean') return exempt ? 'desonerado' : 'onerado';
+  // Orçamento importado de planilha (ex.: caixa de entrada): vem do cabeçalho "ENCARGOS SOCIAIS".
+  const daPlanilha = meta?.encargosPlanilha;
+  return daPlanilha === 'onerado' || daPlanilha === 'desonerado' ? daPlanilha : '';
 }
 
 function extractListaFinanceiroFromMeta(meta: Record<string, unknown> | undefined): {

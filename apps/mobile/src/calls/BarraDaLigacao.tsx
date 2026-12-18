@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Mic, MicOff, Phone, PhoneOff, Video } from 'lucide-react-native';
 import { useLigacoes } from './CallProvider';
 
 const FUNDO = '#1c1c1e';
+// A barra cobre a área da barra de status, então as telas não precisam de folga no topo. No Android as telas
+// tratam "topo = 0" como "não sei a altura" e somam a barra de status de novo (sobrava um espaço em branco);
+// um valor mínimo diferente de zero evita isso.
+const TOPO_COBERTO = Platform.OS === 'android' ? 0.01 : 0;
 const VERDE = '#30d158';
 const VERMELHO = '#ff2d55';
 
@@ -93,7 +97,7 @@ export default function ComBarraDaLigacao({ children }: { children: React.ReactN
       ) : null}
       {/* Mesmo lugar na árvore com ou sem barra: o app não é recriado ao minimizar. */}
       <View style={ativa ? styles.conteudo : styles.livre}>
-        <SafeAreaInsetsContext.Provider value={ativa ? { ...insets, top: 0 } : insets}>
+        <SafeAreaInsetsContext.Provider value={ativa ? { ...insets, top: TOPO_COBERTO } : insets}>
           {children}
         </SafeAreaInsetsContext.Provider>
       </View>

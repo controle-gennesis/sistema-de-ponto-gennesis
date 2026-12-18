@@ -13,6 +13,7 @@ import {
   saveWebPushSubscription,
   removeWebPushSubscription,
 } from '../services/WebPushService';
+import { isValidVoipToken, registerVoipToken, removeVoipToken } from '../services/VoipPushService';
 
 const router = Router();
 
@@ -26,6 +27,30 @@ router.post('/', async (req: AuthRequest, res, next) => {
       return res.status(400).json({ success: false, message: 'Token de push inválido' });
     }
     await registerPushToken(req.user!.id, token, typeof platform === 'string' ? platform : null);
+    return res.json({ success: true });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+/** iPhone: endereço do aviso de ligação (VoIP push), que abre a tela nativa de ligação. */
+router.post('/voip', async (req: AuthRequest, res, next) => {
+  try {
+    const { token } = req.body ?? {};
+    if (!isValidVoipToken(token)) {
+      return res.status(400).json({ success: false, message: 'Token inválido' });
+    }
+    await registerVoipToken(req.user!.id, token.toLowerCase());
+    return res.json({ success: true });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete('/voip', async (req: AuthRequest, res, next) => {
+  try {
+    const { token } = req.body ?? {};
+    if (typeof token === 'string' && token) await removeVoipToken(req.user!.id, token.toLowerCase());
     return res.json({ success: true });
   } catch (error) {
     return next(error);

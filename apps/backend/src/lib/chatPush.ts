@@ -1,6 +1,7 @@
 import { ChatType } from '@prisma/client';
 import { prisma } from './prisma';
 import { sendPushToUsers } from '../services/PushNotificationService';
+import { enviarVoipLigacao } from '../services/VoipPushService';
 import { criarTokensDeResposta } from './chatReply';
 import { signMediaToken, PUBLIC_UPLOAD_PREFIXES } from './mediaToken';
 
@@ -104,7 +105,16 @@ export async function avisarLigacao(userId: string, chamada: Record<string, unkn
     const autor = de?.name?.trim() || quemLiga?.nome || 'Alguém';
     // Em grupo, o aviso diz de qual grupo é: nome do grupo em cima e quem está ligando embaixo.
     const doGrupo = grupo ? await dadosDoGrupo(chamada.chatId, userId) : null;
+    // iPhone: a ligação chega pela tela nativa (VoIP push); onde isso deu certo, o aviso comum não vai.
+    const porVoip = await enviarVoipLigacao(userId, {
+      callId: String(chamada.callId ?? ''),
+      nome: doGrupo?.grupo ?? autor,
+      video,
+      grupo,
+      chatId: String(chamada.chatId ?? ''),
+    });
     await sendPushToUsers([userId], {
+      ...(porVoip > 0 ? { skipPlatforms: ['ios'] } : {}),
       title: doGrupo?.grupo ?? autor,
       ...(doGrupo ? { subtitle: autor } : {}),
       body: `${video ? '📹' : '📞'} ${tipo}${grupo ? ' em grupo' : ''} · chamando você`,
@@ -185,12 +195,18 @@ export async function avisarMensagem(
 
     const remetente = await pessoa(mensagem.senderId);
     const autor = mensagem.sender?.name?.trim() || remetente.nome;
-    const fotoDoGrupo = grupo
-      ? await fotoDoGrupoParaAviso(
-          (await prisma.chat.findUnique({ where: { id: chat.id }, select: { groupAvatarUrl: true } }))?.groupAvatarUrl,
-          destinatarios[0]
-        )
+    const fotoCadastrada = grupo
+      ? (await prisma.chat.findUnique({ where: { id: chat.id }, select: { groupAvatarUrl: true } }))?.groupAvatarUrl
       : undefined;
+    const fotoDoGrupo = grupo ? await fotoDoGrupoParaAviso(fotoCadastrada, destinatarios[0]) : undefined;
+    // Diagnóstico da foto do grupo no aviso (não grava o endereço, que leva a chave temporária).
+    if (grupo) {
+      console.log(
+        `[push] grupo ${chat.id}: foto cadastrada=${!!fotoCadastrada}, endereço montado=${!!fotoDoGrupo}, origem=${
+          fotoCadastrada?.startsWith('/uploads/') ? 'local' : fotoCadastrada?.includes('amazonaws.com') ? 's3' : 'outra'
+        }, API_PUBLIC_URL=${!!process.env.API_PUBLIC_URL?.trim()}`
+      );
+    }
     await sendPushToUsers(destinatarios, {
       // Grupo: nome do grupo em cima, quem mandou embaixo e a mensagem por último.
       title: grupo ? chat.groupName?.trim() || 'Grupo' : autor,

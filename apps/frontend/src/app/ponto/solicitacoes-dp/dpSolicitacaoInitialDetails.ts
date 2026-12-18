@@ -89,6 +89,8 @@ export function getInitialSolicitacaoDetails(
           },
         ],
       };
+    case 'ADM_MATERIAL_LIMPEZA':
+      return { itens: [{ material: '', quantidade: '', detalhes: '' }] };
     case 'ADM_EPI_FARDAMENTO':
     case 'ADM_MANUTENCAO_ESCRITORIO':
     case 'ADM_MATERIAL_ESCRITORIO':

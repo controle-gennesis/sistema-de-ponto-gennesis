@@ -36,6 +36,7 @@ import { GlassBlur } from '../components/GlassBg';
 import { useTheme } from '../context/ThemeContext';
 import { webrtc } from './webrtc';
 import { useLigacoes, type Pessoa, type Reacao } from './CallProvider';
+import { aoMudarPip, definirPipAtivo } from '../../modules/ligacao-pip';
 import { PainelAdicionar, PainelPessoas } from './PaineisDaLigacao';
 import { useAuth } from '../context/AuthContext';
 
@@ -332,7 +333,17 @@ function MiniaturaArrastavel({
     >
       <View style={[StyleSheet.absoluteFill, !streamURL && styles.miniaturaSemVideo]} pointerEvents="none">
         {RTCView && streamURL ? (
-          <RTCView streamURL={streamURL} style={StyleSheet.absoluteFill} objectFit="cover" mirror={espelhar} zOrder={1} />
+          <RTCView
+            streamURL={streamURL}
+            style={StyleSheet.absoluteFill}
+            objectFit="cover"
+            mirror={espelhar}
+            // Android: cada vídeo em um nível diferente (a miniatura sempre acima do grande, que fica no 1).
+            // No mesmo nível uma das duas superfícies ficava preta.
+            zOrder={Platform.OS === 'android' ? 2 : 1}
+            // Android: a superfície do vídeo ignora o borderRadius do RN; o raio vai por um ajuste nativo (patches/).
+            {...({ cornerRadius: 18 } as object)}
+          />
         ) : (
           <ChatAvatar uri={foto} size={56} />
         )}
@@ -357,6 +368,28 @@ export default function TelaDeLigacao() {
   const [trocado, setTrocado] = useState(false);
   /** Altura do painel de botões, para o menu e a miniatura ficarem logo acima dele. */
   const [alturaPainel, setAlturaPainel] = useState(260);
+
+  // Janelinha flutuante (PiP): só em vídeo individual em curso, com o vídeo do outro (ou a câmera) no ar.
+  // No Android o módulo entra no PiP ao apertar Início; no iPhone é o próprio RTCView (iosPIP, abaixo).
+  const pipPossivel =
+    !!ligacao &&
+    ligacao.video &&
+    ligacao.fase === 'emCurso' &&
+    !ligacao.grupo &&
+    ligacao.callId !== 'simulacao' &&
+    (mostraVideo(pessoas[ligacao.peerId]) || (!!local && local.getVideoTracks().length > 0 && !semCamera));
+  const [emPip, setEmPip] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    definirPipAtivo(pipPossivel);
+    return () => definirPipAtivo(false);
+  }, [pipPossivel]);
+  useEffect(() => aoMudarPip(setEmPip), []);
+  // Se estava minimizada (retângulo no app) e virou janelinha, abre a tela cheia para mostrar o vídeo.
+  useEffect(() => {
+    if (emPip && minimizada) chamada.minimizar(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [emPip]);
 
   const desde = ligacao?.desde;
   useEffect(() => {
@@ -438,8 +471,8 @@ export default function TelaDeLigacao() {
   // Enquanto o outro não aparece, a própria câmera ocupa a tela; depois ela vira a miniatura.
   const grande = temRemoto ? (trocado && temLocal ? local : remoto) : temLocal ? local : null;
   const pequeno = temRemoto && temLocal ? (trocado ? remoto : local) : null;
-  // No iPhone, a chamada de vídeo usa a barra do padrão do iOS: uma pílula só com os ícones.
-  const pilula = Platform.OS === 'ios' && (video || (cameraAberta && !compartilhandoTela));
+  // Na chamada de vídeo (iPhone e Android) os botões vão numa barra só com os ícones, em pílula.
+  const pilula = video || (cameraAberta && !compartilhandoTela);
   const semBotoesNoTopo = fase === 'recebendo' || fase === 'encerrada';
   const topoDosAvisos = insets.top + 128;
 
@@ -475,11 +508,20 @@ export default function TelaDeLigacao() {
     RTCView && grande ? (
       <RTCView
         streamURL={grande.toURL()}
-        key={`${grande.toURL()}-${outro?.faixas ?? 0}`}
+        // A chave inclui as trilhas de vídeo: ligar a câmera no meio da ligação de voz muda a trilha e o Android
+        // ficava preso no quadro preto da vista criada antes dela existir.
+        key={`${grande.toURL()}-${outro?.faixas ?? 0}-${grande.getVideoTracks().map((t) => t.id).join(',')}`}
         style={StyleSheet.absoluteFill}
         mirror={grande === local && cameraFrontal}
         objectFit={grande === remoto && outro?.tela ? 'contain' : 'cover'}
-        zOrder={0}
+        // Android: nível 1 (acima do fundo da janela, que esconderia o nível 0) e abaixo da miniatura (nível 2).
+        zOrder={Platform.OS === 'android' ? 1 : 0}
+        // iPhone: ao ir para a tela inicial o vídeo do outro continua na janelinha do sistema (iOS 15+).
+        iosPIP={
+          Platform.OS === 'ios' && pipPossivel && grande === remoto
+            ? { enabled: true, startAutomatically: true, stopAutomatically: true, preferredSize: { width: 720, height: 1280 } }
+            : undefined
+        }
       />
     ) : null;
 
@@ -762,14 +804,25 @@ export default function TelaDeLigacao() {
   }
   const tela = (
     <View style={styles.tela}>
+      {/* Android: a vista do vídeo é uma superfície nativa; embrulhada com zIndex negativo ela ficava preta.
+          Aqui ela entra direto, como a miniatura (que aparece), antes dos botões. */}
       {videoGrande ? (
-        <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
-          {videoGrande}
-        </View>
+        Platform.OS === 'android' ? (
+          videoGrande
+        ) : (
+          <View style={[StyleSheet.absoluteFill, { zIndex: -1 }]} pointerEvents="none">
+            {videoGrande}
+          </View>
+        )
       ) : null}
-      {conteudo}
+      {emPip ? null : conteudo}
     </View>
   );
+  // Android em janelinha (PiP): o sistema encolhe só a janela do app; o Modal é outra janela e ficava de fora
+  // (aparecia o app inteiro, ou nada, na janelinha). Então ali o vídeo vai direto na janela do app.
+  if (Platform.OS === 'android' && emPip) {
+    return <View style={[StyleSheet.absoluteFill, { zIndex: 9999, elevation: 99 }]}>{tela}</View>;
+  }
   return (
     <Modal
       visible

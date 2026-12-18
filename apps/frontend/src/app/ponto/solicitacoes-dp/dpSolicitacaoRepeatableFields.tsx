@@ -1939,6 +1939,82 @@ export function AdmSimpleRepeatableFields({
   );
 }
 
+type AdmMaterialRow = {
+  material: string;
+  quantidade: string;
+  detalhes: string;
+};
+
+function emptyAdmMaterialRow(): AdmMaterialRow {
+  return { material: '', quantidade: '', detalhes: '' };
+}
+
+/** Material de limpeza: o que precisa e quanto, sem escolher colaborador. */
+export function AdmMaterialRepeatableFields({ details, patchDetails }: RepeatableBaseProps) {
+  const itens = parseArrayField<AdmMaterialRow>(
+    details,
+    'itens',
+    (row) => ({
+      material: String(row.material ?? ''),
+      quantidade: String(row.quantidade ?? ''),
+      detalhes: String(row.detalhes ?? ''),
+    }),
+    emptyAdmMaterialRow,
+  );
+  const { updateItem, addItem, removeItem } = useRepeatableList(
+    itens,
+    emptyAdmMaterialRow,
+    patchDetails,
+    'itens',
+    MAX_SOLICITACAO_ITENS
+  );
+
+  return (
+    <div className="space-y-4">
+      {itens.map((row, index) => (
+        <RepeatableCard
+          key={index}
+          title={`Item ${index + 1}`}
+          index={index}
+          total={itens.length}
+          onRemove={() => removeItem(index)}
+        >
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="md:col-span-2">
+              <label className={labelCls}>Material *</label>
+              <Input
+                value={row.material}
+                onChange={(e) => updateItem(index, { material: e.target.value })}
+                placeholder="Ex.: Detergente, papel higiênico, sabão em pó"
+                required
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Quantidade *</label>
+              <Input
+                value={row.quantidade}
+                onChange={(e) => updateItem(index, { quantidade: e.target.value })}
+                placeholder="Ex.: 10 unidades"
+                required
+              />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Observações</label>
+            <textarea
+              className={taCls}
+              value={row.detalhes}
+              onChange={(e) => updateItem(index, { detalhes: e.target.value })}
+              placeholder="Marca, tamanho, onde entregar... (opcional)"
+            />
+          </div>
+        </RepeatableCard>
+      ))}
+      <AddMoreButton onClick={addItem} disabled={itens.length >= MAX_SOLICITACAO_ITENS} />
+    </div>
+  );
+}
+
 export const ASO_TIPO_OPTIONS: MultiSelectSearchOption[] = [
   { value: 'ADMISSIONAL', label: 'Admissional', searchText: 'Admissional' },
   { value: 'DEMISSIONAL', label: 'Demissional', searchText: 'Demissional' },

@@ -1746,9 +1746,25 @@ body::-webkit-scrollbar:vertical {
   }
 }
 
-.kanban-column-drop-gutter-line {
-  transform-origin: center;
-  animation: kanban-column-gutter-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+/* Espaço que se abre onde a coluna arrastada vai cair. */
+@keyframes kanban-column-slot-open {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.kanban-column-drop-slot {
+  width: 340px;
+  animation: kanban-column-slot-open 0.12s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kanban-column-drop-slot {
+    animation: none;
+  }
 }
 
 /* Confete de papeizinhos (conclusão de card no Tasks) */
