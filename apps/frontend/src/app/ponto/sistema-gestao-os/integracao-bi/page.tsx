@@ -273,7 +273,7 @@ function Integracao() {
                       <th scope="col" className={cadastroListClasses.thCenter}>Último Uso</th>
                       <th scope="col" className={cadastroListClasses.thCenter}>Pedidos</th>
                       <th scope="col" className={cadastroListClasses.thCenter}>Situação</th>
-                      <th scope="col" className={cadastroListClasses.thCenter}>Ação</th>
+                      <th scope="col" className={cadastroListClasses.thRight}>Ação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">

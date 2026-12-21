@@ -271,7 +271,7 @@ function Demonstrativo() {
                       <th scope="col" className={cadastroListClasses.thCenter}>Prazo</th>
                       <th scope="col" className={cadastroListClasses.thCenter}>Valor</th>
                       <th scope="col" className={cadastroListClasses.th}>Pendência</th>
-                      <th scope="col" className={cadastroListClasses.thCenter}>Ação</th>
+                      <th scope="col" className={cadastroListClasses.thRight}>Ação</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">

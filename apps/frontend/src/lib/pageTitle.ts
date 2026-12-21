@@ -72,6 +72,11 @@ const EXTRA_PAGE_TITLES: Record<
     title: 'Configurações do Ponto',
     category: 'Departamento Pessoal',
   },
+  '/ponto/auditoria': {
+    title: 'Auditoria',
+    category: 'Controle',
+    href: '/ponto/auditoria',
+  },
   '/ponto/sistema-gestao-os/demonstrativo': {
     title: 'Acompanhamento',
     category: 'Engenharia',
