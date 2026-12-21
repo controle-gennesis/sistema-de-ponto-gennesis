@@ -72,6 +72,11 @@ const EXTRA_PAGE_TITLES: Record<
     title: 'Configurações do Ponto',
     category: 'Departamento Pessoal',
   },
+  '/ponto/sistema-gestao-os/integracao-bi': {
+    title: 'Integração com BI',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/integracao-bi',
+  },
   '/ponto/sistema-gestao-os/referencias': {
     title: 'Bases de Preço',
     category: 'Engenharia',
