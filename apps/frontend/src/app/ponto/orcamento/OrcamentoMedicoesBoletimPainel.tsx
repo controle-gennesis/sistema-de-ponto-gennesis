@@ -42,6 +42,11 @@ export type MedicoesOrcamento = {
   boletins: BoletimMedicao[];
   /** Quantidade medida por item e por boletim: `qtd[itemKey][boletimId]`. */
   qtd: Record<string, Record<string, number>>;
+  /**
+   * Quantidade medida por linha do memorial de cálculo do item (lançada na aba Memória de Medições):
+   * `qtdLinha[itemKey][idx da linha][boletimId]`. A quantidade do item em `qtd` é a soma destas linhas.
+   */
+  qtdLinha?: Record<string, Record<string, Record<string, number>>>;
   /** Tipo do item (SERVIÇO, MARCENARIA…): o total do boletim sai separado por tipo. */
   tipo: Record<string, string>;
   /** Observação da fiscalização por item e por boletim: `obs[itemKey][boletimId]`. */
@@ -139,6 +144,10 @@ type Props = {
   bdiPercentual: number;
   descontoPercentual: number;
   somenteLeitura?: boolean;
+  /** As quantidades vêm da Memória de Medições: aqui os campos de quantidade e % só mostram o resultado. */
+  quantidadePelaMemoria?: boolean;
+  /** Os boletins são criados na Memória de Medições: aqui não há «+» nem «Criar BM 1». */
+  boletimCriadoNaMemoria?: boolean;
   usuarioNome?: string;
   onResumo?: (r: ResumoMedicao) => void;
   /** Cores das linhas de serviço (título) e subtítulo — as mesmas da aba Orçamento. */
@@ -153,6 +162,8 @@ export function OrcamentoMedicoesBoletimPainel({
   bdiPercentual,
   descontoPercentual,
   somenteLeitura,
+  quantidadePelaMemoria,
+  boletimCriadoNaMemoria,
   usuarioNome,
   onResumo,
   estiloTitulo,
@@ -432,7 +443,7 @@ export function OrcamentoMedicoesBoletimPainel({
   // O BM 1 já nasce criado: quem pode editar não precisa clicar em «Criar BM 1».
   const criouBm1 = useRef(false);
   useEffect(() => {
-    if (criouBm1.current || somenteLeitura || boletins.length > 0 || itens.length === 0) return;
+    if (boletimCriadoNaMemoria || criouBm1.current || somenteLeitura || boletins.length > 0 || itens.length === 0) return;
     criouBm1.current = true;
     novoBoletim();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -449,9 +460,11 @@ export function OrcamentoMedicoesBoletimPainel({
             Nenhum boletim de medição criado
           </h3>
           <p className="mt-2 max-w-md text-sm leading-relaxed text-gray-600 dark:text-gray-400">
-            Crie um boletim para registrar as medições deste orçamento.
+            {boletimCriadoNaMemoria
+              ? 'Crie o boletim na aba Memória de Medições. Depois, o resultado aparece aqui.'
+              : 'Crie um boletim para registrar as medições deste orçamento.'}
           </p>
-          {!somenteLeitura && (
+          {!somenteLeitura && !boletimCriadoNaMemoria && (
             <button
               type="button"
               onClick={() => novoBoletim()}
@@ -565,10 +578,12 @@ export function OrcamentoMedicoesBoletimPainel({
             key={b.id}
             type="button"
             onClick={() => setAtivoId(b.id)}
-            onDoubleClick={() => abrirEdicao(b)}
-            title={somenteLeitura || b.fechado ? undefined : 'Duplo clique para editar o boletim'}
+            onDoubleClick={() => {
+              if (!boletimCriadoNaMemoria) abrirEdicao(b);
+            }}
+            title={somenteLeitura || b.fechado || boletimCriadoNaMemoria ? undefined : 'Duplo clique para editar o boletim'}
             className={`inline-flex h-10 items-center gap-1.5 rounded-lg border px-4 text-sm font-semibold ${
-              ativo?.id === b.id && !somenteLeitura && !b.fechado ? '!pr-[5px]' : ''
+              ativo?.id === b.id && !somenteLeitura && !b.fechado && !boletimCriadoNaMemoria ? '!pr-[5px]' : ''
             } ${
               ativo?.id === b.id
                 ? 'border-red-600 bg-red-600 text-white'
@@ -576,7 +591,7 @@ export function OrcamentoMedicoesBoletimPainel({
             }`}
           >
             {b.fechado && <Lock className="h-3.5 w-3.5" />} {rotuloBoletim(b)}
-            {ativo?.id === b.id && !somenteLeitura && !b.fechado ? (
+            {ativo?.id === b.id && !somenteLeitura && !b.fechado && !boletimCriadoNaMemoria ? (
               <span
                 role="button"
                 tabIndex={0}
@@ -599,7 +614,7 @@ export function OrcamentoMedicoesBoletimPainel({
             ) : null}
           </button>
         ))}
-        {!somenteLeitura && (
+        {!somenteLeitura && !boletimCriadoNaMemoria && (
           <button
             type="button"
             onClick={() => novoBoletim(true)}
@@ -611,8 +626,8 @@ export function OrcamentoMedicoesBoletimPainel({
         )}
         {ativo && (
           <>
-            <span className="mx-1 hidden h-6 w-px bg-gray-200 sm:block dark:bg-gray-700" />
-            {ativo.periodo.trim() || ativo.obs?.trim() ? (
+            {!boletimCriadoNaMemoria && <span className="mx-1 hidden h-6 w-px bg-gray-200 sm:block dark:bg-gray-700" />}
+            {boletimCriadoNaMemoria ? null : ativo.periodo.trim() || ativo.obs?.trim() ? (
               (() => {
                 const item =
                   'inline-flex h-10 min-w-0 items-center gap-2 text-sm text-gray-700 dark:text-gray-200';
@@ -675,7 +690,7 @@ export function OrcamentoMedicoesBoletimPainel({
                   <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white dark:ring-gray-900" />
                 ) : null}
               </button>
-              {!somenteLeitura && (
+              {!somenteLeitura && !boletimCriadoNaMemoria && (
                 <button
                   type="button"
                   title={ativo.fechado ? 'Reabrir boletim' : 'Fechar boletim'}
@@ -692,7 +707,7 @@ export function OrcamentoMedicoesBoletimPainel({
                   {ativo.fechado ? <Unlock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
                 </button>
               )}
-              {!somenteLeitura && !ativo.fechado && (
+              {!somenteLeitura && !ativo.fechado && !boletimCriadoNaMemoria && (
                 <button
                   type="button"
                   title="Excluir boletim"
@@ -902,7 +917,8 @@ export function OrcamentoMedicoesBoletimPainel({
                                           ? num(l.neste, 4)
                                           : ''
                                     }
-                                    disabled={bloqueado}
+                                    disabled={bloqueado || !!quantidadePelaMemoria}
+                                    title={quantidadePelaMemoria ? 'Lance na aba Memória de Medições' : undefined}
                                     inputMode="decimal"
                                     onFocus={() =>
                                       setEdicao({ key: l.it.key, campo: 'qtd', texto: l.neste ? num(l.neste, 4) : '' })
@@ -925,7 +941,8 @@ export function OrcamentoMedicoesBoletimPainel({
                                           ? num(l.pctNeste * 100, 2)
                                           : ''
                                     }
-                                    disabled={bloqueado || l.it.qtd <= 0}
+                                    disabled={bloqueado || !!quantidadePelaMemoria || l.it.qtd <= 0}
+                                    title={quantidadePelaMemoria ? 'Lance na aba Memória de Medições' : undefined}
                                     inputMode="decimal"
                                     onFocus={() =>
                                       setEdicao({ key: l.it.key, campo: 'pct', texto: l.neste ? num(l.pctNeste * 100, 2) : '' })
