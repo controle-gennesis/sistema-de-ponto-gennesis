@@ -72,6 +72,11 @@ const EXTRA_PAGE_TITLES: Record<
     title: 'Configurações do Ponto',
     category: 'Departamento Pessoal',
   },
+  '/ponto/sistema-gestao-os/referencias': {
+    title: 'Bases de Preço',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/referencias',
+  },
   '/ponto/perfis-acesso': {
     title: 'Perfis de Acesso',
     category: 'Departamento Pessoal',

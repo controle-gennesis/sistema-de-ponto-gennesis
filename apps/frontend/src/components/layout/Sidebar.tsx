@@ -1350,7 +1350,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
-            name: 'Bases de preço',
+            name: 'Bases de Preço',
             href: '/ponto/sistema-gestao-os/referencias',
             icon: Scale,
             description: 'SINAPI, SBC e outras referências para conferir o preço do orçamento',
