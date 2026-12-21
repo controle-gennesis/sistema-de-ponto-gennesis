@@ -4,12 +4,20 @@ import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { ClipboardList, Download, Eye, ExternalLink, Search, X } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import api from '@/lib/api';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
+import { Card, CardContent, CardHeader } from '@/components/ui/Card';
+import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
+import { CadastroListEmpty, CadastroListSummary } from '@/components/ui/CadastroListSummary';
+import { RowActionMenuCell, RowActionMenuPortal, cadastroListClasses, listTableRowClasses } from '@/components/ui/RowActionMenu';
+import { useRowActionMenu } from '@/hooks/useRowActionMenu';
+import { CARD_SURFACE_DEFAULT } from '@/lib/cardSurface';
+import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 
 /** Demonstrativo de acompanhamento das demandas (req 39): do orçamento até a autorização. */
 
@@ -46,11 +54,9 @@ type Data = {
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '—');
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '');
-const card = 'rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800';
-const inputClass =
-  'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
-const btnSecondary =
-  'rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700';
+const btnOutline =
+  'flex h-10 items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40';
+const td = 'px-3 py-4 text-sm text-gray-700 dark:text-gray-400 sm:px-6';
 
 type Quick = '' | 'pendentes' | 'atrasadas' | 'minhas';
 
@@ -111,6 +117,7 @@ function exportExcel(rows: Row[]) {
 }
 
 function Demonstrativo() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [stage, setStage] = useState('');
   const [quick, setQuick] = useState<Quick>(searchParams?.get('filtro') === 'minhas' ? 'minhas' : '');
@@ -138,13 +145,22 @@ function Demonstrativo() {
     );
   }, [data, stage, quick, search]);
 
-  if (isLoading) return <Loading message="Montando o demonstrativo..." />;
-  if (isError || !data) return <p className="text-sm text-red-600">Não foi possível carregar o demonstrativo.</p>;
+  const { rowActionMenu, rowForActionMenu, toggleRowActionMenu, closeRowActionMenu, isRowMenuOpen } = useRowActionMenu(rows);
+
+  if (isLoading) return <Loading message="Montando o acompanhamento..." />;
+  if (isError || !data) return <p className="text-sm text-red-600">Não foi possível carregar o acompanhamento.</p>;
 
   const total = rows.reduce((s, r) => s + (r.total ?? 0), 0);
   const materials = rows.reduce((s, r) => s + r.materials, 0);
   const services = rows.reduce((s, r) => s + r.services, 0);
   const measured = rows.reduce((s, r) => s + r.measured, 0);
+
+  const stageOptions = labeledToSelectOptions(data.summary.map((s) => ({ value: s.id, label: s.label })));
+  const situationOptions = labeledToSelectOptions([
+    { value: 'pendentes', label: 'Com pendência' },
+    { value: 'atrasadas', label: 'Atrasadas' },
+    { value: 'minhas', label: 'Aguardando minha providência' },
+  ]);
 
   return (
     <>
@@ -154,7 +170,7 @@ function Demonstrativo() {
             key={s.id}
             type="button"
             onClick={() => setStage(stage === s.id ? '' : s.id)}
-            className={`${card} p-3 text-left ${stage === s.id ? 'ring-2 ring-red-500' : ''}`}
+            className={`${CARD_SURFACE_DEFAULT} p-4 text-left transition-shadow hover:shadow-md ${stage === s.id ? 'ring-2 ring-red-500' : ''}`}
           >
             <p className="text-xs text-gray-500 dark:text-gray-400">{s.label}</p>
             <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">{s.count}</p>
@@ -166,99 +182,169 @@ function Demonstrativo() {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          className={`${inputClass} min-w-[16rem] flex-1`}
-          placeholder="Buscar por OS, serviço, local, responsável ou empresa"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select className={`${inputClass} w-auto`} aria-label="Etapa" value={stage} onChange={(e) => setStage(e.target.value)}>
-          <option value="">Todas as etapas</option>
-          {data.summary.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-        </select>
-        <select className={`${inputClass} w-auto`} aria-label="Situação" value={quick} onChange={(e) => setQuick(e.target.value as Quick)}>
-          <option value="">Todas as situações</option>
-          <option value="pendentes">Com pendência</option>
-          <option value="atrasadas">Atrasadas</option>
-          <option value="minhas">Aguardando minha providência</option>
-        </select>
-        <button type="button" className={btnSecondary} disabled={!rows.length} onClick={() => exportExcel(rows)}>
-          Exportar Excel
-        </button>
-      </div>
-
-      <p className="text-sm text-gray-600 dark:text-gray-300">
-        {rows.length} demanda(s) · orçado <strong>{brl(total)}</strong> (materiais {brl(materials)}, serviços {brl(services)}) · medido e
-        aprovado <strong>{brl(measured)}</strong>
-      </p>
-
-      <div className={`${card} overflow-x-auto`}>
-        <table className="min-w-full text-sm text-gray-800 dark:text-gray-200">
-          <thead className="text-left text-xs font-semibold uppercase text-gray-500">
-            <tr className="border-b border-gray-200 dark:border-gray-700">
-              <th className="px-3 py-2">OS</th>
-              <th className="px-3 py-2">Serviço</th>
-              <th className="px-3 py-2">Etapa atual</th>
-              <th className="px-3 py-2">Responsável</th>
-              <th className="px-3 py-2">Prazo</th>
-              <th className="px-3 py-2 text-right">Valor</th>
-              <th className="px-3 py-2">Pendência</th>
-              <th className="px-3 py-2" />
-            </tr>
-          </thead>
-          <tbody>
-            {!rows.length ? (
-              <tr><td colSpan={8} className="px-3 py-6 text-center text-gray-500">Nenhuma demanda com esses filtros.</td></tr>
-            ) : null}
-            {rows.map((r) => {
-              const open = openId === r.id;
-              return (
-                <React.Fragment key={r.id}>
-                  <tr className="border-b border-gray-100 align-top dark:border-gray-700">
-                    <td className="px-3 py-2 font-semibold tabular-nums">#{r.number}</td>
-                    <td className="max-w-[18rem] px-3 py-2">
-                      <p className="font-medium">{r.category}</p>
-                      <p className="line-clamp-2 text-xs text-gray-500">{r.description}</p>
-                    </td>
-                    <td className="px-3 py-2">{r.stageLabel}</td>
-                    <td className="max-w-[14rem] px-3 py-2 text-xs">{r.responsible ?? '—'}</td>
-                    <td className={`px-3 py-2 text-xs ${r.overdue ? 'font-semibold text-red-600 dark:text-red-400' : ''}`}>
-                      {day(r.dueAt)}
-                      <span className="block font-normal text-gray-500">{r.overdue ? 'Atrasada' : r.dueLabel}</span>
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{r.total === null ? '—' : brl(r.total)}</td>
-                    <td className="max-w-[18rem] px-3 py-2 text-xs">
-                      {r.pending.length ? (
-                        <ul className="space-y-0.5 text-amber-700 dark:text-amber-400">
-                          {r.pending.map((p) => <li key={p}>{p}</li>)}
-                        </ul>
-                      ) : (
-                        <span className="text-gray-400">Sem pendência</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-right">
-                      <button type="button" className={btnSecondary} onClick={() => setOpenId(open ? null : r.id)}>
-                        {open ? 'Fechar' : 'Ver'}
-                      </button>
-                    </td>
-                  </tr>
-                  {open ? <Detail row={r} /> : null}
-                </React.Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <Card className={cadastroListClasses.card}>
+        <CardHeader className={cadastroListClasses.cardHeader}>
+          <div className={cadastroListClasses.cardHeaderRow}>
+            <div className={cadastroListClasses.cardHeaderIconRow}>
+              <div className="rounded-lg bg-red-100 p-2 dark:bg-red-900/30 sm:p-3">
+                <ClipboardList className="h-5 w-5 text-red-600 dark:text-red-400 sm:h-6 sm:w-6" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Demandas</h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  {rows.length} {rows.length === 1 ? 'demanda' : 'demandas'}
+                </p>
+              </div>
+            </div>
+            <div className="flex w-full flex-shrink-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
+              <div className="w-full sm:w-52">
+                <StringSingleSelectDropdown
+                  value={stage}
+                  onChange={setStage}
+                  options={stageOptions}
+                  placeholder="Todas as etapas"
+                  emptyOptionLabel="Todas as etapas"
+                />
+              </div>
+              <div className="w-full sm:w-60">
+                <StringSingleSelectDropdown
+                  value={quick}
+                  onChange={(v) => setQuick(v as Quick)}
+                  options={situationOptions}
+                  placeholder="Todas as situações"
+                  emptyOptionLabel="Todas as situações"
+                />
+              </div>
+              <div className="relative min-w-0 w-full flex-1 basis-full sm:w-[280px] sm:min-w-[240px] sm:flex-none sm:basis-auto">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Pesquisar demanda..."
+                  className="h-10 w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-9 text-sm font-medium text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                />
+                {search ? (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    aria-label="Limpar busca"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
+              <button type="button" className={btnOutline} disabled={!rows.length} onClick={() => exportExcel(rows)}>
+                <Download className="h-4 w-4 shrink-0" />
+                <span>Exportar Excel</span>
+              </button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className={cadastroListClasses.cardContent}>
+          {!rows.length ? (
+            <CadastroListEmpty icon={ClipboardList} title="Nenhuma demanda encontrada" hint="Ajuste os filtros para ver outras demandas" />
+          ) : (
+            <>
+              <CadastroListSummary
+                startItem={1}
+                endItem={rows.length}
+                total={rows.length}
+                itemLabel="demanda"
+                itemLabelPlural="demandas"
+                currentPage={1}
+                totalPages={1}
+              />
+              <p className="mb-3 text-sm text-gray-600 dark:text-gray-300">
+                Orçado <strong>{brl(total)}</strong> (materiais {brl(materials)}, serviços {brl(services)}) · medido e aprovado{' '}
+                <strong>{brl(measured)}</strong>
+              </p>
+              <div className="table-scroll">
+                <table className={cadastroListClasses.table}>
+                  <thead className="border-b border-gray-200 dark:border-gray-700">
+                    <tr>
+                      <th scope="col" className={`${cadastroListClasses.thCenter} w-[1%]`}>OS</th>
+                      <th scope="col" className={cadastroListClasses.th}>Serviço</th>
+                      <th scope="col" className={cadastroListClasses.th}>Etapa Atual</th>
+                      <th scope="col" className={cadastroListClasses.th}>Responsável</th>
+                      <th scope="col" className={cadastroListClasses.thCenter}>Prazo</th>
+                      <th scope="col" className={cadastroListClasses.thCenter}>Valor</th>
+                      <th scope="col" className={cadastroListClasses.th}>Pendência</th>
+                      <th scope="col" className={cadastroListClasses.thCenter}>Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
+                    {rows.map((r) => {
+                      const open = openId === r.id;
+                      return (
+                        <React.Fragment key={r.id}>
+                          <tr className={`${listTableRowClasses.tr} align-top`}>
+                            <td className={`${cadastroListClasses.tdMono} text-center`}>#{r.number}</td>
+                            <td className="max-w-[18rem] px-3 py-4 sm:px-6">
+                              <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{r.category}</p>
+                              <p className="line-clamp-2 text-xs text-gray-500">{r.description}</p>
+                            </td>
+                            <td className={`${td} text-gray-900 dark:text-gray-100`}>{r.stageLabel}</td>
+                            <td className={`${td} max-w-[14rem]`}>{r.responsible ?? '-'}</td>
+                            <td className={`${td} whitespace-nowrap text-center ${r.overdue ? 'font-semibold !text-red-600 dark:!text-red-400' : ''}`}>
+                              {day(r.dueAt)}
+                              <span className="block text-xs font-normal text-gray-500">{r.overdue ? 'Atrasada' : r.dueLabel}</span>
+                            </td>
+                            <td className={`${td} whitespace-nowrap text-center tabular-nums`}>{r.total === null ? '-' : brl(r.total)}</td>
+                            <td className="max-w-[18rem] px-3 py-4 text-xs sm:px-6">
+                              {r.pending.length ? (
+                                <ul className="space-y-0.5 text-amber-700 dark:text-amber-400">
+                                  {r.pending.map((p) => <li key={p}>{p}</li>)}
+                                </ul>
+                              ) : (
+                                <span className="text-gray-400">Sem pendência</span>
+                              )}
+                            </td>
+                            <RowActionMenuCell
+                              isOpen={isRowMenuOpen(r.id)}
+                              onToggle={(e) => toggleRowActionMenu(r.id, e.currentTarget as HTMLButtonElement)}
+                            />
+                          </tr>
+                          {open ? <Detail row={r} /> : null}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {rowActionMenu && rowForActionMenu && (
+                <RowActionMenuPortal
+                  menu={rowActionMenu}
+                  onClose={closeRowActionMenu}
+                  hideDefaultActions
+                  extraItems={[
+                    {
+                      label: openId === rowForActionMenu.id ? 'Fechar Detalhes' : 'Ver Detalhes',
+                      icon: <Eye className="h-4 w-4" />,
+                      onClick: () => setOpenId(openId === rowForActionMenu.id ? null : rowForActionMenu.id),
+                    },
+                    {
+                      label: 'Abrir a OS',
+                      icon: <ExternalLink className="h-4 w-4" />,
+                      onClick: () => router.push(`/ponto/sistema-gestao-os?id=${rowForActionMenu.id}`),
+                    },
+                  ]}
+                />
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
     </>
   );
 }
 
 function Detail({ row }: { row: Row }) {
   return (
-    <tr className="border-b border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
-      <td colSpan={8} className="space-y-3 px-3 py-3">
-        <p className="text-xs text-gray-600 dark:text-gray-300">
+    <tr className="bg-gray-50 dark:bg-gray-900/40">
+      <td colSpan={8} className="space-y-4 px-3 py-4 sm:px-6">
+        <p className="text-sm text-gray-600 dark:text-gray-300">
           {row.location ?? 'Sem local'} · aberta em {day(row.openedAt)} · executora: {row.provider ?? 'não definida'}
           {row.percent !== null ? ` · ${row.percent}% executado` : ''} · medido e aprovado {brl(row.measured)}
         </p>
@@ -266,50 +352,52 @@ function Detail({ row }: { row: Row }) {
           {row.trail.map((t) => (
             <div
               key={t.step}
-              className={`rounded-lg border p-2 text-xs ${
+              className={`rounded-lg border p-3 text-xs ${
                 t.done
                   ? 'border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950/30'
                   : 'border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800'
               }`}
             >
-              <p className="font-semibold">{t.done ? '✓ ' : ''}{t.step}</p>
-              {t.detail ? <p>{t.detail}</p> : null}
+              <p className="font-semibold text-gray-900 dark:text-gray-100">{t.done ? '✓ ' : ''}{t.step}</p>
+              {t.detail ? <p className="text-gray-700 dark:text-gray-300">{t.detail}</p> : null}
               {t.at ? <p className="text-gray-500">{when(t.at)}</p> : null}
               {t.by ? <p className="text-gray-500">{t.by}</p> : null}
             </div>
           ))}
         </div>
         {row.items.length ? (
-          <table className="min-w-full text-xs">
-            <thead>
-              <tr className="border-b border-gray-200 text-left uppercase text-gray-500 dark:border-gray-700">
-                <th className="py-1 pr-3">Tipo</th>
-                <th className="py-1 pr-3">Material ou serviço</th>
-                <th className="py-1 pr-3">Qtd.</th>
-                <th className="py-1 pr-3 text-right">Unitário</th>
-                <th className="py-1 text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {row.items.map((i, index) => (
-                <tr key={index} className="border-b border-gray-100 dark:border-gray-800">
-                  <td className="py-1 pr-3">{i.kind === 'MATERIAL' ? 'Material' : 'Serviço'}</td>
-                  <td className="py-1 pr-3">{i.description}</td>
-                  <td className="py-1 pr-3 tabular-nums">{i.quantity} {i.unit}</td>
-                  <td className="py-1 pr-3 text-right tabular-nums">{brl(i.unitPrice)}</td>
-                  <td className="py-1 text-right tabular-nums">{brl(i.total)}</td>
+          <div className="table-scroll">
+            <table className={cadastroListClasses.table}>
+              <thead className="border-b border-gray-200 dark:border-gray-700">
+                <tr>
+                  <th scope="col" className={cadastroListClasses.th}>Tipo</th>
+                  <th scope="col" className={cadastroListClasses.th}>Material ou Serviço</th>
+                  <th scope="col" className={cadastroListClasses.thCenter}>Qtd.</th>
+                  <th scope="col" className={cadastroListClasses.thCenter}>Unitário</th>
+                  <th scope="col" className={cadastroListClasses.thCenter}>Total</th>
                 </tr>
-              ))}
-              <tr className="font-semibold">
-                <td colSpan={4} className="py-1">Orçamento nº {row.budgetNumber}</td>
-                <td className="py-1 text-right tabular-nums">{row.total === null ? '—' : brl(row.total)}</td>
-              </tr>
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                {row.items.map((i, index) => (
+                  <tr key={index}>
+                    <td className={td}>{i.kind === 'MATERIAL' ? 'Material' : 'Serviço'}</td>
+                    <td className={td}>{i.description}</td>
+                    <td className={`${td} text-center tabular-nums`}>{i.quantity} {i.unit}</td>
+                    <td className={`${td} text-center tabular-nums`}>{brl(i.unitPrice)}</td>
+                    <td className={`${td} text-center tabular-nums`}>{brl(i.total)}</td>
+                  </tr>
+                ))}
+                <tr className="font-semibold text-gray-900 dark:text-gray-100">
+                  <td colSpan={4} className={td}>Orçamento nº {row.budgetNumber}</td>
+                  <td className={`${td} text-center tabular-nums`}>{row.total === null ? '-' : brl(row.total)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         ) : (
-          <p className="text-xs text-gray-500">Ainda sem itens de orçamento.</p>
+          <p className="text-sm text-gray-500">Ainda sem itens de orçamento.</p>
         )}
-        <Link className={`${btnSecondary} inline-block`} href={`/ponto/sistema-gestao-os?id=${row.id}`}>
+        <Link className={`${btnOutline} inline-flex`} href={`/ponto/sistema-gestao-os?id=${row.id}`}>
           Abrir a OS
         </Link>
       </td>
@@ -338,7 +426,7 @@ export default function DemonstrativoPage() {
         <PageStack>
           <ListPageHeader
             title="Acompanhamento de Demandas"
-            description="Do orçamento à autorização: etapa atual, responsável, prazo, pendências e valores de cada OS."
+            description="Acompanhe as demandas do orçamento à autorização, com etapa, responsável, prazo e pendências"
           />
           <Suspense fallback={<Loading message="Carregando..." />}>
             <Demonstrativo />

@@ -72,6 +72,11 @@ const EXTRA_PAGE_TITLES: Record<
     title: 'Configurações do Ponto',
     category: 'Departamento Pessoal',
   },
+  '/ponto/sistema-gestao-os/demonstrativo': {
+    title: 'Acompanhamento',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/demonstrativo',
+  },
   '/ponto/sistema-gestao-os/integracao-bi': {
     title: 'Integração com BI',
     category: 'Engenharia',
