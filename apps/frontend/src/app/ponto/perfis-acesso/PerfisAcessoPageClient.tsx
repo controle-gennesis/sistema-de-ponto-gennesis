@@ -1,6 +1,17 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { Plus, Search, ShieldCheck, Users, X } from 'lucide-react';
+import { Modal } from '@/components/ui/Modal';
+import { MultiSelectSearchDropdown } from '@/components/ui/MultiSelectSearchDropdown';
+import { formatCpfInput } from '@/lib/cpf';
+import { AppUnderlineTabButton, AppUnderlineTabList } from '@/components/ui/AppTabButton';
+import { TabCountBadge } from '@/components/ui/TabCountBadge';
+import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
+import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
+import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
+import { useModalCloseConfirm } from '@/hooks/useModalCloseConfirm';
+import { useBreadcrumbEntity } from '@/hooks/useBreadcrumbEntity';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
@@ -8,6 +19,11 @@ import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
+import { Card, CardContent, CardHeader } from '@/components/ui/Card';
+import { CadastroListEmpty, CadastroListLoading, CadastroListSummary, formatCadastroListId } from '@/components/ui/CadastroListSummary';
+import { RowActionMenuCell, RowActionMenuPortal, cadastroListClasses } from '@/components/ui/RowActionMenu';
+import { useRowActionMenu } from '@/hooks/useRowActionMenu';
+import { ListRowNavigableLabel, listTableRowClasses } from '@/components/ui/listTableUi';
 import {
   UserPermissionsEditor,
   UserPermissionsTabBar,
@@ -41,13 +57,21 @@ type Member = {
   linkedAt: string;
   linkedByName: string | null;
 };
-type UserRow = { id: string; name: string; email: string; employee?: { position?: string | null } | null };
+type UserRow = {
+  id: string;
+  name: string;
+  email: string;
+  cpf?: string | null;
+  profilePhotoUrl?: string | null;
+  employee?: { position?: string | null } | null;
+  empreiteiro?: { id: string } | null;
+};
 
 const inputClass =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
+  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
 const labelClass = 'mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400';
 const btn = 'rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50';
-const btnPrimary = `${btn} bg-blue-600 text-white hover:bg-blue-700`;
+const btnPrimary = `${btn} bg-red-600 text-white hover:bg-red-700`;
 const btnGhost = `${btn} border border-gray-300 text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700`;
 const errMsg = (e: unknown, fallback: string) =>
   (e as { response?: { data?: { message?: string } } })?.response?.data?.message || fallback;
@@ -73,14 +97,34 @@ export default function PerfisAcessoPageClient() {
     queryFn: async () => (await api.get('/permissions/profiles')).data?.data as Profile[],
     retry: false
   });
-  const [openId, setOpenId] = useState<string | null>(null);
-  useEffect(() => {
-    const fromUrl = searchParams?.get('perfil');
-    if (fromUrl) setOpenId(fromUrl);
-  }, [searchParams]);
+  /** O perfil aberto vive na URL (?perfil=): link compartilhável e o breadcrumb volta para a lista. */
+  const openId = searchParams?.get('perfil') ?? null;
+  const setOpenId = (id: string | null) =>
+    router.push(id ? `/ponto/perfis-acesso?perfil=${encodeURIComponent(id)}` : '/ponto/perfis-acesso');
   const [creating, setCreating] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const filteredProfiles = useMemo(() => {
+    const termo = searchTerm.trim().toLowerCase();
+    const todos = profiles ?? [];
+    if (!termo) return todos;
+    return todos.filter((p) => p.name.toLowerCase().includes(termo) || (p.description ?? '').toLowerCase().includes(termo));
+  }, [profiles, searchTerm]);
+  const [editingProfile, setEditingProfile] = useState<Profile | null>(null);
+  const { rowActionMenu, rowForActionMenu, toggleRowActionMenu, closeRowActionMenu, isRowMenuOpen } =
+    useRowActionMenu(filteredProfiles);
   const open = profiles?.find((p) => p.id === openId) ?? null;
+  useBreadcrumbEntity(open ? { label: open.name } : null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ['access-profiles'] });
+  const excluirPerfil = async (p: Profile) => {
+    if (!window.confirm(`Excluir o perfil "${p.name}"? As permissões de ninguém mudam.`)) return;
+    try {
+      await api.delete(`/permissions/profiles/${p.id}`);
+      toast.success('Perfil excluído');
+      refresh();
+    } catch (e) {
+      toast.error(errMsg(e, 'Não foi possível excluir'));
+    }
+  };
 
   if (loadingUser) return <Loading message="Carregando..." fullScreen size="lg" />;
 
@@ -93,14 +137,10 @@ export default function PerfisAcessoPageClient() {
           ) : (
             <>
               <ListPageHeader
-                title="Perfis de acesso"
-                description="Crie perfis com nome (ex.: Fiscal, Aprovador), defina o que cada um pode consultar, incluir, alterar e aprovar, e ligue os usuários ao perfil."
+                title="Perfis de Acesso"
+                description="Consulte e gerencie os perfis de acesso e as permissões de cada um"
               />
-              <div className="flex justify-end">
-                <button type="button" className={btnPrimary} onClick={() => setCreating(true)}>
-                  Novo perfil
-                </button>
-              </div>
+
               {creating ? (
                 <NewProfileForm
                   profiles={profiles ?? []}
@@ -112,64 +152,148 @@ export default function PerfisAcessoPageClient() {
                   }}
                 />
               ) : null}
-              {isLoading ? (
-                <Loading message="Carregando perfis..." />
-              ) : error ? (
-                <p className="text-sm text-red-600">{errMsg(error, 'Não foi possível carregar os perfis.')}</p>
-              ) : (
-                <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-                  <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-                    <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500 dark:bg-gray-800 dark:text-gray-400">
-                      <tr>
-                        <th className="px-4 py-3">Perfil</th>
-                        <th className="px-4 py-3">Permissões</th>
-                        <th className="px-4 py-3">Usuários</th>
-                        <th className="px-4 py-3">Última alteração</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100 bg-white dark:divide-gray-800 dark:bg-gray-900">
-                      {(profiles ?? []).map((p) => (
-                        <tr
-                          key={p.id}
-                          className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800"
-                          onClick={() => setOpenId(p.id)}
-                        >
-                          <td className="px-4 py-3">
-                            <div className="font-medium text-gray-900 dark:text-gray-100">
-                              {p.name}
-                              {p.isExample ? (
-                                <span className="ml-2 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                                  exemplo
-                                </span>
-                              ) : null}
-                            </div>
-                            {p.description ? <div className="text-xs text-gray-500 dark:text-gray-400">{p.description}</div> : null}
-                          </td>
-                          <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{p.moduleCount} liberadas</td>
-                          <td className="px-4 py-3 text-gray-700 dark:text-gray-300">
-                            {p.memberCount}
-                            {p.customizedCount ? <span className="text-xs text-amber-700"> ({p.customizedCount} personalizado)</span> : null}
-                            {p.pendingApply ? (
-                              <div className="text-xs font-medium text-amber-700 dark:text-amber-300">Alterado — falta aplicar aos usuários</div>
-                            ) : null}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">
-                            {dateBr(p.updatedAt)}
-                            {p.updatedByName ? ` · ${p.updatedByName}` : ''}
-                          </td>
-                        </tr>
-                      ))}
-                      {!profiles?.length ? (
-                        <tr>
-                          <td colSpan={4} className="px-4 py-6 text-center text-gray-500">
-                            Nenhum perfil criado ainda.
-                          </td>
-                        </tr>
-                      ) : null}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+
+              <Card className={cadastroListClasses.card}>
+                <CardHeader className={cadastroListClasses.cardHeader}>
+                  <div className={cadastroListClasses.cardHeaderRow}>
+                    <div className={cadastroListClasses.cardHeaderIconRow}>
+                      <div className="rounded-lg bg-red-100 p-2 dark:bg-red-900/30 sm:p-3">
+                        <ShieldCheck className="h-5 w-5 text-red-600 dark:text-red-400 sm:h-6 sm:w-6" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Perfis de Acesso</h3>
+                        <p className="text-sm text-gray-600 dark:text-gray-400">
+                          {(profiles ?? []).length} {(profiles ?? []).length === 1 ? 'perfil' : 'perfis'} cadastrado(s)
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+                      <div className="relative min-w-0 w-full flex-1 basis-full sm:w-[280px] sm:min-w-[240px] sm:flex-none sm:basis-auto">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
+                        <input
+                          type="text"
+                          value={searchTerm}
+                          onChange={(e) => setSearchTerm(e.target.value)}
+                          placeholder="Pesquisar perfil..."
+                          className="h-10 w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-9 text-sm font-medium text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+                        />
+                        {searchTerm ? (
+                          <button
+                            type="button"
+                            onClick={() => setSearchTerm('')}
+                            aria-label="Limpar busca"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-300"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setCreating(true)}
+                        className="flex h-10 items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40"
+                      >
+                        <Plus className="h-4 w-4 shrink-0" />
+                        <span>Novo Perfil</span>
+                      </button>
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent className={cadastroListClasses.cardContent}>
+                  {isLoading ? (
+                    <CadastroListLoading message="Carregando perfis..." />
+                  ) : error ? (
+                    <p className="text-sm text-red-600">{errMsg(error, 'Não foi possível carregar os perfis.')}</p>
+                  ) : filteredProfiles.length === 0 ? (
+                    <CadastroListEmpty
+                      icon={ShieldCheck}
+                      title="Nenhum perfil encontrado"
+                      hint={searchTerm.trim() ? 'Tente ajustar a busca' : 'Crie um novo perfil para começar'}
+                    />
+                  ) : (
+                    <>
+                      <CadastroListSummary
+                        startItem={1}
+                        endItem={filteredProfiles.length}
+                        total={filteredProfiles.length}
+                        itemLabel="perfil"
+                        itemLabelPlural="perfis"
+                        currentPage={1}
+                        totalPages={1}
+                      />
+                      <div className="table-scroll">
+                        <table className={cadastroListClasses.table}>
+                          <thead className="border-b border-gray-200 dark:border-gray-700">
+                            <tr>
+                              <th scope="col" className={`${cadastroListClasses.thCenter} w-[1%]`}>ID</th>
+                              <th scope="col" className={cadastroListClasses.th}>Perfil</th>
+                              <th scope="col" className={cadastroListClasses.thCenter}>Permissões</th>
+                              <th scope="col" className={cadastroListClasses.thCenter}>Usuários</th>
+                              <th scope="col" className={cadastroListClasses.thCenter}>Última alteração</th>
+                              <th scope="col" className={cadastroListClasses.thRight}>Ação</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
+                            {filteredProfiles.map((p, index) => (
+                              <tr key={p.id} className={listTableRowClasses.trNavigable} onClick={() => setOpenId(p.id)}>
+                                <td className={`${cadastroListClasses.tdMono} text-center`}>{formatCadastroListId(null, index + 1)}</td>
+                                <td className="min-w-0 px-3 py-4 sm:px-6">
+                                  <ListRowNavigableLabel>{p.name}</ListRowNavigableLabel>
+                                  {p.description ? (
+                                    <div className="text-xs text-gray-500 dark:text-gray-400">{p.description}</div>
+                                  ) : null}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-4 text-center text-sm text-gray-700 dark:text-gray-400 sm:px-6">
+                                  {p.moduleCount} {p.moduleCount === 1 ? 'liberada' : 'liberadas'}
+                                </td>
+                                <td className="px-3 py-4 text-center text-sm text-gray-700 dark:text-gray-400 sm:px-6">
+                                  {p.memberCount}
+                                  {p.customizedCount ? (
+                                    <span className="text-xs text-amber-700"> ({p.customizedCount} personalizado)</span>
+                                  ) : null}
+                                  {p.pendingApply ? (
+                                    <div className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                                      Alterado — falta aplicar aos usuários
+                                    </div>
+                                  ) : null}
+                                </td>
+                                <td className="whitespace-nowrap px-3 py-4 text-center text-sm text-gray-700 dark:text-gray-400 sm:px-6">
+                                  {dateBr(p.updatedAt)}
+                                  {p.updatedByName ? ` · ${p.updatedByName}` : ''}
+                                </td>
+                                <RowActionMenuCell
+                                  isOpen={isRowMenuOpen(p.id)}
+                                  onToggle={(e) => toggleRowActionMenu(p.id, e.currentTarget as HTMLButtonElement)}
+                                />
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {rowActionMenu && rowForActionMenu && (
+                        <RowActionMenuPortal
+                          menu={rowActionMenu}
+                          onClose={closeRowActionMenu}
+                          onEdit={() => setEditingProfile(rowForActionMenu)}
+                          onDelete={() => void excluirPerfil(rowForActionMenu)}
+                        />
+                      )}
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+
+              {editingProfile ? (
+                <NewProfileForm
+                  profiles={profiles ?? []}
+                  editing={editingProfile}
+                  onCancel={() => setEditingProfile(null)}
+                  onCreated={() => {
+                    setEditingProfile(null);
+                    refresh();
+                  }}
+                />
+              ) : null}
             </>
           )}
         </PageStack>
@@ -180,20 +304,32 @@ export default function PerfisAcessoPageClient() {
 
 function NewProfileForm({
   profiles,
+  editing,
   onCancel,
   onCreated
 }: {
   profiles: Profile[];
+  /** Quando informado, a modal edita este perfil em vez de criar um novo. */
+  editing?: Profile | null;
   onCancel: () => void;
   onCreated: (id: string) => void;
 }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [name, setName] = useState(editing?.name ?? '');
+  const [description, setDescription] = useState(editing?.description ?? '');
   const [copyFrom, setCopyFrom] = useState('');
   const [saving, setSaving] = useState(false);
+  const { requestClose, confirmUi } = useModalCloseConfirm(onCancel, { enabled: !!(name.trim() || description.trim()) });
+  const podeCriar = !saving && name.trim().length >= 3;
   const submit = async () => {
+    if (!podeCriar) return;
     setSaving(true);
     try {
+      if (editing) {
+        await api.patch(`/permissions/profiles/${editing.id}`, { name, description });
+        toast.success('Perfil atualizado');
+        onCreated(editing.id);
+        return;
+      }
       const res = await api.post('/permissions/profiles', { name, description, copyFromProfileId: copyFrom || undefined });
       toast.success('Perfil criado. Agora marque as permissões dele.');
       onCreated(res.data?.data?.id);
@@ -203,38 +339,88 @@ function NewProfileForm({
       setSaving(false);
     }
   };
+  const campo =
+    'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
+  const rotulo = 'mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300';
   return (
-    <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
-      <div className="grid gap-3 md:grid-cols-3">
-        <div>
-          <label className={labelClass}>Nome do perfil</label>
-          <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Fiscal do contrato" />
+    <>
+      <AppModalOverlay className="app-modal-overlay fixed inset-0 z-[2000] flex items-center justify-center bg-black bg-opacity-50">
+        <div className="absolute inset-0" onClick={requestClose} />
+        <div className="relative mx-4 max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg bg-white shadow-xl dark:bg-gray-800">
+          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-200 bg-white px-6 py-4 dark:border-gray-700 dark:bg-gray-800">
+            <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">{editing ? 'Editar Perfil de Acesso' : 'Cadastrar Perfil de Acesso'}</h3>
+            <button
+              type="button"
+              onClick={requestClose}
+              className="rounded p-2 text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700"
+              aria-label="Fechar"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="p-6">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submit();
+              }}
+              className="space-y-4"
+            >
+              <div>
+                <label className={rotulo}>Nome do perfil *</label>
+                <input
+                  type="text"
+                  required
+                  className={campo}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Digite o nome do perfil"
+                />
+              </div>
+              <div>
+                <label className={rotulo}>Descrição</label>
+                <textarea
+                  rows={4}
+                  className={campo}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Digite a descrição do perfil"
+                />
+              </div>
+              {editing ? null : (
+              <div>
+                <label className={rotulo}>Começar com as permissões de</label>
+                <StringSingleSelectDropdown
+                  value={copyFrom}
+                  onChange={setCopyFrom}
+                  options={labeledToSelectOptions(profiles.map((p) => ({ value: p.id, label: p.name })))}
+                  placeholder="Nenhuma (perfil vazio)"
+                  emptyOptionLabel="Nenhuma (perfil vazio)"
+                />
+              </div>
+              )}
+              <div className="flex justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
+                <button
+                  type="button"
+                  onClick={requestClose}
+                  className="rounded-lg bg-gray-100 px-4 py-2 text-sm text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={!podeCriar}
+                  className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {saving ? 'Salvando...' : editing ? 'Atualizar' : 'Criar'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-        <div>
-          <label className={labelClass}>Descrição</label>
-          <input className={inputClass} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="O que esse perfil faz" />
-        </div>
-        <div>
-          <label className={labelClass}>Começar com as permissões de</label>
-          <select className={inputClass} value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)}>
-            <option value="">Nenhuma (perfil vazio)</option>
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div className="flex justify-end gap-2">
-        <button type="button" className={btnGhost} onClick={onCancel}>
-          Cancelar
-        </button>
-        <button type="button" className={btnPrimary} disabled={saving || name.trim().length < 3} onClick={submit}>
-          Criar perfil
-        </button>
-      </div>
-    </div>
+      </AppModalOverlay>
+      {confirmUi}
+    </>
   );
 }
 
@@ -243,24 +429,7 @@ function ProfileDetail({ profile, onBack, onChanged }: { profile: Profile; onBac
   const [tab, setTab] = useState<'permissoes' | 'usuarios'>('permissoes');
   const [permissionTab, setPermissionTab] = useState<PermissionEditorTab>('gerais');
   const [showContractsTab, setShowContractsTab] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(profile.name);
-  const [description, setDescription] = useState(profile.description ?? '');
   const [busy, setBusy] = useState(false);
-
-  const saveInfo = async () => {
-    setBusy(true);
-    try {
-      await api.patch(`/permissions/profiles/${profile.id}`, { name, description });
-      toast.success('Perfil atualizado');
-      setEditing(false);
-      onChanged();
-    } catch (e) {
-      toast.error(errMsg(e, 'Não foi possível salvar'));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const apply = async () => {
     const normal = profile.memberCount - profile.customizedCount;
@@ -293,91 +462,25 @@ function ProfileDetail({ profile, onBack, onChanged }: { profile: Profile; onBac
     }
   };
 
-  const remove = async () => {
-    if (!window.confirm(`Excluir o perfil "${profile.name}"? As permissões de ninguém mudam.`)) return;
-    try {
-      await api.delete(`/permissions/profiles/${profile.id}`);
-      toast.success('Perfil excluído');
-      onChanged();
-      onBack();
-    } catch (e) {
-      toast.error(errMsg(e, 'Não foi possível excluir'));
-    }
-  };
-
   return (
-    <div className="space-y-4">
-      <button type="button" className="text-sm text-blue-600 hover:underline" onClick={onBack}>
-        ← Perfis de acesso
-      </button>
-      <div className="rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
-        {editing ? (
-          <div className="grid gap-3 md:grid-cols-[1fr_2fr_auto]">
-            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} />
-            <input className={inputClass} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Descrição" />
-            <div className="flex gap-2">
-              <button type="button" className={btnGhost} onClick={() => setEditing(false)}>
-                Cancelar
-              </button>
-              <button type="button" className={btnPrimary} disabled={busy} onClick={saveInfo}>
-                Salvar
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Perfil: {profile.name}</h1>
-              {profile.description ? <p className="text-sm text-gray-600 dark:text-gray-400">{profile.description}</p> : null}
-              <p className="mt-1 text-xs text-gray-500">
-                {profile.memberCount} usuário(s) ligado(s) · {profile.moduleCount} permissões liberadas
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={btnGhost} onClick={() => setEditing(true)}>
-                Renomear
-              </button>
-              <button type="button" className={btnGhost} onClick={remove}>
-                Excluir
-              </button>
-              <button type="button" className={btnPrimary} disabled={busy || !profile.memberCount} onClick={apply}>
-                Aplicar aos usuários
-              </button>
-            </div>
-          </div>
-        )}
-        {profile.pendingApply ? (
-          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/20 dark:text-amber-100">
-            As permissões do perfil mudaram. Clique em <b>Aplicar aos usuários</b> para valer para os {profile.memberCount} usuário(s) ligado(s).
-          </p>
-        ) : null}
-      </div>
+    <PageStack>
+      <ListPageHeader
+        title={profile.name}
+        description={profile.description || 'Gerencie as permissões e os usuários ligados a este perfil'}
+      />
 
-      <div className="flex gap-1 border-b border-gray-200 dark:border-gray-700">
-        {(
-          [
-            ['permissoes', 'Permissões do perfil'],
-            ['usuarios', `Usuários (${profile.memberCount})`]
-          ] as const
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setTab(k)}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${
-              tab === k ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <AppUnderlineTabList aria-label="Abas do perfil">
+        <AppUnderlineTabButton active={tab === 'permissoes'} onClick={() => setTab('permissoes')} className="px-3 py-2 text-sm">
+          Permissões do perfil
+        </AppUnderlineTabButton>
+        <AppUnderlineTabButton active={tab === 'usuarios'} onClick={() => setTab('usuarios')} className="inline-flex items-center gap-2 px-3 py-2 text-sm">
+          Usuários
+          <TabCountBadge count={profile.memberCount} active={tab === 'usuarios'} />
+        </AppUnderlineTabButton>
+      </AppUnderlineTabList>
 
       {tab === 'permissoes' ? (
         <div className="space-y-4">
-          <p className="text-sm text-gray-600 dark:text-gray-400">
-            Marque o que o perfil pode fazer. Salva sozinho no perfil; para valer para quem já está ligado, use <b>Aplicar aos usuários</b>.
-          </p>
           <UserPermissionsTabBar activeTab={permissionTab} onChange={setPermissionTab} showContracts={showContractsTab} className="w-full pb-2" />
           <UserPermissionsEditor
             key={profile.id}
@@ -394,7 +497,23 @@ function ProfileDetail({ profile, onBack, onChanged }: { profile: Profile; onBac
       ) : (
         <ProfileMembers profile={profile} onChanged={onChanged} />
       )}
-    </div>
+
+      {profile.pendingApply && profile.memberCount > 0 ? (
+        <div className="sticky bottom-4 z-30 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 shadow-lg dark:border-amber-800/60 dark:bg-amber-950/60">
+          <p className="text-sm text-amber-900 dark:text-amber-100">
+            As permissões do perfil mudaram. Aplicar a {profile.memberCount} {profile.memberCount === 1 ? 'usuário' : 'usuários'}?
+          </p>
+          <button
+            type="button"
+            onClick={apply}
+            disabled={busy}
+            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+          >
+            {busy ? 'Aplicando...' : 'Aplicar'}
+          </button>
+        </div>
+      ) : null}
+    </PageStack>
   );
 }
 
@@ -408,17 +527,34 @@ function ProfileMembers({ profile, onChanged }: { profile: Profile; onChanged: (
     queryKey: ['permission-users'],
     queryFn: async () => (await api.get('/permissions/users')).data?.data as UserRow[]
   });
-  const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [showLink, setShowLink] = useState(false);
   const memberIds = useMemo(() => new Set((members ?? []).map((m) => m.userId)), [members]);
-  const candidates = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (q.length < 2) return [];
-    return (users ?? [])
-      .filter((u) => !memberIds.has(u.id) && (u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)))
-      .slice(0, 30);
-  }, [users, search, memberIds]);
+  const userOptions = useMemo(
+    () =>
+      (users ?? [])
+        .filter((u) => !memberIds.has(u.id))
+        // Fora da lista: a assistente Gennecy (conta de serviço) e os empreiteiros.
+        .filter((u) => !u.empreiteiro && u.name.trim().toLowerCase() !== 'gennecy' && !u.email.toLowerCase().includes('gennecy-bot'))
+        .map((u) => {
+          const cpf = (u.cpf ?? '').replace(/\D/g, '');
+          return {
+            value: u.id,
+            label: u.name,
+            description: cpf ? formatCpfInput(cpf) : u.email,
+            searchText: [u.name, u.email, cpf].filter(Boolean).join(' '),
+            avatarUrl: u.profilePhotoUrl ?? null,
+            avatarFallback: u.name
+              .split(' ')
+              .filter(Boolean)
+              .slice(0, 2)
+              .map((x) => x[0])
+              .join('')
+          };
+        }),
+    [users, memberIds]
+  );
 
   const reload = () => {
     void queryClient.invalidateQueries({ queryKey: ['access-profile-members', profile.id] });
@@ -441,7 +577,7 @@ function ProfileMembers({ profile, onChanged }: { profile: Profile; onChanged: (
       toast.success(`${d.linked} usuário(s) ligado(s) ao perfil.`);
       if (d.skipped.length) toast(`${d.skipped.length} não ligado(s): ${d.skipped[0].reason}`);
       setPicked(new Set());
-      setSearch('');
+      setShowLink(false);
       reload();
     } catch (e) {
       toast.error(errMsg(e, 'Não foi possível ligar os usuários'));
@@ -461,90 +597,158 @@ function ProfileMembers({ profile, onChanged }: { profile: Profile; onChanged: (
     }
   };
 
-  return (
-    <div className="space-y-4">
-      <div className="space-y-2 rounded-lg border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
-        <label className={labelClass}>Ligar usuários a este perfil</label>
-        <input className={inputClass} placeholder="Digite o nome ou e-mail (mín. 2 letras)" value={search} onChange={(e) => setSearch(e.target.value)} />
-        {candidates.length ? (
-          <div className="max-h-64 divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-700">
-            {candidates.map((u) => (
-              <label key={u.id} className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-gray-50 dark:hover:bg-gray-800">
-                <input
-                  type="checkbox"
-                  checked={picked.has(u.id)}
-                  onChange={(e) => {
-                    const next = new Set(picked);
-                    if (e.target.checked) next.add(u.id);
-                    else next.delete(u.id);
-                    setPicked(next);
-                  }}
-                />
-                <span className="font-medium text-gray-900 dark:text-gray-100">{u.name}</span>
-                <span className="text-xs text-gray-500">{u.employee?.position ?? ''}</span>
-              </label>
-            ))}
-          </div>
-        ) : null}
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-gray-500">{picked.size} selecionado(s)</span>
-          <button type="button" className={btnPrimary} disabled={busy || !picked.size} onClick={link}>
-            Ligar ao perfil
-          </button>
-        </div>
-      </div>
+  const fecharLigar = () => {
+    setShowLink(false);
+    setPicked(new Set());
+  };
+  const lista = members ?? [];
 
-      {isLoading ? (
-        <Loading message="Carregando usuários..." />
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-          <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-            <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500 dark:bg-gray-800 dark:text-gray-400">
-              <tr>
-                <th className="px-4 py-3">Usuário</th>
-                <th className="px-4 py-3">Cargo</th>
-                <th className="px-4 py-3">Situação</th>
-                <th className="px-4 py-3">Ligado em</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 bg-white dark:divide-gray-800 dark:bg-gray-900">
-              {(members ?? []).map((m) => (
-                <tr key={m.userId}>
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-gray-900 dark:text-gray-100">{m.name}</div>
-                    <div className="text-xs text-gray-500">{m.email}</div>
-                  </td>
-                  <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{m.position ?? '—'}</td>
-                  <td className="px-4 py-3">
-                    {m.customized ? (
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">personalizado</span>
-                    ) : (
-                      <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800">segue o perfil</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-gray-500">
-                    {dateBr(m.linkedAt)}
-                    {m.linkedByName ? ` · ${m.linkedByName}` : ''}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button type="button" className="text-xs text-red-600 hover:underline" onClick={() => unlink(m)}>
-                      Tirar do perfil
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {!members?.length ? (
-                <tr>
-                  <td colSpan={5} className="px-4 py-6 text-center text-gray-500">
-                    Ninguém ligado a este perfil ainda.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
+  return (
+    <>
+      <Card className={cadastroListClasses.card}>
+        <CardHeader className={cadastroListClasses.cardHeader}>
+          <div className={cadastroListClasses.cardHeaderRow}>
+            <div className={cadastroListClasses.cardHeaderIconRow}>
+              <div className="rounded-lg bg-red-100 p-2 dark:bg-red-900/30 sm:p-3">
+                <Users className="h-5 w-5 text-red-600 dark:text-red-400 sm:h-6 sm:w-6" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Usuários do Perfil</h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  {lista.length} {lista.length === 1 ? 'usuário ligado' : 'usuários ligados'}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setShowLink(true)}
+                className="flex h-10 items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40"
+              >
+                <Plus className="h-4 w-4 shrink-0" />
+                <span>Ligar Usuário</span>
+              </button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className={cadastroListClasses.cardContent}>
+          {isLoading ? (
+            <CadastroListLoading message="Carregando usuários..." />
+          ) : lista.length === 0 ? (
+            <CadastroListEmpty
+              icon={Users}
+              title="Nenhum usuário ligado a este perfil"
+              hint="Ligue usuários para que sigam as permissões do perfil"
+            />
+          ) : (
+            <>
+              <CadastroListSummary
+                startItem={1}
+                endItem={lista.length}
+                total={lista.length}
+                itemLabel="usuário"
+                itemLabelPlural="usuários"
+                currentPage={1}
+                totalPages={1}
+              />
+              <div className="table-scroll">
+                <table className={cadastroListClasses.table}>
+                  <thead className="border-b border-gray-200 dark:border-gray-700">
+                    <tr>
+                      <th scope="col" className={`${cadastroListClasses.thCenter} w-[1%]`}>ID</th>
+                      <th scope="col" className={cadastroListClasses.th}>Usuário</th>
+                      <th scope="col" className={cadastroListClasses.th}>Cargo</th>
+                      <th scope="col" className={cadastroListClasses.thCenter}>Situação</th>
+                      <th scope="col" className={cadastroListClasses.thCenter}>Ligado em</th>
+                      <th scope="col" className={cadastroListClasses.thRight}>Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
+                    {lista.map((m, index) => (
+                      <tr key={m.userId} className={listTableRowClasses.tr}>
+                        <td className={`${cadastroListClasses.tdMono} text-center`}>{formatCadastroListId(null, index + 1)}</td>
+                        <td className="min-w-0 px-3 py-4 sm:px-6">
+                          <div className="text-sm text-gray-900 dark:text-gray-100">{m.name}</div>
+                          <div className="text-xs text-gray-500 dark:text-gray-400">{m.email}</div>
+                        </td>
+                        <td className="px-3 py-4 text-sm text-gray-700 dark:text-gray-400 sm:px-6">{m.position ?? '—'}</td>
+                        <td className={cadastroListClasses.tdCenter}>
+                          <span
+                            className={`rounded-full px-2 py-1 text-xs font-medium ${
+                              m.customized
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400'
+                                : 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
+                            }`}
+                          >
+                            {m.customized ? 'Personalizado' : 'Segue o perfil'}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-4 text-center text-sm text-gray-700 dark:text-gray-400 sm:px-6">
+                          {dateBr(m.linkedAt)}
+                          {m.linkedByName ? ` · ${m.linkedByName}` : ''}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-4 text-right sm:px-6">
+                          <button
+                            type="button"
+                            className="text-sm font-medium text-red-600 hover:text-red-700 hover:underline dark:text-red-400"
+                            onClick={() => unlink(m)}
+                          >
+                            Tirar do perfil
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Modal
+        isOpen={showLink}
+        onClose={fecharLigar}
+        title="Ligar Usuários ao Perfil"
+        size="lg"
+        footer={
+          <div className="flex w-full items-center justify-between gap-3">
+            <span className="mr-auto text-sm text-gray-600 dark:text-gray-400">{picked.size} selecionado(s)</span>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={fecharLigar}
+                className="rounded-lg bg-gray-100 px-4 py-2 text-sm text-gray-700 hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={busy || !picked.size}
+                onClick={link}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {busy ? 'Ligando...' : 'Ligar'}
+              </button>
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">Funcionários</label>
+            <MultiSelectSearchDropdown
+              options={userOptions}
+              selected={[...picked]}
+              onChange={(ids) => setPicked(new Set(ids))}
+              placeholder="Selecione os funcionários"
+              searchPlaceholder="Pesquisar por nome, e-mail ou CPF"
+              emptyOptionsMessage="Nenhum funcionário disponível para ligar."
+              emptySearchMessage="Nenhum funcionário encontrado."
+            />
+          </div>
         </div>
-      )}
-    </div>
+      </Modal>
+    </>
   );
 }

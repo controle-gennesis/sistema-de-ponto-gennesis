@@ -72,6 +72,11 @@ const EXTRA_PAGE_TITLES: Record<
     title: 'Configurações do Ponto',
     category: 'Departamento Pessoal',
   },
+  '/ponto/perfis-acesso': {
+    title: 'Perfis de Acesso',
+    category: 'Departamento Pessoal',
+    href: '/ponto/perfis-acesso',
+  },
   '/ponto/acessos-por-pagina': {
     title: 'Acessos por página',
     category: 'Principal',

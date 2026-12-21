@@ -987,10 +987,10 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || permissions.canManageEmployees
           },
           {
-            name: 'Perfis de acesso',
+            name: 'Perfis de Acesso',
             section: 'Pessoas',
             href: '/ponto/perfis-acesso',
-            icon: Users,
+            icon: ShieldCheck,
             description: 'Perfis com nome (Fiscal, Aprovador...) e as permissões de cada um',
             permission:
               isAdministrator ||
