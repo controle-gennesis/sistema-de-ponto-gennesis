@@ -532,7 +532,7 @@ export default function RedeCredenciadaPageClient() {
         <Modal
           isOpen={statusFor !== null}
           onClose={() => setStatusFor(null)}
-          title={statusFor ? `Alterar Situação — ${statusFor.name}` : ''}
+          title={statusFor ? `Alterar Situação de ${statusFor.name}` : ''}
           size="md"
           footer={
             <div className="flex justify-end gap-3">
@@ -589,11 +589,15 @@ export default function RedeCredenciadaPageClient() {
         <Modal
           isOpen={historyFor !== null}
           onClose={() => setHistoryFor(null)}
-          title={historyFor ? `Histórico — ${historyFor.name}` : ''}
+          title={historyFor ? `Histórico de ${historyFor.name}` : ''}
           size="lg"
         >
           {historyFor && (historyFor.statusLog ?? []).length === 0 ? (
-            <p className="py-4 text-center text-sm text-gray-500">Nenhuma mudança de situação registrada.</p>
+            <CadastroListEmpty
+              icon={History}
+              title="Nenhuma mudança de situação registrada"
+              hint="As mudanças de situação desta credenciada aparecerão aqui"
+            />
           ) : (
             <ul className="divide-y divide-gray-200 dark:divide-gray-700">
               {[...(historyFor?.statusLog ?? [])].reverse().map((log, i) => (
@@ -614,7 +618,7 @@ export default function RedeCredenciadaPageClient() {
         <Modal
           isOpen={accessesFor !== null}
           onClose={() => setAccessesFor(null)}
-          title={accessesFor ? `Acessos — ${accessesFor.name}` : ''}
+          title={accessesFor ? `Acessos de ${accessesFor.name}` : ''}
           size="xl"
         >
           {accessesFor ? <ProviderAccessesPanel providerId={accessesFor.id} providerStatus={accessesFor.status} /> : null}
