@@ -221,7 +221,8 @@ export function OrcamentoMedicoesMemorialPainel({
           <thead>
             <tr className={`${gradeTableRowTrCls} [&>th]:!h-8 [&>th]:!min-h-0`}>
               <th rowSpan={2} className={`${thItem} w-[6.5rem] min-w-[6.5rem]`}>Item</th>
-              <th rowSpan={2} className={`${th} min-w-[260px] text-left`}>Descrição</th>
+              {/* w-full: o espaço que sobra na tela vai para a Descrição; as outras colunas (Item incluído) ficam do tamanho do conteúdo. */}
+              <th rowSpan={2} className={`${th} min-w-[260px] !w-full text-left`}>Descrição</th>
               <th rowSpan={2} className={th}>Unidade</th>
               <th rowSpan={2} className={th}>Quantidade</th>
               {boletins.map((b) => (
