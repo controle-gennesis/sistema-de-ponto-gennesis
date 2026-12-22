@@ -3622,6 +3622,10 @@ type OrcamentoMeta = {
    * Ausente/false = OS definitiva (soma e agrupa com a mesma OS do contrato).
    */
   osTemporaria?: boolean;
+  /** false = ao finalizar, a pessoa escolheu não criar o RVI (relatório fotográfico do início). */
+  criarRelatorioRvi?: boolean;
+  /** false = ao finalizar, a pessoa escolheu não criar o RVF (relatório fotográfico do final). */
+  criarRelatorioRvf?: boolean;
   /** Pleito/OS vinculado no contrato após sync. */
   linkedPleitoId?: string;
   /** Contrato onde a OS foi sincronizada. */
@@ -9735,6 +9739,7 @@ export function OrcamentoPageView({
   const [fdAprovacaoEnviando, setFdAprovacaoEnviando] = useState(false);
   const [finalizandoOrcamento, setFinalizandoOrcamento] = useState(false);
   const [confirmFinalizarOrcamento, setConfirmFinalizarOrcamento] = useState(false);
+  const [finalizarOpcoes, setFinalizarOpcoes] = useState({ cronograma: true, rvi: true, rvf: true });
   const [reabrindoOrcamento, setReabrindoOrcamento] = useState(false);
   const [confirmReabrirOrcamento, setConfirmReabrirOrcamento] = useState(false);
   const [encerrandoPedidos, setEncerrandoPedidos] = useState(false);
@@ -19407,14 +19412,22 @@ export function OrcamentoPageView({
     const prevMeta = meta;
     const prevSessao = sessaoRef.current;
     const nextMeta: OrcamentoMeta = anexarMovimentoOrcamento(
-      { ...meta, statusAprovacao: 'finalizado' },
+      {
+        ...meta,
+        statusAprovacao: 'finalizado',
+        criarRelatorioRvi: finalizarOpcoes.rvi ? undefined : false,
+        criarRelatorioRvf: finalizarOpcoes.rvf ? undefined : false,
+      },
       'fechamento',
       currentUserName
     );
     // O cronograma já existia (revisão ou reabertura)? Então ele é acertado com o orçamento, não refeito.
     const cronogramaJaExistia =
       Boolean(meta.origemVersaoId) || Object.keys(cronograma.porItem ?? {}).length > 0;
-    const sync = sincronizarCronogramaComOrcamento(cronograma, linhasCronograma);
+    // Cronograma desmarcado na confirmação: fica como está, sem criar nem acertar.
+    const sync = finalizarOpcoes.cronograma
+      ? sincronizarCronogramaComOrcamento(cronograma, linhasCronograma)
+      : { cronograma, removidosComAndamento: [] as string[] };
     const nextSessao: SessaoOrcamentoPersist = {
       ...sessaoRef.current,
       meta: nextMeta,
@@ -19445,15 +19458,17 @@ export function OrcamentoPageView({
       }
       const userId = authService.getUser()?.id || '';
       const contractId = resolveContractIdForOsSync() || '';
-      if (userId && orcamentoAtivoId) {
+      if (userId && orcamentoAtivoId && finalizarOpcoes.cronograma) {
         registrarCronogramaNovo(userId, { contractId, orcamentoId: orcamentoAtivoId });
       }
       void queryClient.invalidateQueries({ queryKey: ['orcamentos-todos'] });
       void queryClient.invalidateQueries({ queryKey: ['cronogramas-todos'] });
       toast.success(
-        cronogramaJaExistia
-          ? 'Orçamento finalizado. O cronograma foi atualizado e o valor foi gravado na OS.'
-          : 'Orçamento finalizado. O cronograma foi criado e o valor foi gravado na OS.'
+        !finalizarOpcoes.cronograma
+          ? 'Orçamento finalizado e o valor foi gravado na OS.'
+          : cronogramaJaExistia
+            ? 'Orçamento finalizado. O cronograma foi atualizado e o valor foi gravado na OS.'
+            : 'Orçamento finalizado. O cronograma foi criado e o valor foi gravado na OS.'
       );
       const relatoriosCriados = relatoriosCriadosNoSalvamento.get(orcamentoAtivoId) ?? [];
       relatoriosCriadosNoSalvamento.delete(orcamentoAtivoId);
@@ -19513,6 +19528,7 @@ export function OrcamentoPageView({
     } finally {
       setFinalizandoOrcamento(false);
       setConfirmFinalizarOrcamento(false);
+      setFinalizarOpcoes({ cronograma: true, rvi: true, rvf: true });
     }
   };
 
@@ -24922,11 +24938,42 @@ export function OrcamentoPageView({
               Finalizar orçamento?
             </h3>
             <p className="text-center text-sm text-gray-600 dark:text-gray-400">
-              Confira o total antes de continuar. O cronograma será criado e a ficha de demanda será liberada.
+              Confira o total antes de continuar. A ficha de demanda será liberada.
             </p>
-            <p className="mb-6 mt-3 text-center text-base font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+            <p className="mb-4 mt-3 text-center text-base font-semibold tabular-nums text-gray-900 dark:text-gray-100">
               {formatarBRLExport(resumoFinanceiro.totalComDescontoEBdi)}
             </p>
+            <div className="mb-6 rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+              <p className="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">O que criar ao finalizar:</p>
+              {(
+                [
+                  {
+                    key: 'cronograma' as const,
+                    titulo:
+                      Boolean(meta.origemVersaoId) || Object.keys(cronograma.porItem ?? {}).length > 0
+                        ? 'Atualizar o cronograma'
+                        : 'Cronograma',
+                    detalhe: 'Monta as etapas a partir dos itens do orçamento',
+                  },
+                  { key: 'rvi' as const, titulo: 'RVI', detalhe: 'Relatório fotográfico do início da obra' },
+                  { key: 'rvf' as const, titulo: 'RVF', detalhe: 'Relatório fotográfico do final da obra' },
+                ]
+              ).map((o) => (
+                <label key={o.key} className="flex cursor-pointer items-start gap-3 py-1.5">
+                  <input
+                    type="checkbox"
+                    checked={finalizarOpcoes[o.key]}
+                    disabled={finalizandoOrcamento}
+                    onChange={(e) => setFinalizarOpcoes((prev) => ({ ...prev, [o.key]: e.target.checked }))}
+                    className="mt-0.5 h-4 w-4 rounded border-gray-300 text-teal-700 focus:ring-teal-600"
+                  />
+                  <span className="text-sm text-gray-900 dark:text-gray-100">
+                    {o.titulo}
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">{o.detalhe}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
             <div className="flex items-center justify-center space-x-3">
               <button
                 type="button"
