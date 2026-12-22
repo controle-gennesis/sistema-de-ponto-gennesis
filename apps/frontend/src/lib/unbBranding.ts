@@ -119,7 +119,9 @@ export function resolveBrandingLogoSrc(isDark: boolean, useUnbBranding: boolean)
   if (useUnbBranding) {
     return isDark ? '/predialbranco.png' : '/predialpreto.png';
   }
-  return isDark ? '/logobranca.png' : '/logopv.png';
+  // Logo de Natal (temporária). Para voltar ao normal:
+  // return isDark ? '/logobranca.png' : '/logopv.png';
+  return '/logonatal.png';
 }
 
 export function resolveBrandingLogoAlt(useUnbBranding: boolean): string {

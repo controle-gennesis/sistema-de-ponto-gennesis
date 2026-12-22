@@ -27,7 +27,7 @@ export const errMsg = (err: any, fallback: string) => err?.response?.data?.messa
 export function initials(name?: string | null) {
   const parts = String(name ?? '')
     .split(/\s+/)
-    .map((w) => w.replace(/[^\p{L}]/gu, ''))
+    .map((w) => w.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, ''))
     .filter(Boolean);
   if (!parts.length) return '?';
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();

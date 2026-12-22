@@ -124,6 +124,46 @@ input[type='search']::-ms-clear {
     opacity: 0.55;
   }
 
+  /* Natal (temporário): para voltar ao fundo normal, apague estas duas regras. */
+  .app-theme-bg::before {
+    background-image: url('/backgrounds/padrao-natal-claro.svg');
+    background-size: 600px auto;
+  }
+
+  html.dark .app-theme-bg::before {
+    background-image: url('/backgrounds/padrao-natal-escuro.svg');
+    opacity: 1;
+  }
+
+  /* Neve de Natal (temporário): para tirar, apague até o fim do @keyframes. */
+  .app-theme-bg.app-neve::after {
+    content: '';
+    position: fixed;
+    inset: -400px -40px 0 -40px;
+    z-index: 0;
+    pointer-events: none;
+    background-image: url('/backgrounds/neve-claro.svg?v=3');
+    animation: neve-caindo 20s linear infinite;
+    will-change: transform;
+  }
+
+  html.dark .app-theme-bg.app-neve::after {
+    background-image: url('/backgrounds/neve-escuro.svg?v=3');
+    opacity: 0.8;
+  }
+
+  @media (prefers-reduced-motion: reduce), print {
+    .app-theme-bg.app-neve::after {
+      display: none;
+    }
+  }
+
+  @keyframes neve-caindo {
+    0% { transform: translate3d(0, 0, 0); }
+    50% { transform: translate3d(24px, 200px, 0); }
+    100% { transform: translate3d(0, 400px, 0); }
+  }
+
   .app-theme-bg > * {
     position: relative;
     z-index: 1;
@@ -2822,4 +2862,55 @@ html.dark [data-chat-imagem] .app-theme-bg {
 .dark .orc-memoria-cantos,
 .dark .orc-memoria-cantos .orc-memoria-tabela {
   --orc-canto-fundo: rgb(17 24 39);
+}
+
+/* Menu lateral de Natal (temporário): para tirar, apague esta parte. */
+.natal-menu,
+.natal-menu-barra {
+  position: relative;
+  isolation: isolate;
+}
+.natal-menu-barra {
+  z-index: 1;
+}
+.natal-menu::before,
+.natal-menu-barra::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: url('/backgrounds/neve-claro.svg?v=3');
+  animation: neve-menu 20s linear infinite;
+}
+html.dark .natal-menu::before,
+html.dark .natal-menu-barra::before {
+  background-image: url('/backgrounds/neve-escuro.svg?v=3');
+  opacity: 0.8;
+}
+@keyframes neve-menu {
+  to { background-position: 0 400px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .natal-menu::before,
+  .natal-menu-barra::before { animation: none; }
+}
+/* Árvores no rodapé e guirlanda no topo. */
+.natal-menu {
+  background-image: url('/backgrounds/menu-arvores.svg?v=2');
+  background-repeat: no-repeat;
+  background-position: left bottom;
+}
+.natal-menu nav {
+  margin-bottom: 64px;
+}
+.natal-menu::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 288px;
+  height: 64px;
+  pointer-events: none;
+  background: url('/backgrounds/menu-guirlanda.svg?v=3') no-repeat left top;
 }

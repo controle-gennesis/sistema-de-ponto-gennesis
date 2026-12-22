@@ -35,6 +35,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { fetchPlannerEvents, type PlannerEvent } from '@/lib/plannerEvents';
 import { fetchGestaoOsAgenda } from '@/lib/gestaoOsAgenda';
+import { getSaudacaoNatal } from '@/lib/natal';
 import {
   fetchPlannerTaskLists,
   toDateInputValue as toPlannerDateInputValue,
@@ -464,7 +465,8 @@ export default function HomePage() {
   const firstName = (user?.name || 'Usuário').split(' ')[0] || 'Usuário';
 
   const greeting = getGreeting(now);
-  const dailyQuote = useMemo(() => getDailyQuote(now), [now]);
+  const natal = getSaudacaoNatal(now);
+  const dailyQuote = useMemo(() => getSaudacaoNatal(now)?.frase ?? getDailyQuote(now), [now]);
 
   const formattedDate = useMemo(() => {
     const formatter = new Intl.DateTimeFormat('pt-BR', {
@@ -488,9 +490,12 @@ export default function HomePage() {
           <div className="animate-home-fade-in flex flex-col gap-3 text-left sm:flex-row sm:items-center sm:justify-between sm:gap-8">
             <div className="min-w-0">
               <h1 className="text-xl font-bold tracking-tight text-gray-900 dark:text-gray-100 sm:text-3xl">
+                {natal ? <span aria-hidden>🎄 </span> : null}
                 {greeting}, <span className="text-red-600 dark:text-red-500">{firstName}</span>!
               </h1>
-              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{formattedDate}</p>
+              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{formattedDate}
+                {natal ? <span className="font-medium text-emerald-600 dark:text-emerald-400"> · {natal.contagem}</span> : null}
+              </p>
             </div>
             <blockquote className="min-w-0 max-w-full border-l-2 border-red-500/70 pl-3 sm:max-w-md sm:border-l-0 sm:border-r-2 sm:pl-0 sm:pr-4 md:max-w-lg lg:max-w-xl">
               <p className="text-sm font-medium leading-snug text-gray-700 dark:text-gray-200 sm:text-right sm:text-base md:text-lg">

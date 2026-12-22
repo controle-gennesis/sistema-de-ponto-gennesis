@@ -20,7 +20,7 @@ export function AuthPageShell({ title, subtitle, children }: AuthPageShellProps)
   const { logoSrc, logoAlt } = useBrandingLogo();
 
   return (
-    <div className="app-theme-bg relative flex min-h-screen flex-col">
+    <div className="app-theme-bg app-neve relative flex min-h-screen flex-col">
       <header className="w-full">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="relative flex h-24 items-center justify-between">
