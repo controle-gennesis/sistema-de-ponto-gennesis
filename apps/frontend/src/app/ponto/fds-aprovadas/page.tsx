@@ -43,6 +43,7 @@ import {
   purchaseStatusLabel,
   type DemandSheetPurchaseStatus,
   type FichaDemandaApprovalRecord,
+  anexosOrdemCompra,
   idMovRmExibicao,
 } from '@/lib/fichaDemandaApproval';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
@@ -180,7 +181,7 @@ export default function FdsAprovadasPage() {
     enabled: !loadingUser,
   });
 
-  /** Busca em todas as colunas (ID, código, IdMov/Nº mov., contrato, obra, solicitante, faturamento, status). */
+  /** Busca em todas as colunas (ID, código, IdMov/Nº mov., ID da OC, contrato, obra, solicitante, faturamento, status). */
   const allRecords = useMemo(() => {
     const lista = listData || [];
     const termos = normalizarBusca(searchTerm).split(/\s+/).filter(Boolean);
@@ -193,6 +194,10 @@ export default function FdsAprovadasPage() {
           r.idMovRm,
           idMovRmExibicao(r.idMovRm),
           r.numMovRm,
+          r.scNumero,
+          r.ocId,
+          // ID de cada ordem de compra anexada (o "ID 101564" que aparece no card da OC).
+          ...anexosOrdemCompra(r.anexos).map((a) => a.ocRef),
           r.contratoNome,
           r.obra,
           r.solicitanteNome,
@@ -358,7 +363,7 @@ export default function FdsAprovadasPage() {
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400 dark:text-gray-500" />
                     <input
                       type="text"
-                      placeholder="Buscar por código FD, pedido, contrato..."
+                      placeholder="Buscar por código FD, pedido, OC, contrato..."
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       className="h-10 w-full rounded-lg border border-gray-300 bg-white py-2 pl-9 pr-9 text-sm font-medium text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
