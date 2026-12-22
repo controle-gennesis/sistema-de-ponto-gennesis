@@ -273,7 +273,7 @@ export default function GestaoOsRelatoriosPageClient() {
         <PageStack>
           <ListPageHeader
             title="Relatórios e Análises"
-            description="Indicadores de backlog, atraso, MTTR, volume mensal, insumos e pendências."
+            description="Consulte indicadores, relatórios, previsões e documentos das ordens de serviço."
           />
           <RelatoriosTabs current="relatorios" />
 

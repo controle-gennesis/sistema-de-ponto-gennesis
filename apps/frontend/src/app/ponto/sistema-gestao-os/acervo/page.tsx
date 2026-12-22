@@ -370,7 +370,7 @@ export default function AcervoPage() {
         <PageStack>
           <ListPageHeader
             title="Relatórios e Análises"
-            description="Acervo de documentos: anexos, fotos e assinaturas da execução, orçamentos, propostas e documentos dos imóveis, num só lugar."
+            description="Consulte indicadores, relatórios, previsões e documentos das ordens de serviço."
           />
           <RelatoriosTabs current="acervo" />
           <Acervo />
