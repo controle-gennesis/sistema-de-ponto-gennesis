@@ -1686,23 +1686,13 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
         icon: Database,
         items: [
           {
-            name: 'Locais e Ativos',
+            name: 'Estrutura e Ativos',
             href: '/ponto/sistema-gestao-os/locais',
             icon: MapPin,
-            description: 'Prédios, setores, salas e ativos com QR',
+            description: 'Estrutura, prédios, setores, salas e ativos com QR',
             permission:
               isAdministrator ||
               canAccessModule(pk('/ponto/sistema-gestao-os/locais')),
-            section: 'Central de Chamados'
-          },
-          {
-            name: 'Estrutura organizacional',
-            href: '/ponto/sistema-gestao-os/estrutura',
-            icon: MapPin,
-            description: 'Órgãos, unidades e prédios em níveis',
-            permission:
-              isAdministrator ||
-              canAccessModule(pk('/ponto/sistema-gestao-os/estrutura')),
             section: 'Central de Chamados'
           },
           {

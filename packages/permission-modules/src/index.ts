@@ -314,7 +314,7 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
   },
   {
     key: pathToModuleKey('/ponto/sistema-gestao-os/locais'),
-    name: 'Locais e Ativos',
+    name: 'Estrutura e Ativos',
     href: '/ponto/sistema-gestao-os/locais',
     category: 'Cadastros',
   },

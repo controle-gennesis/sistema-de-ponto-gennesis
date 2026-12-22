@@ -201,6 +201,28 @@ router.patch('/predios/:id', requireEstrutura, async (req, res, next) => {
 
 // ── Abrangência do usuário (req 06) ─────────────────────────────────
 
+/** Quem tem abrangência neste órgão, unidade ou prédio (só leitura). */
+router.get('/usuarios/:level/:targetId', requireTreeReader, async (req, res, next) => {
+  try {
+    const level = parseScopeLevel(req.params.level);
+    if (!level) throw createError('Nível inválido', 400);
+    const rows = await prisma.gestaoOsUserScope.findMany({
+      where: { level, targetId: req.params.targetId },
+      select: { userId: true }
+    });
+    const users = rows.length
+      ? await prisma.user.findMany({
+          where: { id: { in: rows.map((r) => r.userId) } },
+          orderBy: { name: 'asc' },
+          select: { id: true, name: true, cpf: true, profilePhotoUrl: true }
+        })
+      : [];
+    res.json({ success: true, data: users });
+  } catch (e) {
+    next(e);
+  }
+});
+
 router.get('/scopes/:userId', requirePermissionManagerOrAdministrator, async (req, res, next) => {
   try {
     const rows = await prisma.gestaoOsUserScope.findMany({

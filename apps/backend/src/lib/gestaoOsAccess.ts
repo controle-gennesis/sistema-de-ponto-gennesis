@@ -186,7 +186,7 @@ export function assertCanViewWorkOrder(
 export function assertCanManageCadastros(ctx: GestaoOsAccessContext) {
   if (ctx.isAdmin || ctx.canCadastros || ctx.canAnalisar) return;
   throw createError(
-    'Sem permissão: libere Locais e Ativos, Equipamentos, Tipos de Serviço ou «Analisar OS» em Controle',
+    'Sem permissão: libere Estrutura e Ativos, Equipamentos, Tipos de Serviço ou «Analisar OS» em Controle',
     403
   );
 }

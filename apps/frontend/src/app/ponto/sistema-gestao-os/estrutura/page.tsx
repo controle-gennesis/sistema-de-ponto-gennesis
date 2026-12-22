@@ -1,13 +1,14 @@
 'use client';
 
-import dynamic from 'next/dynamic';
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { Loading } from '@/components/ui/Loading';
 
-const EstruturaPageClient = dynamic(() => import('./EstruturaPageClient'), {
-  ssr: false,
-  loading: () => <Loading message="Carregando estrutura..." fullScreen size="lg" />
-});
-
+/** A Estrutura organizacional agora é uma aba de Estrutura e Ativos; este endereço antigo só redireciona. */
 export default function EstruturaPage() {
-  return <EstruturaPageClient />;
+  const router = useRouter();
+  useEffect(() => {
+    router.replace('/ponto/sistema-gestao-os/locais?aba=estrutura');
+  }, [router]);
+  return <Loading message="Abrindo Estrutura e Ativos..." fullScreen size="lg" />;
 }
