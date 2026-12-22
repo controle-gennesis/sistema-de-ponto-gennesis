@@ -2914,3 +2914,30 @@ html.dark .natal-menu-barra::before {
   pointer-events: none;
   background: url('/backgrounds/menu-guirlanda.svg?v=3') no-repeat left top;
 }
+
+
+/* Troca de tema: círculo que se espalha a partir do botão (View Transitions API). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* Alternativa sem View Transitions: as cores mudam com um fade suave. */
+html.theme-fade,
+html.theme-fade *,
+html.theme-fade *::before,
+html.theme-fade *::after {
+  transition:
+    background-color 0.4s ease,
+    color 0.4s ease,
+    border-color 0.4s ease,
+    fill 0.4s ease,
+    stroke 0.4s ease !important;
+}
