@@ -87,6 +87,11 @@ const EXTRA_PAGE_TITLES: Record<
     category: 'Engenharia',
     href: '/ponto/sistema-gestao-os/integracao-bi',
   },
+  '/ponto/sistema-gestao-os/orcamentos': {
+    title: 'Orçamentos de OS',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/orcamentos',
+  },
   '/ponto/sistema-gestao-os/referencias': {
     title: 'Bases de Preço',
     category: 'Engenharia',
