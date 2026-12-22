@@ -155,7 +155,7 @@ function Bases() {
     : [];
   const lista = [...sinapiOnline, ...(data ?? [])];
   const importBaseOptions = labeledToSelectOptions(
-    Array.from(new Set(['SINAPI', 'SBC', ...bases])).map((b) => ({ value: b, label: b }))
+    Array.from(new Set(['SINAPI', 'SBC', 'SEINFRA', 'IOPES', 'ORSE', 'EMOP', 'SCO', 'CPOS', 'FDE', ...bases])).map((b) => ({ value: b, label: b }))
   );
 
   return (
