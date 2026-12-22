@@ -2628,7 +2628,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
       >
         {/* Tier 1 — Rail de módulos */}
         <div
-          className={`flex h-full min-h-0 w-20 flex-shrink-0 flex-col overflow-x-visible overflow-y-hidden border-r border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900${
+          className={`natal-menu-barra flex h-full min-h-0 w-20 flex-shrink-0 flex-col overflow-x-visible overflow-y-hidden border-r border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900${
             railEnterClass ? ' sidebar-rail-list--enter' : ''
           }`}
         >
@@ -2947,7 +2947,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
 
         {/* Tier 2 — Painel de páginas do módulo */}
         <div
-          className={`flex h-full min-h-0 flex-shrink-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
+          className={`natal-menu flex h-full min-h-0 flex-shrink-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
             sidebarHydrated ? `transition-[width,opacity] ${SIDEBAR_TRANSITION_CLASS}` : 'transition-none'
           } ${tier2Visible ? 'w-72 opacity-100' : 'w-0 opacity-100 pointer-events-none'} ${
             tier2BorderVisible
