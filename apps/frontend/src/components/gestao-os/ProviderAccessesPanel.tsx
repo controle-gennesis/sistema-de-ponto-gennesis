@@ -150,7 +150,7 @@ export function ProviderAccessesPanel({ providerId, providerStatus }: { provider
                   <td className={`${cadastroListClasses.tdMono} w-14 !px-2 sm:!px-3`}>
                     {formatCadastroListId(null, index + 1)}
                   </td>
-                  <td className="px-3 py-4 sm:px-6">
+                  <td className="py-4 pl-2 pr-3 sm:pl-3 sm:pr-6">
                     <div className="text-sm font-medium text-gray-900 dark:text-gray-100">{a.name}</div>
                     <div className="text-xs text-gray-500 dark:text-gray-400">{a.email}</div>
                   </td>

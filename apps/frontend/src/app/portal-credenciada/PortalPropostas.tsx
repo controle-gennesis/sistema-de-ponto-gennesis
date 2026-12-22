@@ -2,9 +2,25 @@
 
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, CalendarClock, FileText, MapPin, Paperclip, Send, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { brl } from '@/components/gestao-os/GestaoOsAuthorizationPanel';
+import {
+  Pill,
+  Req,
+  SectionCard,
+  btnPrimary,
+  btnSecondary,
+  btnSoft,
+  cardClass,
+  day,
+  errMsg,
+  inputClass,
+  labelClass,
+  when,
+  type PillTone,
+} from './portalUi';
 
 /** Pedidos de proposta no Portal da Credenciada (POC 1.5, req 14 e 15). */
 
@@ -34,17 +50,6 @@ type Proposal = {
 };
 type Uploaded = { url: string; name: string; mimeType?: string };
 
-const inputClass =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
-const labelClass = 'mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300';
-const btnPrimary = 'rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50';
-const btnSecondary =
-  'rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800';
-const card = 'rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900';
-
-const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
-const day = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
-const errMsg = (err: any, fallback: string) => err?.response?.data?.message ?? fallback;
 /** Aceita "1.234,56" e "1234.56". */
 const toNumber = (text: string) => {
   const t = text.trim();
@@ -57,6 +62,13 @@ function statusLabel(p: Proposal) {
   if (p.status === 'DECLINED') return 'Declinado';
   if (p.blocker) return 'Prazo encerrado';
   return 'Aguardando resposta';
+}
+function statusTone(p: Proposal): PillTone {
+  if (p.cancelled) return 'gray';
+  if (p.status === 'ANSWERED') return 'green';
+  if (p.status === 'DECLINED') return 'gray';
+  if (p.blocker) return 'red';
+  return 'amber';
 }
 
 export function PortalPropostas({ selectedId, onSelect }: { selectedId: string | null; onSelect: (id: string | null) => void }) {
@@ -71,26 +83,46 @@ export function PortalPropostas({ selectedId, onSelect }: { selectedId: string |
   const pending = list.filter((p) => !p.blocker).length;
 
   return (
-    <div className={card}>
-      <h2 className="text-lg font-bold">
-        Pedidos de proposta{' '}
-        {pending ? <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">{pending} aguardando</span> : null}
-      </h2>
-      <div className="mt-2 divide-y divide-gray-200 dark:divide-gray-700">
+    <SectionCard
+      icon={FileText}
+      title="Pedidos de Proposta"
+      subtitle={`${list.length} ${list.length === 1 ? 'pedido' : 'pedidos'}`}
+      right={pending ? <Pill tone="red">{pending} aguardando</Pill> : null}
+      bodyClassName="p-0"
+    >
+      <ul className="divide-y divide-gray-100 dark:divide-gray-800">
         {list.map((p) => (
-          <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-            <div>
-              <span className="font-semibold">{p.code}</span> · OS #{p.workOrderNumber}
-              <div className="line-clamp-2 text-xs text-gray-500">{p.object}</div>
-              <div className="text-xs text-gray-500">
-                {statusLabel(p)} · responder até {day(p.dueAt)}
+          <li
+            key={p.id}
+            onClick={() => onSelect(p.id)}
+            className="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-5 py-4 transition-colors hover:bg-gray-50 dark:hover:bg-gray-800/60"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-gray-900 dark:text-gray-100">{p.code}</span>
+                <span className="text-sm text-gray-500 dark:text-gray-400">OS #{p.workOrderNumber}</span>
+                <Pill tone={statusTone(p)}>{statusLabel(p)}</Pill>
               </div>
+              <p className="mt-1 line-clamp-2 text-sm text-gray-600 dark:text-gray-300">{p.object}</p>
+              <p className="mt-1 flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                <CalendarClock className="h-3.5 w-3.5" />
+                Responder até {day(p.dueAt)}
+              </p>
             </div>
-            <button type="button" className={btnSecondary} onClick={() => onSelect(p.id)}>Abrir</button>
-          </div>
+            <button
+              type="button"
+              className={btnSoft}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect(p.id);
+              }}
+            >
+              Abrir
+            </button>
+          </li>
         ))}
-      </div>
-    </div>
+      </ul>
+    </SectionCard>
   );
 }
 
@@ -111,7 +143,7 @@ function ProposalDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (isLoading || !p) return <div className={card}>Carregando...</div>;
+  if (isLoading || !p) return <div className={`${cardClass} p-6 text-sm text-gray-500`}>Carregando...</div>;
 
   const canAnswer = !p.blocker;
   const total = p.requestItems.reduce((sum, item) => {
@@ -151,111 +183,201 @@ function ProposalDetail({ id, onBack }: { id: string; onBack: () => void }) {
   };
 
   return (
-    <div className="space-y-4">
-      <button type="button" className={btnSecondary} onClick={onBack}>← Voltar</button>
-      <div className={card}>
-        <h1 className="text-lg font-bold">Pedido de proposta {p.code}</h1>
-        <p className="text-xs text-gray-500">
-          OS #{p.workOrderNumber} · recebido em {when(p.createdAt)} · responder até {day(p.dueAt)}
+    <div className="space-y-6">
+      <button type="button" className={btnSecondary} onClick={onBack}>
+        <ArrowLeft className="h-4 w-4" />
+        Voltar
+      </button>
+
+      <section className={`${cardClass} p-6`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-red-600 dark:text-red-400">Pedido de proposta</p>
+            <h1 className="mt-1 text-2xl font-bold text-gray-900 dark:text-gray-50">{p.code}</h1>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500 dark:text-gray-400">
+              <span>OS #{p.workOrderNumber}</span>
+              <span>Recebido em {when(p.createdAt)}</span>
+              <span className="flex items-center gap-1">
+                <CalendarClock className="h-4 w-4" />
+                Responder até {day(p.dueAt)}
+              </span>
+            </p>
+          </div>
+          <Pill tone={statusTone(p)}>{statusLabel(p)}</Pill>
+        </div>
+        <p className="mt-4 whitespace-pre-wrap rounded-lg bg-gray-50 p-4 text-sm text-gray-800 dark:bg-gray-800/60 dark:text-gray-200">
+          {p.object}
         </p>
-        <p className="mt-2 whitespace-pre-wrap text-sm">{p.object}</p>
-        {p.location ? <p className="mt-1 text-xs text-gray-500">Local: {p.location}</p> : null}
-        {p.instructions ? <p className="mt-1 whitespace-pre-wrap text-xs text-gray-500">Orientações: {p.instructions}</p> : null}
-        {p.cancelled ? <p className="mt-2 text-sm text-amber-600">Pedido cancelado: {p.cancelReason}</p> : null}
-        {p.status === 'DECLINED' ? <p className="mt-2 text-sm">Declinado em {when(p.answeredAt)}: {p.declineReason}</p> : null}
+        {p.location ? (
+          <p className="mt-3 flex items-center gap-1.5 text-sm text-gray-600 dark:text-gray-300">
+            <MapPin className="h-4 w-4" />
+            {p.location}
+          </p>
+        ) : null}
+        {p.instructions ? (
+          <p className="mt-2 whitespace-pre-wrap text-sm text-gray-600 dark:text-gray-300">
+            <span className="font-semibold">Orientações:</span> {p.instructions}
+          </p>
+        ) : null}
+        {p.cancelled ? (
+          <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+            Pedido cancelado: {p.cancelReason}
+          </p>
+        ) : null}
+        {p.status === 'DECLINED' ? (
+          <p className="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-700 dark:bg-gray-800/60 dark:text-gray-200">
+            Declinado em {when(p.answeredAt)}: {p.declineReason}
+          </p>
+        ) : null}
         {p.status === 'ANSWERED' ? (
-          <p className="mt-2 text-sm font-semibold text-green-600">
+          <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300">
             Proposta enviada em {when(p.answeredAt)} por {p.answeredByName}
           </p>
         ) : null}
         {!canAnswer && !p.cancelled && !['ANSWERED', 'DECLINED'].includes(p.status) ? (
-          <p className="mt-2 text-sm text-amber-600">{p.blocker}</p>
+          <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{p.blocker}</p>
         ) : null}
-      </div>
+      </section>
 
-      <div className={card}>
+      <SectionCard icon={FileText} title="Itens e preços" bodyClassName="p-0">
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
-            <thead className="text-left text-xs font-semibold uppercase text-gray-500">
+            <thead className="border-b border-gray-200 bg-gray-50/70 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-400">
               <tr>
-                <th className="px-2 py-2">Item</th>
-                <th className="px-2 py-2">Qtd.</th>
-                <th className="px-2 py-2">Preço unitário (R$)</th>
-                <th className="px-2 py-2 text-right">Total</th>
+                <th className="px-5 py-3">Item</th>
+                <th className="px-3 py-3">Qtd.</th>
+                <th className="px-3 py-3">Preço unitário (R$)</th>
+                <th className="px-5 py-3 text-right">Total</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
               {p.requestItems.map((item) => {
                 const sent = p.items?.find((i) => i.position === item.position);
                 const typed = toNumber(prices[item.position] ?? '');
                 const lineTotal = sent ? sent.total : typed > 0 ? Math.round(typed * item.quantity * 100) / 100 : null;
                 return (
                   <tr key={item.position}>
-                    <td className="px-2 py-2">
+                    <td className="px-5 py-3 text-gray-900 dark:text-gray-100">
                       {item.description}
                       {item.referenceCode ? <span className="text-xs text-gray-500"> · ref. {item.referenceCode}</span> : null}
                     </td>
-                    <td className="px-2 py-2 tabular-nums">{item.quantity} {item.unit}</td>
-                    <td className="px-2 py-2">
+                    <td className="whitespace-nowrap px-3 py-3 tabular-nums text-gray-700 dark:text-gray-300">
+                      {item.quantity} {item.unit}
+                    </td>
+                    <td className="px-3 py-3">
                       {canAnswer ? (
                         <input
                           inputMode="decimal"
+                          placeholder="0,00"
                           aria-label={`Preço unitário do item ${item.position}`}
                           className={`${inputClass} max-w-[10rem]`}
                           value={prices[item.position] ?? ''}
                           onChange={(e) => setPrices((c) => ({ ...c, [item.position]: e.target.value }))}
                         />
-                      ) : sent ? brl(sent.unitPrice) : '—'}
+                      ) : sent ? (
+                        brl(sent.unitPrice)
+                      ) : (
+                        '-'
+                      )}
                     </td>
-                    <td className="px-2 py-2 text-right tabular-nums">{lineTotal === null ? '—' : brl(lineTotal)}</td>
+                    <td className="px-5 py-3 text-right tabular-nums text-gray-900 dark:text-gray-100">
+                      {lineTotal === null ? '-' : brl(lineTotal)}
+                    </td>
                   </tr>
                 );
               })}
-              <tr className="font-bold">
-                <td className="px-2 py-2" colSpan={3}>Total da proposta</td>
-                <td className="px-2 py-2 text-right tabular-nums">{p.total !== null ? brl(p.total) : brl(total)}</td>
-              </tr>
             </tbody>
+            <tfoot className="border-t border-gray-200 bg-gray-50/70 dark:border-gray-700 dark:bg-gray-800/50">
+              <tr className="font-bold text-gray-900 dark:text-gray-100">
+                <td className="px-5 py-3" colSpan={3}>Total da proposta</td>
+                <td className="px-5 py-3 text-right tabular-nums">{p.total !== null ? brl(p.total) : brl(total)}</td>
+              </tr>
+            </tfoot>
           </table>
         </div>
 
         {p.status === 'ANSWERED' ? (
-          <div className="mt-3 space-y-1 text-sm">
+          <div className="space-y-1 border-t border-gray-100 p-5 text-sm text-gray-700 dark:border-gray-800 dark:text-gray-300">
             <p>Execução em {p.executionDays} dia(s) · válida por {p.validityDays} dia(s)</p>
             {p.notes ? <p className="whitespace-pre-wrap">Observações: {p.notes}</p> : null}
-            {p.attachments.map((a) => <p key={a.url} className="text-xs text-gray-500">Anexo: {a.name}</p>)}
+            {p.attachments.map((a) => (
+              <p key={a.url} className="flex items-center gap-1.5 text-xs text-gray-500">
+                <Paperclip className="h-3.5 w-3.5" />
+                {a.name}
+              </p>
+            ))}
           </div>
         ) : null}
 
         {canAnswer ? (
-          <div className="mt-3 space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-4 border-t border-gray-100 p-5 dark:border-gray-800">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className={labelClass}>Prazo de execução (dias) *</label>
-                <input type="number" min={1} className={inputClass} value={executionDays} onChange={(e) => setExecutionDays(e.target.value)} />
+                <label className={labelClass}>
+                  Prazo de execução (dias) <Req />
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  placeholder="Ex.: 15"
+                  className={inputClass}
+                  value={executionDays}
+                  onChange={(e) => setExecutionDays(e.target.value)}
+                />
               </div>
               <div>
-                <label className={labelClass}>Validade da proposta (dias) *</label>
-                <input type="number" min={1} max={365} className={inputClass} value={validityDays} onChange={(e) => setValidityDays(e.target.value)} />
+                <label className={labelClass}>
+                  Validade da proposta (dias) <Req />
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  placeholder="Ex.: 30"
+                  className={inputClass}
+                  value={validityDays}
+                  onChange={(e) => setValidityDays(e.target.value)}
+                />
               </div>
             </div>
             <div>
               <label className={labelClass}>Observações</label>
-              <textarea className={inputClass} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
+              <textarea
+                className={inputClass}
+                rows={2}
+                placeholder="Condições, prazos de pagamento ou outras informações"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
             </div>
             <div>
               <label className={labelClass}>Documentos (proposta assinada, catálogos)</label>
-              <input type="file" multiple className="text-xs" disabled={busy} onChange={(e) => { void attach(e.target.files); e.target.value = ''; }} />
+              <input
+                type="file"
+                multiple
+                className="block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border file:border-gray-300 file:bg-white file:px-3 file:py-2 file:text-sm file:font-semibold file:text-gray-700 hover:file:bg-gray-50 dark:text-gray-300"
+                disabled={busy}
+                onChange={(e) => {
+                  void attach(e.target.files);
+                  e.target.value = '';
+                }}
+              />
               {files.map((f) => (
-                <p key={f.url} className="text-xs text-gray-500">
-                  {f.name}{' '}
-                  <button type="button" className="text-red-600 underline" onClick={() => setFiles((c) => c.filter((x) => x.url !== f.url))}>
-                    remover
+                <p key={f.url} className="mt-2 flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                  <Paperclip className="h-4 w-4 text-gray-400" />
+                  {f.name}
+                  <button
+                    type="button"
+                    aria-label={`Remover ${f.name}`}
+                    className="rounded p-0.5 text-gray-400 hover:bg-gray-100 hover:text-red-600 dark:hover:bg-gray-700"
+                    onClick={() => setFiles((c) => c.filter((x) => x.url !== f.url))}
+                  >
+                    <X className="h-4 w-4" />
                   </button>
                 </p>
               ))}
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
                 className={btnPrimary}
@@ -274,17 +396,27 @@ function ProposalDetail({ id, onBack }: { id: string; onBack: () => void }) {
                   )
                 }
               >
+                <Send className="h-4 w-4" />
                 Enviar proposta
               </button>
-              <button type="button" className={btnSecondary} onClick={() => setDeclining((v) => !v)}>Não vou apresentar proposta</button>
+              <button type="button" className={btnSecondary} onClick={() => setDeclining((v) => !v)}>
+                Não vou apresentar proposta
+              </button>
             </div>
-            <p className="text-xs text-gray-500">Depois de enviada, a proposta só muda se a gerenciadora reabrir.</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Depois de enviada, a proposta só muda se a gerenciadora reabrir.
+            </p>
             {declining ? (
-              <div className="flex flex-wrap gap-2">
-                <input placeholder="Motivo" className={`${inputClass} sm:max-w-sm`} value={reason} onChange={(e) => setReason(e.target.value)} />
+              <div className="flex flex-wrap gap-3">
+                <input
+                  placeholder="Motivo (mínimo de 5 caracteres)"
+                  className={`${inputClass} sm:max-w-sm`}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                />
                 <button
                   type="button"
-                  className={btnSecondary}
+                  className={btnSoft}
                   disabled={busy || reason.trim().length < 5}
                   onClick={() => run(() => api.post(`/gestao-os-portal/propostas/${id}/declinar`, { reason }), 'Resposta registrada')}
                 >
@@ -294,7 +426,7 @@ function ProposalDetail({ id, onBack }: { id: string; onBack: () => void }) {
             ) : null}
           </div>
         ) : null}
-      </div>
+      </SectionCard>
     </div>
   );
 }
