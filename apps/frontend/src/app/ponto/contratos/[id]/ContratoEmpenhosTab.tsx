@@ -3,9 +3,31 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowDownCircle,
+  ArrowUpCircle,
+  FileText,
+  Hourglass,
+  Landmark,
+  Plus,
+  Receipt,
+  ScrollText,
+  TrendingDown,
+  Wallet,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
 import { maskCurrencyInputBrOrEmpty, parseCurrencyInputBr } from '@/lib/maskCurrencyBr';
+import { Card, CardContent, CardHeader } from '@/components/ui/Card';
+import { Modal } from '@/components/ui/Modal';
+import { FilterStatCard } from '@/components/ui/FilterStatCard';
+import { DatePickerField } from '@/components/ui/DatePickerField';
+import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
+import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
+import { CadastroListEmpty, CadastroListLoading } from '@/components/ui/CadastroListSummary';
+import { RowActionMenuCell, RowActionMenuPortal, cadastroListClasses } from '@/components/ui/RowActionMenu';
+import { getListTableRowClassName, ListRowNavigableLabel } from '@/components/ui/listTableUi';
+import { useRowActionMenu } from '@/hooks/useRowActionMenu';
 
 /** Empenhos, vigência e situação do contrato (POC 2.1, req 09) e saldo usado pelas OS (req 10). */
 type Movement = {
@@ -68,15 +90,18 @@ const todayIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-const inputCls =
-  'w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
-const btnPrimary =
-  'rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50';
-const btnSecondary =
-  'rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800';
-const card = 'rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900';
-const th = 'px-2 py-1.5 text-left text-[11px] font-semibold uppercase text-gray-500 dark:text-gray-400';
-const td = 'px-2 py-1.5 align-top text-sm text-gray-800 dark:text-gray-200';
+const inputCls = 'input w-full';
+const labelCls = 'mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300';
+const star = <span className="text-red-500">*</span>;
+const BTN_CANCEL =
+  'rounded-lg bg-gray-100 px-4 py-2 text-gray-700 transition-colors hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-300 dark:hover:bg-gray-600';
+const BTN_SAVE = 'rounded-lg bg-red-600 px-4 py-2 text-white transition-colors hover:bg-red-700 disabled:opacity-50';
+const BTN_OUTLINE_RED =
+  'flex h-10 items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40';
+const BTN_OUTLINE_GRAY =
+  'flex h-10 items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700';
+
+type Ajuste = { id: string; kind: 'REFORCO' | 'ANULACAO' };
 
 export function ContratoEmpenhosTab({ contractId }: { contractId: string }) {
   const queryClient = useQueryClient();
@@ -92,13 +117,17 @@ export function ContratoEmpenhosTab({ contractId }: { contractId: string }) {
   const [nDate, setNDate] = useState(todayIso());
   const [nValue, setNValue] = useState('');
   const [nDesc, setNDesc] = useState('');
-  const [adjusting, setAdjusting] = useState<{ id: string; kind: 'REFORCO' | 'ANULACAO' } | null>(null);
+  const [adjusting, setAdjusting] = useState<Ajuste | null>(null);
   const [aValue, setAValue] = useState('');
   const [aReason, setAReason] = useState('');
   const [statusEdit, setStatusEdit] = useState(false);
   const [newStatus, setNewStatus] = useState('');
   const [statusReason, setStatusReason] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+
+  const commitments = data?.commitments ?? [];
+  const { rowActionMenu, rowForActionMenu, toggleRowActionMenu, closeRowActionMenu, isRowMenuOpen } =
+    useRowActionMenu(commitments);
 
   const run = async (fn: () => Promise<{ data: { data: Overview } }>, ok: string) => {
     setSaving(true);
@@ -115,7 +144,7 @@ export function ContratoEmpenhosTab({ contractId }: { contractId: string }) {
     }
   };
 
-  if (isLoading) return <p className="p-4 text-sm text-gray-500">Carregando empenhos...</p>;
+  if (isLoading) return <CadastroListLoading message="Carregando empenhos..." />;
   if (error || !data) {
     return (
       <p className="p-4 text-sm text-red-600">
@@ -123,267 +152,565 @@ export function ContratoEmpenhosTab({ contractId }: { contractId: string }) {
       </p>
     );
   }
-  const { contract, totals, commitments, canManage } = data;
+  const { contract, totals, canManage } = data;
   const operational = contract.status === 'VIGENTE' && !contract.termExpired;
+  const extrato = commitments.find((c) => c.id === open) ?? null;
+  const ajusteCommitment = adjusting ? commitments.find((c) => c.id === adjusting.id) ?? null : null;
+  const statusOptions = labeledToSelectOptions(
+    Object.entries(STATUS_LABEL)
+      .filter(([k]) => k !== contract.status)
+      .map(([value, label]) => ({ value, label }))
+  );
+
+  const closeCreate = () => {
+    setCreating(false);
+    setNNumber('');
+    setNDate(todayIso());
+    setNValue('');
+    setNDesc('');
+  };
+  const closeAdjust = () => {
+    setAdjusting(null);
+    setAValue('');
+    setAReason('');
+  };
+  const closeStatus = () => {
+    setStatusEdit(false);
+    setNewStatus('');
+    setStatusReason('');
+  };
+
+  const submitCreate = async () => {
+    if (!nNumber.trim()) return toast.error('Informe o número do empenho');
+    if (!nValue) return toast.error('Informe o valor do empenho');
+    const ok = await run(
+      () =>
+        api.post(`/contracts/${contractId}/commitments`, {
+          number: nNumber,
+          issueDate: nDate,
+          originalValue: parseCurrencyInputBr(nValue) ?? 0,
+          description: nDesc,
+        }),
+      'Empenho cadastrado'
+    );
+    if (ok) closeCreate();
+  };
+
+  const submitAdjust = async () => {
+    if (!adjusting) return;
+    if (!aValue) return toast.error('Informe o valor');
+    if (aReason.trim().length < 5) return toast.error('Informe a justificativa (mínimo de 5 letras)');
+    const ok = await run(
+      () =>
+        api.post(`/contracts/${contractId}/commitments/${adjusting.id}/movements`, {
+          kind: adjusting.kind,
+          amount: parseCurrencyInputBr(aValue) ?? 0,
+          reason: aReason,
+        }),
+      adjusting.kind === 'REFORCO' ? 'Reforço registrado' : 'Anulação registrada'
+    );
+    if (ok) closeAdjust();
+  };
+
+  const submitStatus = async () => {
+    if (!newStatus) return toast.error('Escolha a nova situação');
+    if (statusReason.trim().length < 5) return toast.error('Informe o motivo (mínimo de 5 letras)');
+    const ok = await run(
+      () => api.post(`/contracts/${contractId}/status`, { status: newStatus, reason: statusReason }),
+      'Situação alterada'
+    );
+    if (ok) closeStatus();
+  };
+
+  const footer = (onCancel: () => void, onSave: () => void, label: string) => (
+    <div className="flex justify-end gap-3">
+      <button type="button" onClick={onCancel} className={BTN_CANCEL}>
+        Cancelar
+      </button>
+      <button type="button" onClick={onSave} disabled={saving} className={BTN_SAVE}>
+        {label}
+      </button>
+    </div>
+  );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Totais */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <FilterStatCard
+          label="Valor do contrato"
+          count={money(totals.contractValue)}
+          icon={FileText}
+          iconBg="bg-blue-100 dark:bg-blue-900/30"
+          iconColor="text-blue-600 dark:text-blue-400"
+        />
+        <FilterStatCard
+          label="Total empenhado"
+          count={money(totals.committed)}
+          icon={Landmark}
+          iconBg="bg-red-100 dark:bg-red-900/30"
+          iconColor="text-red-600 dark:text-red-400"
+        />
+        <FilterStatCard
+          label="A empenhar"
+          count={money(totals.toCommit)}
+          icon={Hourglass}
+          iconBg="bg-amber-100 dark:bg-amber-900/30"
+          iconColor="text-amber-600 dark:text-amber-400"
+        />
+        <FilterStatCard
+          label="Usado"
+          count={money(totals.used)}
+          icon={TrendingDown}
+          iconBg="bg-purple-100 dark:bg-purple-900/30"
+          iconColor="text-purple-600 dark:text-purple-400"
+        />
+        <FilterStatCard
+          label="Saldo disponível"
+          count={money(totals.balance)}
+          icon={Wallet}
+          iconBg="bg-green-100 dark:bg-green-900/30"
+          iconColor="text-green-600 dark:text-green-400"
+        />
+      </div>
+
       {/* Contrato: vigência e situação */}
-      <div className={card}>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">
-              Contrato {contract.number}
-              <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLS[contract.status]}`}>
-                {contract.statusLabel}
-              </span>
-              {contract.termExpired ? (
-                <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-900/30 dark:text-red-300">
-                  Vigência vencida
-                </span>
-              ) : null}
-            </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Vigência de {dateBr(contract.startDate)} a {dateBr(contract.endDate)}
-            </p>
+      <Card className={cadastroListClasses.card}>
+        <CardHeader
+          className={`${cadastroListClasses.cardHeader} ${
+            !operational || contract.statusLog.length ? '' : '!pb-6'
+          }`}
+        >
+          <div className={cadastroListClasses.cardHeaderRow}>
+            <div className={cadastroListClasses.cardHeaderIconRow}>
+              <div className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
+                <ScrollText className="h-5 w-5 text-red-600 dark:text-red-400 sm:h-6 sm:w-6" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="flex flex-wrap items-center gap-2 text-lg font-semibold text-gray-900 dark:text-gray-100">
+                  Contrato {contract.number}
+                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_CLS[contract.status]}`}>
+                    {contract.statusLabel}
+                  </span>
+                  {contract.termExpired ? (
+                    <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-semibold text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                      Vigência vencida
+                    </span>
+                  ) : null}
+                </h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  Vigência de {dateBr(contract.startDate)} a {dateBr(contract.endDate)}
+                </p>
+              </div>
+            </div>
+            {canManage ? (
+              <div className={cadastroListClasses.cardToolbar}>
+                <button type="button" className={BTN_OUTLINE_GRAY} onClick={() => setStatusEdit(true)}>
+                  Alterar Situação
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </CardHeader>
+        {!operational || contract.statusLog.length ? (
+          <CardContent className="space-y-4 pb-5">
             {!operational ? (
-              <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
                 Com o contrato fora de vigência ou não vigente, não é possível cadastrar empenho nem usar saldo.
               </p>
             ) : null}
-          </div>
-          {canManage && !statusEdit ? (
-            <button type="button" className={btnSecondary} onClick={() => { setStatusEdit(true); setNewStatus(''); setStatusReason(''); }}>
-              Mudar situação
-            </button>
-          ) : null}
-        </div>
-        {statusEdit ? (
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-4">
-            <select className={inputCls} value={newStatus} onChange={(e) => setNewStatus(e.target.value)}>
-              <option value="">Nova situação</option>
-              {Object.entries(STATUS_LABEL)
-                .filter(([k]) => k !== contract.status)
-                .map(([k, v]) => (
-                  <option key={k} value={k}>{v}</option>
-                ))}
-            </select>
-            <input className={`${inputCls} sm:col-span-2`} placeholder="Motivo" value={statusReason} onChange={(e) => setStatusReason(e.target.value)} />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className={btnPrimary}
-                disabled={saving || !newStatus || statusReason.trim().length < 5}
-                onClick={async () => {
-                  const ok = await run(() => api.post(`/contracts/${contractId}/status`, { status: newStatus, reason: statusReason }), 'Situação alterada');
-                  if (ok) setStatusEdit(false);
-                }}
-              >
-                Salvar
-              </button>
-              <button type="button" className={btnSecondary} onClick={() => setStatusEdit(false)}>Cancelar</button>
-            </div>
-          </div>
+            {contract.statusLog.length ? (
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                  Histórico da situação
+                </p>
+                <ul className="space-y-1.5">
+                  {[...contract.statusLog].reverse().map((s, i) => (
+                    <li key={i} className="text-sm text-gray-600 dark:text-gray-300">
+                      <span className="text-gray-500 dark:text-gray-400">{when(s.at)}</span> · {s.byName ?? 'usuário'}:{' '}
+                      {STATUS_LABEL[s.from]} → <strong>{STATUS_LABEL[s.to]}</strong>. Motivo: {s.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </CardContent>
         ) : null}
-        {contract.statusLog.length ? (
-          <ul className="mt-3 space-y-1 border-t border-gray-100 pt-2 dark:border-gray-800">
-            {[...contract.statusLog].reverse().map((s, i) => (
-              <li key={i} className="text-xs text-gray-600 dark:text-gray-300">
-                {when(s.at)} · {s.byName ?? 'usuário'}: {STATUS_LABEL[s.from]} → <strong>{STATUS_LABEL[s.to]}</strong>. Motivo: {s.reason}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
-
-      {/* Totais */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        {[
-          { label: 'Valor do contrato (com aditivos)', value: totals.contractValue },
-          { label: 'Total empenhado', value: totals.committed },
-          { label: 'A empenhar', value: totals.toCommit },
-          { label: 'Usado (consumido)', value: totals.used },
-          { label: 'Saldo disponível', value: totals.balance, strong: true },
-        ].map((c) => (
-          <div key={c.label} className="rounded-lg border border-gray-200 bg-white p-2.5 dark:border-gray-700 dark:bg-gray-900">
-            <p className="text-[11px] text-gray-500 dark:text-gray-400">{c.label}</p>
-            <p className={`text-sm font-semibold ${c.strong ? 'text-emerald-700 dark:text-emerald-300' : 'text-gray-900 dark:text-gray-50'}`}>{money(c.value)}</p>
-          </div>
-        ))}
-      </div>
+      </Card>
 
       {/* Empenhos */}
-      <div className={card}>
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">Empenhos</p>
-          {canManage && operational && !creating ? (
-            <button type="button" className={btnPrimary} onClick={() => setCreating(true)}>Novo empenho</button>
-          ) : null}
-        </div>
-
-        {creating ? (
-          <div className="mb-3 grid grid-cols-1 gap-2 rounded-lg border border-gray-200 p-3 sm:grid-cols-5 dark:border-gray-700">
-            <input className={inputCls} placeholder="Nº (ex.: 2026NE000123)" value={nNumber} onChange={(e) => setNNumber(e.target.value)} />
-            <input type="date" className={inputCls} value={nDate} onChange={(e) => setNDate(e.target.value)} />
-            <input className={inputCls} inputMode="decimal" placeholder="R$ 0,00" value={nValue} onChange={(e) => setNValue(maskCurrencyInputBrOrEmpty(e.target.value))} />
-            <input className={inputCls} placeholder="Descrição / natureza (opcional)" value={nDesc} onChange={(e) => setNDesc(e.target.value)} />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className={btnPrimary}
-                disabled={saving || !nNumber || !nValue}
-                onClick={async () => {
-                  const ok = await run(
-                    () => api.post(`/contracts/${contractId}/commitments`, { number: nNumber, issueDate: nDate, originalValue: parseCurrencyInputBr(nValue) ?? 0, description: nDesc }),
-                    'Empenho cadastrado'
-                  );
-                  if (ok) { setCreating(false); setNNumber(''); setNValue(''); setNDesc(''); }
-                }}
-              >
-                Salvar
-              </button>
-              <button type="button" className={btnSecondary} onClick={() => setCreating(false)}>Cancelar</button>
+      <Card className={cadastroListClasses.card}>
+        <CardHeader className={cadastroListClasses.cardHeader}>
+          <div className={cadastroListClasses.cardHeaderRow}>
+            <div className={cadastroListClasses.cardHeaderIconRow}>
+              <div className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
+                <Landmark className="h-5 w-5 text-red-600 dark:text-red-400 sm:h-6 sm:w-6" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Empenhos</h3>
+                <p className="text-sm text-gray-600 dark:text-gray-400">
+                  {commitments.length === 1 ? '1 empenho' : `${commitments.length} empenhos`}
+                </p>
+              </div>
             </div>
-            <p className="text-[11px] text-gray-500 sm:col-span-5">Disponível para empenhar neste contrato: {money(totals.toCommit)}</p>
+            {canManage && operational ? (
+              <div className={cadastroListClasses.cardToolbar}>
+                <button type="button" className={BTN_OUTLINE_RED} onClick={() => setCreating(true)}>
+                  <Plus className="h-4 w-4 shrink-0" />
+                  <span>Novo Empenho</span>
+                </button>
+              </div>
+            ) : null}
           </div>
-        ) : null}
+        </CardHeader>
 
-        {commitments.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Nenhum empenho cadastrado.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-[860px] w-full divide-y divide-gray-200 dark:divide-gray-700">
-              <thead>
-                <tr>
-                  <th className={th}>Empenho</th>
-                  <th className={th}>Emissão</th>
-                  <th className={th}>Valor original</th>
-                  <th className={th}>Reforços / anulações</th>
-                  <th className={th}>Usado</th>
-                  <th className={th}>Saldo</th>
-                  <th className={th} />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {commitments.map((c) => {
-                  const pctUsed = c.current > 0 ? Math.min(100, (c.used / c.current) * 100) : 0;
-                  return (
-                    <React.Fragment key={c.id}>
-                      <tr>
-                        <td className={td}>
-                          <button type="button" className="font-semibold text-red-700 hover:underline dark:text-red-400" onClick={() => setOpen((p) => (p === c.id ? null : c.id))}>
-                            {c.number}
-                          </button>
-                          {c.description ? <p className="text-xs text-gray-500">{c.description}</p> : null}
-                        </td>
-                        <td className={td}>{dateBr(c.issueDate)}</td>
-                        <td className={td}>{money(c.original)}</td>
-                        <td className={td}>
-                          {c.reinforced ? <span className="text-emerald-700 dark:text-emerald-300">+{money(c.reinforced)}</span> : null}
-                          {c.reinforced && c.annulled ? ' / ' : null}
-                          {c.annulled ? <span className="text-red-700 dark:text-red-300">−{money(c.annulled)}</span> : null}
-                          {!c.reinforced && !c.annulled ? '—' : null}
-                        </td>
-                        <td className={td}>
-                          {money(c.used)}
-                          <div className="mt-1 h-1.5 w-28 rounded bg-gray-200 dark:bg-gray-700">
-                            <div className={`h-1.5 rounded ${pctUsed >= 90 ? 'bg-red-600' : 'bg-emerald-600'}`} style={{ width: `${pctUsed}%` }} />
-                          </div>
-                        </td>
-                        <td className={`${td} font-semibold`}>{money(c.balance)}</td>
-                        <td className={`${td} whitespace-nowrap text-right`}>
-                          {canManage ? (
-                            <>
-                              {operational ? (
-                                <button type="button" className="mr-2 text-xs text-emerald-700 hover:underline" onClick={() => { setAdjusting({ id: c.id, kind: 'REFORCO' }); setAValue(''); setAReason(''); }}>
-                                  Reforço
-                                </button>
-                              ) : null}
-                              <button type="button" className="text-xs text-red-700 hover:underline" onClick={() => { setAdjusting({ id: c.id, kind: 'ANULACAO' }); setAValue(''); setAReason(''); }}>
-                                Anulação
-                              </button>
-                            </>
+        <CardContent className={cadastroListClasses.cardContent}>
+          {commitments.length === 0 ? (
+            <CadastroListEmpty
+              icon={Landmark}
+              title="Nenhum empenho cadastrado"
+              hint={canManage && operational ? 'Cadastre um novo empenho para começar' : undefined}
+            />
+          ) : (
+            <div className="table-scroll">
+              <table className={cadastroListClasses.table} data-cc-skip-column-customizer="1">
+                <thead className="border-b border-gray-200 dark:border-gray-700">
+                  <tr>
+                    <th className={cadastroListClasses.th}>Empenho</th>
+                    <th className={cadastroListClasses.th}>Emissão</th>
+                    <th className={cadastroListClasses.th}>Valor Original</th>
+                    <th className={cadastroListClasses.th}>Reforços / Anulações</th>
+                    <th className={cadastroListClasses.th}>Usado</th>
+                    <th className={cadastroListClasses.th}>Saldo</th>
+                    <th className={cadastroListClasses.thRight}>Ação</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
+                  {commitments.map((c) => {
+                    const pctUsed = c.current > 0 ? Math.min(100, (c.used / c.current) * 100) : 0;
+                    return (
+                      <tr key={c.id} className={getListTableRowClassName(true)} onClick={() => setOpen(c.id)}>
+                        <td className="px-3 py-4 sm:px-6">
+                          <ListRowNavigableLabel className="font-medium">{c.number}</ListRowNavigableLabel>
+                          {c.description ? (
+                            <p className="text-xs text-gray-500 dark:text-gray-400">{c.description}</p>
                           ) : null}
                         </td>
+                        <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-600 dark:text-gray-300 sm:px-6">
+                          {dateBr(c.issueDate)}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-900 dark:text-gray-100 sm:px-6">
+                          {money(c.original)}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-4 text-sm sm:px-6">
+                          {c.reinforced ? (
+                            <span className="text-emerald-700 dark:text-emerald-300">+{money(c.reinforced)}</span>
+                          ) : null}
+                          {c.reinforced && c.annulled ? ' / ' : null}
+                          {c.annulled ? (
+                            <span className="text-red-700 dark:text-red-300">-{money(c.annulled)}</span>
+                          ) : null}
+                          {!c.reinforced && !c.annulled ? <span className="text-gray-400">-</span> : null}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-4 text-sm text-gray-900 dark:text-gray-100 sm:px-6">
+                          {money(c.used)}
+                          <div className="mt-1.5 h-1.5 w-28 rounded-full bg-gray-200 dark:bg-gray-700">
+                            <div
+                              className={`h-1.5 rounded-full ${pctUsed >= 90 ? 'bg-red-600' : 'bg-emerald-600'}`}
+                              style={{ width: `${pctUsed}%` }}
+                            />
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-4 text-sm font-semibold text-gray-900 dark:text-gray-100 sm:px-6">
+                          {money(c.balance)}
+                        </td>
+                        <RowActionMenuCell
+                          isOpen={isRowMenuOpen(c.id)}
+                          onToggle={(e) => {
+                            e.stopPropagation();
+                            toggleRowActionMenu(c.id, e.currentTarget as HTMLButtonElement);
+                          }}
+                        />
                       </tr>
-                      {adjusting?.id === c.id ? (
-                        <tr>
-                          <td colSpan={7} className="px-2 pb-3">
-                            <div className="grid grid-cols-1 gap-2 rounded-lg bg-gray-50 p-2 sm:grid-cols-4 dark:bg-gray-800/50">
-                              <span className="self-center text-xs font-semibold">{adjusting.kind === 'REFORCO' ? 'Reforço do empenho' : 'Anulação (parcial) do empenho'}</span>
-                              <input className={inputCls} inputMode="decimal" placeholder="R$ 0,00" value={aValue} onChange={(e) => setAValue(maskCurrencyInputBrOrEmpty(e.target.value))} />
-                              <input className={inputCls} placeholder="Justificativa" value={aReason} onChange={(e) => setAReason(e.target.value)} />
-                              <div className="flex gap-2">
-                                <button
-                                  type="button"
-                                  className={btnPrimary}
-                                  disabled={saving || !aValue || aReason.trim().length < 5}
-                                  onClick={async () => {
-                                    const ok = await run(
-                                      () => api.post(`/contracts/${contractId}/commitments/${c.id}/movements`, { kind: adjusting.kind, amount: parseCurrencyInputBr(aValue) ?? 0, reason: aReason }),
-                                      adjusting.kind === 'REFORCO' ? 'Reforço registrado' : 'Anulação registrada'
-                                    );
-                                    if (ok) setAdjusting(null);
-                                  }}
-                                >
-                                  Salvar
-                                </button>
-                                <button type="button" className={btnSecondary} onClick={() => setAdjusting(null)}>Cancelar</button>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {rowActionMenu && rowForActionMenu ? (
+            <RowActionMenuPortal
+              menu={rowActionMenu}
+              onClose={closeRowActionMenu}
+              onEdit={() => {}}
+              onDelete={() => {}}
+              hideDefaultActions
+              extraItems={[
+                {
+                  label: 'Ver Extrato',
+                  icon: <Receipt className="h-4 w-4" />,
+                  onClick: () => setOpen(rowForActionMenu.id),
+                },
+                ...(canManage && operational
+                  ? [
+                      {
+                        label: 'Reforço',
+                        icon: <ArrowUpCircle className="h-4 w-4" />,
+                        tone: 'success' as const,
+                        onClick: () => setAdjusting({ id: rowForActionMenu.id, kind: 'REFORCO' }),
+                      },
+                    ]
+                  : []),
+                ...(canManage
+                  ? [
+                      {
+                        label: 'Anulação',
+                        icon: <ArrowDownCircle className="h-4 w-4" />,
+                        tone: 'danger' as const,
+                        onClick: () => setAdjusting({ id: rowForActionMenu.id, kind: 'ANULACAO' }),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          ) : null}
+        </CardContent>
+      </Card>
+
+      {/* Novo empenho */}
+      {creating ? (
+        <Modal
+          isOpen
+          onClose={closeCreate}
+          title="Novo Empenho"
+          size="md"
+          confirmBeforeClose
+          footer={footer(closeCreate, submitCreate, 'Criar')}
+        >
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitCreate();
+            }}
+          >
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className={labelCls}>Número {star}</label>
+                <input
+                  className={inputCls}
+                  autoFocus
+                  placeholder="Ex.: 2026NE000123"
+                  value={nNumber}
+                  onChange={(e) => setNNumber(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className={labelCls}>Emissão {star}</label>
+                <DatePickerField
+                  value={nDate}
+                  onChange={setNDate}
+                  placeholder="dd/mm/aaaa"
+                  aria-label="Emissão"
+                />
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>Valor {star}</label>
+              <input
+                className={inputCls}
+                inputMode="decimal"
+                placeholder="R$ 0,00"
+                value={nValue}
+                onChange={(e) => setNValue(maskCurrencyInputBrOrEmpty(e.target.value))}
+              />
+              <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+                Disponível para empenhar neste contrato: {money(totals.toCommit)}
+              </p>
+            </div>
+            <div>
+              <label className={labelCls}>Descrição / natureza</label>
+              <input
+                className={inputCls}
+                placeholder="Ex.: Serviços de engenharia - obras"
+                value={nDesc}
+                onChange={(e) => setNDesc(e.target.value)}
+              />
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      {/* Reforço / anulação */}
+      {adjusting && ajusteCommitment ? (
+        <Modal
+          isOpen
+          onClose={closeAdjust}
+          title={`${adjusting.kind === 'REFORCO' ? 'Reforço' : 'Anulação'} do Empenho ${ajusteCommitment.number}`}
+          size="md"
+          confirmBeforeClose
+          footer={footer(closeAdjust, submitAdjust, 'Salvar')}
+        >
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitAdjust();
+            }}
+          >
+            <p className="text-sm text-gray-600 dark:text-gray-400">
+              Saldo atual do empenho: <strong>{money(ajusteCommitment.balance)}</strong>.
+              {adjusting.kind === 'ANULACAO' ? ' A anulação é parcial.' : ''}
+            </p>
+            <div>
+              <label className={labelCls}>Valor {star}</label>
+              <input
+                className={inputCls}
+                autoFocus
+                inputMode="decimal"
+                placeholder="R$ 0,00"
+                value={aValue}
+                onChange={(e) => setAValue(maskCurrencyInputBrOrEmpty(e.target.value))}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Justificativa {star}</label>
+              <textarea
+                className={inputCls}
+                rows={3}
+                placeholder={
+                  adjusting.kind === 'REFORCO'
+                    ? 'Ex.: Reforço para cobrir novas ordens de serviço'
+                    : 'Ex.: Valor empenhado a mais, devolvido ao órgão'
+                }
+                value={aReason}
+                onChange={(e) => setAReason(e.target.value)}
+              />
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      {/* Alterar situação */}
+      {statusEdit ? (
+        <Modal
+          isOpen
+          onClose={closeStatus}
+          title="Alterar Situação do Contrato"
+          size="md"
+          confirmBeforeClose
+          footer={footer(closeStatus, submitStatus, 'Salvar')}
+        >
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submitStatus();
+            }}
+          >
+            <div>
+              <label className={labelCls}>Nova situação {star}</label>
+              <StringSingleSelectDropdown
+                value={newStatus || undefined}
+                onChange={setNewStatus}
+                options={statusOptions}
+                placeholder="Selecione"
+                disableSearch
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Motivo {star}</label>
+              <textarea
+                className={inputCls}
+                rows={3}
+                placeholder="Ex.: Contrato suspenso por ordem do órgão"
+                value={statusReason}
+                onChange={(e) => setStatusReason(e.target.value)}
+              />
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+
+      {/* Extrato */}
+      {extrato ? (
+        <Modal isOpen onClose={() => setOpen(null)} title={`Extrato do Empenho ${extrato.number}`} size="xl">
+          <div className="table-scroll">
+            <table className={cadastroListClasses.table} data-cc-skip-column-customizer="1">
+              <thead className="border-b border-gray-200 dark:border-gray-700">
+                <tr>
+                  <th className={cadastroListClasses.th}>Data</th>
+                  <th className={cadastroListClasses.th}>Movimento</th>
+                  <th className={cadastroListClasses.th}>Usuário</th>
+                  <th className={cadastroListClasses.th}>Detalhe</th>
+                  <th className={cadastroListClasses.th}>Valor</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
+                <tr>
+                  <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-600 dark:text-gray-300 sm:px-6">
+                    {dateBr(extrato.issueDate)}
+                  </td>
+                  <td className="px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-6">Emissão</td>
+                  <td className="px-3 py-3 text-sm text-gray-600 dark:text-gray-300 sm:px-6">
+                    {extrato.createdByName ?? '-'}
+                  </td>
+                  <td className="px-3 py-3 text-sm text-gray-600 dark:text-gray-300 sm:px-6">Valor original</td>
+                  <td className="whitespace-nowrap px-3 py-3 text-sm font-medium text-emerald-700 dark:text-emerald-300 sm:px-6">
+                    +{money(extrato.original)}
+                  </td>
+                </tr>
+                {extrato.movements.map((m) => (
+                  <tr key={m.id}>
+                    <td className="whitespace-nowrap px-3 py-3 text-sm text-gray-600 dark:text-gray-300 sm:px-6">
+                      {when(m.createdAt)}
+                    </td>
+                    <td className="px-3 py-3 text-sm text-gray-900 dark:text-gray-100 sm:px-6">{m.kindLabel}</td>
+                    <td className="px-3 py-3 text-sm text-gray-600 dark:text-gray-300 sm:px-6">{m.byName ?? '-'}</td>
+                    <td className="px-3 py-3 text-sm text-gray-600 dark:text-gray-300 sm:px-6">
+                      {m.sourceLabel ? (
+                        m.workOrderId ? (
+                          <Link
+                            className="text-red-700 hover:underline dark:text-red-400"
+                            href={`/ponto/sistema-gestao-os?id=${m.workOrderId}`}
+                          >
+                            {m.sourceLabel}
+                          </Link>
+                        ) : (
+                          m.sourceLabel
+                        )
                       ) : null}
-                      {open === c.id ? (
-                        <tr>
-                          <td colSpan={7} className="px-2 pb-3">
-                            <p className="mb-1 text-xs font-semibold text-gray-700 dark:text-gray-300">Extrato do empenho {c.number}</p>
-                            <table className="w-full rounded-lg bg-gray-50 dark:bg-gray-800/50">
-                              <tbody>
-                                <tr>
-                                  <td className={td}>{dateBr(c.issueDate)}</td>
-                                  <td className={td}>Emissão</td>
-                                  <td className={td}>{c.createdByName ?? '—'}</td>
-                                  <td className={td}>Valor original</td>
-                                  <td className={`${td} text-right text-emerald-700 dark:text-emerald-300`}>+{money(c.original)}</td>
-                                </tr>
-                                {c.movements.map((m) => (
-                                  <tr key={m.id}>
-                                    <td className={td}>{when(m.createdAt)}</td>
-                                    <td className={td}>{m.kindLabel}</td>
-                                    <td className={td}>{m.byName ?? '—'}</td>
-                                    <td className={td}>
-                                      {m.sourceLabel ? (
-                                        m.workOrderId ? (
-                                          <Link className="text-red-700 hover:underline dark:text-red-400" href={`/ponto/sistema-gestao-os?id=${m.workOrderId}`}>{m.sourceLabel}</Link>
-                                        ) : (
-                                          m.sourceLabel
-                                        )
-                                      ) : null}
-                                      {m.reason ? <span className="block text-xs text-gray-500">{m.reason}</span> : null}
-                                    </td>
-                                    <td className={`${td} text-right ${m.kind === 'REFORCO' ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'}`}>
-                                      {m.kind === 'REFORCO' ? '+' : '−'}{money(m.amount)}
-                                    </td>
-                                  </tr>
-                                ))}
-                                <tr>
-                                  <td colSpan={4} className={`${td} text-right font-semibold`}>Saldo</td>
-                                  <td className={`${td} text-right font-semibold`}>{money(c.balance)}</td>
-                                </tr>
-                              </tbody>
-                            </table>
-                          </td>
-                        </tr>
+                      {m.reason ? (
+                        <span className="block text-xs text-gray-500 dark:text-gray-400">{m.reason}</span>
                       ) : null}
-                    </React.Fragment>
-                  );
-                })}
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-3 py-3 text-sm font-medium sm:px-6 ${
+                        m.kind === 'REFORCO'
+                          ? 'text-emerald-700 dark:text-emerald-300'
+                          : 'text-red-700 dark:text-red-300'
+                      }`}
+                    >
+                      {m.kind === 'REFORCO' ? '+' : '-'}
+                      {money(m.amount)}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
+              <tfoot className="border-t border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900/40">
+                <tr>
+                  <td colSpan={4} className="px-3 py-3 text-right text-sm font-semibold text-gray-900 dark:text-gray-100 sm:px-6">
+                    Saldo
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-3 text-sm font-semibold text-gray-900 dark:text-gray-100 sm:px-6">
+                    {money(extrato.balance)}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
-        )}
-      </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }
