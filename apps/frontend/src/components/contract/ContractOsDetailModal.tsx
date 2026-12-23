@@ -26,14 +26,17 @@ import {
   type ContractPleitoHistorico,
 } from '@/lib/contractHistoricoPleitos';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
+import { OsMedicaoPreencher } from '@/components/contract/OsMedicaoPreencher';
+import { ContratoMedicaoTab } from '@/app/ponto/contratos/[id]/ContratoMedicaoTab';
 
-export type OsDetailModalTab = 'resumo' | 'pleitos' | 'ocs' | 'faturamento';
+export type OsDetailModalTab = 'resumo' | 'pleitos' | 'ocs' | 'faturamento' | 'medicao';
 
 const OS_DETAIL_MODAL_TABS: { id: OsDetailModalTab; label: string }[] = [
   { id: 'resumo', label: 'Resumo' },
   { id: 'pleitos', label: 'Pleitos' },
   { id: 'ocs', label: 'Ordens de compra' },
   { id: 'faturamento', label: 'Faturamento' },
+  { id: 'medicao', label: 'Medição' },
 ];
 
 export type ContractOsDetailPleito = ContractPleitoHistorico & {
@@ -262,6 +265,8 @@ export function ContractOsDetailModal({
   loading = false,
   pleito,
   contract,
+  contractId,
+  canMedicao = false,
   allPleitos,
   billings,
   headerActions,
@@ -272,6 +277,9 @@ export function ContractOsDetailModal({
   loading?: boolean;
   pleito: ContractOsDetailPleito | null | undefined;
   contract?: { name?: string; number?: string } | null;
+  /** Com o id do contrato e a permissão de faturamento, a janela ganha a aba Medição. */
+  contractId?: string;
+  canMedicao?: boolean;
   allPleitos: ContractPleitoHistorico[];
   billings: ContractBillingHistorico[];
   headerActions?: React.ReactNode;
@@ -461,7 +469,7 @@ export function ContractOsDetailModal({
     <AppModalOverlay className="app-modal-overlay fixed inset-0 z-[2000] flex items-center justify-center overflow-y-auto p-4">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden />
       <div
-        className="relative my-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-gray-800 max-h-[min(92dvh,calc(100dvh-2rem))]"
+        className="relative my-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-gray-800 h-[min(86dvh,calc(100dvh-2rem))]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="os-details-modal-title"
@@ -495,7 +503,7 @@ export function ContractOsDetailModal({
           aria-label="Seções da OS"
         >
           <div className="table-scroll -mb-px flex gap-1">
-            {OS_DETAIL_MODAL_TABS.map((tab) => {
+            {OS_DETAIL_MODAL_TABS.filter((tab) => tab.id !== 'medicao' || (canMedicao && !!contractId)).map((tab) => {
               const active = activeTab === tab.id;
               return (
                 <AppModalTabButton
@@ -576,6 +584,13 @@ export function ContractOsDetailModal({
                   enabled={activeTab === 'ocs'}
                   budgetTotal={orcamento > 0 ? orcamento : null}
                 />
+              ) : null}
+
+              {activeTab === 'medicao' && canMedicao && contractId ? (
+                <>
+                  <OsMedicaoPreencher contractId={contractId} orcamentoIds={orcamentoIdsDaOs} />
+                  <ContratoMedicaoTab contractId={contractId} canManage={canMedicao} orcamentoIds={orcamentoIdsDaOs} />
+                </>
               ) : null}
 
               {activeTab === 'faturamento' ? (

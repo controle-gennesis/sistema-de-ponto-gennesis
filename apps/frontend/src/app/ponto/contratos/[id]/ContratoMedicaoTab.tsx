@@ -29,6 +29,7 @@ type Medicao = {
   notes?: string | null;
   /** ORCAMENTO = veio do boletim do orçamento (código, valor e período seguem o orçamento). */
   source?: string;
+  sourceOrcamentoId?: string | null;
 };
 
 /** O status não é digitado: sai das notas e do valor recebido. */
@@ -92,7 +93,17 @@ const EMPTY_FORM: Form = {
 };
 
 /** Aba «Medição» do contrato: boletins de medição lançados à mão, agrupados por obra. */
-export function ContratoMedicaoTab({ contractId, canManage }: { contractId: string; canManage: boolean }) {
+export function ContratoMedicaoTab({
+  contractId,
+  canManage,
+  orcamentoIds,
+}: {
+  contractId: string;
+  canManage: boolean;
+  /** Dentro da janela de uma OS: mostra só as medições dos orçamentos dessa OS. */
+  orcamentoIds?: string[];
+}) {
+  const naOs = !!orcamentoIds;
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -109,7 +120,12 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
     enabled: !!contractId,
     queryFn: async () => (await api.get(`/contracts/${contractId}/measurements`)).data,
   });
-  const items: Medicao[] = data?.data ?? [];
+  const todas: Medicao[] = data?.data ?? [];
+  const items: Medicao[] = useMemo(() => {
+    if (!orcamentoIds) return todas;
+    const ids = new Set(orcamentoIds);
+    return todas.filter((m) => !!m.sourceOrcamentoId && ids.has(m.sourceOrcamentoId));
+  }, [todas, orcamentoIds]);
 
   const { data: obrasData } = useQuery({
     queryKey: ['obras', 'contrato', contractId, 'medicao'],
@@ -278,7 +294,22 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {naOs ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            { label: 'Medições', valor: String(items.length), cor: 'text-gray-900 dark:text-gray-100' },
+            { label: 'Total medido', valor: money(totals.medido), cor: 'text-gray-900 dark:text-gray-100' },
+            { label: 'Total recebido', valor: money(totals.recebido), cor: 'text-green-700 dark:text-green-400' },
+            { label: 'A receber', valor: money(totals.aReceber), cor: 'text-amber-700 dark:text-amber-400' },
+          ].map((c) => (
+            <div key={c.label} className="rounded-xl border border-gray-200 bg-gray-50/60 px-4 py-3 dark:border-gray-700 dark:bg-gray-900/30">
+              <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{c.label}</p>
+              <p className={`mt-0.5 whitespace-nowrap text-lg font-bold tabular-nums ${c.cor}`}>{isLoading ? '...' : c.valor}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 ${naOs ? 'hidden' : ''}`}>
         <FilterStatCard
           label="Medições"
           count={items.length}
@@ -313,8 +344,14 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
         />
       </div>
 
-      <Card className={cadastroListClasses.card}>
-        <CardHeader className={cadastroListClasses.cardHeader}>
+      <Card
+        className={
+          naOs
+            ? '!border-0 !bg-transparent !p-0 !shadow-none [&_td]:!px-2 [&_th]:!px-2'
+            : cadastroListClasses.card
+        }
+      >
+        <CardHeader className={`${cadastroListClasses.cardHeader} ${naOs ? 'hidden' : ''}`}>
           <div className={cadastroListClasses.cardHeaderRow}>
             <div className={cadastroListClasses.cardHeaderIconRow}>
               <div className="rounded-lg bg-red-100 p-2 sm:p-3 dark:bg-red-900/30">
@@ -348,7 +385,7 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
                   </button>
                 ) : null}
               </div>
-              {canManage ? (
+              {canManage && !naOs ? (
                 <button
                   type="button"
                   onClick={openNew}
@@ -362,14 +399,20 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
           </div>
         </CardHeader>
 
-        <CardContent className={cadastroListClasses.cardContent}>
+        <CardContent className={naOs ? '!p-0' : cadastroListClasses.cardContent}>
           {isLoading ? (
             <CadastroListLoading message="Carregando medições..." />
           ) : filtered.length === 0 ? (
             <CadastroListEmpty
               icon={Ruler}
               title="Nenhuma medição encontrada"
-              hint={search ? 'Tente ajustar a busca' : 'Cadastre uma nova medição para começar'}
+              hint={
+                search
+                  ? 'Tente ajustar a busca'
+                  : naOs
+                    ? 'As medições aparecem aqui quando o orçamento desta OS tem boletins de medição.'
+                    : 'Cadastre uma nova medição para começar'
+              }
             />
           ) : (
             <div className="space-y-8">
@@ -378,7 +421,7 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
                 const recebido = rows.reduce((s, m) => s + (m.receivedValue ?? 0), 0);
                 return (
                   <div key={group}>
-                    <h4 className="mb-2 px-3 text-sm font-semibold uppercase tracking-wide text-gray-700 dark:text-gray-200 sm:px-6">
+                    <h4 className={`mb-2 px-3 text-sm font-semibold uppercase tracking-wide text-gray-700 dark:text-gray-200 ${naOs ? '' : 'sm:px-6'}`}>
                       {group}
                     </h4>
                     <div className="table-scroll">
@@ -432,7 +475,7 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
                                 {m.periodStart || m.periodEnd ? `${dateBr(m.periodStart)} a ${dateBr(m.periodEnd)}` : '-'}
                               </td>
                               <td className="px-3 py-4 text-center sm:px-6">
-                                <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${situacaoDe(m).style}`}>
+                                <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${situacaoDe(m).style}`}>
                                   {situacaoDe(m).label}
                                 </span>
                               </td>
@@ -506,6 +549,7 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
       {showForm ? (
         <Modal
           isOpen
+          elevated={naOs}
           onClose={closeForm}
           title={editing ? 'Editar Medição' : 'Nova Medição'}
           size="lg"
@@ -645,6 +689,7 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
       {recebRow ? (
         <Modal
           isOpen
+          elevated={naOs}
           onClose={() => setRecebRow(null)}
           title={`Recebimento da medição ${recebRow.code}`}
           size="sm"
@@ -693,6 +738,7 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
       {notasRow ? (
         <Modal
           isOpen
+          elevated={naOs}
           onClose={() => setNotasRow(null)}
           title={`Notas da medição ${notasRow.code}`}
           size="sm"
@@ -739,6 +785,7 @@ export function ContratoMedicaoTab({ contractId, canManage }: { contractId: stri
       {deleteRow ? (
         <Modal
           isOpen
+          elevated={naOs}
           onClose={() => setDeleteRow(null)}
           title="Excluir medição"
           size="sm"

@@ -39,6 +39,7 @@ import {
   ChevronRight,
   Scale,
   Link2,
+  Ruler,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
@@ -84,6 +85,7 @@ import { FluigSolicitacoesPage, G5_RELATORIO_DATASET_ID } from '@/components/flu
 import { ContractHistoricoPleitosPanel } from '@/components/contract/ContractHistoricoPleitosPanel';
 import { ContratoControleGeralFluxoChart } from '@/components/contract/ContratoControleGeralFluxoChart';
 import { ContractOsDetailModal } from '@/components/contract/ContractOsDetailModal';
+import { MedicaoOrcamentoModal } from '@/components/contract/OsMedicaoPreencher';
 import { ContractOsPleitoListPanel } from '@/components/contract/ContractOsPleitoListPanel';
 import { OsPleitoBillingImportModal } from '@/components/contract/OsPleitoBillingImportModal';
 import { BillingOnlyImportModal } from '@/components/contract/BillingOnlyImportModal';
@@ -1290,6 +1292,9 @@ export default function ContractDetailPage() {
     setEditingBilling(false);
   }, []);
 
+  /** Orçamento cuja medição está aberta na janela grande (pelo menu da OS). */
+  const [medicaoOrcamentoId, setMedicaoOrcamentoId] = useState<string | null>(null);
+
   const closeSelectedPleitoModal = useCallback(() => {
     setSelectedPleitoId(null);
   }, []);
@@ -1317,9 +1322,6 @@ export default function ContractDetailPage() {
 
   const { requestClose: requestCloseSelectedBillingModal, confirmUi: selectedBillingModalConfirmUi } =
     useModalCloseConfirm(closeSelectedBillingModal, { isParentOpen: !!selectedBilling });
-
-  const { requestClose: requestCloseSelectedPleitoModal, confirmUi: selectedPleitoModalConfirmUi } =
-    useModalCloseConfirm(closeSelectedPleitoModal, { isParentOpen: !!selectedPleitoId });
 
   const { data: userData, isLoading: loadingUser } = useQuery({
     queryKey: ['user'],
@@ -6307,6 +6309,30 @@ export default function ContractDetailPage() {
                         },
                         (() => {
                           const p = pleitoRowForActionMenu as ContractPleito & { linkedOrcamentoId?: string | null };
+                          let orcMedicaoId = p.linkedOrcamentoId;
+                          if (!orcMedicaoId && orcamentosLista.length > 0) {
+                            const norm = (s: string) => (s || '').trim().toLowerCase();
+                            orcMedicaoId = orcamentosLista.find(
+                              (o: { id: string; osCodigo?: string; numeroPasta?: string }) =>
+                                norm(o.osCodigo || '') === norm(p.divSe || '') &&
+                                norm(o.numeroPasta || '') === norm(p.folderNumber || '')
+                            )?.id;
+                          }
+                          return {
+                            label: 'Preencher medição',
+                            onClick: () => {
+                              closePleitoRowActionMenu();
+                              if (orcMedicaoId) setMedicaoOrcamentoId(orcMedicaoId);
+                            },
+                            disabled: !canAccessOrcamento || !canAccessFaturamentoModulo || !orcMedicaoId,
+                            disabledTitle: !orcMedicaoId
+                              ? 'Ligue um orçamento a esta OS para preencher a medição'
+                              : 'Sem permissão para preencher a medição',
+                            icon: <Ruler className="h-4 w-4 shrink-0 text-indigo-600 dark:text-indigo-400" />,
+                          };
+                        })(),
+                        (() => {
+                          const p = pleitoRowForActionMenu as ContractPleito & { linkedOrcamentoId?: string | null };
                           let targetOrcId = p.linkedOrcamentoId;
                           if (!targetOrcId && orcamentosLista.length > 0) {
                             const norm = (s: string) => (s || '').trim().toLowerCase();
@@ -8540,16 +8566,23 @@ export default function ContractDetailPage() {
           )}
           {selectedBillingModalConfirmUi}
 
+          <MedicaoOrcamentoModal
+            contractId={contractId}
+            orcamentoId={medicaoOrcamentoId}
+            onClose={() => setMedicaoOrcamentoId(null)}
+          />
+
           <ContractOsDetailModal
             isOpen={!!selectedPleitoId}
-            onClose={requestCloseSelectedPleitoModal}
+            onClose={closeSelectedPleitoModal}
             loading={loadingPleitoDetail}
             pleito={pleitoDetailData?.data ?? null}
             contract={contract}
+            contractId={contractId}
+            canMedicao={canAccessFaturamentoModulo}
             allPleitos={allPleitos}
             billings={billings}
           />
-          {selectedPleitoModalConfirmUi}
 
           <Modal
             isOpen={showVisualizarPleitoModal}

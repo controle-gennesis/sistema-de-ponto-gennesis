@@ -290,6 +290,11 @@ import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
 import { useTheme } from '@/context/ThemeContext';
 export type { LinhaMedicao, TipoUnidadeFormula, DimensoesItem } from './orcamentoMedicaoTypes';
 
+/** Não faz nada: usado no lugar do menu e da proteção de rota no modo embutido. */
+function PassThrough({ children }: { children?: React.ReactNode }) {
+  return <>{children}</>;
+}
+
 export type OrcamentoPageProps = {
   /** Centro de custo fixo (ex.: página dentro do contrato). */
   lockedCostCenterId?: string | null;
@@ -331,6 +336,8 @@ export type OrcamentoPageProps = {
   onImportPlanilhaConcluida?: () => void;
   /** Só a aba Cronograma (página dedicada `/ponto/cronogramas/...`). */
   cronogramaOnly?: boolean;
+  /** Sem menu e sem barra do sistema, só a aba Medições (aberta dentro de uma janela da OS). */
+  medicaoEmbutida?: boolean;
   /**
    * Entrada pela lista global `/ponto/orcamentos/:contrato/:orcamento`.
    * URLs e breadcrumb ficam em Orçamentos (sem passar por Contratos).
@@ -8512,6 +8519,7 @@ export function OrcamentoPageView({
   arquivoInicialImport = null,
   onImportPlanilhaConcluida,
   cronogramaOnly = false,
+  medicaoEmbutida = false,
   listaGlobalEntry = false,
   fichaDemandaOnly = false,
   fichaDemandaRecord = null,
@@ -8806,7 +8814,12 @@ export function OrcamentoPageView({
     | 'cronograma'
     | 'medicoes'
     | 'medicoesMemorial'
-  >(cronogramaOnly ? 'cronograma' : fichaDemandaOnly ? 'planilhaAnalitica' : 'montagem');
+  >(medicaoEmbutida ? 'medicoesMemorial' : cronogramaOnly ? 'cronograma' : fichaDemandaOnly ? 'planilhaAnalitica' : 'montagem');
+
+  // Modo embutido: só a aba Medições (outras partes da tela mudam a aba ao carregar o orçamento).
+  useEffect(() => {
+    if (medicaoEmbutida && orcamentoViewTab !== 'medicoesMemorial') setOrcamentoViewTab('medicoesMemorial');
+  }, [medicaoEmbutida, orcamentoViewTab]);
 
   useEffect(() => {
     if (cronogramaOnly) setOrcamentoViewTab('cronograma');
@@ -18231,6 +18244,7 @@ export function OrcamentoPageView({
   }, []);
 
   const orcamentoAbasOptions = useMemo(() => {
+    if (medicaoEmbutida) return [{ value: 'medicoesMemorial' as const, label: 'Medições' }];
     if (fichaDemandaOnly) {
       return [
         { value: 'dados' as const, label: 'Dados' },
@@ -18275,6 +18289,7 @@ export function OrcamentoPageView({
         : [{ value: 'cotacaoEmpreita' as const, label: 'Cotação Empreita' }]),
     ];
   }, [
+    medicaoEmbutida,
     fichaDemandaOnly,
     memorialDisponivel,
     mapaCotacaoDisponivel,
@@ -20166,14 +20181,20 @@ export function OrcamentoPageView({
     ? ({ route: '/ponto/orcamentos' as const, contractId: undefined as string | undefined })
     : protectedRoute;
 
+  // Embutido na janela da OS: sem proteção de rota nem menu (a API já confere a permissão).
+  const RouteShell: React.ElementType = medicaoEmbutida ? PassThrough : ProtectedRoute;
+  const LayoutShell: React.ElementType = medicaoEmbutida ? PassThrough : MainLayout;
+
   return (
-    <ProtectedRoute route={protectedRouteForShell.route} contractId={protectedRouteForShell.contractId}>
+    <RouteShell route={protectedRouteForShell.route} contractId={protectedRouteForShell.contractId}>
       {!importShellOnly ? (
-      <MainLayout userRole="EMPLOYEE" userName="" onLogout={handleLogout}>
+      <LayoutShell userRole="EMPLOYEE" userName="" onLogout={handleLogout}>
         <div
           className={
             orcamentoAtivoId
-              ? !cronogramaOnly &&
+              ? medicaoEmbutida
+                ? 'orc-tela-fixa flex h-[100dvh] flex-col overflow-hidden p-3'
+                : !cronogramaOnly &&
                 (orcamentoViewTab === 'memorial' || orcamentoViewTab === 'mapaCotacao' || orcamentoViewTab === 'cronograma')
                 ? 'flex w-full min-w-0 flex-col'
                 : // orc-tela-fixa: a página de fora não rola (globals.css); só a planilha rola por dentro.
@@ -20183,7 +20204,7 @@ export function OrcamentoPageView({
         >
           {/* Teste: título e subtítulo da página ocultos temporariamente */}
 
-          {orcamentoAtivoId && !cronogramaOnly && (
+          {orcamentoAtivoId && !cronogramaOnly && !medicaoEmbutida && (
             // Mesma altura da barra de cima (3rem): a planilha fica à mesma distância dela que a margem das laterais.
             <div className="h-12 shrink-0" aria-hidden />
           )}
@@ -24792,7 +24813,7 @@ export function OrcamentoPageView({
           </>,
           document.body
         )}
-      </MainLayout>
+      </LayoutShell>
       ) : null}
 
       {cssPresencaLinhas ? <style>{cssPresencaLinhas}</style> : null}
@@ -28221,6 +28242,6 @@ export function OrcamentoPageView({
           </div>,
           document.body
         )}
-    </ProtectedRoute>
+    </RouteShell>
   );
 }
