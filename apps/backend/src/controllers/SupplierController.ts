@@ -1,4 +1,5 @@
 import { Response, NextFunction } from 'express';
+import { marcarCamposManuais } from '../lib/supplierCamposManuais';
 import { proximaAtualizacaoManual, reservarAtualizacaoManual } from '../lib/totvsManualSyncCooldown';
 import { Prisma, Supplier } from '@prisma/client';
 import { createError } from '../middleware/errorHandler';
@@ -292,7 +293,10 @@ export class SupplierController {
       // Código (ID) não é editável — mantém o gerado/sincronizado
       const updated = await prisma.supplier.update({
         where: { id },
-        data: { ...parsed },
+        data: {
+          ...parsed,
+          manualFields: marcarCamposManuais(supplier.manualFields, buildSupplierData(supplier as SupplierInput), parsed),
+        },
       });
       res.json({ success: true, data: updated, message: 'Fornecedor atualizado com sucesso' });
     } catch (error) {

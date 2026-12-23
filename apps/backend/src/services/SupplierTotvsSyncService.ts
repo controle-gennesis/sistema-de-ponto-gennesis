@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { manterCamposManuais } from '../lib/supplierCamposManuais';
 import { prisma } from '../lib/prisma';
 import { agendarSincronizacaoTotvs } from '../lib/totvsSyncSchedule';
 import { comOrigemTotvs } from '../lib/totvsRequestLog';
@@ -306,6 +307,7 @@ export async function runSupplierTotvsSync(
         pixKey: true,
         address: true,
         isActive: true,
+        manualFields: true,
       },
     });
 
@@ -319,7 +321,8 @@ export async function runSupplierTotvsSync(
     const toCreate: ReturnType<typeof toCreateData>[] = [];
     const toUpdate: { id: string; data: ReturnType<typeof toCreateData> }[] = [];
 
-    for (const m of mapped) {
+    for (const doTotvs of mapped) {
+      let m = doTotvs;
       const byDoc = m.cnpjDigits ? byCnpjDigits.get(m.cnpjDigits) : undefined;
       const byCod = byCode.get(m.code);
       const target = byDoc || byCod;
@@ -341,6 +344,9 @@ export async function runSupplierTotvsSync(
         if (m.cnpjDigits) byCnpjDigits.set(m.cnpjDigits, placeholder as (typeof existing)[number]);
         continue;
       }
+
+      // O que foi editado no Conecta continua como está.
+      m = manterCamposManuais(m, target);
 
       let nextCode = target.code;
       if (m.code !== target.code && !byCode.has(m.code)) {
