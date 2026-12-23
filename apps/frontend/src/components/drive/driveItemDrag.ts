@@ -30,14 +30,19 @@ function flipLayout(change: () => void, excludeKeys: Set<string>): void {
   const els = Array.from(document.querySelectorAll<HTMLElement>('[data-drive-key]'))
     .filter((el) => !excludeKeys.has(el.getAttribute('data-drive-key') || ''))
     .map(slotOf);
+  const vh = window.innerHeight;
   const before = els.map((el) => el.getBoundingClientRect());
   change();
+  // Lê todas as posições de uma vez e só depois anima: ler e animar item a item refazia o layout da página inteira a cada item.
+  const after = els.map((el) => el.getBoundingClientRect());
   els.forEach((el, i) => {
     const a = before[i];
-    const b = el.getBoundingClientRect();
+    const b = after[i];
     const dx = a.left - b.left;
     const dy = a.top - b.top;
     if (Math.abs(dx) + Math.abs(dy) < 1) return;
+    // Fora da tela antes e depois: ninguém vê, então não anima (listas grandes tinham centenas de animações).
+    if ((a.bottom < 0 || a.top > vh) && (b.bottom < 0 || b.top > vh)) return;
     el.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], {
       duration: 340,
       easing: 'cubic-bezier(0.22, 1, 0.36, 1)',

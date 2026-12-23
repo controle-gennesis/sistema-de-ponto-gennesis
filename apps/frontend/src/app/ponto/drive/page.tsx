@@ -899,17 +899,26 @@ function DrivePageContent() {
   /** Move vários itens de uma vez (um por um, para relatar o que falhou). */
   const [bulkMoveItems, setBulkMoveItems] = useState<DriveDragItem[] | null>(null);
   const bulkMoveMut = useMutation({
+    // Tira os itens da lista na hora (sem esperar o servidor); se algum falhar, a lista é recarregada e ele volta.
+    onMutate: async ({ items, destinoId }: { items: DriveDragItem[]; destinoId: string | null }) => {
+      await removerMovidosDoCache(items, destinoId);
+    },
     mutationFn: async ({ items, destinoId }: { items: DriveDragItem[]; destinoId: string | null }) => {
       let ok = 0;
-      for (const it of items) {
+      const mover = async (it: DriveDragItem) => {
         try {
           await (it.type === 'folder'
             ? api.patch(`/drive/folders/${it.id}/move`, { parentId: destinoId })
             : api.patch(`/drive/files/${it.id}/move`, { folderId: destinoId }));
-          ok += 1;
+          return true;
         } catch {
-          /* conta como falha */
+          return false; // conta como falha
         }
+      };
+      // Em lotes de 4 ao mesmo tempo: um por um demorava vários segundos com muitos itens.
+      for (let i = 0; i < items.length; i += 4) {
+        const resultados = await Promise.all(items.slice(i, i + 4).map(mover));
+        ok += resultados.filter(Boolean).length;
       }
       return { ok, failed: items.length - ok };
     },
