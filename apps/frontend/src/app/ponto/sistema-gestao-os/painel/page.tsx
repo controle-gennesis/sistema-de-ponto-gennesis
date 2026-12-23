@@ -11,6 +11,7 @@ import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
 import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 import { PainelGraficos, type Commitment, type Month } from './PainelGraficos';
@@ -323,7 +324,7 @@ function Painel() {
                 className={`${card} p-4 text-left transition-colors hover:border-red-300 ${selectedId === i.id ? 'ring-2 ring-red-500' : ''}`}
               >
                 <p className="text-sm font-medium text-gray-600 dark:text-gray-300">{i.label}</p>
-                <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-gray-100">{show(i.format, i.value)}</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-gray-100">{i.value === null ? '-' : <AnimatedNumber value={i.value} format={(n) => show(i.format, n)} />}</p>
                 <p className="text-xs text-gray-600 dark:text-gray-300">{variation(i)}</p>
                 {highlight(i) ? (
                   <span className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${highlight(i)!.className}`}>

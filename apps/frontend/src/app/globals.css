@@ -2941,3 +2941,34 @@ html.theme-fade *::after {
     fill 0.4s ease,
     stroke 0.4s ease !important;
 }
+
+
+/* Linhas das tabelas das páginas entram em sequência (só as primeiras, para não atrasar listas longas). */
+@keyframes table-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+:where(main, .table-scroll) tbody > tr {
+  animation: table-row-in 0.32s ease-out backwards;
+}
+:where(main, .table-scroll) tbody > tr:nth-child(2) { animation-delay: 35ms; }
+:where(main, .table-scroll) tbody > tr:nth-child(3) { animation-delay: 70ms; }
+:where(main, .table-scroll) tbody > tr:nth-child(4) { animation-delay: 105ms; }
+:where(main, .table-scroll) tbody > tr:nth-child(5) { animation-delay: 140ms; }
+:where(main, .table-scroll) tbody > tr:nth-child(6) { animation-delay: 175ms; }
+:where(main, .table-scroll) tbody > tr:nth-child(7) { animation-delay: 210ms; }
+:where(main, .table-scroll) tbody > tr:nth-child(8) { animation-delay: 245ms; }
+:where(main, .table-scroll) tbody > tr:nth-child(9) { animation-delay: 280ms; }
+:where(main, .table-scroll) tbody > tr:nth-child(n + 10) { animation-delay: 315ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  :where(main, .table-scroll) tbody > tr {
+    animation: none;
+  }
+}
