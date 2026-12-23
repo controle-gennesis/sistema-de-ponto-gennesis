@@ -9393,7 +9393,7 @@ export function OrcamentoPageView({
 
   const navigateEmbeddedOrcamentoPath = useCallback(
     (orcamentoId: string | null) => {
-      if (fichaDemandaOnly || !embeddedOrcamentoBasePath) return;
+      if (medicaoEmbutida || fichaDemandaOnly || !embeddedOrcamentoBasePath) return;
       // Lista global: ao fechar/excluir volta para `/ponto/orcamentos`, não para uma lista por contrato.
       if (listaGlobalEntry && !orcamentoId) {
         router.replace('/ponto/orcamentos', { scroll: false });
@@ -9410,7 +9410,7 @@ export function OrcamentoPageView({
         router.replace(target, { scroll: false });
       }
     },
-    [embeddedOrcamentoBasePath, router, fichaDemandaOnly, listaGlobalEntry]
+    [embeddedOrcamentoBasePath, router, fichaDemandaOnly, listaGlobalEntry, medicaoEmbutida]
   );
 
   // useLayoutEffect: evita 1 frame com URL na lista e UI/breadcrumb ainda no orçamento aberto.
@@ -15614,7 +15614,7 @@ export function OrcamentoPageView({
       if (raf) return;
       raf = window.requestAnimationFrame(() => {
         raf = 0;
-        if (window.matchMedia('(min-width: 1024px)').matches) {
+        if (!medicaoEmbutida && window.matchMedia('(min-width: 1024px)').matches) {
           const el = document.querySelector('[data-app-sidebar]');
           const w = el?.getBoundingClientRect().width;
           root.style.setProperty('--orc-footer-left', `${w && w > 0 ? Math.round(w) : 80}px`);
@@ -15634,7 +15634,7 @@ export function OrcamentoPageView({
       if (raf) window.cancelAnimationFrame(raf);
       root.style.removeProperty('--orc-footer-left');
     };
-  }, [orcamentoAtivoId, subtitulosAdicionados.length, cronogramaOnly]);
+  }, [orcamentoAtivoId, subtitulosAdicionados.length, cronogramaOnly, medicaoEmbutida]);
 
   const irParaTopoDasAbas = useCallback(() => {
     const scroller = document.querySelector('.app-page-scroll');
@@ -20193,7 +20193,7 @@ export function OrcamentoPageView({
           className={
             orcamentoAtivoId
               ? medicaoEmbutida
-                ? 'orc-tela-fixa flex h-[100dvh] flex-col overflow-hidden p-3'
+                ? 'flex h-full min-h-0 flex-col overflow-hidden p-3'
                 : !cronogramaOnly &&
                 (orcamentoViewTab === 'memorial' || orcamentoViewTab === 'mapaCotacao' || orcamentoViewTab === 'cronograma')
                 ? 'flex w-full min-w-0 flex-col'
@@ -24371,7 +24371,7 @@ export function OrcamentoPageView({
                 )}
               </CardContent>
             </Card>
-            {orcamentoAtivoId && (
+            {orcamentoAtivoId && !medicaoEmbutida && (
               // Mesma altura da barra de baixo (~57px): a planilha termina à mesma distância dela que a margem das laterais.
               <div className="h-[3.5625rem] shrink-0" aria-hidden />
             )}
@@ -24401,11 +24401,12 @@ export function OrcamentoPageView({
                 />
               );
               // Só o ícone (o texto aparece ao passar o mouse), fixo no canto superior direito da página.
-              return <div className="fixed right-4 top-[6.75rem] z-40">{indicador}</div>;
+              return medicaoEmbutida ? null : <div className="fixed right-4 top-[6.75rem] z-40">{indicador}</div>;
             })()}
             {/* Abas do orçamento: coladas no topo e nas laterais, como a barra de baixo. */}
             <div
               data-barra-superior
+              hidden={medicaoEmbutida}
               className="fixed right-0 top-14 z-30 h-12 border-b border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 left-0 sm:top-16 lg:left-[var(--orc-footer-left,5rem)]"
               role="navigation"
               aria-label="Abas do orçamento"
@@ -24455,6 +24456,7 @@ export function OrcamentoPageView({
             </div>
             <div
               data-barra-inferior
+              hidden={medicaoEmbutida}
               className="fixed bottom-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 left-0 lg:left-[var(--orc-footer-left,5rem)]"
               role="navigation"
               aria-label="Abas e totais do orçamento"

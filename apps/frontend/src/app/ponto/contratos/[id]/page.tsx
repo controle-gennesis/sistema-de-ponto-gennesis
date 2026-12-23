@@ -40,6 +40,8 @@ import {
   Scale,
   Link2,
   Ruler,
+  Columns3,
+  GripVertical,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
@@ -71,6 +73,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { ContractDetailSkeleton } from '@/components/contract/ContractDetailSkeleton';
 import { TableCheckbox } from '@/components/ui/Checkbox';
+import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { AxiosError } from 'axios';
 import api from '@/lib/api';
@@ -293,6 +296,61 @@ const OS_TOOLBAR_BTN_DANGER =
 
 const OS_TOOLBAR_BTN_PRIMARY =
   'inline-flex h-10 shrink-0 items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40';
+
+/** Colunas da lista de OS que a pessoa pode mostrar/esconder (as demais são fixas). */
+const OS_COLUNAS_OPCOES: { id: string; label: string }[] = [
+  { id: 'id', label: 'ID' },
+  { id: 'os', label: 'OS' },
+  { id: 'pasta', label: 'Pasta' },
+  { id: 'descricao', label: 'Descrição' },
+  { id: 'local', label: 'Local / Unidade' },
+  { id: 'orcamento', label: 'Orçamento' },
+  { id: 'complemento', label: 'Complemento/Glosa' },
+  { id: 'pct', label: '% Pleiteado' },
+  { id: 'valorPleiteado', label: 'Valor pleiteado' },
+  { id: 'restantePleitear', label: 'Restante a pleitear' },
+  { id: 'statusPleito', label: 'Status Pleito' },
+  { id: 'statusFat', label: 'Status Faturamento' },
+  { id: 'total', label: 'Total' },
+  { id: 'restanteFaturar', label: 'Restante a faturar' },
+  { id: 'obra', label: 'Obra' },
+  { id: 'lote', label: 'Lote' },
+  { id: 'engenheiro', label: 'Engenheiro' },
+  { id: 'encarregado', label: 'Encarregado' },
+  { id: 'dataInicio', label: 'Data início' },
+  { id: 'dataTermino', label: 'Data término' },
+  { id: 'statusOrcamento', label: 'Status orçamento' },
+  { id: 'statusExecucao', label: 'Status execução' },
+  { id: 'acumuladoFaturado', label: 'Acumulado faturado' },
+  { id: 'pctFaturado', label: '% Faturado' },
+];
+const OS_COLUNAS_PADRAO: Record<string, boolean> = {
+  id: true,
+  os: true,
+  pasta: true,
+  descricao: true,
+  obra: false,
+  lote: false,
+  engenheiro: false,
+  encarregado: false,
+  dataInicio: false,
+  dataTermino: false,
+  statusOrcamento: false,
+  statusExecucao: false,
+  acumuladoFaturado: false,
+  pctFaturado: false,
+  local: true,
+  orcamento: false,
+  complemento: false,
+  pct: false,
+  valorPleiteado: false,
+  restantePleitear: false,
+  statusPleito: true,
+  statusFat: true,
+  total: true,
+  restanteFaturar: true,
+};
+const OS_COLUNAS_STORAGE_KEY = 'contrato-os-colunas-v2';
 
 const OS_TOOLBAR_BTN_ICON_ONLY =
   'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700';
@@ -1199,6 +1257,63 @@ export default function ContractDetailPage() {
   const [searchTermPleitos, setSearchTermPleitos] = useState('');
   const [showPleitosFilterModal, setShowPleitosFilterModal] = useState(false);
   const [showOsExportModal, setShowOsExportModal] = useState(false);
+  const [COL, setOsColunas] = useState<Record<string, boolean>>(OS_COLUNAS_PADRAO);
+  const [osColOrder, setOsColOrder] = useState<string[]>(OS_COLUNAS_OPCOES.map((c) => c.id));
+  const [showOsColunasMenu, setShowOsColunasMenu] = useState(false);
+  const [osColunasPos, setOsColunasPos] = useState<{ top: number; right: number } | null>(null);
+  const [osColDrag, setOsColDrag] = useState<string | null>(null);
+  const osColunasBtnRef = useRef<HTMLButtonElement | null>(null);
+  const osColunasMenuRef = useRef<HTMLDivElement | null>(null);
+  const salvarOsColunas = (cols: Record<string, boolean>, order: string[]) => {
+    try {
+      window.localStorage.setItem(OS_COLUNAS_STORAGE_KEY, JSON.stringify({ cols, order }));
+    } catch {
+      /* ignora */
+    }
+  };
+  useEffect(() => {
+    try {
+      const salvo = window.localStorage.getItem(OS_COLUNAS_STORAGE_KEY);
+      if (!salvo) return;
+      const dados = JSON.parse(salvo) as { cols?: Record<string, boolean>; order?: string[] };
+      if (dados.cols) setOsColunas({ ...OS_COLUNAS_PADRAO, ...dados.cols });
+      if (Array.isArray(dados.order)) {
+        const validos = dados.order.filter((id) => OS_COLUNAS_OPCOES.some((c) => c.id === id));
+        const faltando = OS_COLUNAS_OPCOES.map((c) => c.id).filter((id) => !validos.includes(id));
+        setOsColOrder([...validos, ...faltando]);
+      }
+    } catch {
+      /* usa o padrão */
+    }
+  }, []);
+  useEffect(() => {
+    if (!showOsColunasMenu) return;
+    const fora = (e: MouseEvent) => {
+      const alvo = e.target as Node;
+      if (osColunasMenuRef.current?.contains(alvo) || osColunasBtnRef.current?.contains(alvo)) return;
+      setShowOsColunasMenu(false);
+    };
+    const fechar = () => setShowOsColunasMenu(false);
+    document.addEventListener('mousedown', fora);
+    window.addEventListener('resize', fechar);
+    return () => {
+      document.removeEventListener('mousedown', fora);
+      window.removeEventListener('resize', fechar);
+    };
+  }, [showOsColunasMenu]);
+  const alternarOsColuna = (id: string) =>
+    setOsColunas((prev) => {
+      const prox = { ...prev, [id]: !prev[id] };
+      salvarOsColunas(prox, osColOrder);
+      return prox;
+    });
+  const moverOsColuna = (origem: string, destino: string) => {
+    if (origem === destino) return;
+    const prox = osColOrder.filter((id) => id !== origem);
+    prox.splice(prox.indexOf(destino), 0, origem);
+    setOsColOrder(prox);
+    salvarOsColunas(COL, prox);
+  };
   const [showOsImportModal, setShowOsImportModal] = useState(false);
   const [showBillingOnlyImportModal, setShowBillingOnlyImportModal] = useState(false);
   const [exportingOsPdf, setExportingOsPdf] = useState(false);
@@ -5941,6 +6056,62 @@ export default function ContractDetailPage() {
                     </button>
                     </div>
                     <button
+                      ref={osColunasBtnRef}
+                      type="button"
+                      onClick={() => {
+                        const r = osColunasBtnRef.current?.getBoundingClientRect();
+                        if (r) setOsColunasPos({ top: r.bottom + 8, right: Math.max(8, window.innerWidth - r.right) });
+                        setShowOsColunasMenu((v) => !v);
+                      }}
+                      className={OS_TOOLBAR_BTN_ICON_ONLY}
+                      title="Colunas"
+                      aria-label="Escolher colunas"
+                      aria-expanded={showOsColunasMenu}
+                    >
+                      <Columns3 className="h-4 w-4" />
+                    </button>
+                    {showOsColunasMenu && osColunasPos
+                      ? createPortal(
+                          <div
+                            ref={osColunasMenuRef}
+                            style={{ position: 'fixed', top: osColunasPos.top, right: osColunasPos.right, maxHeight: `calc(100dvh - ${osColunasPos.top}px - 1rem)` }}
+                            className="z-[60] w-64 overflow-y-auto rounded-lg border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-800"
+                          >
+                            <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                              Colunas da lista
+                            </p>
+                            <p className="px-2 pb-2 text-xs text-gray-400 dark:text-gray-500">Arraste para mudar a ordem.</p>
+                            {osColOrder.map((id) => {
+                              const c = OS_COLUNAS_OPCOES.find((o) => o.id === id);
+                              if (!c) return null;
+                              return (
+                                <div
+                                  key={id}
+                                  draggable
+                                  onDragStart={() => setOsColDrag(id)}
+                                  onDragOver={(e) => e.preventDefault()}
+                                  onDrop={() => {
+                                    if (osColDrag) moverOsColuna(osColDrag, id);
+                                    setOsColDrag(null);
+                                  }}
+                                  onDragEnd={() => setOsColDrag(null)}
+                                  className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-gray-800 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-700 ${
+                                    osColDrag === id ? 'opacity-40' : ''
+                                  }`}
+                                >
+                                  <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-gray-400" aria-hidden />
+                                  <TableCheckbox checked={!!COL[id]} onChange={() => alternarOsColuna(id)} ariaLabel={c.label} />
+                                  <span className="min-w-0 flex-1 cursor-pointer select-none" onClick={() => alternarOsColuna(id)}>
+                                    {c.label}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>,
+                          document.body
+                        )
+                      : null}
+                    <button
                       type="button"
                       onClick={() => setShowOsImportModal(true)}
                       disabled={!canCreateContrato}
@@ -6066,7 +6237,7 @@ export default function ContractDetailPage() {
                     currentPage={pleitosListPage}
                     totalPages={pleitosListRange.totalPages}
                   />
-                <div className={cadastroListClasses.tableScroll}>
+                <div className={`${cadastroListClasses.tableScroll} overflow-y-hidden`}>
                   <table className="w-full text-sm" data-cc-skip-column-customizer="1">
                     <thead className="border-b border-gray-200 dark:border-gray-700">
                       <tr>
@@ -6081,21 +6252,35 @@ export default function ContractDetailPage() {
                             />
                           </div>
                         </th>
-                        <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>ID</th>
-                        <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>OS</th>
-                        <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Pasta</th>
-                        <th className={`${cadastroListClasses.th} align-middle`}>Descrição</th>
-                        <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Local / Unidade</th>
-                        <th className={`${cadastroListClasses.thNumeric} align-middle`}>Total</th>
-                        <th className={`${cadastroListClasses.thNumeric} align-middle`}>Orçamento</th>
-                        <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Complemento/Glosa</th>
-                        <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>% Pleiteado</th>
-                        {/* <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>Pleito</th> */}
-                        <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Valor pleiteado</th>
-                        <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Restante a pleitear</th>
-                        <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Restante a faturar</th>
-                        <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>Status Pleito</th>
-                        <th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>Status Faturamento</th>
+                        {(() => {
+                          const osHeaders: Record<string, React.ReactNode> = {
+                            id: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>ID</th>),
+                            os: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>OS</th>),
+                            pasta: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Pasta</th>),
+                            descricao: (<th className={`${cadastroListClasses.th} align-middle`}>Descrição</th>),
+                            local: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Local / Unidade</th>),
+                            orcamento: (<th className={`${cadastroListClasses.thNumeric} align-middle`}>Orçamento</th>),
+                            complemento: (<th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Complemento/Glosa</th>),
+                            pct: (<th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>% Pleiteado</th>),
+                            valorPleiteado: (<th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Valor pleiteado</th>),
+                            restantePleitear: (<th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Restante a pleitear</th>),
+                            statusPleito: (<th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>Status Pleito</th>),
+                            statusFat: (<th className={`${cadastroListClasses.thCenter} align-middle whitespace-nowrap`}>Status Faturamento</th>),
+                            total: (<th className={`${cadastroListClasses.thNumeric} align-middle`}>Total</th>),
+                            restanteFaturar: (<th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Restante a faturar</th>),
+                            obra: (<th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Obra</th>),
+                            lote: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Lote</th>),
+                            engenheiro: (<th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Engenheiro</th>),
+                            encarregado: (<th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Encarregado</th>),
+                            dataInicio: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Data início</th>),
+                            dataTermino: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Data término</th>),
+                            statusOrcamento: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Status orçamento</th>),
+                            statusExecucao: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Status execução</th>),
+                            acumuladoFaturado: (<th className={`${cadastroListClasses.thNumeric} whitespace-nowrap align-middle`}>Acumulado faturado</th>),
+                            pctFaturado: (<th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>% Faturado</th>),
+                          };
+                          return osColOrder.filter((id) => COL[id]).map((id) => <React.Fragment key={id}>{osHeaders[id]}</React.Fragment>);
+                        })()}
                         <th className={`${listTableRowClasses.actionTh} align-middle`}>Ação</th>
                       </tr>
                     </thead>
@@ -6132,6 +6317,177 @@ export default function ContractDetailPage() {
                           }
                           return false;
                         })();
+      const osCells: Record<string, React.ReactNode> = {
+        id: (
+          <td className={`${cadastroListClasses.tdMono} text-center align-middle`}>
+            {p.displayNumber != null ? p.displayNumber : '—'}
+          </td>
+        ),
+        os: (
+          <td className={`${cadastroListClasses.tdMono} text-center align-middle`}>
+            {stripOsSePrefix(p.divSe) || '—'}
+          </td>
+        ),
+        pasta: (
+          <td className={`${cadastroListClasses.tdMono} text-center align-middle`}>
+            {(p.folderNumber || '').trim() || '—'}
+          </td>
+        ),
+        descricao: (
+                          <td className={`${cadastroListClasses.tdTruncate} align-middle`} title={p.serviceDescription}>
+                            <div className="flex items-center gap-2">
+                              <span className="block truncate">{p.serviceDescription || '-'}</span>
+                              {osFdReprovada && (
+                                <span className="inline-flex shrink-0 items-center rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-200">
+                                  FD Reprovada
+                                </span>
+                              )}
+                            </div>
+                          </td>
+        ),
+        obra: (
+          <td className={`${cadastroListClasses.tdTruncate} align-middle`}>
+            {(p as { obra?: string | null }).obra?.trim() || '—'}
+          </td>
+        ),
+        lote: (
+          <td className={`${cadastroListClasses.tdCenter} align-middle`}>
+            {p.lot?.trim() || '—'}
+          </td>
+        ),
+        engenheiro: (
+          <td className={`${cadastroListClasses.td} align-middle whitespace-nowrap`}>
+            {p.engineer?.trim() || '—'}
+          </td>
+        ),
+        encarregado: (
+          <td className={`${cadastroListClasses.td} align-middle whitespace-nowrap`}>
+            {p.supervisor?.trim() || '—'}
+          </td>
+        ),
+        dataInicio: (
+          <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
+            {p.startDate ? formatDate(p.startDate) : '—'}
+          </td>
+        ),
+        dataTermino: (
+          <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
+            {p.endDate ? formatDate(p.endDate) : '—'}
+          </td>
+        ),
+        statusOrcamento: (
+          <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
+            {p.budgetStatus?.trim() || '—'}
+          </td>
+        ),
+        statusExecucao: (
+          <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
+            {p.executionStatus?.trim() || '—'}
+          </td>
+        ),
+        acumuladoFaturado: (
+          <td className={`${cadastroListClasses.tdNumeric} align-middle`}>
+            {formatCurrency(getOsFaturamentoAcumulado(p, billingsForOs))}
+          </td>
+        ),
+        pctFaturado: (
+          <td className={`${cadastroListClasses.tdCenter} align-middle`}>
+            {getOsOrcamentoTotal(p) > 0 ? `${((getOsFaturamentoAcumulado(p, billingsForOs) / getOsOrcamentoTotal(p)) * 100).toFixed(1)}%` : '—'}
+          </td>
+        ),
+        local: (
+                          <td className={`${cadastroListClasses.tdCenter} align-middle`}>
+                            {(p.location || '').trim() || (p.unit || '').trim() ? (
+                              <>
+                                {(p.location || '').trim() ? <span className="block">{(p.location || '').trim()}</span> : null}
+                                {(p.unit || '').trim() ? (
+                                  <span className="block text-xs text-gray-500 dark:text-gray-400">{(p.unit || '').trim()}</span>
+                                ) : null}
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+        ),
+        orcamento: (
+                          <td className={`${cadastroListClasses.tdNumeric} align-middle font-medium text-gray-900 dark:text-gray-100`}>
+                            {p.budget ? formatCurrency(Number(p.budget)) : '-'}
+                          </td>
+        ),
+        complemento: (
+                          <td
+                            className={`${cadastroListClasses.tdNumeric} align-middle font-medium ${
+                              Number(p.budgetComplement) < 0
+                                ? 'text-red-600 dark:text-red-400'
+                                : 'text-gray-900 dark:text-gray-100'
+                            }`}
+                          >
+                            {p.budgetComplement != null && Number(p.budgetComplement) !== 0
+                              ? formatCurrency(Number(p.budgetComplement))
+                              : '—'}
+                          </td>
+        ),
+        pct: (
+                          <td className={`${cadastroListClasses.tdCenter} align-middle text-gray-900 dark:text-gray-100`}>
+                            {pctPleiteado != null ? `${pctPleiteado.toFixed(1)}%` : '—'}
+                          </td>
+        ),
+        valorPleiteado: (
+                          <td className={`${cadastroListClasses.tdNumeric} align-middle text-gray-900 dark:text-gray-100`}>
+                            {linkedPleitos.length === 0 ? (
+                              <span className="text-xs text-gray-400 dark:text-gray-500">—</span>
+                            ) : (
+                              <div className="flex flex-col items-end gap-0.5">
+                                {linkedPleitos.map((lp) => {
+                                  const valorLp = lp.billingRequest != null ? Number(lp.billingRequest) : 0;
+                                  return (
+                                    <span
+                                      key={lp.id}
+                                      className="block whitespace-nowrap text-xs font-medium tabular-nums"
+                                      title={`Pleito ${formatDisplayId(pleitoDisplayIds, lp.id)}`}
+                                    >
+                                      {formatCurrency(Number.isFinite(valorLp) ? valorLp : 0)}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </td>
+        ),
+        restantePleitear: (
+                          <td className={`${cadastroListClasses.tdNumeric} align-middle text-gray-900 dark:text-gray-100`}>
+                            {restantePleitear != null ? formatCurrency(restantePleitear) : '—'}
+                          </td>
+        ),
+        statusPleito: (
+                          <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${osStatusBadgeClass(osStatus)}`}
+                            >
+                              {osStatus}
+                            </span>
+                          </td>
+        ),
+        statusFat: (
+                          <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
+                            <span
+                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${osStatusBadgeClass(osStatusFat)}`}
+                            >
+                              {osStatusFat}
+                            </span>
+                          </td>
+        ),
+        total: (
+                          <td className={`${cadastroListClasses.tdNumeric} align-middle font-semibold text-gray-900 dark:text-gray-100`}>
+                            {getOsOrcamentoTotal(p) > 0 ? formatCurrency(getOsOrcamentoTotal(p)) : '-'}
+                          </td>
+        ),
+        restanteFaturar: (
+                          <td className={`${cadastroListClasses.tdNumeric} align-middle text-gray-900 dark:text-gray-100`}>
+                            {restanteFaturar != null ? formatCurrency(restanteFaturar) : '—'}
+                          </td>
+        ),
+      };
                         return (
                         <tr
                           key={p.id}
@@ -6171,114 +6527,9 @@ export default function ContractDetailPage() {
                               />
                             </div>
                           </td>
-                          <td className={`${cadastroListClasses.tdMono} text-center align-middle`}>
-                            {p.displayNumber != null ? p.displayNumber : '—'}
-                          </td>
-                          <td className={`${cadastroListClasses.tdMono} text-center align-middle`}>
-                            {stripOsSePrefix(p.divSe) || '—'}
-                          </td>
-                          <td className={`${cadastroListClasses.tdMono} text-center align-middle`}>
-                            {(p.folderNumber || '').trim() || '—'}
-                          </td>
-                          <td className={`${cadastroListClasses.tdTruncate} align-middle`} title={p.serviceDescription}>
-                            <div className="flex items-center gap-2">
-                              <span className="block truncate">{p.serviceDescription || '-'}</span>
-                              {osFdReprovada && (
-                                <span className="inline-flex shrink-0 items-center rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-semibold text-red-800 dark:bg-red-900/40 dark:text-red-200">
-                                  FD Reprovada
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className={`${cadastroListClasses.tdCenter} align-middle`}>
-                            {(p.location || '').trim() || (p.unit || '').trim() ? (
-                              <>
-                                {(p.location || '').trim() ? <span className="block">{(p.location || '').trim()}</span> : null}
-                                {(p.unit || '').trim() ? (
-                                  <span className="block text-xs text-gray-500 dark:text-gray-400">{(p.unit || '').trim()}</span>
-                                ) : null}
-                              </>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td className={`${cadastroListClasses.tdNumeric} align-middle font-semibold text-gray-900 dark:text-gray-100`}>
-                            {getOsOrcamentoTotal(p) > 0 ? formatCurrency(getOsOrcamentoTotal(p)) : '-'}
-                          </td>
-                          <td className={`${cadastroListClasses.tdNumeric} align-middle font-medium text-gray-900 dark:text-gray-100`}>
-                            {p.budget ? formatCurrency(Number(p.budget)) : '-'}
-                          </td>
-                          <td
-                            className={`${cadastroListClasses.tdNumeric} align-middle font-medium ${
-                              Number(p.budgetComplement) < 0
-                                ? 'text-red-600 dark:text-red-400'
-                                : 'text-gray-900 dark:text-gray-100'
-                            }`}
-                          >
-                            {p.budgetComplement != null && Number(p.budgetComplement) !== 0
-                              ? formatCurrency(Number(p.budgetComplement))
-                              : '—'}
-                          </td>
-                          <td className={`${cadastroListClasses.tdCenter} align-middle text-gray-900 dark:text-gray-100`}>
-                            {pctPleiteado != null ? `${pctPleiteado.toFixed(1)}%` : '—'}
-                          </td>
-                          {/* <td className={`${cadastroListClasses.tdCenter} align-middle`}>
-                            {linkedPleitos.length === 0 ? (
-                              <span className="text-xs text-gray-400 dark:text-gray-500">—</span>
-                            ) : (
-                              <div className="flex flex-col items-center gap-0.5">
-                                {linkedPleitos.map((lp) => (
-                                  <span
-                                    key={lp.id}
-                                    className="block font-mono text-xs font-medium text-gray-900 dark:text-gray-100"
-                                    title={`Pleito ${formatDisplayId(pleitoDisplayIds, lp.id)}`}
-                                  >
-                                    {formatDisplayId(pleitoDisplayIds, lp.id)}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </td> */}
-                          <td className={`${cadastroListClasses.tdNumeric} align-middle text-gray-900 dark:text-gray-100`}>
-                            {linkedPleitos.length === 0 ? (
-                              <span className="text-xs text-gray-400 dark:text-gray-500">—</span>
-                            ) : (
-                              <div className="flex flex-col items-end gap-0.5">
-                                {linkedPleitos.map((lp) => {
-                                  const valorLp = lp.billingRequest != null ? Number(lp.billingRequest) : 0;
-                                  return (
-                                    <span
-                                      key={lp.id}
-                                      className="block whitespace-nowrap text-xs font-medium tabular-nums"
-                                      title={`Pleito ${formatDisplayId(pleitoDisplayIds, lp.id)}`}
-                                    >
-                                      {formatCurrency(Number.isFinite(valorLp) ? valorLp : 0)}
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </td>
-                          <td className={`${cadastroListClasses.tdNumeric} align-middle text-gray-900 dark:text-gray-100`}>
-                            {restantePleitear != null ? formatCurrency(restantePleitear) : '—'}
-                          </td>
-                          <td className={`${cadastroListClasses.tdNumeric} align-middle text-gray-900 dark:text-gray-100`}>
-                            {restanteFaturar != null ? formatCurrency(restanteFaturar) : '—'}
-                          </td>
-                          <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
-                            <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${osStatusBadgeClass(osStatus)}`}
-                            >
-                              {osStatus}
-                            </span>
-                          </td>
-                          <td className={`${cadastroListClasses.tdCenter} align-middle whitespace-nowrap`}>
-                            <span
-                              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${osStatusBadgeClass(osStatusFat)}`}
-                            >
-                              {osStatusFat}
-                            </span>
-                          </td>
+                          {osColOrder.filter((id) => COL[id]).map((id) => (
+                            <React.Fragment key={id}>{osCells[id]}</React.Fragment>
+                          ))}
                           <RowActionMenuCell
                             isOpen={isPleitoRowMenuOpen(p.id)}
                             onToggle={(e) => togglePleitoRowActionMenu(p.id, e.currentTarget)}

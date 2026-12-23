@@ -7,6 +7,7 @@ import api from '@/lib/api';
 import { AppModalTabButton } from '@/components/ui/AppTabButton';
 import { OsDetailOcTab, sumOsPurchaseOrdersTotal, useOsPurchaseOrders } from '@/components/contract/OsDetailOcTab';
 import { formatOsSePasta } from '@/lib/formatOsSePasta';
+import { getOsPleiteadoPct, getOsRestantePleitear, getOsStatus, osStatusBadgeClass, sumOsPleiteadoTotal } from '@/lib/pleitoOsExport';
 import { formatDateTimeBr } from '@/lib/dateTimeBr';
 import {
   billingAndamentoBadgeClass,
@@ -26,7 +27,6 @@ import {
   type ContractPleitoHistorico,
 } from '@/lib/contractHistoricoPleitos';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
-import { OsMedicaoPreencher } from '@/components/contract/OsMedicaoPreencher';
 import { ContratoMedicaoTab } from '@/app/ponto/contratos/[id]/ContratoMedicaoTab';
 
 export type OsDetailModalTab = 'resumo' | 'pleitos' | 'ocs' | 'faturamento' | 'medicao';
@@ -437,10 +437,21 @@ export function ContractOsDetailModal({
         base + additives.reduce((sum, item) => sum + (Number(item.valor) || 0), 0);
       push('Orçamento + aditivos', formatOsCurrency(soma));
     }
-    if (pleito.budgetComplement != null && Number(pleito.budgetComplement) !== 0) {
-      push('Complemento/Glosa', formatOsCurrency(Number(pleito.budgetComplement)));
-      push('Total (orçamento + complemento/glosa)', formatOsCurrency(orcamentoTotalDaOs(pleito)));
-    }
+    // Sempre aparece (R$ 0,00 quando não há), igual à coluna que existia na tabela.
+    push('Complemento/Glosa', formatOsCurrency(Number(pleito.budgetComplement) || 0));
+    push('Total', orcamentoTotalDaOs(pleito) > 0 ? formatOsCurrency(orcamentoTotalDaOs(pleito)) : null);
+    const pleiteadoPct = getOsPleiteadoPct(pleito, allPleitos);
+    const restantePleitear = getOsRestantePleitear(pleito, allPleitos);
+    const statusPleito = getOsStatus(pleito, [], allPleitos);
+    push('Valor pleiteado', formatOsCurrency(sumOsPleiteadoTotal(allPleitos, pleito.divSe)));
+    push('% Pleiteado', pleiteadoPct != null ? `${pleiteadoPct.toFixed(1)}%` : null);
+    push('Restante a pleitear', restantePleitear != null ? formatOsCurrency(restantePleitear) : null);
+    push(
+      'Status pleito',
+      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${osStatusBadgeClass(statusPleito)}`}>
+        {statusPleito}
+      </span>
+    );
     push('Acumulado faturado', formatOsCurrency(acumuladoFaturado));
     push(
       'Status faturamento (%)',
@@ -587,10 +598,7 @@ export function ContractOsDetailModal({
               ) : null}
 
               {activeTab === 'medicao' && canMedicao && contractId ? (
-                <>
-                  <OsMedicaoPreencher contractId={contractId} orcamentoIds={orcamentoIdsDaOs} />
-                  <ContratoMedicaoTab contractId={contractId} canManage={canMedicao} orcamentoIds={orcamentoIdsDaOs} />
-                </>
+                <ContratoMedicaoTab contractId={contractId} canManage={canMedicao} orcamentoIds={orcamentoIdsDaOs} />
               ) : null}
 
               {activeTab === 'faturamento' ? (

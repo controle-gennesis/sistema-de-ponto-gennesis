@@ -2944,14 +2944,13 @@ html.theme-fade *::after {
 
 
 /* Linhas das tabelas das páginas entram em sequência (só as primeiras, para não atrasar listas longas). */
+/* Só opacidade: deslocar a linha 8px aumentava a página por um instante e a barra de rolagem aparecia e sumia. */
 @keyframes table-row-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 :where(main, .table-scroll) tbody > tr {

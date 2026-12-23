@@ -49,7 +49,6 @@ function OrcamentoEmbeddedWithQueryFlags({
   const novoFlag = (searchParams?.get('novo') || '').trim().toLowerCase();
   const importarFlag = (searchParams?.get('importar') || '').trim().toLowerCase();
   const origemFlag = (searchParams?.get('origem') || '').trim().toLowerCase();
-  const medicaoEmbutida = (searchParams?.get('embed') || '').trim().toLowerCase() === 'medicao';
   const onList = !embeddedOrcamentoIdFromRoute;
   const autoOpenNovoOrcamento =
     onList && (novoFlag === '1' || novoFlag === 'true');
@@ -67,7 +66,6 @@ function OrcamentoEmbeddedWithQueryFlags({
       autoOpenNovoOrcamento={autoOpenNovoOrcamento}
       autoOpenImportOrcamento={autoOpenImportOrcamento}
       listaGlobalEntry={listaGlobalEntry}
-      medicaoEmbutida={medicaoEmbutida}
     />
   );
 }
