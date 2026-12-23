@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useEffect, useRef, useState } from 'react';
 
 const ACTIVE =
   'app-tab--active rounded-xl bg-red-50 text-red-600 dark:bg-red-900/20 dark:text-red-500';
@@ -130,6 +130,45 @@ export function AppUnderlineTabList({
   trailing?: React.ReactNode;
   'aria-label'?: string;
 }) {
+  const navRef = useRef<HTMLElement>(null);
+  const [bar, setBar] = useState<{ left: number; top: number; width: number } | null>(null);
+  const [animate, setAnimate] = useState(false);
+
+  // Sublinhado único que desliza até a aba ativa (em vez de a borda pular de uma aba para a outra).
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const measure = () => {
+      const active = nav.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (!active) {
+        setBar(null);
+        return;
+      }
+      const next = {
+        left: active.offsetLeft,
+        top: active.offsetTop + active.offsetHeight - 2,
+        width: active.offsetWidth
+      };
+      setBar((prev) =>
+        prev && prev.left === next.left && prev.top === next.top && prev.width === next.width
+          ? prev
+          : next
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(nav);
+    nav.querySelectorAll('[role="tab"]').forEach((el) => ro.observe(el));
+    return () => ro.disconnect();
+  });
+  const hasBar = bar !== null;
+  useEffect(() => {
+    if (!hasBar) return;
+    const id = requestAnimationFrame(() => setAnimate(true));
+    return () => cancelAnimationFrame(id);
+  }, [hasBar]);
+
   return (
     <div
       className={`border-b border-gray-200 dark:border-gray-600 ${className}`.trim()}
@@ -140,13 +179,28 @@ export function AppUnderlineTabList({
         }`}
       >
         <nav
-          className={`-mb-px flex min-w-0 flex-wrap gap-x-1 gap-y-2 overflow-x-auto sm:gap-x-2 ${
-            !trailing && centered ? 'justify-center' : ''
-          }`}
+          ref={navRef}
+          className={`relative -mb-px flex min-w-0 flex-wrap gap-x-1 gap-y-2 overflow-x-auto sm:gap-x-2 ${
+            bar ? '[&_[role=tab][aria-selected=true]]:!border-transparent' : ''
+          } ${!trailing && centered ? 'justify-center' : ''}`}
           role="tablist"
           aria-label={ariaLabel}
         >
           {children}
+          {bar ? (
+            <span
+              aria-hidden
+              className="app-tab-indicator pointer-events-none absolute h-0.5 rounded-full bg-red-600 dark:bg-red-500"
+              style={{
+                left: bar.left,
+                top: bar.top,
+                width: bar.width,
+                transition: animate
+                  ? 'left 0.35s cubic-bezier(0.4, 0, 0.2, 1), width 0.35s cubic-bezier(0.4, 0, 0.2, 1), top 0.35s cubic-bezier(0.4, 0, 0.2, 1)'
+                  : 'none'
+              }}
+            />
+          ) : null}
         </nav>
         {trailing ? <div className="-mb-px shrink-0 self-end">{trailing}</div> : null}
       </div>

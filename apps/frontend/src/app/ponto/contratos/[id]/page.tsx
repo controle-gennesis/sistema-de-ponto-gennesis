@@ -44,14 +44,14 @@ import { Card, CardContent, CardHeader } from '@/components/ui/Card';
 import { FilterStatCard } from '@/components/ui/FilterStatCard';
 import { Modal } from '@/components/ui/Modal';
 import { ContratoObrasTab } from './ContratoObrasTab';
+import { ContratoMedicaoTab } from './ContratoMedicaoTab';
+import { ContratoAbasNav } from './ContratoAbasNav';
 import { ContratoEmpreiteirosTab } from './ContratoEmpreiteirosTab';
 import { ContratoEmpenhosTab } from './ContratoEmpenhosTab';
-import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
 import { ContratoAcompanhamentoListPage } from '@/components/contract/ContratoAcompanhamentoListPage';
 import type { ContratoVisaoGeral } from '@/components/contract/ContratoResumoVisaoGeral';
 import { ContratoResumoModulos } from '@/components/contract/ContratoResumoModulos';
 import { REUNIOES_CONFIG, RELATORIO_MENSAL_CONFIG } from '@/components/contract/contratoReunioesConfigs';
-import { AppUnderlineTabButton, AppUnderlineTabList } from '@/components/ui/AppTabButton';
 import { useModalCloseConfirm } from '@/hooks/useModalCloseConfirm';
 import { Button } from '@/components/ui/Button';
 import { DatePickerField } from '@/components/ui/DatePickerField';
@@ -1158,7 +1158,7 @@ export default function ContractDetailPage() {
     setPeriodTo(to);
   }, []);
   const [mainTab, setMainTab] = useState<
-    'resumo' | 'obras' | 'controle' | 'producao' | 'os' | 'pleitos' | 'faturamento' | 'empenhos' | 'empreiteiros' | 'fluig' | 'reunioes' | 'dados'
+    'resumo' | 'obras' | 'controle' | 'producao' | 'os' | 'pleitos' | 'faturamento' | 'medicao' | 'empenhos' | 'empreiteiros' | 'fluig' | 'reunioes' | 'dados'
   >('resumo');
   const [showBillingModal, setShowBillingModal] = useState(false);
   const [showPleitoModal, setShowPleitoModal] = useState(false);
@@ -2150,6 +2150,7 @@ export default function ContractDetailPage() {
     if (canAccessOrdemServicoModulo) tabs.push('os');
     if (canAccessPleitosModulo) tabs.push('pleitos');
     if (canAccessFaturamentoModulo) tabs.push('faturamento');
+    if (canAccessFaturamentoModulo) tabs.push('medicao');
     if (hasThisContractAccess) tabs.push('empenhos');
     if (canAccessEmpreiteirosModulo) tabs.push('empreiteiros');
     if (canAccessFluigModulo) tabs.push('fluig');
@@ -5025,10 +5026,11 @@ export default function ContractDetailPage() {
 
           </div>
 
-          <AppUnderlineTabList
-            aria-label="Seções do contrato"
-            centered={false}
-            className="mt-1"
+          <ContratoAbasNav
+            allowed={allowedMainTabs}
+            active={mainTab}
+            onChange={setMainTab}
+            reunioesPendentes={mensalReportPendingForContract}
             trailing={
               !EXIBIR_GASTOS_CONTRATO_NA_UI ? (
                 <ContratoPeriodoFilterControl
@@ -5039,119 +5041,7 @@ export default function ContractDetailPage() {
                 />
               ) : null
             }
-          >
-            {canAccessResumoModulo ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'resumo'}
-                onClick={() => setMainTab('resumo')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Resumo
-              </AppUnderlineTabButton>
-            ) : null}
-            {canAccessObrasModulo ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'obras'}
-                onClick={() => setMainTab('obras')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Obras
-              </AppUnderlineTabButton>
-            ) : null}
-            {canAccessGestorTabs ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'controle'}
-                onClick={() => setMainTab('controle')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Controle Geral
-              </AppUnderlineTabButton>
-            ) : null}
-            {canAccessProducaoSemanalModulo ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'producao'}
-                onClick={() => setMainTab('producao')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Produção Semanal
-              </AppUnderlineTabButton>
-            ) : null}
-            {canAccessOrdemServicoModulo ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'os'}
-                onClick={() => setMainTab('os')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Ordens de Serviço
-              </AppUnderlineTabButton>
-                ) : null}
-            {canAccessPleitosModulo ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'pleitos'}
-                onClick={() => setMainTab('pleitos')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Pleitos
-              </AppUnderlineTabButton>
-                ) : null}
-            {canAccessFaturamentoModulo ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'faturamento'}
-                onClick={() => setMainTab('faturamento')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Faturamento
-              </AppUnderlineTabButton>
-            ) : null}
-            {canAccessEmpreiteirosModulo ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'empreiteiros'}
-                onClick={() => setMainTab('empreiteiros')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Empreiteiros
-              </AppUnderlineTabButton>
-            ) : null}
-            {canAccessFluigModulo ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'fluig'}
-                onClick={() => setMainTab('fluig')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Fluig
-              </AppUnderlineTabButton>
-            ) : null}
-            {hasThisContractAccess ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'empenhos'}
-                onClick={() => setMainTab('empenhos')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Empenhos
-              </AppUnderlineTabButton>
-            ) : null}
-            {canAccessGestorTabs ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'reunioes'}
-                onClick={() => setMainTab('reunioes')}
-                className="inline-flex items-center gap-2 whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Reuniões
-                {mensalReportPendingForContract > 0 ? (
-                  <NotificationCountBadge count={mensalReportPendingForContract} inline />
-                ) : null}
-              </AppUnderlineTabButton>
-            ) : null}
-            {canAccessGestorTabs ? (
-              <AppUnderlineTabButton
-                active={mainTab === 'dados'}
-                onClick={() => setMainTab('dados')}
-                className="whitespace-nowrap px-3 py-2.5 text-sm"
-              >
-                Dados
-              </AppUnderlineTabButton>
-            ) : null}
-          </AppUnderlineTabList>
+          />
 
           {mainTab === 'empenhos' && hasThisContractAccess && contractId ? (
             <div className="mt-4">
@@ -5169,6 +5059,10 @@ export default function ContractDetailPage() {
           ) : null}
 
           {mainTab === 'obras' && canAccessObrasModulo ? <ContratoObrasTab contractId={contractId} canManage={canAccessObrasModulo} /> : null}
+
+          {mainTab === 'medicao' && canAccessFaturamentoModulo ? (
+            <ContratoMedicaoTab contractId={contractId} canManage={canAccessFaturamentoModulo} />
+          ) : null}
 
           {mainTab === 'empreiteiros' && canAccessEmpreiteirosModulo ? (
             <ContratoEmpreiteirosTab contractId={contractId} canManage={canAccessEmpreiteirosModulo} />
@@ -6189,7 +6083,7 @@ export default function ContractDetailPage() {
                         <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>OS</th>
                         <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Pasta</th>
                         <th className={`${cadastroListClasses.th} align-middle`}>Descrição</th>
-                        <th className={`${cadastroListClasses.th} whitespace-nowrap align-middle`}>Local / Unidade</th>
+                        <th className={`${cadastroListClasses.thCenter} whitespace-nowrap align-middle`}>Local / Unidade</th>
                         <th className={`${cadastroListClasses.thNumeric} align-middle`}>Total</th>
                         <th className={`${cadastroListClasses.thNumeric} align-middle`}>Orçamento</th>
                         <th className={`${cadastroListClasses.thNumeric} align-middle whitespace-nowrap`}>Complemento/Glosa</th>
@@ -6294,7 +6188,7 @@ export default function ContractDetailPage() {
                               )}
                             </div>
                           </td>
-                          <td className={`${cadastroListClasses.td} align-middle`}>
+                          <td className={`${cadastroListClasses.tdCenter} align-middle`}>
                             {(p.location || '').trim() || (p.unit || '').trim() ? (
                               <>
                                 {(p.location || '').trim() ? <span className="block">{(p.location || '').trim()}</span> : null}
