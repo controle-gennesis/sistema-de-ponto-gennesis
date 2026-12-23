@@ -14708,6 +14708,8 @@ export function OrcamentoPageView({
    * e total geral (com desconto e BDI).
    */
   const rodapeConfea = ehContratoConfea(nomeContratoBreadcrumb);
+  /** A aba «Medições» (boletins) vale para todos os orçamentos, não só para os do CONFEA. */
+  const abaMedicoesLiberada = true;
   const [resumoMedicao, setResumoMedicao] = useState<ResumoMedicao | null>(null);
   const naMedicao = orcamentoViewTab === 'medicoes' && rodapeConfea;
   // A aba «Medições» saiu: tudo se lança e se vê na «Memória de Medições».
@@ -14717,7 +14719,8 @@ export function OrcamentoPageView({
 
   /** Itens da planilha que podem ser medidos (aba Medições): preço já com desconto, sem e com BDI. */
   const itensMedicao = useMemo<ItemMedivel[]>(() => {
-    if (!rodapeConfea) return [];
+    // Só calcula com a aba aberta: fora dela a planilha não gasta tempo a cada tecla digitada.
+    if (!abaMedicoesLiberada || (orcamentoViewTab !== 'medicoes' && orcamentoViewTab !== 'medicoesMemorial')) return [];
     const out: ItemMedivel[] = [];
     const servicoNumero = numerarServicos(subtitulosAdicionados, meta.numeracaoPlanilha);
     for (let blocoIndex = 0; blocoIndex < subtitulosAdicionados.length; blocoIndex++) {
@@ -14750,7 +14753,8 @@ export function OrcamentoPageView({
     }
     return out;
   }, [
-    rodapeConfea,
+    abaMedicoesLiberada,
+    orcamentoViewTab,
     subtitulosAdicionados,
     itensCalculadosPorBlocoNome,
     mapaComposicoes,
@@ -14762,7 +14766,7 @@ export function OrcamentoPageView({
   const linhasMemorialPorItem = useMemo<Record<string, LinhaMemorialMedicao[]>>(() => {
     const out: Record<string, LinhaMemorialMedicao[]> = {};
     // Só as abas de medição usam isto: fora delas não se gasta tempo a cada tecla digitada.
-    if (!rodapeConfea || (orcamentoViewTab !== 'medicoes' && orcamentoViewTab !== 'medicoesMemorial')) return out;
+    if (!abaMedicoesLiberada || (orcamentoViewTab !== 'medicoes' && orcamentoViewTab !== 'medicoesMemorial')) return out;
     for (const it of itensMedicao) {
       const dim = dimensoesPorItem[it.key];
       const todas = linhasMedicaoEfetivas(dim);
@@ -14779,7 +14783,7 @@ export function OrcamentoPageView({
       if (linhas.length) out[it.key] = linhas;
     }
     return out;
-  }, [rodapeConfea, orcamentoViewTab, itensMedicao, dimensoesPorItem]);
+  }, [abaMedicoesLiberada, orcamentoViewTab, itensMedicao, dimensoesPorItem]);
 
   /** Medições com a quantidade de cada item tirada da soma das linhas da Memória de Medições. */
   const medicoesEfetivas = useMemo(
@@ -18246,7 +18250,7 @@ export function OrcamentoPageView({
       ...(mapaCotacaoDisponivel
         ? [{ value: 'mapaCotacao' as const, label: 'Mapa de Cotação' }]
         : []),
-      ...(rodapeConfea ? [{ value: 'medicoesMemorial' as const, label: 'Medições' }] : []),
+      ...(abaMedicoesLiberada ? [{ value: 'medicoesMemorial' as const, label: 'Medições' }] : []),
       ...(analiticoDisponivel
         ? [
             { value: 'analitico' as const, label: 'Analítico' },
@@ -18277,7 +18281,7 @@ export function OrcamentoPageView({
     analiticoDisponivel,
     statusAprovacaoAtivo,
     meta.requerConfigDesconto,
-    rodapeConfea,
+    abaMedicoesLiberada,
   ]);
 
   // Orçamento detalhado desligado (Dados) com a aba aberta: volta para o Orçamento.
@@ -21356,7 +21360,7 @@ export function OrcamentoPageView({
                     salvandoRascunho={salvandoRascunhoCotacao}
                   />
                 )}
-                {!loadingFromApi && orcamentoViewTab === 'medicoes' && rodapeConfea && (
+                {!loadingFromApi && orcamentoViewTab === 'medicoes' && abaMedicoesLiberada && (
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                     <OrcamentoMedicoesBoletimPainel
                       itens={itensMedicao}
@@ -21380,7 +21384,7 @@ export function OrcamentoPageView({
                     />
                   </div>
                 )}
-                {!loadingFromApi && orcamentoViewTab === 'medicoesMemorial' && rodapeConfea && (
+                {!loadingFromApi && orcamentoViewTab === 'medicoesMemorial' && abaMedicoesLiberada && (
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                     <OrcamentoMedicoesMemorialPainel
                       itens={itensMedicao}
@@ -21389,6 +21393,16 @@ export function OrcamentoPageView({
                       onLancar={lancarQtdLinhaMedicao}
                       onChange={aoMudarMedicoes}
                       usuarioNome={currentUserName}
+                      sincronizarContrato={
+                        orcamentoAtivoId && (embeddedContractId || meta.linkedContractId)
+                          ? {
+                              contractId: String(embeddedContractId || meta.linkedContractId),
+                              orcamentoId: orcamentoAtivoId,
+                              orcamentoNome: (nomeOrcamentoAtivo || nomeOrcamentoRascunho || '').trim(),
+                              obra: String(meta.obra ?? '').trim(),
+                            }
+                          : null
+                      }
                       somenteLeitura={versaoCongelada || meta.congelado === true}
                       estiloTitulo={{
                         className: clsTituloOrc(aparenciaMontagem),

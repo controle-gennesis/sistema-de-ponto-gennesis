@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ClipboardList, Plus } from 'lucide-react';
 import {
   gradeTableCls,
@@ -13,6 +13,7 @@ import { rotuloBoletim, type ItemMedivel, type MedicoesOrcamento } from './Orcam
 import { qtdPorLinhaDoItem, type LinhaMemorialMedicao } from './orcamentoMedicaoMemoria';
 import { inputGradeCls } from './orcamentoGradeCellClasses';
 import { OrcamentoBarraBoletins } from './OrcamentoBarraBoletins';
+import api from '@/lib/api';
 
 function lerNumero(txt: string): number | null {
   const t = txt.trim().replace(/\./g, '').replace(',', '.');
@@ -49,6 +50,8 @@ type Props = {
   /** Boletins (criar, editar, fechar, excluir) mudam aqui. */
   onChange: (next: MedicoesOrcamento) => void;
   usuarioNome?: string;
+  /** Quando informado, os boletins (BM, período e valor com BDI) vão sozinhos para a aba Medição do contrato. */
+  sincronizarContrato?: { contractId: string; orcamentoId: string; orcamentoNome: string; obra?: string } | null;
   /** Cores das linhas de serviço (título) e subtítulo — as mesmas da aba Orçamento. */
   estiloTitulo?: { className: string; style?: React.CSSProperties };
   estiloSubtitulo?: { className: string; style?: React.CSSProperties };
@@ -66,6 +69,7 @@ export function OrcamentoMedicoesMemorialPainel({
   somenteLeitura,
   onChange,
   usuarioNome,
+  sincronizarContrato,
   estiloTitulo,
   estiloSubtitulo,
 }: Props) {
@@ -88,6 +92,32 @@ export function OrcamentoMedicoesMemorialPainel({
       }),
     [itens, medicoes, boletins]
   );
+
+  // Manda os boletins para a aba Medição do contrato (só quem pode editar; espera 1,5 s depois da última mudança).
+  const ultimoEnvio = useRef<string>('');
+  useEffect(() => {
+    if (!sincronizarContrato || somenteLeitura) return;
+    const { contractId, orcamentoId, orcamentoNome, obra } = sincronizarContrato;
+    const lista = boletins.map((b, i) => ({
+      id: b.id,
+      code: rotuloBoletim(b),
+      periodStart: b.periodoInicio || null,
+      periodEnd: b.periodoFim || null,
+      value: r2(linhas.reduce((s, l) => s + (l.porBm[i] ?? 0) * l.it.puBdiDesc, 0)),
+    }));
+    const corpo = { orcamentoId, orcamentoNome, obra: obra ?? '', boletins: lista };
+    const chave = `${contractId}|${JSON.stringify(corpo)}`;
+    if (chave === ultimoEnvio.current) return;
+    const t = setTimeout(() => {
+      api
+        .post(`/contracts/${contractId}/measurements/sync-from-orcamento`, corpo)
+        .then(() => {
+          ultimoEnvio.current = chave;
+        })
+        .catch((e) => console.warn('[Medições] Não foi possível enviar os boletins para o contrato:', e?.response?.data?.message ?? e));
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [sincronizarContrato, somenteLeitura, boletins, linhas]);
 
   const grupos = useMemo(() => {
     const termo = busca.trim().toLowerCase();

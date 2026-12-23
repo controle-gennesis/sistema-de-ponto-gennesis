@@ -7281,3 +7281,31 @@ model GestaoOsLevantamentoItem {
   @@index([levantamentoId])
   @@map("gestao_os_levantamento_itens")
 }
+
+/// Trilha 2: medição (BM) do contrato lançada à mão. Sem @relation: guarda só o id do contrato.
+model ContractMeasurement {
+  id               String    @id @default(cuid())
+  contractId       String
+  groupName        String    @default("")
+  code             String
+  invoiceNumbers   String?
+  value            Decimal   @default(0) @db.Decimal(15, 2)
+  invoiceIssueDate DateTime? @db.Date
+  periodStart      DateTime? @db.Date
+  periodEnd        DateTime? @db.Date
+  status           String    @default("EM_ANALISE")
+  receivedValue    Decimal?  @db.Decimal(15, 2)
+  notes            String?   @db.Text
+  /// MANUAL (lançada à mão) ou ORCAMENTO (veio do boletim do orçamento; código, valor e período seguem o orçamento).
+  source           String    @default("MANUAL")
+  sourceOrcamentoId String?
+  sourceBoletimId  String?
+  createdById      String?
+  createdByName    String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @default(now()) @updatedAt
+
+  @@index([contractId])
+  @@index([contractId, sourceOrcamentoId])
+  @@map("contract_measurements")
+}
