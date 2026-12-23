@@ -2205,6 +2205,8 @@ model Supplier {
   isActive              Boolean  @default(true)
   /// LOCAL = criado no Conecta | TOTVS = sincronizado do RM
   origin                String   @default("LOCAL")
+  /// Campos editados no Conecta: a sincronização do TOTVS não sobrescreve
+  manualFields          String[] @default([])
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 

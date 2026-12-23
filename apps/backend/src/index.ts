@@ -811,6 +811,12 @@ try {
       try {
         await ensureProductionSchema(prisma);
         try {
+          const { ensureSupplierSchema } = await import('./lib/ensureSupplierSchema');
+          await ensureSupplierSchema(prisma);
+        } catch (e) {
+          console.warn('[fornecedores] coluna manualFields não garantida:', e instanceof Error ? e.message : e);
+        }
+        try {
           // Catálogo de naturezas de Gastos Operacionais: carrega do banco antes dos primeiros cálculos.
           const { refreshGastosNaturezasConfigFromDb } = await import('./services/gastosOperacionaisNaturezasConfigStore');
           await refreshGastosNaturezasConfigFromDb();
