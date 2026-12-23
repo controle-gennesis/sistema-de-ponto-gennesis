@@ -267,7 +267,12 @@ export function buildStockPaymentSlipsForOrder(
   const parcelCount = order.paymentParcelCount ?? 1;
   if (parcelCount <= 1) return [];
   // Já houve entrada parcial com boletos: a nova entrega informa só os boletos novos.
-  if (parsePaymentBoletoInstallments(order.paymentBoletoInstallments).some((r) => r.stockPartial)) {
+  // Sem nenhum boleto anexado (ex.: entrada desfeita), os campos das parcelas voltam a aparecer.
+  if (
+    parsePaymentBoletoInstallments(order.paymentBoletoInstallments).some(
+      (r) => (r.stockPartial || r.extra) && (r.boletoUrl || '').trim()
+    )
+  ) {
     return [];
   }
 
