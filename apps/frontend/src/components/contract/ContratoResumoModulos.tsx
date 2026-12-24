@@ -65,33 +65,13 @@ function BlocoModulo({
   carregando: boolean;
   erro: boolean;
   rodape?: React.ReactNode;
-  /** Clicar no bloco abre os detalhes numa janela, sem sair da página. */
+  /** O link «Ver detalhes» abre os detalhes numa janela, sem sair da página. */
   onAbrir?: () => void;
   children: React.ReactNode;
 }) {
   const clicavel = !!onAbrir && !carregando && !erro;
   return (
-    <Card
-      className={`${cadastroListClasses.card} flex min-h-0 flex-col ${
-        clicavel
-          ? 'cursor-pointer transition-all hover:-translate-y-0.5 hover:border-red-200 hover:shadow-md focus-visible:ring-2 focus-visible:ring-red-500 dark:hover:border-red-800'
-          : ''
-      }`}
-      {...(clicavel
-        ? {
-            role: 'button' as const,
-            tabIndex: 0,
-            title: `Ver detalhes de ${titulo}`,
-            onClick: onAbrir,
-            onKeyDown: (e: React.KeyboardEvent) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onAbrir?.();
-              }
-            },
-          }
-        : {})}
-    >
+    <Card className={`${cadastroListClasses.card} flex min-h-0 flex-col`}>
       <CardHeader className={`${cadastroListClasses.cardHeader} !pt-5`}>
         <div className="flex items-center gap-3">
           <div className={`rounded-lg p-2 sm:p-3 ${iconBg}`}>
@@ -116,10 +96,18 @@ function BlocoModulo({
               <div className="mt-4 flex items-center justify-between gap-3 border-t border-gray-100 pt-3 text-xs text-gray-500 dark:border-gray-700/70 dark:text-gray-400">
                 <p className="min-w-0">{rodape}</p>
                 {clicavel ? (
-                  <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-red-600 dark:text-red-400">
+                  <button
+                    type="button"
+                    onClick={onAbrir}
+                    title={`Ver detalhes de ${titulo}`}
+                    className="group -my-1.5 -mr-2.5 inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 font-semibold text-red-600 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 active:bg-red-100 dark:text-red-400 dark:hover:bg-red-950/40 dark:hover:text-red-300 dark:active:bg-red-950/60"
+                  >
                     Ver detalhes
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                  </span>
+                    <ChevronRight
+                      className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
+                      aria-hidden
+                    />
+                  </button>
                 ) : null}
               </div>
             ) : null}

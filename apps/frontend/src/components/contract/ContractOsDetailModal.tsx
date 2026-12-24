@@ -7,6 +7,7 @@ import api from '@/lib/api';
 import { AppModalTabButton } from '@/components/ui/AppTabButton';
 import { OsDetailOcTab, sumOsPurchaseOrdersTotal, useOsPurchaseOrders } from '@/components/contract/OsDetailOcTab';
 import { formatOsSePasta } from '@/lib/formatOsSePasta';
+import { getOsPleiteadoPct, getOsRestantePleitear, getOsStatus, osStatusBadgeClass, sumOsPleiteadoTotal } from '@/lib/pleitoOsExport';
 import { formatDateTimeBr } from '@/lib/dateTimeBr';
 import {
   billingAndamentoBadgeClass,
@@ -26,14 +27,16 @@ import {
   type ContractPleitoHistorico,
 } from '@/lib/contractHistoricoPleitos';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
+import { ContratoMedicaoTab } from '@/app/ponto/contratos/[id]/ContratoMedicaoTab';
 
-export type OsDetailModalTab = 'resumo' | 'pleitos' | 'ocs' | 'faturamento';
+export type OsDetailModalTab = 'resumo' | 'pleitos' | 'ocs' | 'faturamento' | 'medicao';
 
 const OS_DETAIL_MODAL_TABS: { id: OsDetailModalTab; label: string }[] = [
   { id: 'resumo', label: 'Resumo' },
   { id: 'pleitos', label: 'Pleitos' },
   { id: 'ocs', label: 'Ordens de compra' },
   { id: 'faturamento', label: 'Faturamento' },
+  { id: 'medicao', label: 'Medição' },
 ];
 
 export type ContractOsDetailPleito = ContractPleitoHistorico & {
@@ -262,6 +265,8 @@ export function ContractOsDetailModal({
   loading = false,
   pleito,
   contract,
+  contractId,
+  canMedicao = false,
   allPleitos,
   billings,
   headerActions,
@@ -272,6 +277,9 @@ export function ContractOsDetailModal({
   loading?: boolean;
   pleito: ContractOsDetailPleito | null | undefined;
   contract?: { name?: string; number?: string } | null;
+  /** Com o id do contrato e a permissão de faturamento, a janela ganha a aba Medição. */
+  contractId?: string;
+  canMedicao?: boolean;
   allPleitos: ContractPleitoHistorico[];
   billings: ContractBillingHistorico[];
   headerActions?: React.ReactNode;
@@ -429,10 +437,21 @@ export function ContractOsDetailModal({
         base + additives.reduce((sum, item) => sum + (Number(item.valor) || 0), 0);
       push('Orçamento + aditivos', formatOsCurrency(soma));
     }
-    if (pleito.budgetComplement != null && Number(pleito.budgetComplement) !== 0) {
-      push('Complemento/Glosa', formatOsCurrency(Number(pleito.budgetComplement)));
-      push('Total (orçamento + complemento/glosa)', formatOsCurrency(orcamentoTotalDaOs(pleito)));
-    }
+    // Sempre aparece (R$ 0,00 quando não há), igual à coluna que existia na tabela.
+    push('Complemento/Glosa', formatOsCurrency(Number(pleito.budgetComplement) || 0));
+    push('Total', orcamentoTotalDaOs(pleito) > 0 ? formatOsCurrency(orcamentoTotalDaOs(pleito)) : null);
+    const pleiteadoPct = getOsPleiteadoPct(pleito, allPleitos);
+    const restantePleitear = getOsRestantePleitear(pleito, allPleitos);
+    const statusPleito = getOsStatus(pleito, [], allPleitos);
+    push('Valor pleiteado', formatOsCurrency(sumOsPleiteadoTotal(allPleitos, pleito.divSe)));
+    push('% Pleiteado', pleiteadoPct != null ? `${pleiteadoPct.toFixed(1)}%` : null);
+    push('Restante a pleitear', restantePleitear != null ? formatOsCurrency(restantePleitear) : null);
+    push(
+      'Status pleito',
+      <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${osStatusBadgeClass(statusPleito)}`}>
+        {statusPleito}
+      </span>
+    );
     push('Acumulado faturado', formatOsCurrency(acumuladoFaturado));
     push(
       'Status faturamento (%)',
@@ -461,7 +480,7 @@ export function ContractOsDetailModal({
     <AppModalOverlay className="app-modal-overlay fixed inset-0 z-[2000] flex items-center justify-center overflow-y-auto p-4">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden />
       <div
-        className="relative my-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-gray-800 max-h-[min(92dvh,calc(100dvh-2rem))]"
+        className="relative my-auto flex w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-xl dark:bg-gray-800 h-[min(86dvh,calc(100dvh-2rem))]"
         role="dialog"
         aria-modal="true"
         aria-labelledby="os-details-modal-title"
@@ -495,7 +514,7 @@ export function ContractOsDetailModal({
           aria-label="Seções da OS"
         >
           <div className="table-scroll -mb-px flex gap-1">
-            {OS_DETAIL_MODAL_TABS.map((tab) => {
+            {OS_DETAIL_MODAL_TABS.filter((tab) => tab.id !== 'medicao' || (canMedicao && !!contractId)).map((tab) => {
               const active = activeTab === tab.id;
               return (
                 <AppModalTabButton
@@ -576,6 +595,10 @@ export function ContractOsDetailModal({
                   enabled={activeTab === 'ocs'}
                   budgetTotal={orcamento > 0 ? orcamento : null}
                 />
+              ) : null}
+
+              {activeTab === 'medicao' && canMedicao && contractId ? (
+                <ContratoMedicaoTab contractId={contractId} canManage={canMedicao} orcamentoIds={orcamentoIdsDaOs} />
               ) : null}
 
               {activeTab === 'faturamento' ? (

@@ -1907,6 +1907,55 @@ const MemorialCampoLocal = memo(function MemorialCampoLocal({
   );
 });
 
+/** Item cuja memória usa fórmula ou linhas vindas de outro item: precisa se refazer quando os outros mudam. */
+function dimDependeDeOutros(dim: Props['dim'] | undefined): boolean {
+  return !!dim?.linhas?.some(
+    (ln) =>
+      !!ln.origemMemoriaKey ||
+      (!!ln.formulas && Object.values(ln.formulas).some((v) => v != null && String(v).trim() !== ''))
+  );
+}
+
+function objetoRasoIgual(a: object | undefined, b: object | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  return ka.every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+}
+
+/**
+ * Digitar numa linha de um item não deve refazer a tela de todos os outros itens. As funções vêm da página
+ * sempre apontando para a versão mais recente (ver `fnMemorialRef`), então só os dados decidem se refaz.
+ */
+function propsDoItemIguais(prev: Props, next: Props): boolean {
+  const dependente = dimDependeDeOutros(next.dim) || dimDependeDeOutros(prev.dim);
+  for (const k of Object.keys(next) as (keyof Props)[]) {
+    const p = prev[k] as unknown;
+    const n = next[k] as unknown;
+    if (p === n) continue;
+    if (typeof p === 'function' && typeof n === 'function') {
+      if (dependente && k === 'resolverFormulaExterna') return false;
+      continue;
+    }
+    if (k === 'dim' || k === 'estiloTitulo') {
+      if (!objetoRasoIgual(p as object | undefined, n as object | undefined)) return false;
+      continue;
+    }
+    if (k === 'memoriasDisponiveis') {
+      const a = (p as Props['memoriasDisponiveis']) ?? [];
+      const b = (n as Props['memoriasDisponiveis']) ?? [];
+      if (a.length !== b.length) return false;
+      if (!a.every((x, i) => x.key === b[i].key && x.rotulo === b[i].rotulo && x.descricao === b[i].descricao && x.unidade === b[i].unidade)) {
+        return false;
+      }
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
 export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
   rowKey,
   tipoUnidade,
@@ -4143,8 +4192,8 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
             {/* Mesmo esquema da descrição: o texto quebrado dá a altura; o campo fica por cima e recebe cliques e teclas. */}
             <div
               aria-hidden
-              className={`flex min-h-[2.75rem] items-center whitespace-normal break-words px-3 py-2.5 text-sm leading-snug sm:px-3.5 ${
-                'text-left'
+              className={`flex min-h-[2.75rem] items-center justify-center whitespace-normal break-words px-3 py-2.5 text-sm leading-snug sm:px-3.5 ${
+                'text-center'
               } ${
                 detAberta === idx ? 'text-transparent' : 'text-gray-900 dark:text-gray-100'
               }`}
@@ -4160,8 +4209,8 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
               ariaLabel="Detalhes da linha"
               onPaste={colarNoCampoDeTexto(idx, 0, detAberta === idx)}
               className={`${inputCls} !absolute inset-0 !px-3 sm:!px-3.5 ${
-                'text-left'
-              } ${detAberta === idx ? '' : '!text-transparent'}`}
+                'text-center'
+              } ${detAberta === idx ? '' : '!text-transparent !opacity-0'}`}
               onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
                 if (e.key === 'Enter' || e.key === 'Escape') {
                   e.preventDefault();
@@ -4708,4 +4757,4 @@ export const OrcamentoMedicaoPainel = memo(function OrcamentoMedicaoPainel({
       </>
     )
   );
-});
+}, propsDoItemIguais);

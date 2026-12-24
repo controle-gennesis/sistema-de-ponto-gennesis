@@ -12,7 +12,7 @@ const BRANDING_ICON_ATTR = 'data-branding-favicon';
  */
 function applyFavicon(brandingHref: string) {
   const isDefaultGennesis =
-    brandingHref === '/logopv.png' || brandingHref === '/logobranca.png';
+    brandingHref === '/logopv.png' || brandingHref === '/logobranca.png' || brandingHref === '/logonatal.png';
 
   const existing = document.querySelector(
     `link[${BRANDING_ICON_ATTR}="1"]`

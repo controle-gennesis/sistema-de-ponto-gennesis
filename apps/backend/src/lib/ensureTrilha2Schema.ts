@@ -13,8 +13,38 @@ const APPROVAL_LIMITS_SQL = "-- Alçadas de aprovação por usuário ou cargo (P
 /** Perfis de acesso (POC 2.8, req 05): tabelas de 20261215100000_t2_perfis_acesso (os exemplos ficam só na migração). */
 const ACCESS_PROFILES_SQL = "-- Perfis de acesso (POC 2.8, req 05).\nCREATE TABLE IF NOT EXISTS \"access_profiles\" (\n  \"id\" TEXT NOT NULL,\n  \"name\" TEXT NOT NULL,\n  \"description\" TEXT,\n  \"payload\" JSONB,\n  \"isExample\" BOOLEAN NOT NULL DEFAULT false,\n  \"createdById\" TEXT,\n  \"updatedById\" TEXT,\n  \"updatedByName\" TEXT,\n  \"appliedAt\" TIMESTAMP(3),\n  \"createdAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  \"updatedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  CONSTRAINT \"access_profiles_pkey\" PRIMARY KEY (\"id\")\n);\nCREATE UNIQUE INDEX IF NOT EXISTS \"access_profiles_name_key\" ON \"access_profiles\"(\"name\");\n\nCREATE TABLE IF NOT EXISTS \"access_profile_members\" (\n  \"id\" TEXT NOT NULL,\n  \"profileId\" TEXT NOT NULL,\n  \"userId\" TEXT NOT NULL,\n  \"customized\" BOOLEAN NOT NULL DEFAULT false,\n  \"linkedById\" TEXT,\n  \"linkedByName\" TEXT,\n  \"linkedAt\" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  CONSTRAINT \"access_profile_members_pkey\" PRIMARY KEY (\"id\")\n);\nCREATE UNIQUE INDEX IF NOT EXISTS \"access_profile_members_userId_key\" ON \"access_profile_members\"(\"userId\");\nCREATE INDEX IF NOT EXISTS \"access_profile_members_profileId_idx\" ON \"access_profile_members\"(\"profileId\");\nDO $$ BEGIN\n  ALTER TABLE \"access_profile_members\" ADD CONSTRAINT \"access_profile_members_profileId_fkey\"\n    FOREIGN KEY (\"profileId\") REFERENCES \"access_profiles\"(\"id\") ON DELETE CASCADE ON UPDATE CASCADE;\nEXCEPTION WHEN duplicate_object THEN NULL; END $$;\n\nALTER TABLE \"gestao_os_approval_limits\" ADD COLUMN IF NOT EXISTS \"profileId\" TEXT;\nCREATE UNIQUE INDEX IF NOT EXISTS \"gestao_os_approval_limits_scope_profileId_key\" ON \"gestao_os_approval_limits\"(\"scope\", \"profileId\");\n";
 
+/** Medições do contrato lançadas à mão: mesmo SQL de 20261229100000_t2_contract_measurements. */
+const CONTRACT_MEASUREMENTS_SQL = `-- Medições do contrato (boletins de medição lançados à mão). Idempotente.
+CREATE TABLE IF NOT EXISTS "contract_measurements" (
+  "id" TEXT NOT NULL,
+  "contractId" TEXT NOT NULL,
+  "groupName" TEXT NOT NULL DEFAULT '',
+  "code" TEXT NOT NULL,
+  "invoiceNumbers" TEXT,
+  "value" DECIMAL(15,2) NOT NULL DEFAULT 0,
+  "invoiceIssueDate" DATE,
+  "periodStart" DATE,
+  "periodEnd" DATE,
+  "status" TEXT NOT NULL DEFAULT 'EM_ANALISE',
+  "receivedValue" DECIMAL(15,2),
+  "notes" TEXT,
+  "createdById" TEXT,
+  "createdByName" TEXT,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "contract_measurements_pkey" PRIMARY KEY ("id")
+);
+CREATE INDEX IF NOT EXISTS "contract_measurements_contractId_idx" ON "contract_measurements"("contractId");
+
+-- Medições que vêm sozinhas dos boletins do orçamento (origem ORCAMENTO) ou lançadas à mão (MANUAL).
+ALTER TABLE "contract_measurements" ADD COLUMN IF NOT EXISTS "source" TEXT NOT NULL DEFAULT 'MANUAL';
+ALTER TABLE "contract_measurements" ADD COLUMN IF NOT EXISTS "sourceOrcamentoId" TEXT;
+ALTER TABLE "contract_measurements" ADD COLUMN IF NOT EXISTS "sourceBoletimId" TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS "contract_measurements_source_key" ON "contract_measurements"("contractId", "sourceOrcamentoId", "sourceBoletimId") WHERE "sourceOrcamentoId" IS NOT NULL;
+`;
+
 export async function ensureTrilha2Schema(prisma: PrismaClient): Promise<void> {
-  for (const sql of [CONTRACT_COMMITMENTS_SQL, GESTAO_OS_BUDGETS_SQL, APPROVAL_LIMITS_SQL, ACCESS_PROFILES_SQL]) {
+  for (const sql of [CONTRACT_COMMITMENTS_SQL, GESTAO_OS_BUDGETS_SQL, APPROVAL_LIMITS_SQL, ACCESS_PROFILES_SQL, CONTRACT_MEASUREMENTS_SQL]) {
     await runIdempotentSql(prisma, sql);
   }
   await ensureReferenciasPrecoSchema(prisma);

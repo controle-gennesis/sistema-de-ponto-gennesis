@@ -288,7 +288,7 @@ const PAGINAS: Pagina[] = [
   pagina('Suprimentos', 'Gestão da Frota', '/ponto/solicitacoes-reserva-veiculos'),
   pagina('Suprimentos', 'Pedidos de Ferramentas', '/ponto/solicitacoes-ferramentas'),
 
-  pagina('Cadastros', 'Locais e Ativos', '/ponto/sistema-gestao-os/locais', modulo('/ponto/sistema-gestao-os/locais')),
+  pagina('Cadastros', 'Estrutura e Ativos', '/ponto/sistema-gestao-os/locais', modulo('/ponto/sistema-gestao-os/locais')),
   pagina('Cadastros', 'Equipamentos', '/ponto/sistema-gestao-os/equipamentos', modulo('/ponto/sistema-gestao-os/equipamentos')),
   pagina('Cadastros', 'Tipos de Serviço', '/ponto/sistema-gestao-os/tipos-servico', modulo('/ponto/sistema-gestao-os/tipos-servico')),
   pagina('Cadastros', 'Equipes de Serviço', '/ponto/sistema-gestao-os/equipes', modulo('/ponto/sistema-gestao-os/equipes')),

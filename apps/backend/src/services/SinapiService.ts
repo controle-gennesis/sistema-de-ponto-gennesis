@@ -592,6 +592,7 @@ export async function getSinapiMetadata(): Promise<{
   months: string[];
   units: string[];
   defaultMonth: string | null;
+  availableMonths: string[];
 }> {
   const [states, sinpresMonths, autoSinapiMonths, units] = await Promise.all([
     fetchSinpres<string[]>('/sinapi/states', METADATA_CACHE_TTL_MS).catch(() => [] as string[]),
@@ -617,7 +618,8 @@ export async function getSinapiMetadata(): Promise<{
     ]).sort(),
     months,
     units: [...units].sort(),
-    defaultMonth: availableWithData[0] || months[0] || null
+    defaultMonth: availableWithData[0] || months[0] || null,
+    availableMonths: Array.from(new Set(availableWithData))
   };
 }
 

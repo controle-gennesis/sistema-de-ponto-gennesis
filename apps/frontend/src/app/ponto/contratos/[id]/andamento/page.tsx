@@ -393,9 +393,6 @@ export default function AndamentoListPage() {
   const { requestClose: requestCloseHistoricoBatchNfModal, confirmUi: historicoBatchNfModalConfirmUi } =
     useModalCloseConfirm(closeHistoricoBatchNfModal, { isParentOpen: showHistoricoBatchNfModal });
 
-  const { requestClose: requestCloseSelectedPleitoModal, confirmUi: selectedPleitoModalConfirmUi } =
-    useModalCloseConfirm(closeSelectedPleitoModal, { isParentOpen: !!selectedPleitoId });
-
   const isAllYears = selectedYear === 0;
 
   const { data: contractData, isLoading: loadingContract } = useQuery({
@@ -2038,7 +2035,7 @@ export default function AndamentoListPage() {
 
           <ContractOsDetailModal
             isOpen={!!selectedPleitoId}
-            onClose={requestCloseSelectedPleitoModal}
+            onClose={closeSelectedPleitoModal}
             loading={loadingPleitoDetail}
             pleito={(pleitoDetailData?.data as ContractPleito | undefined) ?? null}
             contract={contract}
@@ -2064,7 +2061,6 @@ export default function AndamentoListPage() {
               ) : null
             }
           />
-          {selectedPleitoModalConfirmUi}
         </div>
       </MainLayout>
     </ProtectedRoute>

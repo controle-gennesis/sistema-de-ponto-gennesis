@@ -31,7 +31,7 @@ export default function PrevisoesPage() {
         <PageStack>
           <ListPageHeader
             title="Relatórios e Análises"
-            description="Previsões: projeção de demanda e custo das OS com base no histórico."
+            description="Consulte indicadores, relatórios, previsões e documentos das ordens de serviço."
           />
           <RelatoriosTabs current="previsoes" />
           <GestaoOsPrevisoes />

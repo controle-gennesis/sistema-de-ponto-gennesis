@@ -4,6 +4,7 @@ import React from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { clsx } from 'clsx';
 import { Card, CardContent } from '@/components/ui/Card';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
 
 type FilterStatCardProps = {
   label: string;
@@ -23,6 +24,15 @@ type FilterStatCardProps = {
   className?: string;
   onClick?: () => void;
 };
+
+/** Inteiros contam de 0 até o valor; textos e valores quebrados aparecem como vieram. */
+function StatValue({ count }: { count: number | string }) {
+  return typeof count === 'number' && Number.isInteger(count) ? (
+    <AnimatedNumber value={count} integer durationMs={700} />
+  ) : (
+    <>{count}</>
+  );
+}
 
 export function FilterStatCard({
   label,
@@ -100,7 +110,7 @@ export function FilterStatCard({
                 longValue ? 'text-base xl:text-lg' : compact ? 'text-lg' : 'text-xl'
               )}
             >
-              {count}
+              <StatValue count={count} />
             </p>
           )}
           {subtitle ? (
@@ -161,7 +171,7 @@ export function FilterStatCard({
                   aria-hidden
                 />
               ) : (
-                count
+                <StatValue count={count} />
               )}
             </p>
             {subtitle ? (

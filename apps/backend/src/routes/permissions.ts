@@ -551,6 +551,7 @@ router.get('/users', requirePermissionManagerOrAdministrator, async (_req, res, 
             department: true,
           },
         },
+        empreiteiro: { select: { id: true } },
       },
     });
 

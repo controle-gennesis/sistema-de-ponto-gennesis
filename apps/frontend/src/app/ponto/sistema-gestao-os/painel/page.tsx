@@ -5,11 +5,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
+import { ClipboardList, Download, Filter, Wallet } from 'lucide-react';
 import api from '@/lib/api';
 import { MainLayout } from '@/components/layout/MainLayout';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
+import { AnimatedNumber } from '@/components/ui/AnimatedNumber';
+import { StringSingleSelectDropdown } from '@/components/ui/StringSingleSelectDropdown';
+import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 import { PainelGraficos, type Commitment, type Month } from './PainelGraficos';
 import { RelatoriosTabs } from './RelatoriosTabs';
 import { PainelDespesas } from './PainelDespesas';
@@ -43,17 +47,21 @@ type Data = {
 
 const brl = (v: number) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const num = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '—');
+const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '-');
 const show = (format: Format, v: number | null) =>
-  v === null ? '—' : format === 'money' ? brl(v) : format === 'percent' ? `${num(v)}%` : format === 'hours' ? `${num(v)} h` : num(v);
+  v === null ? '-' : format === 'money' ? brl(v) : format === 'percent' ? `${num(v)}%` : format === 'hours' ? `${num(v)} h` : num(v);
 const ymd = (d: Date) => d.toLocaleDateString('en-CA');
 const daysAgo = (n: number) => ymd(new Date(Date.now() - n * 86400000));
 
-const card = 'rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800';
+const card = 'rounded-xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800';
 const inputClass =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
+  'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
+const labelClass = 'mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300';
 const btnSecondary =
-  'rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700';
+  'inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700';
+const btnSoft =
+  'inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40';
+const RANGE_ACTIVE = '!border-red-300 !bg-red-50 !text-red-700 dark:!border-red-800/60 dark:!bg-red-950/30 dark:!text-red-300';
 
 const FILTERS = [
   ['unitId', 'Unidade', 'units'],
@@ -225,16 +233,36 @@ function Painel() {
 
   return (
     <>
-      <div className={`${card} space-y-3 p-3`}>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="text-xs text-gray-500">
-            De
+      <div className={`${card} p-5`}>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="rounded-lg bg-red-100 p-2.5 dark:bg-red-900/30">
+              <Filter className="h-5 w-5 text-red-600 dark:text-red-400" />
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">Filtros</h3>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Período e recortes dos indicadores</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={btnSecondary} onClick={() => setFilters((f) => ({ from: f.from, to: f.to }))}>
+              Limpar filtros
+            </button>
+            <button type="button" className={btnSoft} onClick={() => exportExcel(data, selected, description)}>
+              <Download className="h-4 w-4" />
+              Exportar Excel
+            </button>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-44">
+            <label className={labelClass}>De</label>
             <input type="date" className={inputClass} value={filters.from} max={filters.to} onChange={(e) => e.target.value && set('from', e.target.value)} />
-          </label>
-          <label className="text-xs text-gray-500">
-            Até
+          </div>
+          <div className="w-44">
+            <label className={labelClass}>Até</label>
             <input type="date" className={inputClass} value={filters.to} min={filters.from} onChange={(e) => e.target.value && set('to', e.target.value)} />
-          </label>
+          </div>
           {([
             ['7 dias', daysAgo(6)],
             ['30 dias', daysAgo(29)],
@@ -244,25 +272,27 @@ function Painel() {
             <button
               key={label}
               type="button"
-              className={`${btnSecondary} ${filters.from === from && filters.to === daysAgo(0) ? 'ring-2 ring-red-500' : ''}`}
+              className={`${btnSecondary} ${filters.from === from && filters.to === daysAgo(0) ? RANGE_ACTIVE : ''}`}
               onClick={() => setFilters((f) => ({ ...f, from, to: daysAgo(0) }))}
             >
               {label}
             </button>
           ))}
-          <button type="button" className={btnSecondary} onClick={() => setFilters((f) => ({ from: f.from, to: f.to }))}>
-            Limpar filtros
-          </button>
-          <button type="button" className={btnSecondary} onClick={() => exportExcel(data, selected, description)}>
-            Exportar Excel
-          </button>
         </div>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {FILTERS.map(([key, label, options]) => (
-            <select key={key} aria-label={label} className={inputClass} value={filters[key] ?? ''} onChange={(e) => set(key, e.target.value)}>
-              <option value="">{label}: todos</option>
-              {data.options[options].map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </select>
+            <div key={key}>
+              <label className={labelClass}>{label}</label>
+              <StringSingleSelectDropdown
+                value={filters[key] ?? ''}
+                onChange={(v) => set(key, v)}
+                options={labeledToSelectOptions([
+                  { value: '', label: 'Todos' },
+                  ...data.options[options].map((o) => ({ value: o.id, label: o.name })),
+                ])}
+                allowEmpty={false}
+              />
+            </div>
           ))}
         </div>
       </div>
@@ -273,8 +303,17 @@ function Painel() {
       </p>
 
       {([['OPERACIONAL', 'Operacional'], ['FINANCEIRO', 'Financeiro']] as const).map(([group, title]) => (
-        <section key={group} className="space-y-2">
-          <h2 className="text-sm font-semibold uppercase text-gray-500">{title}</h2>
+        <section key={group} className="space-y-3">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900 dark:text-gray-100">
+            <span className="rounded-lg bg-red-100 p-1.5 dark:bg-red-900/30">
+              {group === 'OPERACIONAL' ? (
+                <ClipboardList className="h-4 w-4 text-red-600 dark:text-red-400" />
+              ) : (
+                <Wallet className="h-4 w-4 text-red-600 dark:text-red-400" />
+              )}
+            </span>
+            {title}
+          </h2>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {data.indicators.filter((i) => i.group === group).map((i) => (
               <button
@@ -282,17 +321,17 @@ function Painel() {
                 type="button"
                 title={i.hint}
                 onClick={() => open(i.id)}
-                className={`${card} p-3 text-left hover:border-red-400 ${selectedId === i.id ? 'ring-2 ring-red-500' : ''}`}
+                className={`${card} p-4 text-left transition-colors hover:border-red-300 ${selectedId === i.id ? 'ring-2 ring-red-500' : ''}`}
               >
-                <p className="text-xs text-gray-500 dark:text-gray-400">{i.label}</p>
-                <p className="text-2xl font-bold tabular-nums text-gray-900 dark:text-gray-100">{show(i.format, i.value)}</p>
+                <p className="text-sm font-medium text-gray-600 dark:text-gray-300">{i.label}</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-gray-900 dark:text-gray-100">{i.value === null ? '-' : <AnimatedNumber value={i.value} format={(n) => show(i.format, n)} />}</p>
                 <p className="text-xs text-gray-600 dark:text-gray-300">{variation(i)}</p>
                 {highlight(i) ? (
                   <span className={`mt-1 inline-block rounded px-1.5 py-0.5 text-[11px] font-semibold ${highlight(i)!.className}`}>
                     {highlight(i)!.label}
                   </span>
                 ) : null}
-                <p className="mt-1 text-[11px] text-gray-400">{i.hint}</p>
+                <p className="mt-1 text-xs text-gray-400">{i.hint}</p>
               </button>
             ))}
           </div>
@@ -326,12 +365,12 @@ function Painel() {
                       <td className="py-1 pr-3 font-semibold">
                         {r.osId ? (
                           <Link className="underline hover:text-red-600" href={`/ponto/sistema-gestao-os?id=${r.osId}`}>#{r.os}</Link>
-                        ) : '—'}
+                        ) : '-'}
                       </td>
                       <td className="max-w-[22rem] py-1 pr-3"><span className="line-clamp-2">{r.title}</span></td>
                       <td className="max-w-[22rem] py-1 pr-3 text-xs">{r.detail}</td>
                       <td className="py-1 pr-3 tabular-nums">{day(r.date)}</td>
-                      <td className="py-1 text-right tabular-nums">{rowValue(selected, r) ?? '—'}</td>
+                      <td className="py-1 text-right tabular-nums">{rowValue(selected, r) ?? '-'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -397,7 +436,7 @@ export default function PainelPage() {
         <PageStack>
           <ListPageHeader
             title="Relatórios e Análises"
-            description="Acompanhamento operacional e financeiro, com filtros, comparação entre períodos e os registros de cada número."
+            description="Consulte indicadores, relatórios, previsões e documentos das ordens de serviço."
           />
           <RelatoriosTabs current="painel" />
           <Painel />

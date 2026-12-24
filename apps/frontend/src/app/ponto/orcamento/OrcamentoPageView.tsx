@@ -195,6 +195,12 @@ import {
   type MedicoesOrcamento,
 } from './OrcamentoMedicoesBoletimPainel';
 import { OrcamentoMedicoesMemorialPainel } from './OrcamentoMedicoesMemorialPainel';
+import {
+  medicoesComQtdDaMemoria,
+  qtdPorLinhaDoItem,
+  validarLancamentoLinha,
+  type LinhaMemorialMedicao,
+} from './orcamentoMedicaoMemoria';
 import { TabelaJanelaSpacer, useOrcamentoTabelaJanela } from './useOrcamentoTabelaJanela';
 import {
   CotacaoEmpreitaPainel,
@@ -284,6 +290,11 @@ import { NotificationCountBadge } from '@/components/ui/NotificationCountBadge';
 import { useTheme } from '@/context/ThemeContext';
 export type { LinhaMedicao, TipoUnidadeFormula, DimensoesItem } from './orcamentoMedicaoTypes';
 
+/** Não faz nada: usado no lugar do menu e da proteção de rota no modo embutido. */
+function PassThrough({ children }: { children?: React.ReactNode }) {
+  return <>{children}</>;
+}
+
 export type OrcamentoPageProps = {
   /** Centro de custo fixo (ex.: página dentro do contrato). */
   lockedCostCenterId?: string | null;
@@ -325,6 +336,8 @@ export type OrcamentoPageProps = {
   onImportPlanilhaConcluida?: () => void;
   /** Só a aba Cronograma (página dedicada `/ponto/cronogramas/...`). */
   cronogramaOnly?: boolean;
+  /** Sem menu e sem barra do sistema, só a aba Medições (aberta dentro de uma janela da OS). */
+  medicaoEmbutida?: boolean;
   /**
    * Entrada pela lista global `/ponto/orcamentos/:contrato/:orcamento`.
    * URLs e breadcrumb ficam em Orçamentos (sem passar por Contratos).
@@ -3616,6 +3629,10 @@ type OrcamentoMeta = {
    * Ausente/false = OS definitiva (soma e agrupa com a mesma OS do contrato).
    */
   osTemporaria?: boolean;
+  /** false = ao finalizar, a pessoa escolheu não criar o RVI (relatório fotográfico do início). */
+  criarRelatorioRvi?: boolean;
+  /** false = ao finalizar, a pessoa escolheu não criar o RVF (relatório fotográfico do final). */
+  criarRelatorioRvf?: boolean;
   /** Pleito/OS vinculado no contrato após sync. */
   linkedPleitoId?: string;
   /** Contrato onde a OS foi sincronizada. */
@@ -4030,6 +4047,9 @@ function parseMedicoesOrcamento(raw: unknown): MedicoesOrcamento | undefined {
     qtd: objeto(r.qtd) as MedicoesOrcamento['qtd'],
     tipo: objeto(r.tipo) as MedicoesOrcamento['tipo'],
     obs: objeto(r.obs) as MedicoesOrcamento['obs'],
+    ...(r.qtdLinha && typeof r.qtdLinha === 'object' && !Array.isArray(r.qtdLinha)
+      ? { qtdLinha: r.qtdLinha as NonNullable<MedicoesOrcamento['qtdLinha']> }
+      : {}),
   };
 }
 
@@ -8406,11 +8426,11 @@ function IndicadorSalvamento({
     <span
       role="status"
       aria-live="polite"
-      title={dica}
-      className={`inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-full border px-3 text-sm font-semibold transition-colors sm:px-3.5 [&>svg]:h-4 [&>svg]:w-4 ${cor}`}
+      aria-label={texto}
+      title={`${texto}. ${dica}`}
+      className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors [&>svg]:h-4 [&>svg]:w-4 ${cor}`}
     >
       {icone}
-      <span className="hidden sm:inline">{texto}</span>
     </span>
   );
 }
@@ -8499,6 +8519,7 @@ export function OrcamentoPageView({
   arquivoInicialImport = null,
   onImportPlanilhaConcluida,
   cronogramaOnly = false,
+  medicaoEmbutida = false,
   listaGlobalEntry = false,
   fichaDemandaOnly = false,
   fichaDemandaRecord = null,
@@ -8793,7 +8814,12 @@ export function OrcamentoPageView({
     | 'cronograma'
     | 'medicoes'
     | 'medicoesMemorial'
-  >(cronogramaOnly ? 'cronograma' : fichaDemandaOnly ? 'planilhaAnalitica' : 'montagem');
+  >(medicaoEmbutida ? 'medicoesMemorial' : cronogramaOnly ? 'cronograma' : fichaDemandaOnly ? 'planilhaAnalitica' : 'montagem');
+
+  // Modo embutido: só a aba Medições (outras partes da tela mudam a aba ao carregar o orçamento).
+  useEffect(() => {
+    if (medicaoEmbutida && orcamentoViewTab !== 'medicoesMemorial') setOrcamentoViewTab('medicoesMemorial');
+  }, [medicaoEmbutida, orcamentoViewTab]);
 
   useEffect(() => {
     if (cronogramaOnly) setOrcamentoViewTab('cronograma');
@@ -9367,7 +9393,7 @@ export function OrcamentoPageView({
 
   const navigateEmbeddedOrcamentoPath = useCallback(
     (orcamentoId: string | null) => {
-      if (fichaDemandaOnly || !embeddedOrcamentoBasePath) return;
+      if (medicaoEmbutida || fichaDemandaOnly || !embeddedOrcamentoBasePath) return;
       // Lista global: ao fechar/excluir volta para `/ponto/orcamentos`, não para uma lista por contrato.
       if (listaGlobalEntry && !orcamentoId) {
         router.replace('/ponto/orcamentos', { scroll: false });
@@ -9384,7 +9410,7 @@ export function OrcamentoPageView({
         router.replace(target, { scroll: false });
       }
     },
-    [embeddedOrcamentoBasePath, router, fichaDemandaOnly, listaGlobalEntry]
+    [embeddedOrcamentoBasePath, router, fichaDemandaOnly, listaGlobalEntry, medicaoEmbutida]
   );
 
   // useLayoutEffect: evita 1 frame com URL na lista e UI/breadcrumb ainda no orçamento aberto.
@@ -9726,6 +9752,7 @@ export function OrcamentoPageView({
   const [fdAprovacaoEnviando, setFdAprovacaoEnviando] = useState(false);
   const [finalizandoOrcamento, setFinalizandoOrcamento] = useState(false);
   const [confirmFinalizarOrcamento, setConfirmFinalizarOrcamento] = useState(false);
+  const [finalizarOpcoes, setFinalizarOpcoes] = useState({ cronograma: true, rvi: true, rvf: true });
   const [reabrindoOrcamento, setReabrindoOrcamento] = useState(false);
   const [confirmReabrirOrcamento, setConfirmReabrirOrcamento] = useState(false);
   const [encerrandoPedidos, setEncerrandoPedidos] = useState(false);
@@ -14694,12 +14721,19 @@ export function OrcamentoPageView({
    * e total geral (com desconto e BDI).
    */
   const rodapeConfea = ehContratoConfea(nomeContratoBreadcrumb);
+  /** A aba «Medições» (boletins) vale para todos os orçamentos, não só para os do CONFEA. */
+  const abaMedicoesLiberada = true;
   const [resumoMedicao, setResumoMedicao] = useState<ResumoMedicao | null>(null);
   const naMedicao = orcamentoViewTab === 'medicoes' && rodapeConfea;
+  // A aba «Medições» saiu: tudo se lança e se vê na «Memória de Medições».
+  useEffect(() => {
+    if (orcamentoViewTab === 'medicoes') setOrcamentoViewTab('medicoesMemorial');
+  }, [orcamentoViewTab]);
 
   /** Itens da planilha que podem ser medidos (aba Medições): preço já com desconto, sem e com BDI. */
   const itensMedicao = useMemo<ItemMedivel[]>(() => {
-    if (!rodapeConfea) return [];
+    // Só calcula com a aba aberta: fora dela a planilha não gasta tempo a cada tecla digitada.
+    if (!abaMedicoesLiberada || (orcamentoViewTab !== 'medicoes' && orcamentoViewTab !== 'medicoesMemorial')) return [];
     const out: ItemMedivel[] = [];
     const servicoNumero = numerarServicos(subtitulosAdicionados, meta.numeracaoPlanilha);
     for (let blocoIndex = 0; blocoIndex < subtitulosAdicionados.length; blocoIndex++) {
@@ -14732,13 +14766,99 @@ export function OrcamentoPageView({
     }
     return out;
   }, [
-    rodapeConfea,
+    abaMedicoesLiberada,
+    orcamentoViewTab,
     subtitulosAdicionados,
     itensCalculadosPorBlocoNome,
     mapaComposicoes,
     meta.numeracaoPlanilha,
     fatorDescontoLinha,
   ]);
+
+  /** Linhas do memorial de cálculo de cada item medível (a Memória de Medições é uma cópia delas). */
+  const linhasMemorialPorItem = useMemo<Record<string, LinhaMemorialMedicao[]>>(() => {
+    const out: Record<string, LinhaMemorialMedicao[]> = {};
+    // Só as abas de medição usam isto: fora delas não se gasta tempo a cada tecla digitada.
+    if (!abaMedicoesLiberada || (orcamentoViewTab !== 'medicoes' && orcamentoViewTab !== 'medicoesMemorial')) return out;
+    for (const it of itensMedicao) {
+      const dim = dimensoesPorItem[it.key];
+      const todas = linhasMedicaoEfetivas(dim);
+      const tipo = dim?.tipoUnidade || 'un';
+      const linhas: LinhaMemorialMedicao[] = [];
+      todas.forEach((ln, idx) => {
+        if (ln.cabecalhoSecao) return;
+        const qtdLinha = calcularQuantidadeLinha(ln, tipo);
+        const descricao = (ln.descricao || '').trim();
+        // Linha em branco (sem descrição e sem quantidade) não tem o que medir.
+        if (!descricao && Math.abs(qtdLinha) < 1e-9) return;
+        linhas.push({ idx, descricao, detalhes: (ln.detalhes ?? '').trim(), qtd: qtdLinha });
+      });
+      if (linhas.length) out[it.key] = linhas;
+    }
+    return out;
+  }, [abaMedicoesLiberada, orcamentoViewTab, itensMedicao, dimensoesPorItem]);
+
+  /** Medições com a quantidade de cada item tirada da soma das linhas da Memória de Medições. */
+  const medicoesEfetivas = useMemo(
+    () => medicoesComQtdDaMemoria(meta.medicoes ?? MEDICOES_VAZIAS, linhasMemorialPorItem),
+    [meta.medicoes, linhasMemorialPorItem]
+  );
+
+  /** Aba Medições: boletins, período, observações e tipo vêm daqui; as quantidades continuam as da memória. */
+  const aoMudarMedicoes = (next: MedicoesOrcamento) =>
+    setMeta((prev) => {
+      const atual = prev.medicoes ?? MEDICOES_VAZIAS;
+      const idsVivos = new Set(next.boletins.map((b) => b.id));
+      const soDosBoletins = <T,>(porBm: Record<string, T>) =>
+        Object.fromEntries(Object.entries(porBm).filter(([id]) => idsVivos.has(id)));
+      const qtd = Object.fromEntries(
+        Object.entries(atual.qtd)
+          .map(([k, porBm]) => [k, soDosBoletins(porBm)] as const)
+          .filter(([, porBm]) => Object.keys(porBm).length)
+      );
+      const qtdLinha = atual.qtdLinha
+        ? Object.fromEntries(
+            Object.entries(atual.qtdLinha).map(([k, porLinha]) => [
+              k,
+              Object.fromEntries(Object.entries(porLinha).map(([i, porBm]) => [i, soDosBoletins(porBm)])),
+            ])
+          )
+        : undefined;
+      const { qtdLinha: _daTela, ...resto } = next;
+      void _daTela;
+      return { ...prev, medicoes: { ...resto, qtd, ...(qtdLinha ? { qtdLinha } : {}) } };
+    });
+
+  /** Lança (ou apaga, com `null`) a quantidade medida numa linha do memorial, em um boletim. */
+  const lancarQtdLinhaMedicao = (itemKey: string, idx: number, bmId: string, valor: number | null): boolean => {
+    const atual = meta.medicoes ?? MEDICOES_VAZIAS;
+    const bm = atual.boletins.find((b) => b.id === bmId);
+    const item = itensMedicao.find((i) => i.key === itemKey);
+    const linhas = linhasMemorialPorItem[itemKey];
+    if (!bm || !item || !linhas) return false;
+    if (versaoCongelada || meta.congelado === true || bm.fechado) return false;
+    const porLinha = qtdPorLinhaDoItem(itemKey, linhas, atual);
+    if (valor != null && valor > 0) {
+      const erro = validarLancamentoLinha({ linhas, porLinha, idx, bmId, valor, qtdItem: item.qtd });
+      if (erro) {
+        // Mesmo aviso para todas as teclas seguidas: aparece uma vez só.
+        toast.error(erro, { id: 'medicao-limite' });
+        return false;
+      }
+    }
+    setMeta((prev) => {
+      const med = prev.medicoes ?? MEDICOES_VAZIAS;
+      const base = qtdPorLinhaDoItem(itemKey, linhas, med);
+      const linhaAtual = { ...(base[String(idx)] ?? {}) };
+      if (valor == null || valor <= 0) delete linhaAtual[bmId];
+      else linhaAtual[bmId] = valor;
+      const novoItem = { ...base };
+      if (Object.keys(linhaAtual).length) novoItem[String(idx)] = linhaAtual;
+      else delete novoItem[String(idx)];
+      return { ...prev, medicoes: { ...med, qtdLinha: { ...(med.qtdLinha ?? {}), [itemKey]: novoItem } } };
+    });
+    return true;
+  };
 
   /** Colunas de unitário com desconto: só no CONFEA 508/516 e no que veio da planilha deles. */
   const comColunasDesconto = colunasDaPlanilha || (meta.requerConfigDesconto === true && rodapeConfea);
@@ -15494,7 +15614,7 @@ export function OrcamentoPageView({
       if (raf) return;
       raf = window.requestAnimationFrame(() => {
         raf = 0;
-        if (window.matchMedia('(min-width: 1024px)').matches) {
+        if (!medicaoEmbutida && window.matchMedia('(min-width: 1024px)').matches) {
           const el = document.querySelector('[data-app-sidebar]');
           const w = el?.getBoundingClientRect().width;
           root.style.setProperty('--orc-footer-left', `${w && w > 0 ? Math.round(w) : 80}px`);
@@ -15514,7 +15634,7 @@ export function OrcamentoPageView({
       if (raf) window.cancelAnimationFrame(raf);
       root.style.removeProperty('--orc-footer-left');
     };
-  }, [orcamentoAtivoId, subtitulosAdicionados.length, cronogramaOnly]);
+  }, [orcamentoAtivoId, subtitulosAdicionados.length, cronogramaOnly, medicaoEmbutida]);
 
   const irParaTopoDasAbas = useCallback(() => {
     const scroller = document.querySelector('.app-page-scroll');
@@ -18124,6 +18244,7 @@ export function OrcamentoPageView({
   }, []);
 
   const orcamentoAbasOptions = useMemo(() => {
+    if (medicaoEmbutida) return [{ value: 'medicoesMemorial' as const, label: 'Medições' }];
     if (fichaDemandaOnly) {
       return [
         { value: 'dados' as const, label: 'Dados' },
@@ -18134,7 +18255,7 @@ export function OrcamentoPageView({
     return [
       { value: 'dados' as const, label: 'Dados' },
       ...(meta.requerConfigDesconto === true
-        ? [{ value: 'detalhado' as const, label: 'Orçamento Detalhado' }]
+        ? [{ value: 'detalhado' as const, label: 'Detalhado' }]
         : []),
       { value: 'montagem' as const, label: 'Orçamento' },
       ...(memorialDisponivel
@@ -18143,8 +18264,7 @@ export function OrcamentoPageView({
       ...(mapaCotacaoDisponivel
         ? [{ value: 'mapaCotacao' as const, label: 'Mapa de Cotação' }]
         : []),
-      ...(rodapeConfea ? [{ value: 'medicoes' as const, label: 'Medições' }] : []),
-      ...(rodapeConfea ? [{ value: 'medicoesMemorial' as const, label: 'Memória de Medições' }] : []),
+      ...(abaMedicoesLiberada ? [{ value: 'medicoesMemorial' as const, label: 'Medições' }] : []),
       ...(analiticoDisponivel
         ? [
             { value: 'analitico' as const, label: 'Analítico' },
@@ -18169,13 +18289,14 @@ export function OrcamentoPageView({
         : [{ value: 'cotacaoEmpreita' as const, label: 'Cotação Empreita' }]),
     ];
   }, [
+    medicaoEmbutida,
     fichaDemandaOnly,
     memorialDisponivel,
     mapaCotacaoDisponivel,
     analiticoDisponivel,
     statusAprovacaoAtivo,
     meta.requerConfigDesconto,
-    rodapeConfea,
+    abaMedicoesLiberada,
   ]);
 
   // Orçamento detalhado desligado (Dados) com a aba aberta: volta para o Orçamento.
@@ -19310,14 +19431,22 @@ export function OrcamentoPageView({
     const prevMeta = meta;
     const prevSessao = sessaoRef.current;
     const nextMeta: OrcamentoMeta = anexarMovimentoOrcamento(
-      { ...meta, statusAprovacao: 'finalizado' },
+      {
+        ...meta,
+        statusAprovacao: 'finalizado',
+        criarRelatorioRvi: finalizarOpcoes.rvi ? undefined : false,
+        criarRelatorioRvf: finalizarOpcoes.rvf ? undefined : false,
+      },
       'fechamento',
       currentUserName
     );
     // O cronograma já existia (revisão ou reabertura)? Então ele é acertado com o orçamento, não refeito.
     const cronogramaJaExistia =
       Boolean(meta.origemVersaoId) || Object.keys(cronograma.porItem ?? {}).length > 0;
-    const sync = sincronizarCronogramaComOrcamento(cronograma, linhasCronograma);
+    // Cronograma desmarcado na confirmação: fica como está, sem criar nem acertar.
+    const sync = finalizarOpcoes.cronograma
+      ? sincronizarCronogramaComOrcamento(cronograma, linhasCronograma)
+      : { cronograma, removidosComAndamento: [] as string[] };
     const nextSessao: SessaoOrcamentoPersist = {
       ...sessaoRef.current,
       meta: nextMeta,
@@ -19348,15 +19477,17 @@ export function OrcamentoPageView({
       }
       const userId = authService.getUser()?.id || '';
       const contractId = resolveContractIdForOsSync() || '';
-      if (userId && orcamentoAtivoId) {
+      if (userId && orcamentoAtivoId && finalizarOpcoes.cronograma) {
         registrarCronogramaNovo(userId, { contractId, orcamentoId: orcamentoAtivoId });
       }
       void queryClient.invalidateQueries({ queryKey: ['orcamentos-todos'] });
       void queryClient.invalidateQueries({ queryKey: ['cronogramas-todos'] });
       toast.success(
-        cronogramaJaExistia
-          ? 'Orçamento finalizado. O cronograma foi atualizado e o valor foi gravado na OS.'
-          : 'Orçamento finalizado. O cronograma foi criado e o valor foi gravado na OS.'
+        !finalizarOpcoes.cronograma
+          ? 'Orçamento finalizado e o valor foi gravado na OS.'
+          : cronogramaJaExistia
+            ? 'Orçamento finalizado. O cronograma foi atualizado e o valor foi gravado na OS.'
+            : 'Orçamento finalizado. O cronograma foi criado e o valor foi gravado na OS.'
       );
       const relatoriosCriados = relatoriosCriadosNoSalvamento.get(orcamentoAtivoId) ?? [];
       relatoriosCriadosNoSalvamento.delete(orcamentoAtivoId);
@@ -19416,6 +19547,7 @@ export function OrcamentoPageView({
     } finally {
       setFinalizandoOrcamento(false);
       setConfirmFinalizarOrcamento(false);
+      setFinalizarOpcoes({ cronograma: true, rvi: true, rvf: true });
     }
   };
 
@@ -20008,18 +20140,61 @@ export function OrcamentoPageView({
       })
     : ({ route: '/ponto/orcamentos' as const, contractId: undefined as string | undefined });
 
+  /**
+   * Funções da Memória de Cálculo sempre na versão mais recente. Cada item só se refaz quando os dados dele mudam
+   * (ver `propsDoItemIguais`), então ele chama estas funções por aqui para nunca usar uma versão velha.
+   */
+  const fnMemorialRef = useRef({
+    setQuantidadeItem,
+    addLinhaContagem,
+    updateLinhaContagem,
+    removeLinhaContagem,
+    updateLinhaMedicao,
+    updateRotuloColunaMedicao,
+    updateObservacaoMedicao,
+    addLinhaMedicao,
+    inserirLinhasMedicao,
+    addLinhaCabecalhoSecaoMedicao,
+    removeLinhaMedicao,
+    definirMesclagemMedicao,
+    definirMemoriasIncluidas,
+    restaurarDimensoesItem,
+  });
+  fnMemorialRef.current = {
+    setQuantidadeItem,
+    addLinhaContagem,
+    updateLinhaContagem,
+    removeLinhaContagem,
+    updateLinhaMedicao,
+    updateRotuloColunaMedicao,
+    updateObservacaoMedicao,
+    addLinhaMedicao,
+    inserirLinhasMedicao,
+    addLinhaCabecalhoSecaoMedicao,
+    removeLinhaMedicao,
+    definirMesclagemMedicao,
+    definirMemoriasIncluidas,
+    restaurarDimensoesItem,
+  };
+
   const protectedRouteForShell = importShellOnly
     ? ({ route: '/ponto/orcamentos' as const, contractId: undefined as string | undefined })
     : protectedRoute;
 
+  // Embutido na janela da OS: sem proteção de rota nem menu (a API já confere a permissão).
+  const RouteShell: React.ElementType = medicaoEmbutida ? PassThrough : ProtectedRoute;
+  const LayoutShell: React.ElementType = medicaoEmbutida ? PassThrough : MainLayout;
+
   return (
-    <ProtectedRoute route={protectedRouteForShell.route} contractId={protectedRouteForShell.contractId}>
+    <RouteShell route={protectedRouteForShell.route} contractId={protectedRouteForShell.contractId}>
       {!importShellOnly ? (
-      <MainLayout userRole="EMPLOYEE" userName="" onLogout={handleLogout}>
+      <LayoutShell userRole="EMPLOYEE" userName="" onLogout={handleLogout}>
         <div
           className={
             orcamentoAtivoId
-              ? !cronogramaOnly &&
+              ? medicaoEmbutida
+                ? 'flex h-full min-h-0 flex-col overflow-hidden p-3'
+                : !cronogramaOnly &&
                 (orcamentoViewTab === 'memorial' || orcamentoViewTab === 'mapaCotacao' || orcamentoViewTab === 'cronograma')
                 ? 'flex w-full min-w-0 flex-col'
                 : // orc-tela-fixa: a página de fora não rola (globals.css); só a planilha rola por dentro.
@@ -20029,7 +20204,7 @@ export function OrcamentoPageView({
         >
           {/* Teste: título e subtítulo da página ocultos temporariamente */}
 
-          {orcamentoAtivoId && !cronogramaOnly && (
+          {orcamentoAtivoId && !cronogramaOnly && !medicaoEmbutida && (
             // Mesma altura da barra de cima (3rem): a planilha fica à mesma distância dela que a margem das laterais.
             <div className="h-12 shrink-0" aria-hidden />
           )}
@@ -21206,12 +21381,14 @@ export function OrcamentoPageView({
                     salvandoRascunho={salvandoRascunhoCotacao}
                   />
                 )}
-                {!loadingFromApi && orcamentoViewTab === 'medicoes' && rodapeConfea && (
+                {!loadingFromApi && orcamentoViewTab === 'medicoes' && abaMedicoesLiberada && (
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                     <OrcamentoMedicoesBoletimPainel
                       itens={itensMedicao}
-                      medicoes={meta.medicoes ?? MEDICOES_VAZIAS}
-                      onChange={(next) => setMeta((prev) => ({ ...prev, medicoes: next }))}
+                      medicoes={medicoesEfetivas}
+                      onChange={aoMudarMedicoes}
+                      quantidadePelaMemoria
+                      boletimCriadoNaMemoria
                       bdiPercentual={parsePercentualMeta(meta.bdiPercentual) * 100}
                       descontoPercentual={descontoRodapePct * 100}
                       somenteLeitura={versaoCongelada || meta.congelado === true}
@@ -21228,11 +21405,26 @@ export function OrcamentoPageView({
                     />
                   </div>
                 )}
-                {!loadingFromApi && orcamentoViewTab === 'medicoesMemorial' && rodapeConfea && (
+                {!loadingFromApi && orcamentoViewTab === 'medicoesMemorial' && abaMedicoesLiberada && (
                   <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                     <OrcamentoMedicoesMemorialPainel
                       itens={itensMedicao}
-                      medicoes={meta.medicoes ?? MEDICOES_VAZIAS}
+                      medicoes={medicoesEfetivas}
+                      linhasPorItem={linhasMemorialPorItem}
+                      onLancar={lancarQtdLinhaMedicao}
+                      onChange={aoMudarMedicoes}
+                      usuarioNome={currentUserName}
+                      sincronizarContrato={
+                        orcamentoAtivoId && (embeddedContractId || meta.linkedContractId)
+                          ? {
+                              contractId: String(embeddedContractId || meta.linkedContractId),
+                              orcamentoId: orcamentoAtivoId,
+                              orcamentoNome: (nomeOrcamentoAtivo || nomeOrcamentoRascunho || '').trim(),
+                              obra: String(meta.obra ?? '').trim(),
+                            }
+                          : null
+                      }
+                      somenteLeitura={versaoCongelada || meta.congelado === true}
                       estiloTitulo={{
                         className: clsTituloOrc(aparenciaMontagem),
                         style: estiloLinhaTituloOrc(aparenciaMontagem, isDark)
@@ -23005,14 +23197,14 @@ export function OrcamentoPageView({
                                               quantidadeUn={row.quantidade}
                                               precoUnitarioSemBdi={Number(row.item.precoUnitario) || null}
                                               quantidadeUnReadOnly={gradeTravada}
-                                              onQuantidadeUnChange={n => setQuantidadeItem(row.key, n)}
+                                              onQuantidadeUnChange={n => fnMemorialRef.current.setQuantidadeItem(row.key, n)}
                                               modoContagemLista={meta.usarMemoriaCalculo === true}
-                                              onAddLinhaContagem={apos => addLinhaContagem(row.key, apos)}
+                                              onAddLinhaContagem={apos => fnMemorialRef.current.addLinhaContagem(row.key, apos)}
                                               onUpdateLinhaContagem={(idx, campo, valor) =>
-                                                updateLinhaContagem(row.key, idx, campo, valor)
+                                                fnMemorialRef.current.updateLinhaContagem(row.key, idx, campo, valor)
                                               }
                                               onRemoveLinhaContagem={idx =>
-                                                removeLinhaContagem(row.key, idx)
+                                                fnMemorialRef.current.removeLinhaContagem(row.key, idx)
                                               }
                                               dim={(() => {
                                                 const raw =
@@ -23025,20 +23217,22 @@ export function OrcamentoPageView({
                                                   linhas: linhasMedicaoEfetivas(raw),
                                                 };
                                               })()}
-                                              updateLinhaMedicao={updateLinhaMedicao}
+                                              updateLinhaMedicao={(...a) => fnMemorialRef.current.updateLinhaMedicao(...a)}
                                               updateRotuloColunaMedicao={(campo, rotulo) =>
-                                                updateRotuloColunaMedicao(row.key, campo, rotulo)
+                                                fnMemorialRef.current.updateRotuloColunaMedicao(row.key, campo, rotulo)
                                               }
                                               updateObservacaoMedicao={texto =>
-                                                updateObservacaoMedicao(row.key, texto)
+                                                fnMemorialRef.current.updateObservacaoMedicao(row.key, texto)
                                               }
-                                              addLinhaMedicao={addLinhaMedicao}
-                                              inserirLinhasMedicao={inserirLinhasMedicao}
-                                              addLinhaCabecalhoSecaoMedicao={
-                                                addLinhaCabecalhoSecaoMedicao
+                                              addLinhaMedicao={(...a) => fnMemorialRef.current.addLinhaMedicao(...a)}
+                                              inserirLinhasMedicao={(...a) => fnMemorialRef.current.inserirLinhasMedicao(...a)}
+                                              addLinhaCabecalhoSecaoMedicao={(...a) =>
+                                                fnMemorialRef.current.addLinhaCabecalhoSecaoMedicao(...a)
                                               }
-                                              removeLinhaMedicao={removeLinhaMedicao}
-                                              definirMesclagemMedicao={definirMesclagemMedicao}
+                                              removeLinhaMedicao={(...a) => fnMemorialRef.current.removeLinhaMedicao(...a)}
+                                              definirMesclagemMedicao={(...a) =>
+                                                fnMemorialRef.current.definirMesclagemMedicao(...a)
+                                              }
                                               estiloTitulo={estiloLinhaItemOrc(
                                                 aparenciaMemorial,
                                                 isDark
@@ -23059,11 +23253,11 @@ export function OrcamentoPageView({
                                                   ),
                                                 }))}
                                               onMemoriasIncluidasChange={(chaves) =>
-                                                definirMemoriasIncluidas(row.key, chaves)
+                                                fnMemorialRef.current.definirMemoriasIncluidas(row.key, chaves)
                                               }
                                               resolverFormulaExterna={resolverFormulaMemoria}
                                               restaurarDimensoes={dimRestaurar =>
-                                                restaurarDimensoesItem(row.key, dimRestaurar)
+                                                fnMemorialRef.current.restaurarDimensoesItem(row.key, dimRestaurar)
                                               }
                                             />
                                           </div>
@@ -24177,7 +24371,7 @@ export function OrcamentoPageView({
                 )}
               </CardContent>
             </Card>
-            {orcamentoAtivoId && (
+            {orcamentoAtivoId && !medicaoEmbutida && (
               // Mesma altura da barra de baixo (~57px): a planilha termina à mesma distância dela que a margem das laterais.
               <div className="h-[3.5625rem] shrink-0" aria-hidden />
             )}
@@ -24206,17 +24400,13 @@ export function OrcamentoPageView({
                   oculto={versaoCongelada || meta.congelado === true}
                 />
               );
-              const slotTopo =
-                typeof document !== 'undefined' ? document.getElementById('app-topnav-extra') : null;
-              return slotTopo ? (
-                createPortal(indicador, slotTopo)
-              ) : (
-                <div className="fixed right-4 top-[4.5rem] z-40">{indicador}</div>
-              );
+              // Só o ícone (o texto aparece ao passar o mouse), fixo no canto superior direito da página.
+              return medicaoEmbutida ? null : <div className="fixed right-4 top-[6.75rem] z-40">{indicador}</div>;
             })()}
             {/* Abas do orçamento: coladas no topo e nas laterais, como a barra de baixo. */}
             <div
               data-barra-superior
+              hidden={medicaoEmbutida}
               className="fixed right-0 top-14 z-30 h-12 border-b border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 left-0 sm:top-16 lg:left-[var(--orc-footer-left,5rem)]"
               role="navigation"
               aria-label="Abas do orçamento"
@@ -24266,6 +24456,7 @@ export function OrcamentoPageView({
             </div>
             <div
               data-barra-inferior
+              hidden={medicaoEmbutida}
               className="fixed bottom-0 right-0 z-40 border-t border-gray-200 bg-white/95 backdrop-blur-sm dark:border-gray-700 dark:bg-gray-900/95 left-0 lg:left-[var(--orc-footer-left,5rem)]"
               role="navigation"
               aria-label="Abas e totais do orçamento"
@@ -24624,7 +24815,7 @@ export function OrcamentoPageView({
           </>,
           document.body
         )}
-      </MainLayout>
+      </LayoutShell>
       ) : null}
 
       {cssPresencaLinhas ? <style>{cssPresencaLinhas}</style> : null}
@@ -24784,11 +24975,42 @@ export function OrcamentoPageView({
               Finalizar orçamento?
             </h3>
             <p className="text-center text-sm text-gray-600 dark:text-gray-400">
-              Confira o total antes de continuar. O cronograma será criado e a ficha de demanda será liberada.
+              Confira o total antes de continuar. A ficha de demanda será liberada.
             </p>
-            <p className="mb-6 mt-3 text-center text-base font-semibold tabular-nums text-gray-900 dark:text-gray-100">
+            <p className="mb-4 mt-3 text-center text-base font-semibold tabular-nums text-gray-900 dark:text-gray-100">
               {formatarBRLExport(resumoFinanceiro.totalComDescontoEBdi)}
             </p>
+            <div className="mb-6 rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+              <p className="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">O que criar ao finalizar:</p>
+              {(
+                [
+                  {
+                    key: 'cronograma' as const,
+                    titulo:
+                      Boolean(meta.origemVersaoId) || Object.keys(cronograma.porItem ?? {}).length > 0
+                        ? 'Atualizar o cronograma'
+                        : 'Cronograma',
+                    detalhe: 'Monta as etapas a partir dos itens do orçamento',
+                  },
+                  { key: 'rvi' as const, titulo: 'RVI', detalhe: 'Relatório fotográfico do início da obra' },
+                  { key: 'rvf' as const, titulo: 'RVF', detalhe: 'Relatório fotográfico do final da obra' },
+                ]
+              ).map((o) => (
+                <label key={o.key} className="flex cursor-pointer items-start gap-3 py-1.5">
+                  <input
+                    type="checkbox"
+                    checked={finalizarOpcoes[o.key]}
+                    disabled={finalizandoOrcamento}
+                    onChange={(e) => setFinalizarOpcoes((prev) => ({ ...prev, [o.key]: e.target.checked }))}
+                    className="mt-0.5 h-4 w-4 rounded border-gray-300 text-teal-700 focus:ring-teal-600"
+                  />
+                  <span className="text-sm text-gray-900 dark:text-gray-100">
+                    {o.titulo}
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">{o.detalhe}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
             <div className="flex items-center justify-center space-x-3">
               <button
                 type="button"
@@ -28022,6 +28244,6 @@ export function OrcamentoPageView({
           </div>,
           document.body
         )}
-    </ProtectedRoute>
+    </RouteShell>
   );
 }

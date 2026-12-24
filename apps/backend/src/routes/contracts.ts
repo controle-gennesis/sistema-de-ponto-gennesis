@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { ContractController } from '../controllers/ContractController';
 import { ContractBillingController } from '../controllers/ContractBillingController';
+import { ContractMeasurementController } from '../controllers/ContractMeasurementController';
 import { ContractAnnualValueController } from '../controllers/ContractAnnualValueController';
 import { ContractAddendumController } from '../controllers/ContractAddendumController';
 import { ContractPleitoController } from '../controllers/ContractPleitoController';
@@ -14,6 +15,7 @@ import { contractCommitmentController } from '../controllers/ContractCommitmentC
 const router = Router();
 const contractController = new ContractController();
 const billingController = new ContractBillingController();
+const measurementController = new ContractMeasurementController();
 const weeklyProductionController = new ContractWeeklyProductionController();
 const annualValueController = new ContractAnnualValueController();
 const addendumController = new ContractAddendumController();
@@ -91,6 +93,12 @@ router.patch('/:contractId/billings/:id', (req, res, next) =>
 router.delete('/:contractId/billings/:id', (req, res, next) =>
   billingController.deleteBilling(req, res, next)
 );
+
+router.get('/:contractId/measurements', (req, res, next) => measurementController.list(req, res, next));
+router.post('/:contractId/measurements/sync-from-orcamento', (req, res, next) => measurementController.syncFromOrcamento(req, res, next));
+router.post('/:contractId/measurements', (req, res, next) => measurementController.create(req, res, next));
+router.patch('/:contractId/measurements/:id', (req, res, next) => measurementController.update(req, res, next));
+router.delete('/:contractId/measurements/:id', (req, res, next) => measurementController.remove(req, res, next));
 
 router.get('/:contractId/weekly-productions', (req, res, next) =>
   weeklyProductionController.getProductionsByContract(req, res, next)

@@ -245,7 +245,7 @@ function MainLayoutShell({ children, userRole, userName, onLogout }: MainLayoutP
       <NativeCallProvider value={nativeCall}>
         <div
           ref={shellRef}
-          className="app-theme-bg h-[100dvh] max-h-[100dvh] max-w-[100vw] overflow-x-clip overflow-y-hidden"
+          className="app-theme-bg app-neve h-[100dvh] max-h-[100dvh] max-w-[100vw] overflow-x-clip overflow-y-hidden"
           // Foco em elemento fora da área visível pode rolar este container mesmo com
           // overflow hidden, escondendo a topbar e cortando a página.
           onScroll={(event) => {

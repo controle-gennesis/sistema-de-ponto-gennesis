@@ -72,6 +72,56 @@ const EXTRA_PAGE_TITLES: Record<
     title: 'Configurações do Ponto',
     category: 'Departamento Pessoal',
   },
+  '/ponto/auditoria': {
+    title: 'Auditoria',
+    category: 'Controle',
+    href: '/ponto/auditoria',
+  },
+  '/ponto/sistema-gestao-os/demonstrativo': {
+    title: 'Acompanhamento',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/demonstrativo',
+  },
+  '/ponto/sistema-gestao-os/integracao-bi': {
+    title: 'Integração com BI',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/integracao-bi',
+  },
+  '/ponto/sistema-gestao-os/orcamentos': {
+    title: 'Orçamentos de OS',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/orcamentos',
+  },
+  '/ponto/sistema-gestao-os/painel': {
+    title: 'Relatórios e Análises',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/painel',
+  },
+  '/ponto/sistema-gestao-os/relatorios': {
+    title: 'Relatórios e Análises',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/relatorios',
+  },
+  '/ponto/sistema-gestao-os/previsoes': {
+    title: 'Relatórios e Análises',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/previsoes',
+  },
+  '/ponto/sistema-gestao-os/acervo': {
+    title: 'Relatórios e Análises',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/acervo',
+  },
+  '/ponto/sistema-gestao-os/referencias': {
+    title: 'Bases de Preço',
+    category: 'Engenharia',
+    href: '/ponto/sistema-gestao-os/referencias',
+  },
+  '/ponto/perfis-acesso': {
+    title: 'Perfis de Acesso',
+    category: 'Departamento Pessoal',
+    href: '/ponto/perfis-acesso',
+  },
   '/ponto/acessos-por-pagina': {
     title: 'Acessos por página',
     category: 'Principal',

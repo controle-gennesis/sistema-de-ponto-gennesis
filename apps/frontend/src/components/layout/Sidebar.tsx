@@ -987,10 +987,10 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             permission: isAdministrator || permissions.canManageEmployees
           },
           {
-            name: 'Perfis de acesso',
+            name: 'Perfis de Acesso',
             section: 'Pessoas',
             href: '/ponto/perfis-acesso',
-            icon: Users,
+            icon: ShieldCheck,
             description: 'Perfis com nome (Fiscal, Aprovador...) e as permissões de cada um',
             permission:
               isAdministrator ||
@@ -1350,7 +1350,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
             section: 'Central de Chamados'
           },
           {
-            name: 'Bases de preço',
+            name: 'Bases de Preço',
             href: '/ponto/sistema-gestao-os/referencias',
             icon: Scale,
             description: 'SINAPI, SBC e outras referências para conferir o preço do orçamento',
@@ -1686,23 +1686,13 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
         icon: Database,
         items: [
           {
-            name: 'Locais e Ativos',
+            name: 'Estrutura e Ativos',
             href: '/ponto/sistema-gestao-os/locais',
             icon: MapPin,
-            description: 'Prédios, setores, salas e ativos com QR',
+            description: 'Estrutura, prédios, setores, salas e ativos com QR',
             permission:
               isAdministrator ||
               canAccessModule(pk('/ponto/sistema-gestao-os/locais')),
-            section: 'Central de Chamados'
-          },
-          {
-            name: 'Estrutura organizacional',
-            href: '/ponto/sistema-gestao-os/estrutura',
-            icon: MapPin,
-            description: 'Órgãos, unidades e prédios em níveis',
-            permission:
-              isAdministrator ||
-              canAccessModule(pk('/ponto/sistema-gestao-os/estrutura')),
             section: 'Central de Chamados'
           },
           {
@@ -2638,7 +2628,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
       >
         {/* Tier 1 — Rail de módulos */}
         <div
-          className={`flex h-full min-h-0 w-20 flex-shrink-0 flex-col overflow-x-visible overflow-y-hidden border-r border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900${
+          className={`natal-menu-barra flex h-full min-h-0 w-20 flex-shrink-0 flex-col overflow-x-visible overflow-y-hidden border-r border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-900${
             railEnterClass ? ' sidebar-rail-list--enter' : ''
           }`}
         >
@@ -2957,7 +2947,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
 
         {/* Tier 2 — Painel de páginas do módulo */}
         <div
-          className={`flex h-full min-h-0 flex-shrink-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
+          className={`natal-menu flex h-full min-h-0 flex-shrink-0 flex-col overflow-hidden bg-white dark:bg-gray-900 ${
             sidebarHydrated ? `transition-[width,opacity] ${SIDEBAR_TRANSITION_CLASS}` : 'transition-none'
           } ${tier2Visible ? 'w-72 opacity-100' : 'w-0 opacity-100 pointer-events-none'} ${
             tier2BorderVisible

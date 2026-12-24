@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Folder, HardDrive, Loader2 } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronRight, Folder, FolderPlus, HardDrive, Loader2 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { Modal } from '@/components/ui/Modal';
 import api from '@/lib/api';
 
@@ -29,9 +30,14 @@ export function DriveMoveModal({
   moving: boolean;
 }) {
   /** Caminho aberto: [] = Meu Drive. */
+  const queryClient = useQueryClient();
   const [caminho, setCaminho] = useState<PastaResumo[]>([]);
+  const [criando, setCriando] = useState(false);
+  const [nomeNova, setNomeNova] = useState('');
   useEffect(() => {
     if (item) setCaminho([]);
+    setCriando(false);
+    setNomeNova('');
   }, [item]);
   const atual = caminho[caminho.length - 1] ?? null;
 
@@ -44,7 +50,33 @@ export function DriveMoveModal({
     enabled: !!item,
   });
 
+  /** Cria a pasta dentro da pasta aberta e já entra nela, pronta para o "Mover aqui". */
+  const criarMut = useMutation({
+    mutationFn: async (name: string) => {
+      const res = await api.post('/drive/folders', { name, parentId: atual?.id ?? null });
+      return res.data?.data as { id: string; name: string };
+    },
+    onSuccess: (nova, name) => {
+      void queryClient.invalidateQueries({ queryKey: ['drive-move-folders'] });
+      void queryClient.invalidateQueries({ queryKey: ['drive'] });
+      toast.success('Pasta criada!');
+      setCriando(false);
+      setNomeNova('');
+      if (nova?.id) setCaminho((c) => [...c, { id: nova.id, name: nova.name || name }]);
+    },
+    onError: (err: unknown) => {
+      toast.error((err as { response?: { data?: { error?: string } } })?.response?.data?.error || 'Erro ao criar pasta');
+    },
+  });
+
+  const confirmarCriar = () => {
+    const nome = nomeNova.trim();
+    if (!nome) return toast.error('Informe o nome da pasta');
+    criarMut.mutate(nome);
+  };
+
   return (
+    <>
     <Modal
       isOpen={!!item}
       onClose={onClose}
@@ -137,11 +169,74 @@ export function DriveMoveModal({
               </ul>
             )}
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Destino: <span className="font-medium text-gray-700 dark:text-gray-200">{atual?.name ?? 'Meu Drive'}</span>
-          </p>
+
+          <div className="flex items-start justify-between gap-3">
+            <p className="min-w-0 truncate pt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              Destino: <span className="font-medium text-gray-700 dark:text-gray-200">{atual?.name ?? 'Meu Drive'}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => setCriando(true)}
+              disabled={criando}
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 text-sm font-semibold text-red-700 transition-colors hover:bg-red-100 disabled:opacity-50 dark:border-red-800/60 dark:bg-red-950/30 dark:text-red-300 dark:hover:bg-red-900/40"
+            >
+              <FolderPlus className="h-4 w-4 shrink-0" aria-hidden />
+              Nova pasta
+            </button>
+          </div>
         </div>
       ) : null}
     </Modal>
+
+    <Modal
+      isOpen={criando}
+      onClose={() => setCriando(false)}
+      title="Nova pasta"
+      size="sm"
+      elevated
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={() => setCriando(false)}
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={confirmarCriar}
+            disabled={criarMut.isPending}
+            className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+          >
+            {criarMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : null}
+            Criar
+          </button>
+        </>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          confirmarCriar();
+        }}
+      >
+        <label className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+          Nome da pasta <span className="text-red-500">*</span>
+        </label>
+        <input
+          type="text"
+          autoFocus
+          value={nomeNova}
+          onChange={(e) => setNomeNova(e.target.value)}
+          placeholder="Ex.: Medições de dezembro"
+          className="input w-full"
+        />
+        <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+          Será criada em <span className="font-medium text-gray-700 dark:text-gray-200">{atual?.name ?? "Meu Drive"}</span>.
+        </p>
+      </form>
+    </Modal>
+    </>
   );
 }

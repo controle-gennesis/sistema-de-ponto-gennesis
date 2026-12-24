@@ -2,12 +2,15 @@
 
 import React, { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   Building2,
   FileText,
+  FolderTree,
   Layers,
+  LayoutGrid,
+  Link2,
   MapPin,
   Plus,
   Printer,
@@ -55,6 +58,14 @@ import type { GestaoOsAssetQr } from '../gestaoOsTypes';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
 import { GestaoOsBuildingFichaModal } from '@/components/gestao-os/GestaoOsBuildingFichaModal';
+import {
+  EstruturaOrganizacionalPanel,
+  ICONE_FUNDO,
+  LigarPredioUnidadeModal,
+  type ModoEstrutura,
+  unidadesPorPredio,
+} from '@/components/gestao-os/EstruturaOrganizacionalPanel';
+import { fetchEstrutura } from '@/components/gestao-os/estruturaTypes';
 
 type LocationAdminTree = Array<{
   id: string;
@@ -279,6 +290,22 @@ export default function GestaoOsLocaisPageClient() {
   const { logoAlt, useUnbBranding } = useBrandingLogo();
   const printLogoSrc = useUnbBranding ? '/predialpreto.png' : '/logopv.png';
   const [tab, setTab] = useState<LocaisTab>('ativos');
+  // Estrutura organizacional (Órgão → Unidade → Prédio): aba extra, com permissão própria.
+  const searchParams = useSearchParams();
+  const estruturaPerm = useCadastroCrudPermissions('/ponto/sistema-gestao-os/estrutura');
+  // Estrutura é a primeira aba e a que abre por padrão (para quem tem permissão).
+  // '' = uma das outras abas (Ativos, Prédios...) está aberta.
+  const [estSecao, setEstSecao] = useState<ModoEstrutura | '' | null>(searchParams?.get('aba') === 'estrutura' ? 'arvore' : null);
+  const modoEstrutura: ModoEstrutura | '' = estSecao ?? 'arvore';
+  const mostrarEstrutura = modoEstrutura !== '' && estruturaPerm.canView;
+  const [ligarPredio, setLigarPredio] = useState<{ id: string; name: string } | null>(null);
+  const { data: arvoreEstrutura } = useQuery({
+    queryKey: ['gestao-os-estrutura'],
+    queryFn: fetchEstrutura,
+    retry: false,
+    enabled: estruturaPerm.canView,
+  });
+  const unidadeDoPredio = useMemo(() => unidadesPorPredio(arvoreEstrutura), [arvoreEstrutura]);
   const showActions = canEdit || canDelete || tab === 'predios' || tab === 'ativos';
   const [searchTerm, setSearchTerm] = useState('');
   const [showForm, setShowForm] = useState(false);
@@ -951,18 +978,41 @@ export default function GestaoOsLocaisPageClient() {
       <MainLayout userRole={user.role || 'EMPLOYEE'} userName={user.name} onLogout={handleLogout}>
         <PageStack>
           <ListPageHeader
-            title="Locais e Ativos"
-            description="Hierarquia prédio › andar › local e ativos com QR Code para a Central de Chamados."
+            title="Estrutura e Ativos"
+            description="Consulte e gerencie a estrutura, os locais e os ativos da organização."
           />
 
           <AppUnderlineTabList aria-label="Seções de locais e ativos">
+            {estruturaPerm.canView
+              ? (
+                  [
+                    { id: 'arvore', label: 'Estrutura' },
+                    { id: 'orgaos', label: 'Órgãos' },
+                    { id: 'unidades', label: 'Unidades' }
+                  ] as ReadonlyArray<{ id: ModoEstrutura; label: string }>
+                ).map((item) => (
+                  <AppUnderlineTabButton
+                    key={item.id}
+                    active={mostrarEstrutura && modoEstrutura === item.id}
+                    onClick={() => {
+                      setEstSecao(item.id);
+                      setSearchTerm('');
+                      closeRowActionMenu();
+                    }}
+                    className="whitespace-nowrap px-2 py-2.5 text-xs sm:px-3 sm:text-sm"
+                  >
+                    {item.label}
+                  </AppUnderlineTabButton>
+                ))
+              : null}
             {TABS.map((item) => {
-              const active = tab === item.id;
+              const active = !mostrarEstrutura && tab === item.id;
               return (
                 <AppUnderlineTabButton
                   key={item.id}
                   active={active}
                   onClick={() => {
+                    setEstSecao('');
                     setTab(item.id);
                     setSearchTerm('');
                     closeRowActionMenu();
@@ -975,6 +1025,11 @@ export default function GestaoOsLocaisPageClient() {
             })}
           </AppUnderlineTabList>
 
+          {mostrarEstrutura ? (
+            <EstruturaOrganizacionalPanel key={modoEstrutura} modo={modoEstrutura as ModoEstrutura} />
+          ) : null}
+
+          {!mostrarEstrutura ? (
           <Card className={cadastroListClasses.card}>
             <CardHeader className={cadastroListClasses.cardHeader}>
               <div className={cadastroListClasses.cardHeaderRow}>
@@ -1083,6 +1138,9 @@ export default function GestaoOsLocaisPageClient() {
                             <>
                               <th className={`${cadastroListClasses.th} !pl-2 sm:!pl-3`}>Nome</th>
                               <th className={`${cadastroListClasses.thCenter} w-28`}>Código</th>
+                              {estruturaPerm.canView ? (
+                                <th className={cadastroListClasses.thCenter}>Unidade</th>
+                              ) : null}
                               {showActions ? (
                                 <th className={cadastroListClasses.thRight}>Ação</th>
                               ) : null}
@@ -1142,11 +1200,23 @@ export default function GestaoOsLocaisPageClient() {
                                   {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
-                                  <ListRowNavigableLabel className="block truncate">
-                                    {r.name}
-                                  </ListRowNavigableLabel>
+                                  <div className="flex items-center gap-3">
+                                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${ICONE_FUNDO.PREDIO}`}>
+                                      <Building2 className="h-4 w-4" />
+                                    </span>
+                                    <ListRowNavigableLabel className="block truncate">
+                                      {r.name}
+                                    </ListRowNavigableLabel>
+                                  </div>
                                 </td>
                                 <td className={cadastroListClasses.tdCenter}>{r.code || '—'}</td>
+                                {estruturaPerm.canView ? (
+                                  <td className={cadastroListClasses.tdCenter}>
+                                    {unidadeDoPredio.get(r.id) ?? (
+                                      <span className="text-gray-400">Sem unidade</span>
+                                    )}
+                                  </td>
+                                ) : null}
                                 {showActions ? (
                                   <RowActionMenuCell
                                     isOpen={isRowMenuOpen(r.id)}
@@ -1177,9 +1247,14 @@ export default function GestaoOsLocaisPageClient() {
                                   {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
-                                  <ListRowNavigableLabel className="block truncate">
-                                    {r.name}
-                                  </ListRowNavigableLabel>
+                                  <div className="flex items-center gap-3">
+                                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${ICONE_FUNDO.ANDAR}`}>
+                                      <LayoutGrid className="h-4 w-4" />
+                                    </span>
+                                    <ListRowNavigableLabel className="block truncate">
+                                      {r.name}
+                                    </ListRowNavigableLabel>
+                                  </div>
                                 </td>
                                 <td className={cadastroListClasses.tdCenter}>{r.code || '—'}</td>
                                 <td className={cadastroListClasses.tdCenter}>
@@ -1215,9 +1290,14 @@ export default function GestaoOsLocaisPageClient() {
                                   {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
-                                  <ListRowNavigableLabel className="block truncate">
-                                    {r.name}
-                                  </ListRowNavigableLabel>
+                                  <div className="flex items-center gap-3">
+                                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${ICONE_FUNDO.LOCAL}`}>
+                                      <MapPin className="h-4 w-4" />
+                                    </span>
+                                    <ListRowNavigableLabel className="block truncate">
+                                      {r.name}
+                                    </ListRowNavigableLabel>
+                                  </div>
                                 </td>
                                 <td className={cadastroListClasses.tdCenter}>{r.code || '—'}</td>
                                 <td className={cadastroListClasses.tdCenter}>
@@ -1256,9 +1336,14 @@ export default function GestaoOsLocaisPageClient() {
                                   {formatCadastroListId(null, r.displayNumber ?? undefined)}
                                 </td>
                                 <td className={`${cadastroListClasses.tdTruncate} !pl-2 sm:!pl-3`}>
-                                  <ListRowNavigableLabel className="block truncate">
-                                    {r.name}
-                                  </ListRowNavigableLabel>
+                                  <div className="flex items-center gap-3">
+                                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${ICONE_FUNDO.ATIVO}`}>
+                                      <Wrench className="h-4 w-4" />
+                                    </span>
+                                    <ListRowNavigableLabel className="block truncate">
+                                      {r.name}
+                                    </ListRowNavigableLabel>
+                                  </div>
                                 </td>
                                 <td className={cadastroListClasses.tdCenter}>{r.code || '—'}</td>
                                 <td className={cadastroListClasses.tdCenter}>{r.category || '—'}</td>
@@ -1348,7 +1433,22 @@ export default function GestaoOsLocaisPageClient() {
                                 void openBuildingCloseQr(rowForActionMenu.id);
                                 closeRowActionMenu();
                               }
-                            }
+                            },
+                            ...(estruturaPerm.canEdit
+                              ? [
+                                  {
+                                    label: 'Ligar à unidade',
+                                    icon: <Link2 className="h-4 w-4" />,
+                                    onClick: () => {
+                                      setLigarPredio({
+                                        id: rowForActionMenu.id,
+                                        name: String((rowForActionMenu as { name?: string }).name ?? '')
+                                      });
+                                      closeRowActionMenu();
+                                    }
+                                  }
+                                ]
+                              : [])
                           ]
                         : []
                   }
@@ -1356,7 +1456,10 @@ export default function GestaoOsLocaisPageClient() {
               ) : null}
             </CardContent>
           </Card>
+          ) : null}
         </PageStack>
+
+        <LigarPredioUnidadeModal predio={ligarPredio} onClose={() => setLigarPredio(null)} />
 
         {showForm ? (
           <AppModalOverlay className="app-modal-overlay fixed inset-0 z-[2000] flex items-center justify-center p-4">

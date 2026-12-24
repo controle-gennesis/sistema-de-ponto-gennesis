@@ -12,6 +12,7 @@ const relatorios = new RelatorioFotograficoService();
 const orcamentos = new OrcamentoService();
 
 const FASES = ['RVI', 'RVF'] as const;
+type Fase = (typeof FASES)[number];
 
 /** Um por vez em cada contrato: os dois mexem no mesmo índice de relatórios. */
 const fila = new Map<string, Promise<unknown>>();
@@ -33,7 +34,8 @@ async function contratoDoCentro(centroCustoId: string) {
 export async function sincronizarRelatoriosDoOrcamento(
   centroCustoId: string,
   orcamentoId: string,
-  userId?: string
+  userId?: string,
+  fasesParaCriar: readonly Fase[] = FASES
 ): Promise<string[]> {
   const criados: string[] = [];
   const contrato = await contratoDoCentro(centroCustoId);
@@ -61,6 +63,8 @@ export async function sincronizarRelatoriosDoOrcamento(
       if (!atual) {
         // O status vem do que foi gravado: se o servidor recusou o finalizar, nada é criado.
         if (orcamento.statusAprovacao !== 'finalizado') continue;
+        // Quem finalizou pode ter desmarcado esse relatório.
+        if (!fasesParaCriar.includes(fase)) continue;
         await relatorios.createRelatorio(
           contrato.id,
           titulo,
@@ -129,10 +133,12 @@ export async function relatoriosAoSalvar(
 ): Promise<string[]> {
   const meta = (sessaoOrcamento as { meta?: Record<string, unknown> } | undefined)?.meta;
   if (!meta) return [];
-  const assinatura = JSON.stringify([meta.osCodigo, meta.numeroPasta, meta.unidade, meta.localObra, meta.statusAprovacao]);
+  // criarRelatorioRvi/Rvf = false: na hora de finalizar, a pessoa escolheu não criar esse relatório.
+  const fases = FASES.filter((f) => meta[f === 'RVI' ? 'criarRelatorioRvi' : 'criarRelatorioRvf'] !== false);
+  const assinatura = JSON.stringify([meta.osCodigo, meta.numeroPasta, meta.unidade, meta.localObra, meta.statusAprovacao, fases]);
   if (vistos.get(orcamentoId) === assinatura) return [];
   vistos.set(orcamentoId, assinatura);
-  const trabalho = sincronizarRelatoriosDoOrcamento(centroCustoId, orcamentoId, userId).catch((e) => {
+  const trabalho = sincronizarRelatoriosDoOrcamento(centroCustoId, orcamentoId, userId, fases).catch((e) => {
     vistos.delete(orcamentoId);
     console.error('[Relatórios do orçamento] Falha ao atualizar:', e);
     return [] as string[];

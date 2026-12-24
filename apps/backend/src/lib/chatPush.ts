@@ -221,7 +221,8 @@ export async function avisarMensagem(
         avatar: remetente.foto,
         ...(grupo ? { grupo: chat.groupName?.trim() || 'Grupo', fotoGrupo: fotoDoGrupo } : {}),
       },
-      image: remetente.foto,
+      // Grupo: a imagem do aviso é a do grupo (a de quem mandou só entra se o grupo não tiver foto).
+      image: grupo ? fotoDoGrupo ?? remetente.foto : remetente.foto,
       mutableContent: true,
       // Botão "Responder" no próprio aviso (registrado no app).
       categoryId: 'chatReply',

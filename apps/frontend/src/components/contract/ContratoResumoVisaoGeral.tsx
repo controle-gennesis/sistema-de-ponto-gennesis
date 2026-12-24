@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import { CheckCircle2, PiggyBank, Receipt, Wallet, type LucideIcon } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/Card';
+import { FadeInTopLabel, growingColumnShape, type ChartLabelProps } from '@/lib/chartAnimation';
 import { cadastroListClasses } from '@/components/ui/RowActionMenu';
 import { useTheme } from '@/context/ThemeContext';
 
@@ -241,18 +242,35 @@ export function ContratoResumoGraficoMeta({ data }: { data: ContratoVisaoGeral }
                   name === 'faturado' ? 'Faturado' : name === 'previsao' ? 'Previsão' : 'Meta',
                 ]}
               />
-              <Bar dataKey="faturado" stackId="fat" fill={azul} radius={[6, 6, 0, 0]} maxBarSize={44}>
+              {/* Sem a animação própria do Recharts: ela some com os valores sempre que o gráfico é redesenhado. */}
+              <Bar
+                dataKey="faturado"
+                stackId="fat"
+                fill={azul}
+                shape={growingColumnShape('faturado', 6)}
+                maxBarSize={44}
+                isAnimationActive={false}
+              >
                 <LabelList
                   dataKey="faturado"
-                  position="top"
-                  offset={6}
-                  fill={labelFill}
-                  fontSize={11}
-                  fontWeight={600}
-                  formatter={(v) => (Number(v) > 0 ? compactAxis(Number(v)) : '')}
+                  content={(labelProps) => (
+                    <FadeInTopLabel
+                      {...(labelProps as unknown as ChartLabelProps)}
+                      color={labelFill}
+                      fontSize={11}
+                      format={(v) => compactAxis(v)}
+                    />
+                  )}
                 />
               </Bar>
-              <Bar dataKey="previsao" stackId="fat" fill={amarelo} radius={[6, 6, 0, 0]} maxBarSize={44} />
+              <Bar
+                dataKey="previsao"
+                stackId="fat"
+                fill={amarelo}
+                shape={growingColumnShape('previsao', 6)}
+                maxBarSize={44}
+                isAnimationActive={false}
+              />
               <Line
                 dataKey="meta"
                 type="monotone"
