@@ -12,7 +12,7 @@ const CONTROLE_NFS_SHARED_MODULE_KEYS = [
   pathToModuleKey('/ponto/contratos/controle-geral'),
   pathToModuleKey('/ponto/contratos/socios'),
   pathToModuleKey('/ponto/contratos/gastos-operacionais'),
-  // Controle Gennesis (Controladoria): resumo de Custo e Faturamento, só leitura.
+  // Controladoria Gennesis (Controladoria): resumo de Custo e Faturamento, só leitura.
   pathToModuleKey('/ponto/metricas/controle-gennesis'),
 ];
 

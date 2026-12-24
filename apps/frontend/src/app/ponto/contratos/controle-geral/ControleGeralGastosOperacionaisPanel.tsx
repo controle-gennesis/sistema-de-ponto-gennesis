@@ -282,7 +282,7 @@ type ControleGeralGastosOperacionaisPanelProps = {
   /** Título do PDF exportado (padrão: Controle de Contratos). */
   pdfTitle?: string;
   /**
-   * Só consulta (Controle Gennesis): esconde o botão de filtro, o cadastro de teto e os controles
+   * Só consulta (Controladoria Gennesis): esconde o botão de filtro, o cadastro de teto e os controles
    * de ocultar contratos — os contratos já ocultos no módulo continuam fora da conta.
    */
   readOnly?: boolean;

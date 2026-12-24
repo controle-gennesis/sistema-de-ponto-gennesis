@@ -191,7 +191,7 @@ async function consultarTotvs(
 export function atualizarAgendaPagamentos(
   trigger: 'cron' | 'manual',
   usuarioNome: string | null,
-  /** Onde o pedido nasceu, para o registro de chamadas ao TOTVS (ex.: "Controle Gennesis"). */
+  /** Onde o pedido nasceu, para o registro de chamadas ao TOTVS (ex.: "Controladoria Gennesis"). */
   detalhe?: string
 ): Promise<AgendaPagamentosSnapshot> {
   if (emAndamento) return emAndamento;

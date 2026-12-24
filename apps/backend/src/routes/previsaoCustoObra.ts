@@ -108,7 +108,7 @@ type RelatorioPrevisao = {
 };
 
 const service = new ReuniaoService();
-/** Relatórios mensais preenchidos com as respostas das perguntas (usado também pelo Controle Gennesis). */
+/** Relatórios mensais preenchidos com as respostas das perguntas (usado também pelo Controladoria Gennesis). */
 export async function carregarPrevisaoCustoObra() {
   const contracts = await prisma.contract.findMany({
     orderBy: { name: 'asc' },

@@ -15,7 +15,7 @@ import {
 } from '@/components/controladoria/PrevisaoObraViews';
 
 /**
- * PDF completo do Controle Gennesis: Custo e Faturamento (mesma tabela do módulo), Folha de Pagamento
+ * PDF completo do Controladoria Gennesis: Custo e Faturamento (mesma tabela do módulo), Folha de Pagamento
  * (por empresa, polo e centro de custo, com os eventos), Previsão de Custo em Boletos (mês a mês) e
  * Previsão de Custo em Obra (totais e respostas) e Combustível (gasto por contrato). Só o logo da Gennesis.
  */
@@ -361,7 +361,7 @@ export async function exportControleGennesisPdf(input: ControleGennesisPdfInput)
   };
   await exportControleGeralContratosPdf({
     ...base,
-    title: 'Controle Gennesis',
+    title: 'Controladoria Gennesis',
     sectionTitle: `Custo e Faturamento — ${input.custo.periodo}`,
     emptyNote: input.custo.dados ? undefined : input.custo.aviso || 'Custo e Faturamento ainda não carregou.',
     prependSections: (doc, y, margin) => secaoTotalMes(doc, y, margin, input.totalMes),

@@ -9,6 +9,7 @@ import { ensurePleitoNumeroSchema } from './ensurePleitoNumeroSchema';
 import { ensureIdsFixosDasListas } from './ensureIdsFixosDasListas';
 import { ensureFluigDatasetMirrorSchema, ensureFluigRequestLogTable } from './ensureFluigDatasetMirrorSchema';
 import { resolveOrcafascioClientIdForContractName } from './orcafascioClients';
+import { ensureControladoriaTvPinTable } from './controladoriaTvPin';
 
 async function columnExists(
   prisma: PrismaClient,
@@ -3790,6 +3791,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensurePleitoRevisoesExtras(prisma);
     await ensureDpRequestMaterialLimpeza(prisma);
     await ensurePushVoipTokens(prisma);
+    await ensureControladoriaTvPinTable(prisma);
     await ensureOrcamentoCaixaEntrada(prisma);
     await ensurePleitoBudgetValueConfirmed(prisma);
     await ensurePleitoObra(prisma);

@@ -12,7 +12,7 @@ import { useGastosOperacionaisTotvsQuery } from './useGastosOperacionaisTotvsQue
 
 /**
  * Dados do Custo e Faturamento (gastos TOTVS + planilha até 2024 + contratos), usados pelo módulo
- * e pelo Controle Gennesis.
+ * e pelo Controladoria Gennesis.
  */
 export interface ContractOverview {
   id: string;

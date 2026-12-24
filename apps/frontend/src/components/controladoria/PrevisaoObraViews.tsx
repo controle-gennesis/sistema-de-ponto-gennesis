@@ -5,7 +5,7 @@ import { CalendarDays, CheckCircle2, ChevronRight, CircleDashed, Sigma } from 'l
 
 /**
  * Peças da Previsão de Custo em Obra (totais por pergunta e respostas por centro de custo).
- * Usadas no módulo Previsão de Custo em Obra e no Controle Gennesis.
+ * Usadas no módulo Previsão de Custo em Obra e no Controladoria Gennesis.
  */
 export type Pergunta = { key: string; titulo: string; tipo: string; numerica: boolean };
 export type Resposta = { resposta: string; complemento: string; valor: number | null };

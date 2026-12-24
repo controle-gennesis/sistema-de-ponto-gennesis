@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { MainLayout } from '@/components/layout/MainLayout';
+import { ControladoriaPinGate } from './ControladoriaPinGate';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { Modal } from '@/components/ui/Modal';
@@ -73,7 +74,7 @@ import {
 import type { GastosOperacionaisFilters } from '../../contratos/controle-geral/buildQueryGastosRows';
 
 /**
- * Controladoria → Controle Gennesis: os módulos da Controladoria numa página só, cada um na sua seção,
+ * Controladoria → Controladoria Gennesis: os módulos da Controladoria numa página só, cada um na sua seção,
  * com o seu período e os seus filtros (escolhidos numa única janela). Somente leitura.
  */
 const ROUTE = '/ponto/metricas/controle-gennesis';
@@ -519,7 +520,16 @@ function GastoPorContrato({ linhas, total }: { linhas: { contrato: string; valor
 
 // ---------- Página ----------
 
-export default function ControleGennesisPage() {
+/** Com a tela de proteção (PIN), nada desta página é carregado antes do PIN certo. */
+export default function ControladoriaGennesisPage() {
+  return (
+    <ProtectedRoute route={ROUTE}>
+      <ControladoriaPinGate>{() => <ControladoriaGennesisConteudo />}</ControladoriaPinGate>
+    </ProtectedRoute>
+  );
+}
+
+function ControladoriaGennesisConteudo() {
   const router = useRouter();
   const { isAdministrator, canAccessModule } = usePermissions();
   const pode = (href: string) => isAdministrator || canAccessModule(pathToModuleKey(href));
@@ -853,7 +863,7 @@ export default function ControleGennesisPage() {
 
   // ---- Obra ----
   const perguntasObra = useMemo(() => obraQ.data?.perguntas ?? [], [obraQ.data]);
-  /** No Controle Gennesis a Obra mostra só os custos: Material, Equipamentos, Veículos e Empreita. */
+  /** No Controladoria Gennesis a Obra mostra só os custos: Material, Equipamentos, Veículos e Empreita. */
   const perguntasObraCusto = useMemo(() => perguntasObra.filter((p) => p.key.startsWith('previsao de custo ')), [perguntasObra]);
   const ccsObra = useMemo(
     () => [...new Set((obraQ.data?.relatorios ?? []).map(rotuloCc))].sort((a, b) => a.localeCompare(b, 'pt-BR')),
@@ -1030,7 +1040,7 @@ export default function ControleGennesisPage() {
                 {atualizarTudo.isPending ? 'Atualizando…' : 'Atualizar Consultas'}
               </button>
             </div>
-            <h1 className="w-full text-center text-2xl font-bold text-gray-900 dark:text-gray-100 sm:text-3xl">Controle Gennesis</h1>
+            <h1 className="w-full text-center text-2xl font-bold text-gray-900 dark:text-gray-100 sm:text-3xl">Controladoria Gennesis</h1>
             <p className="mt-2 w-full text-center text-sm text-gray-600 dark:text-gray-400 sm:text-base">
               Custo e Faturamento, Folha de Pagamento, previsões de custo e combustível num só lugar
             </p>

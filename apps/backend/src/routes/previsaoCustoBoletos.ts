@@ -35,7 +35,7 @@ async function assertAcesso(req: AuthRequest): Promise<void> {
   if (!row) throw createError('Você não tem permissão para acessar a Previsão de Custo em Boletos', 403);
 }
 
-/** Boletos não pagos do Controle de Boletos (usado também pelo Controle Gennesis). */
+/** Boletos não pagos do Controle de Boletos (usado também pelo Controladoria Gennesis). */
 export async function carregarBoletosEmAberto() {
   const hoje = todayBrasilia();
   const [rows, managers] = await Promise.all([

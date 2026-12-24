@@ -1185,7 +1185,7 @@ export function Sidebar({ userRole, onMenuToggle }: SidebarProps) {
         icon: ShieldCheck,
         items: [
           {
-            name: 'Controle Gennesis',
+            name: 'Controladoria Gennesis',
             section: 'Controladoria',
             href: '/ponto/metricas/controle-gennesis',
             icon: LayoutGrid,

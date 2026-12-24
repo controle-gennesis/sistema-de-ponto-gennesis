@@ -279,6 +279,8 @@ const corsOptions = {
     'Origin',
     'Cache-Control',
     'Pragma',
+    // Token do PIN da Controladoria Gennesis (TV da diretoria).
+    'X-Controladoria-Pin',
   ],
   exposedHeaders: ['Content-Range', 'X-Content-Range', 'X-Skipped-Order-Numbers'],
   optionsSuccessStatus: 204,
@@ -301,7 +303,7 @@ app.use((req, res, next) => {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, PATCH, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control, Pragma'
+        'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control, Pragma, X-Controladoria-Pin'
       );
       res.setHeader('Access-Control-Max-Age', '86400');
       return res.status(204).end();

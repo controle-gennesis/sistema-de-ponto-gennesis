@@ -10,7 +10,7 @@ import type { EventoResumo, ResumoDimensao } from '@/lib/previaFolhaResumo';
 
 /**
  * Resumo da Folha de Pagamento (por empresa, polo ou centro de custo) com os eventos ao clicar.
- * Usado na Folha de Pagamento e no Controle Gennesis.
+ * Usado na Folha de Pagamento e no Controladoria Gennesis.
  */
 const fmtMoeda = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** «01 - GENNESIS» → «GENNESIS». */

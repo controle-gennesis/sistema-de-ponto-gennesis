@@ -138,7 +138,7 @@ export const PERMISSION_MODULES: readonly PermissionModuleDef[] = [
   { key: pathToModuleKey('/ponto/orcamento'), name: 'Orçamentos', href: '/ponto/orcamentos', category: 'Engenharia' },
   { key: pathToModuleKey('/ponto/contratos'), name: 'Contratos', href: '/ponto/contratos', category: 'Engenharia' },
     { key: pathToModuleKey('/ponto/relatorios-fotograficos'), name: 'Relatórios Fotográficos', href: '/ponto/relatorios-fotograficos', category: 'Engenharia' },
-  { key: pathToModuleKey('/ponto/metricas/controle-gennesis'), name: 'Controle Gennesis', href: '/ponto/metricas/controle-gennesis', category: 'Controladoria' },
+  { key: pathToModuleKey('/ponto/metricas/controle-gennesis'), name: 'Controladoria Gennesis', href: '/ponto/metricas/controle-gennesis', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/contratos/controle-geral'), name: 'Custo e Faturamento', href: '/ponto/contratos/controle-geral', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/contratos/socios'), name: 'Contratos Sócios', href: '/ponto/contratos/socios', category: 'Controladoria' },
   { key: pathToModuleKey('/ponto/contratos/gastos-operacionais'), name: 'Gastos Operacionais', href: '/ponto/contratos/gastos-operacionais', category: 'Controladoria' },

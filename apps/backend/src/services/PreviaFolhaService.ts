@@ -137,7 +137,7 @@ async function consultarTotvs(
 export function atualizarPreviaFolha(
   trigger: 'cron' | 'manual',
   usuarioNome: string | null,
-  /** Onde o pedido nasceu, para o registro de chamadas ao TOTVS (ex.: "Controle Gennesis"). */
+  /** Onde o pedido nasceu, para o registro de chamadas ao TOTVS (ex.: "Controladoria Gennesis"). */
   detalhe?: string
 ): Promise<PreviaFolhaSnapshot> {
   if (emAndamento) return emAndamento;

@@ -1,3 +1,4 @@
+import { CONTROLADORIA_PIN_HEADER, getControladoriaPinToken } from './controladoriaPinToken';
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { API_BASE_URL } from './apiBaseUrl';
 import { forceAuthRedirect, notifyAuthTokenRefreshed } from './authSession';
@@ -140,6 +141,12 @@ api.interceptors.request.use(
       if (!String(config.url || '').includes('/auth/media-token')) {
         void import('./mediaToken').then((m) => m.ensureMediaToken());
       }
+    }
+
+    // Controladoria Gennesis: o PIN digitado na TV libera os dados (o servidor confere).
+    const pinToken = getControladoriaPinToken();
+    if (pinToken && String(config.url || '').includes('/metricas/controle-gennesis')) {
+      config.headers[CONTROLADORIA_PIN_HEADER] = pinToken;
     }
 
     if (config.data instanceof FormData) {

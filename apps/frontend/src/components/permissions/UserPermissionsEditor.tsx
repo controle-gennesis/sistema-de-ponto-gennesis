@@ -1,6 +1,7 @@
 'use client';
 
 import { ApprovalLimitField } from './ApprovalLimitField';
+import { ControladoriaPinEditor } from './ControladoriaPinEditor';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -163,6 +164,8 @@ const EMPREITEIRO_APPROVE_KEY = pathToModuleKey('/ponto/controle/aprovar-medicoe
 const DP_REQUEST_VIEW_CC_KEY = pathToModuleKey('/ponto/controle/ver-solicitacoes-internas-cc');
 const ESPELHO_NF_APPROVE_KEY = pathToModuleKey('/ponto/controle/aprovar-espelho-nf');
 const ORCAMENTO_UNLOCK_KEY = pathToModuleKey('/ponto/controle/destrancar-orcamento-fd');
+/** Controladoria Gennesis: com acesso marcado, aparece logo abaixo a tela de proteção por PIN (TV). */
+const CONTROLADORIA_GENNESIS_KEY = pathToModuleKey('/ponto/metricas/controle-gennesis');
 /** Alçada (req 07): campo «até R$» nas permissões de aprovar orçamento e medição da OS. */
 const BUDGET_APPROVE_LIMIT_KEY = pathToModuleKey('/ponto/controle/gestao-os-aprovar-orcamento');
 const MEASUREMENT_APPROVE_LIMIT_KEY = pathToModuleKey('/ponto/controle/gestao-os-analisar');
@@ -2271,6 +2274,9 @@ export function UserPermissionsEditor({
                                       <span className="min-w-0 font-medium leading-snug text-gray-900 dark:text-gray-100">
                                         {lbl}
                                       </span>
+                                      {mod.key === CONTROLADORIA_GENNESIS_KEY && liberado && !isPositionMode && userId ? (
+                                        <ControladoriaPinEditor userId={userId} embutido />
+                                      ) : null}
                                       {(mod.key === BUDGET_APPROVE_LIMIT_KEY || mod.key === MEASUREMENT_APPROVE_LIMIT_KEY) && liberado ? (
                                         <ApprovalLimitField
                                           scope={mod.key === BUDGET_APPROVE_LIMIT_KEY ? 'BUDGET' : 'MEASUREMENT'}
@@ -2522,9 +2528,14 @@ export function UserPermissionsEditor({
                                     <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-100 bg-white text-gray-400 shadow-sm dark:border-gray-600 dark:bg-gray-800/80 dark:text-gray-500">
                                       <Icon className="h-4 w-4 stroke-[1.5]" />
                                     </div>
-                                    <span className="min-w-0 font-medium leading-snug text-gray-900 dark:text-gray-100">
-                                      {lbl}
-                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <span className="min-w-0 font-medium leading-snug text-gray-900 dark:text-gray-100">
+                                        {lbl}
+                                      </span>
+                                      {mod.key === CONTROLADORIA_GENNESIS_KEY && verOn && !isPositionMode && userId ? (
+                                        <ControladoriaPinEditor userId={userId} embutido />
+                                      ) : null}
+                                    </div>
                                   </div>
                                 </td>
                                 <td className="px-3 py-3.5 text-center align-middle">

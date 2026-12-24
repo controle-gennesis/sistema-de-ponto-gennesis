@@ -19,7 +19,7 @@ import { AppSegmentedButton, AppSegmentedControl, AppTabButton } from '@/compone
 
 /**
  * Visualização da Agenda de Pagamentos (cards, filtros, agenda e lista de títulos), usada no módulo
- * Agenda de Pagamentos e no Controle Gennesis. SOMENTE CONSULTA da consulta CONTASAPAGAR do TOTVS.
+ * Agenda de Pagamentos e no Controladoria Gennesis. SOMENTE CONSULTA da consulta CONTASAPAGAR do TOTVS.
  * Nada aqui grava, edita ou exclui no TOTVS ou no Fluig. O TOTVS é lido às 02:00 e às 13:00
  * ou quando o usuário clica em Atualizar; a tela mostra a última leitura guardada no Conecta.
  */

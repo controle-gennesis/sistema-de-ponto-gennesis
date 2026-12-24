@@ -47,7 +47,7 @@ const EXTRA_PAGE_TITLES: Record<
   '/ponto/metricas/pagamentos-ocs': { title: 'Pagamentos de OCs', category: 'Controladoria' },
   '/ponto/metricas/previa-folha': { title: 'Folha de Pagamento', category: 'Controladoria' },
   '/ponto/metricas/relatorios-mensais': { title: 'Relatórios mensais', category: 'Controladoria' },
-  '/ponto/metricas/controle-gennesis': { title: 'Controle Gennesis', category: 'Controladoria' },
+  '/ponto/metricas/controle-gennesis': { title: 'Controladoria Gennesis', category: 'Controladoria' },
   '/ponto/metricas/analise-abastecimento': { title: 'Registro de Abastecimento', category: 'Controladoria' },
   '/ponto/metricas/agenda-pagamentos': { title: 'Agenda de Pagamentos', category: 'Controladoria' },
   '/ponto/metricas/previsao-custo-obra': { title: 'Previsão de Custo em Obra', category: 'Controladoria' },
