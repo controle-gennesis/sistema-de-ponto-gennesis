@@ -732,6 +732,9 @@ export default function MapaCotacaoPage() {
   /** Quantidade a comprar na OC por item da SC (≤ solicitado na SC). Afeta totais e vencedor. */
   const [ocItemQtyByItemId, setOcItemQtyByItemId] = useState<Record<string, number>>({});
 
+  /** Itens que o comprador confirmou como "não cotado": sem vencedor e fora das OCs. */
+  const [naoCotadoItemIds, setNaoCotadoItemIds] = useState<Set<string>>(new Set());
+
   /** Nome/detalhe do item para o fornecedor (`supplierId:itemId`). Vai para notes do item da OC. */
   const [supplierItemDetailByKey, setSupplierItemDetailByKey] = useState<Record<string, string>>({});
 
@@ -1209,6 +1212,7 @@ export default function MapaCotacaoPage() {
     setDiscountBySupplier({});
     setUnitPriceBySupplierItem({});
     setSupplierItemDetailByKey({});
+    setNaoCotadoItemIds(new Set());
     setPaymentDraftBySupplier({});
     setOcModalSupplierId(null);
     setGeneratedOcSupplierIds(new Set());
@@ -1223,6 +1227,7 @@ export default function MapaCotacaoPage() {
     discountBySupplier: Record<string, string>;
     ocItemQtyByItemId: Record<string, number>;
     supplierItemDetailByKey: Record<string, string>;
+    naoCotadoItemIds?: string[];
   };
   const [rascunhoInfo, setRascunhoInfo] = useState<{ updatedByName: string | null; updatedAt: string } | null>(null);
   const [rascunhoUltimoSalvo, setRascunhoUltimoSalvo] = useState<string | null>(null);
@@ -1252,8 +1257,9 @@ export default function MapaCotacaoPage() {
         d: discountBySupplier,
         q: ocItemQtyByItemId,
         t: supplierItemDetailByKey,
+        n: Array.from(naoCotadoItemIds).sort(),
       }),
-    [selectedSupplierIds, unitPriceBySupplierItem, freightBySupplier, discountBySupplier, ocItemQtyByItemId, supplierItemDetailByKey]
+    [selectedSupplierIds, unitPriceBySupplierItem, freightBySupplier, discountBySupplier, ocItemQtyByItemId, supplierItemDetailByKey, naoCotadoItemIds]
   );
 
   useEffect(() => {
@@ -1277,6 +1283,10 @@ export default function MapaCotacaoPage() {
       setFreightBySupplier(r.freightBySupplier || {});
       setDiscountBySupplier(r.discountBySupplier || {});
       setSupplierItemDetailByKey(r.supplierItemDetailByKey || {});
+      {
+        const abertos = new Set((selectedRequest.items ?? []).map((it) => it.id));
+        setNaoCotadoItemIds(new Set((r.naoCotadoItemIds ?? []).filter((id) => abertos.has(id))));
+      }
       // Quantidade só dos itens ainda abertos, limitada à quantidade da RM.
       setOcItemQtyByItemId((prev) => {
         const next = { ...prev };
@@ -1330,6 +1340,7 @@ export default function MapaCotacaoPage() {
         discountBySupplier,
         ocItemQtyByItemId,
         supplierItemDetailByKey,
+        naoCotadoItemIds: Array.from(naoCotadoItemIds),
       };
       const res = await api.put(`/quote-maps/rascunho/${selectedRequestId}`, { data: dados });
       const info = res.data?.data as { updatedByName: string | null; updatedAt: string } | undefined;
@@ -1361,6 +1372,7 @@ export default function MapaCotacaoPage() {
       setDiscountBySupplier({});
       setUnitPriceBySupplierItem({});
       setSupplierItemDetailByKey({});
+      setNaoCotadoItemIds(new Set());
       if (selectedRequest) {
         setOcItemQtyByItemId(
           Object.fromEntries((selectedRequest.items ?? []).map((i) => [i.id, Number(i.quantity)]))
@@ -1458,10 +1470,14 @@ export default function MapaCotacaoPage() {
       } | null = null;
 
       const quantity = ocItemQtyByItemId[item.id] ?? Number(item.quantity);
+      // "Não cotado": o item fica sem vencedor e fora das OCs.
+      if (naoCotadoItemIds.has(item.id)) continue;
 
       for (const supplierId of Array.from(selectedSupplierIds)) {
         const key = `${supplierId}:${item.id}`;
-        const unitPrice = parseMapUnitPrice(unitPriceBySupplierItem[key] ?? '');
+        const precoDigitado = parseMapUnitPrice(unitPriceBySupplierItem[key] ?? '');
+        // Preço zerado não é cotação: não vence nem vai para a OC a R$ 0,00.
+        const unitPrice = precoDigitado != null && precoDigitado > 0 ? precoDigitado : null;
         const freight = parseMapUnitPrice(freightBySupplier[supplierId] ?? '') ?? 0;
 
         const itemTotal = unitPrice == null ? null : unitPrice * quantity;
@@ -1512,7 +1528,7 @@ export default function MapaCotacaoPage() {
     }
 
     return list;
-  }, [selectedRequest, selectedSupplierIds, freightBySupplier, unitPriceBySupplierItem, ocItemQtyByItemId]);
+  }, [selectedRequest, selectedSupplierIds, freightBySupplier, unitPriceBySupplierItem, ocItemQtyByItemId, naoCotadoItemIds]);
 
   const wonItemsBySupplier = useMemo(() => {
     const map: Record<string, typeof ocItems> = {};
@@ -1746,6 +1762,7 @@ export default function MapaCotacaoPage() {
     setDiscountBySupplier({});
     setUnitPriceBySupplierItem({});
     setSupplierItemDetailByKey({});
+    setNaoCotadoItemIds(new Set());
     setPaymentDraftBySupplier({});
     setGeneratedOcSupplierIds(new Set());
     setOcItemQtyByItemId({});
@@ -1879,6 +1896,18 @@ export default function MapaCotacaoPage() {
       if ((wonItemsBySupplier[supplierId] ?? []).length === 0) {
         throw new Error('Este fornecedor não venceu nenhum item da cotação.');
       }
+      {
+        const comVencedor = new Set(winnersByItem.map((w) => w.itemId));
+        const semPreco = ocItems.filter((it) => !comVencedor.has(it.id) && !naoCotadoItemIds.has(it.id));
+        if (semPreco.length > 0) {
+          const nomes = semPreco
+            .map((it) => [materialProductCode(it.material), materialItemLabel(it)].filter(Boolean).join(' — '))
+            .join('; ');
+          throw new Error(
+            `Sem preço cotado: ${nomes}. Informe o preço ou marque "Não cotado" no item para deixá-lo fora da OC.`
+          );
+        }
+      }
       const suppliersToGenerate = [supplierId];
       setIsGenerating(true);
 
@@ -1929,9 +1958,10 @@ export default function MapaCotacaoPage() {
 
         for (const sid of selectedSupplierIdsArr) {
           for (const item of selectedRequest.items) {
+            if (naoCotadoItemIds.has(item.id)) continue;
             const key = `${sid}:${item.id}`;
             const u = parseMapUnitPrice(unitPriceBySupplierItem[key] ?? '');
-            if (u == null || u < 0) continue; // se vazio, não conta para vitória
+            if (u == null || u <= 0) continue; // vazio ou zerado: não conta para vitória
             unitPricesPayload.push({
               supplierId: sid,
               materialRequestItemId: item.id,
@@ -1953,6 +1983,7 @@ export default function MapaCotacaoPage() {
           discountBySupplier: discountBySupplierPayload,
           unitPrices: unitPricesPayload,
           itemQuantities: itemQuantitiesForSave,
+          naoCotadoItemIds: Array.from(naoCotadoItemIds),
         });
 
         // 3) Preparar pagamento do fornecedor da modal
@@ -2081,7 +2112,9 @@ export default function MapaCotacaoPage() {
       const itensComVencedor = new Set(
         Object.values(wonItemsBySupplier).flatMap((lista) => (lista ?? []).map((it) => it.id))
       );
-      const todosItensComVencedor = (selectedRequest?.items ?? []).every((it) => itensComVencedor.has(it.id));
+      const todosItensComVencedor = (selectedRequest?.items ?? []).every(
+        (it) => itensComVencedor.has(it.id) || naoCotadoItemIds.has(it.id)
+      );
       if (selectedRequestId && restantes.length === 0 && todosItensComVencedor) {
         const rmId = selectedRequestId;
         void api
@@ -2665,11 +2698,14 @@ export default function MapaCotacaoPage() {
                                     : null;
                                 const winnerTotal =
                                   winnerUnit == null ? null : winnerUnit * qty;
+                                const naoCotado = naoCotadoItemIds.has(item.id);
 
                                 return (
                                   <tr
                                     key={item.id}
-                                    className={getListTableRowClassName(false)}
+                                    className={`${getListTableRowClassName(false)} ${
+                                      naoCotado ? 'bg-gray-50 text-gray-400 dark:bg-gray-900/50' : ''
+                                    }`}
                                   >
                                     <td className={`${cadastroListClasses.tdCenter} tabular-nums font-medium text-gray-800 dark:text-gray-200`}>
                                       {itemIndex + 1}
@@ -2691,6 +2727,26 @@ export default function MapaCotacaoPage() {
                                           {describeRmItemProcurementNote(item.procurementNote)}
                                         </p>
                                       ) : null}
+                                      <label
+                                        className="mt-1.5 flex w-fit cursor-pointer select-none items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300"
+                                        title="Confirma que este item não foi cotado: fica sem vencedor e não vai para nenhuma OC. Continua pendente na RM."
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={naoCotado}
+                                          onChange={(e) => {
+                                            const marcar = e.target.checked;
+                                            setNaoCotadoItemIds((prev) => {
+                                              const next = new Set(prev);
+                                              if (marcar) next.add(item.id);
+                                              else next.delete(item.id);
+                                              return next;
+                                            });
+                                          }}
+                                          className="h-3.5 w-3.5 rounded border-gray-300 text-red-600 focus:ring-red-500 dark:border-gray-600"
+                                        />
+                                        Não cotado — não vai para OC
+                                      </label>
                                     </td>
                                     <td className={cadastroListClasses.tdCenter}>{unitLabel}</td>
                                     <td className={`${cadastroListClasses.tdCenter} tabular-nums font-medium`}>
@@ -2764,6 +2820,12 @@ export default function MapaCotacaoPage() {
                                             </span>
                                           ) : null}
                                         </div>
+                                      ) : naoCotado ? (
+                                        <span className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                                          Não cotado
+                                          <br />
+                                          fora da OC
+                                        </span>
                                       ) : (
                                         <span className="text-gray-400 dark:text-gray-500">—</span>
                                       )}
