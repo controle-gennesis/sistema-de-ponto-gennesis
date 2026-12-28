@@ -1398,6 +1398,8 @@ export class QuoteMapService {
       }>;
       /** Quantidade a considerar no cálculo do vencedor (≤ SC). Se omitido, usa a quantidade solicitada. */
       itemQuantities?: Record<string, number>;
+      /** Itens que o comprador marcou como "não cotado": ficam sem vencedor e fora das OCs. */
+      naoCotadoItemIds?: string[];
     }
   ) {
     const map = await this.db.quoteMap.findUnique({ where: { id: quoteMapId }, select: { id: true, createdBy: true } });
@@ -1407,10 +1409,24 @@ export class QuoteMapService {
     const quoteMap = await this.db.quoteMap.findUnique({ where: { id: quoteMapId }, select: { materialRequestId: true } });
     const rm = await this.db.materialRequest.findUnique({
       where: { id: quoteMap.materialRequestId },
-      select: { id: true, status: true, items: { select: { id: true, quantity: true, unit: true, materialId: true } } }
+      select: {
+        id: true,
+        status: true,
+        items: {
+          select: {
+            id: true,
+            quantity: true,
+            unit: true,
+            materialId: true,
+            status: true,
+            material: { select: { code: true, name: true, description: true } },
+          },
+        },
+      },
     });
     if (!rm) throw new Error('SC não encontrada');
     if (rm.status !== 'APPROVED') throw new Error('A SC precisa estar aprovada');
+    const naoCotados = new Set<string>((data.naoCotadoItemIds ?? []).filter(Boolean));
 
     const coveredRows = await this.db.purchaseOrderItem.findMany({
       where: {
@@ -1427,7 +1443,11 @@ export class QuoteMapService {
         .map((r: { materialRequestItemId: string | null }) => r.materialRequestItemId)
         .filter(Boolean)
     );
-    const openItems = rm.items.filter((item: { id: string }) => !coveredItemIds.has(item.id));
+    // Itens cancelados ou em revisão ficam fora do mapa (a tela também não os mostra).
+    const openItems = rm.items.filter(
+      (item: { id: string; status?: string | null }) =>
+        !coveredItemIds.has(item.id) && item.status !== 'CANCELLED' && item.status !== 'IN_REVIEW'
+    );
     if (openItems.length === 0) {
       throw new Error('Todos os itens desta SC já estão em ordem de compra ativa');
     }
@@ -1479,6 +1499,9 @@ export class QuoteMapService {
     for (const q of data.unitPrices) {
       if (!supplierIds.includes(q.supplierId)) continue;
       if (coveredItemIds.has(q.materialRequestItemId)) continue;
+      if (naoCotados.has(q.materialRequestItemId)) continue;
+      // Preço zerado não é cotação: o item não pode ir para a OC a R$ 0,00.
+      if (!(Number(q.unitPrice) > 0)) continue;
       unitPriceMap.set(`${q.supplierId}:${q.materialRequestItemId}`, new Decimal(q.unitPrice));
     }
 
@@ -1507,7 +1530,10 @@ export class QuoteMapService {
 
     const qtyOverrides = data.itemQuantities ?? {};
 
+    const semPreco: string[] = [];
     for (const item of openItems) {
+      // Marcado como "não cotado": sem vencedor, não vai para OC.
+      if (naoCotados.has(item.id)) continue;
       let bestSupplierId: string | null = null;
       let bestScore: Decimal | null = null;
       let bestUnitPrice: Decimal | null = null;
@@ -1549,7 +1575,11 @@ export class QuoteMapService {
       }
 
       if (!bestSupplierId || !bestScore || !bestUnitPrice || !bestFreight) {
-        throw new Error(`Faltam preços cotados para o item ${item.id}`);
+        const mat = (item as { material?: { code?: string | null; name?: string | null; description?: string | null } })
+          .material;
+        const nome = [mat?.code?.trim(), (mat?.name || mat?.description || '').trim()].filter(Boolean).join(' — ');
+        semPreco.push(nome || 'item sem nome');
+        continue;
       }
 
       winnersToCreate.push({
@@ -1560,6 +1590,12 @@ export class QuoteMapService {
         winnerUnitPrice: bestUnitPrice,
         freight: bestFreight,
       });
+    }
+
+    if (semPreco.length > 0) {
+      throw new Error(
+        `Sem preço cotado: ${semPreco.join('; ')}. Informe o preço ou marque "Não cotado" no item para deixá-lo fora da OC.`
+      );
     }
 
     if (winnersToCreate.length > 0) {
