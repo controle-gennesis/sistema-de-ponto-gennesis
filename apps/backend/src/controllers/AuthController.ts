@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { usuarioExigePin } from '../lib/controladoriaTvPin';
 import crypto from 'crypto';
 import type { SignOptions } from 'jsonwebtoken';
 import jwt from 'jsonwebtoken';
@@ -303,6 +304,7 @@ export class AuthController {
           user: {
             ...userWithoutPassword,
             agent,
+            controladoriaTv: await usuarioExigePin(prisma, user.id).catch(() => false),
             lastLoginAt: new Date(),
             lastSeenAt: new Date(),
           },
@@ -345,6 +347,8 @@ export class AuthController {
         data: {
           ...userWithoutTokenVersion,
           agent,
+          /** TV da Controladoria (PIN exigido): a página inicial é a Controladoria Gennesis. */
+          controladoriaTv: await usuarioExigePin(prisma, user.id).catch(() => false),
           impersonation: req.user?.impersonating
             ? {
                 active: true,
