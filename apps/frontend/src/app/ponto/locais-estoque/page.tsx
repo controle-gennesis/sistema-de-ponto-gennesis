@@ -30,7 +30,7 @@ import { labeledToSelectOptions } from '@/lib/selectOptionBuilders';
 import { AppModalOverlay } from '@/components/ui/AppModalOverlay';
 import { ListPagination } from '@/components/ui/ListPagination';
 import { ListPageHeader, PageStack } from '@/components/ui/pageLayout';
-import { TOTVS_OC_FILIAL_OPTIONS, totvsFilialLabel } from '@/lib/ocTotvsDestination';
+import { TOTVS_OC_FILIAL_OPTIONS } from '@/lib/ocTotvsDestination';
 
 const ACTIVE_STATUS_FILTER_OPTIONS = labeledToSelectOptions([
   { value: 'all', label: 'Todos' },
@@ -470,19 +470,16 @@ export default function LocaisEstoquePage() {
                     <table className={cadastroListClasses.table}>
                       <thead className="border-b border-gray-200 dark:border-gray-700">
                         <tr>
-                          <th scope="col" className={cadastroListClasses.th}>
+                          <th scope="col" className={`${cadastroListClasses.thCenter} w-px whitespace-nowrap`}>
                             ID
                           </th>
                           <th scope="col" className={cadastroListClasses.th}>
                             Nome
                           </th>
-                          <th scope="col" className={cadastroListClasses.th}>
-                            Filial
-                          </th>
-                          <th scope="col" className={cadastroListClasses.th}>
+                          <th scope="col" className={cadastroListClasses.thCenter}>
                             Polo
                           </th>
-                          <th scope="col" className={cadastroListClasses.th}>
+                          <th scope="col" className={cadastroListClasses.thCenter}>
                             Centro de custo
                           </th>
                           <th scope="col" className={cadastroListClasses.thCenter}>
@@ -498,19 +495,16 @@ export default function LocaisEstoquePage() {
                       <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-800">
                         {locations.map((row, index) => (
                           <tr key={row.id} className={listTableRowClasses.tr}>
-                            <td className={cadastroListClasses.tdMono}>
+                            <td className={`${cadastroListClasses.tdMono} text-center`}>
                               {formatCadastroListId(row.code, listRange.startItem + index)}
                             </td>
                             <td className="min-w-0 px-3 py-4 sm:px-6">
                               <span className="block truncate text-sm text-gray-900 dark:text-gray-100">{row.name}</span>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-4 sm:px-6">
-                              <span className="text-sm text-gray-700 dark:text-gray-400">{totvsFilialLabel(row.filial)}</span>
+                            <td className="whitespace-nowrap px-3 py-4 text-center sm:px-6">
+                              <span className="text-sm text-gray-700 dark:text-gray-400">{row.polo || (row.filial === 5 ? 'GO' : row.filial === 1 ? 'DF' : '-')}</span>
                             </td>
-                            <td className="whitespace-nowrap px-3 py-4 sm:px-6">
-                              <span className="text-sm text-gray-700 dark:text-gray-400">{row.polo || '-'}</span>
-                            </td>
-                            <td className="min-w-0 px-3 py-4 sm:px-6">
+                            <td className="min-w-0 px-3 py-4 text-center sm:px-6">
                               <span className="block truncate text-sm text-gray-700 dark:text-gray-400">
                                 {row.costCenterName || '-'}
                               </span>
