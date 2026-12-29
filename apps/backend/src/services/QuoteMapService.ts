@@ -1419,7 +1419,7 @@ export class QuoteMapService {
             unit: true,
             materialId: true,
             status: true,
-            material: { select: { code: true, name: true, description: true } },
+            material: { select: { sinapiCode: true, name: true, description: true } },
           },
         },
       },
@@ -1530,7 +1530,7 @@ export class QuoteMapService {
 
     const qtyOverrides = data.itemQuantities ?? {};
 
-    const semPreco: string[] = [];
+    const semPreco: Array<{ sinapiCode?: string | null; name?: string | null; description?: string | null } | null> = [];
     for (const item of openItems) {
       // Marcado como "não cotado": sem vencedor, não vai para OC.
       if (naoCotados.has(item.id)) continue;
@@ -1575,10 +1575,10 @@ export class QuoteMapService {
       }
 
       if (!bestSupplierId || !bestScore || !bestUnitPrice || !bestFreight) {
-        const mat = (item as { material?: { code?: string | null; name?: string | null; description?: string | null } })
-          .material;
-        const nome = [mat?.code?.trim(), (mat?.name || mat?.description || '').trim()].filter(Boolean).join(' — ');
-        semPreco.push(nome || 'item sem nome');
+        semPreco.push(
+          (item as { material?: { sinapiCode?: string | null; name?: string | null; description?: string | null } })
+            .material ?? null
+        );
         continue;
       }
 
@@ -1593,8 +1593,14 @@ export class QuoteMapService {
     }
 
     if (semPreco.length > 0) {
+      const codigos = await this.loadConstructionMaterialCodes(semPreco);
+      const nomes = semPreco.map((mat) => {
+        const codigo = this.materialCatalogCode(mat, codigos);
+        const nome = (mat?.name || mat?.description || '').trim();
+        return [codigo, nome].filter(Boolean).join(' — ') || 'item sem nome';
+      });
       throw new Error(
-        `Sem preço cotado: ${semPreco.join('; ')}. Informe o preço ou marque "Não cotado" no item para deixá-lo fora da OC.`
+        `Sem preço cotado: ${nomes.join('; ')}. Informe o preço ou marque "Não cotado" no item para deixá-lo fora da OC.`
       );
     }
 
