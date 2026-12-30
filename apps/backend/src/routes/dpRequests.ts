@@ -48,6 +48,7 @@ router.get(
 
 // Minhas solicitações (EMPLOYEE / DP usuário)
 router.get('/minhas', requireModuleAccess(myModule), controller.getMyRequests.bind(controller));
+router.get('/minhas/:id/detalhes', requireModuleAccess(myModule), controller.getMyRequestDetails.bind(controller));
 router.get(
   '/minhas/pendencias-count',
   requireModuleAccess(myModule),
@@ -70,6 +71,7 @@ router.put('/:id/atestado', controller.updateAtestado.bind(controller));
 
 // Aprovações (gestor/aprovador)
 router.get('/aprovacoes', requireDpApproverAccess, controller.getWaitingManagerApprovals.bind(controller));
+router.get('/aprovacoes/:id/detalhes', requireDpApproverAccess, controller.getApprovalDetails.bind(controller));
 router.put('/:id/manager-approve', requireDpApproverAccess, controller.approveManager.bind(controller));
 router.put('/:id/manager-reject', requireDpApproverAccess, controller.rejectManager.bind(controller));
 /** Admin: cancelar solicitação mesmo após aprovação do gestor. */
