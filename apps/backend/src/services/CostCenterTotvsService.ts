@@ -60,6 +60,12 @@ function criarSugestorDePolo(cadastrados: Array<{ code: string; polo: string | n
   };
 }
 
+/** Polo que vem na coluna POLO da consulta (sigla do estado, ex.: DF, GO). Vazio se não vier ou não for sigla. */
+function lerPoloDaConsulta(row: Record<string, unknown>): string {
+  const sigla = pickRmField(row, 'POLO').toUpperCase();
+  return /^[A-Z]{2}$/.test(sigla) ? sigla : '';
+}
+
 function lerAtivo(row: Record<string, unknown>): boolean {
   const v = pickRmField(row, 'ATIVO', 'INATIVO', 'STATUS', 'SITUACAO');
   if (!v) return true;
@@ -102,7 +108,7 @@ export async function buscarCentrosCustoNovosDoTotvs(): Promise<CentrosCustoTotv
       jaCadastrados += 1;
       continue;
     }
-    novos.push({ code, name, active: lerAtivo(row), coligada: pickRmField(row, 'CODCOLIGADA', 'COLIGADA'), polo: sugerirPolo(code) });
+    novos.push({ code, name, active: lerAtivo(row), coligada: pickRmField(row, 'CODCOLIGADA', 'COLIGADA'), polo: lerPoloDaConsulta(row) || sugerirPolo(code) });
   }
 
   novos.sort((a, b) => a.code.localeCompare(b.code, 'pt-BR', { numeric: true }));
@@ -115,6 +121,57 @@ export async function buscarCentrosCustoNovosDoTotvs(): Promise<CentrosCustoTotv
     polos,
     consultadoEm: new Date().toISOString(),
   };
+}
+
+/**
+ * Atualiza o polo dos centros de custo que já existem aqui, de acordo com a coluna POLO da consulta do RM.
+ * Só mexe no polo; se a consulta não trouxer polo para um centro, o que está cadastrado fica como está.
+ */
+export async function atualizarPolosCentrosCustoDoTotvs(): Promise<{
+  atualizados: number;
+  jaIguais: number;
+  semPoloNoTotvs: number;
+  naoCadastrados: number;
+  colunaPoloNaConsulta: boolean;
+}> {
+  const rows = await comOrigemTotvs({ origem: 'outra', detalhe: 'centros_custo' }, () =>
+    fetchRmConsultaRows('003', 'TOTVS_RM_CENTROSCUSTO_PATH')
+  );
+  const colunaPoloNaConsulta = rows.some((r) => Object.keys(r).some((k) => k.trim().toUpperCase() === 'POLO'));
+
+  const existentes = await prisma.costCenter.findMany({ select: { id: true, code: true, polo: true } });
+  const porCodigo = new Map(existentes.map((c) => [norm(c.code), c]));
+
+  let atualizados = 0;
+  let jaIguais = 0;
+  let semPoloNoTotvs = 0;
+  let naoCadastrados = 0;
+  const vistos = new Set<string>();
+
+  for (const row of rows) {
+    const code = pickRmField(row, 'CODCCUSTO', 'CODCENTROCUSTO', 'CODCENTRODECUSTO', 'CODIGO', 'CODCC', 'ID');
+    if (!code) continue;
+    const chave = norm(code);
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    const atual = porCodigo.get(chave);
+    if (!atual) {
+      naoCadastrados += 1;
+      continue;
+    }
+    const polo = lerPoloDaConsulta(row);
+    if (!polo) {
+      semPoloNoTotvs += 1;
+      continue;
+    }
+    if ((atual.polo ?? '').trim() === polo) {
+      jaIguais += 1;
+      continue;
+    }
+    await prisma.costCenter.update({ where: { id: atual.id }, data: { polo } });
+    atualizados += 1;
+  }
+  return { atualizados, jaIguais, semPoloNoTotvs, naoCadastrados, colunaPoloNaConsulta };
 }
 
 /** Cadastra só os códigos escolhidos; quem já existe é pulado (nunca duplica nem sobrescreve). */

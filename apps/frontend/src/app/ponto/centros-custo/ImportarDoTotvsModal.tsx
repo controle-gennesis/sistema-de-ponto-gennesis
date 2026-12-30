@@ -70,6 +70,22 @@ export function ImportarDoTotvsModal({
     onError: (e: any) => toast.error(e?.response?.data?.message || 'Não foi possível adicionar'),
   });
 
+  const atualizarPolos = useMutation({
+    mutationFn: async () => {
+      const res = await api.post('/cost-centers/totvs/atualizar-polos', undefined, { timeout: 180000 });
+      return res.data.data as { atualizados: number; jaIguais: number; semPoloNoTotvs: number; naoCadastrados: number; colunaPoloNaConsulta: boolean };
+    },
+    onSuccess: (r) => {
+      if (!r.colunaPoloNaConsulta) {
+        toast.error('A consulta do TOTVS não tem a coluna POLO. Salve a consulta nova no RM e tente de novo.');
+        return;
+      }
+      toast.success(`${r.atualizados} polo(s) atualizado(s) · ${r.jaIguais} já estavam certos${r.semPoloNoTotvs ? ` · ${r.semPoloNoTotvs} sem polo no TOTVS (não mudaram)` : ''}`);
+      onSuccess();
+    },
+    onError: (e: any) => toast.error(e?.response?.data?.message || 'Não foi possível atualizar os polos'),
+  });
+
   const todosVisiveisMarcados = visiveis.length > 0 && visiveis.every((i) => marcados.has(i.code));
   const alternarTodos = () =>
     setMarcados((atual) => {
@@ -174,7 +190,19 @@ export function ImportarDoTotvsModal({
         ) : null}
 
         <div className="flex items-center justify-between gap-3 pt-2">
-          <span className="text-sm text-gray-600 dark:text-gray-400">{marcados.size} marcado(s)</span>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-gray-600 dark:text-gray-400">{marcados.size} marcado(s)</span>
+            <button
+              type="button"
+              disabled={atualizarPolos.isPending}
+              onClick={() => atualizarPolos.mutate()}
+              title="Atualiza o polo dos centros já cadastrados conforme a coluna POLO da consulta do TOTVS"
+              className="flex h-10 items-center gap-2 rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-700"
+            >
+              {atualizarPolos.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Atualizar polos dos cadastrados
+            </button>
+          </div>
           <div className="flex gap-2">
             <button
               type="button"
