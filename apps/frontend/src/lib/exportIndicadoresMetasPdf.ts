@@ -1,14 +1,18 @@
 import { jsPDF } from 'jspdf';
 import { EXPORT_COMPANY, loadPdfGennesisLogoStrip } from './exportBrandingLogos';
 import {
+  calcularMeioAMeio,
+  calcularMetasCusto,
   calcularMetasEntrada,
-  formatarPctMeta
+  formatarPctMeta,
+  formatarPctMetaCusto,
+  type MetaLucro
 } from '@/app/ponto/contratos/controle-geral/metaEntrada';
 
 /**
  * PDF "Indicadores e metas por contrato" (Gastos Operacionais): um quadro por contrato, agrupado
  * por polo, com os indicadores (faturado, gastos, recebido, lucro líquido) em cima e as metas de
- * entrada embaixo — os mesmos números do modal do contrato. Só o logo da Gennesis.
+ * entrada e de custo embaixo — os mesmos números do modal do contrato. Só o logo da Gennesis.
  */
 
 export type IndicadoresMetasContrato = {
@@ -38,9 +42,20 @@ const VERDE: Rgb = [22, 163, 74];
 const VERMELHO: Rgb = [220, 38, 38];
 const AMBAR: Rgb = [217, 119, 6];
 
-const ALTURA_CARD = 48;
+const ALTURA_CARD = 89;
+const ALTURA_META = 25;
+const ALTURA_LEGENDA = 4.5;
 const ESPACO_CARD = 4;
 const ALTURA_POLO = 9;
+
+/** A fonte padrão do PDF não tem o sinal de menos tipográfico (U+2212). */
+function semMenosTipografico(t: string): string {
+  return t.replace(/\u2212/g, '-');
+}
+
+function pct2(v: number): string {
+  return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
 
 function moeda(v: number): string {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 });
@@ -216,33 +231,79 @@ export async function exportIndicadoresMetasPdf(input: ExportIndicadoresMetasPdf
       textoAjustado(doc, ind.valor, x + 2.5, yInd + 10.6, colW - 5, 11);
     });
 
-    // Linha de baixo: metas de entrada.
-    const yMeta = yInd + altInd + gap;
-    const altMeta = 19;
-    calcularMetasEntrada(c.gastos, c.recebido).forEach((r, i) => {
-      const x = MARGEM + pad + i * (colW + gap);
-      const cor = r.atingida ? VERDE : r.meta.rgb;
-      doc.setFillColor(...tinta(cor, 0.07));
-      doc.roundedRect(x, yMeta, colW, altMeta, 1.2, 1.2, 'F');
-      doc.setFillColor(...cor);
-      doc.rect(x, yMeta, colW, 1.1, 'F');
-      doc.circle(x + 3.4, yMeta + 4.9, 0.9, 'F');
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7);
-      doc.setTextColor(...COR_ROTULO);
-      doc.text(r.meta.rotulo, x + 5.4, yMeta + 5.6);
+    // Linhas de baixo: meta de entrada e meta de custo, cada quadro com o meio a meio.
+    const desenharLinhaMetas = (
+      yLinha: number,
+      legenda: string,
+      quadros: Array<{
+        meta: MetaLucro;
+        atingida: boolean;
+        principal: string;
+        rodape: string;
+      }>
+    ): number => {
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(...cor);
-      textoAjustado(doc, formatarPctMeta(r), x + 2.5, yMeta + 11.6, colW - 5, 12);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(...COR_ROTULO);
-      const rodape = r.atingida
-        ? 'Meta já atingida'
-        : r.semBase
-          ? 'Sem recebimentos no período'
-          : `Necessário: ${moeda(r.necessario)}`;
-      textoAjustado(doc, rodape, x + 2.5, yMeta + 16.4, colW - 5, 6.8);
-    });
+      doc.setFontSize(7.2);
+      doc.setTextColor(...COR_TEXTO);
+      doc.text(legenda, MARGEM + pad, yLinha + 3.2);
+      const yMeta = yLinha + ALTURA_LEGENDA;
+      quadros.forEach((q, i) => {
+        const x = MARGEM + pad + i * (colW + gap);
+        const cor = q.atingida ? VERDE : q.meta.rgb;
+        doc.setFillColor(...tinta(cor, 0.07));
+        doc.roundedRect(x, yMeta, colW, ALTURA_META, 1.2, 1.2, 'F');
+        doc.setFillColor(...cor);
+        doc.rect(x, yMeta, colW, 1.1, 'F');
+        doc.circle(x + 3.4, yMeta + 4.9, 0.9, 'F');
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(...COR_ROTULO);
+        doc.text(q.meta.rotulo, x + 5.4, yMeta + 5.6);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(...cor);
+        textoAjustado(doc, semMenosTipografico(q.principal), x + 2.5, yMeta + 11.6, colW - 5, 12);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(...COR_ROTULO);
+        textoAjustado(doc, q.rodape, x + 2.5, yMeta + 16.2, colW - 5, 6.8);
+        const mm = q.atingida ? null : calcularMeioAMeio(c.gastos, c.recebido, q.meta);
+        if (mm) {
+          doc.setTextColor(148, 163, 184);
+          const rec = mm.recebidoPct == null ? '—' : `+${pct2(mm.recebidoPct)}%`;
+          textoAjustado(doc, `receb. ${rec} · gasto -${pct2(mm.gastoPct)}%`, x + 2.5, yMeta + 21, colW - 5, 6);
+        }
+      });
+      return yMeta + ALTURA_META;
+    };
+
+    const yEntrada = yInd + altInd + gap;
+    const fimEntrada = desenharLinhaMetas(
+      yEntrada,
+      'Meta de entrada · aumento no recebido',
+      calcularMetasEntrada(c.gastos, c.recebido).map((r) => ({
+        meta: r.meta,
+        atingida: r.atingida,
+        principal: formatarPctMeta(r),
+        rodape: r.atingida
+          ? 'Meta já atingida'
+          : r.semBase
+            ? 'Sem recebimentos no período'
+            : `Necessário: ${moeda(r.necessario)}`
+      }))
+    );
+    desenharLinhaMetas(
+      fimEntrada + gap,
+      'Meta de custo · redução nos gastos',
+      calcularMetasCusto(c.gastos, c.recebido).map((r) => ({
+        meta: r.meta,
+        atingida: r.atingida,
+        principal: formatarPctMetaCusto(r),
+        rodape: r.atingida
+          ? 'Meta já atingida'
+          : r.semBase
+            ? 'Sem recebimentos no período'
+            : `Gasto máximo: ${moeda(r.gastoMaximo)}`
+      }))
+    );
   };
 
   let y = cabecalhoCompleto();

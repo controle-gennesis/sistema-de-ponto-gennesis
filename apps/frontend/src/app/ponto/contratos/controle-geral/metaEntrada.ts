@@ -73,3 +73,63 @@ export function formatarPctMeta(r: ResultadoMeta): string {
   const v = r.aumentoPct.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return r.atingida ? `${v}%` : `+${v}%`;
 }
+
+/**
+ * "Meta de custo": quanto o gasto precisa baixar, com o recebido atual, para o lucro chegar a
+ * cada meta. Gasto máximo = recebido × (1 − margem).
+ */
+export type ResultadoMetaCusto = {
+  meta: MetaLucro;
+  /** Gasto máximo que leva o lucro à meta. */
+  gastoMaximo: number;
+  atingida: boolean;
+  /** Sem recebimentos: cortar gasto não alcança a meta. */
+  semBase: boolean;
+  /** Redução necessária em % do gasto atual (0 quando atingida ou sem base). */
+  reducaoPct: number;
+};
+
+export function calcularMetasCusto(totalGastos: number, totalRecebido: number): ResultadoMetaCusto[] {
+  const gastos = Math.abs(totalGastos);
+  const recebido = totalRecebido;
+  return METAS_LUCRO.map((meta) => {
+    const gastoMaximo = Math.max(0, recebido * (1 - meta.margem));
+    const atingida = gastos <= 0 || gastos <= gastoMaximo;
+    const semBase = !atingida && recebido <= 0;
+    const reducaoPct = atingida || semBase ? 0 : (1 - gastoMaximo / gastos) * 100;
+    return { meta, gastoMaximo, atingida, semBase, reducaoPct };
+  });
+}
+
+export function formatarPctMetaCusto(r: ResultadoMetaCusto): string {
+  if (r.semBase) return '—';
+  const v = r.reducaoPct.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return r.atingida ? `${v}%` : `−${v}%`;
+}
+
+/**
+ * Meio a meio: o mesmo valor em R$ entra a mais no recebido e sai do gasto.
+ * (1 − m)(R + v) = G − v  →  v = (G − (1 − m)R) ÷ (2 − m).
+ * Null quando a meta já foi atingida ou não há recebido (sem base para o %).
+ */
+export type MeioAMeio = { valor: number; recebidoPct: number | null; gastoPct: number };
+
+export function calcularMeioAMeio(totalGastos: number, totalRecebido: number, meta: MetaLucro): MeioAMeio | null {
+  const gastos = Math.abs(totalGastos);
+  const recebido = totalRecebido;
+  const valor = (gastos - (1 - meta.margem) * recebido) / (2 - meta.margem);
+  if (gastos <= 0 || recebido <= 0 || valor <= 0) return null;
+  return {
+    valor,
+    recebidoPct: recebido > 0 ? (valor / recebido) * 100 : null,
+    gastoPct: (valor / gastos) * 100
+  };
+}
+
+const pct2 = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Ex.: "receb. +35,25% · gasto −20,67%". */
+export function formatarMeioAMeio(mm: MeioAMeio): string {
+  const rec = mm.recebidoPct == null ? '—' : `+${pct2(mm.recebidoPct)}%`;
+  return `receb. ${rec} · gasto −${pct2(mm.gastoPct)}%`;
+}

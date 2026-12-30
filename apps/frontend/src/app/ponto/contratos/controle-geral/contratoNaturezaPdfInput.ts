@@ -33,6 +33,21 @@ export function totalFaturadoDoCard(
 }
 
 /**
+ * Meses do período selecionado (inclusive), para a média do resumo. Sem período, vai do
+ * primeiro ao último mês com gasto.
+ */
+export function contarMesesPeriodo(periodFrom: string, periodTo: string, meses: string[]): number {
+  const ym = (v: string) => {
+    const m = /^(\d{4})-(\d{2})/.exec((v ?? '').trim());
+    return m ? Number(m[1]) * 12 + Number(m[2]) - 1 : null;
+  };
+  const inicio = ym(periodFrom) ?? (meses.length ? ym(meses[0]) : null);
+  const fim = ym(periodTo) ?? (meses.length ? ym(meses[meses.length - 1]) : null);
+  if (inicio == null || fim == null || fim < inicio) return Math.max(1, meses.length);
+  return fim - inicio + 1;
+}
+
+/**
  * Monta a entrada do PDF de um contrato (quadros, gráficos e tabela por natureza).
  * O modal do contrato e o PDF de vários contratos usam esta mesma conta.
  */
@@ -58,6 +73,7 @@ export function buildContratoNaturezaPdfInput(params: {
   const meses = naturezaMensal.meses;
   return {
     contrato,
+    mesesPeriodo: contarMesesPeriodo(periodFrom, periodTo, meses),
     periodoLabel:
       params.periodoLabel ??
       (meses.length

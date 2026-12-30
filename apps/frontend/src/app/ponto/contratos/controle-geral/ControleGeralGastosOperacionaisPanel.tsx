@@ -146,6 +146,7 @@ import {
   type ContractDetailLookupSource
 } from './buildGastosContractDetailLookup';
 import { buildContratoNaturezaPdfInput, type ContratoFluxoDados } from './contratoNaturezaPdfInput';
+import type { BoletosEmAbertoResumo } from '@/lib/exportContratoNaturezaMensalPdf';
 import { ControleGeralFluxoDetalheModal } from './ControleGeralFluxoDetalheModal';
 import { IndicadoresMetasSelecaoModal } from './IndicadoresMetasSelecaoModal';
 import { chaveContratoIndicadores } from './indicadoresMetasRetirados';
@@ -299,6 +300,8 @@ type ControleGeralGastosOperacionaisPanelProps = {
   showFaturamentoColumn?: boolean;
   /** Exibe teto orçamentário mensal e formulário de cadastro — Controle Geral. */
   showTetoOrcamentarioColumn?: boolean;
+  /** Gastos Operacionais: boletos em aberto (Controle de Boletos) e Total + boletos. */
+  showPrevisaoBoletosColumn?: boolean;
   /** Incrementa para forçar atualização dos dados da planilha e das NF's. */
   dataRefreshNonce?: number;
   /** Permite abrir a página de detalhes do contrato cadastrado. */
@@ -658,6 +661,8 @@ function FinancialTotalsTableRow({
   nfsValuesPending = false,
   tetoValuesPending = false,
   gastosValuesPending = false,
+  boletos,
+  boletosValuesPending = false,
   trailingCells = 0
 }: {
   title: string;
@@ -670,6 +675,9 @@ function FinancialTotalsTableRow({
   nfsValuesPending?: boolean;
   tetoValuesPending?: boolean;
   gastosValuesPending?: boolean;
+  /** Soma dos boletos em aberto (com as colunas de boletos ligadas). */
+  boletos?: number;
+  boletosValuesPending?: boolean;
   /** Colunas extras vazias no fim da linha (ex.: coluna Ação). */
   trailingCells?: number;
 }) {
@@ -722,6 +730,19 @@ function FinancialTotalsTableRow({
       <td className={`${currencyCellClassName} text-red-600 dark:text-red-400`}>
         {renderPendingValue(gastosValuesPending, formatCurrency(summary.gastos))}
       </td>
+      {boletos != null ? (
+        <td className={`${currencyCellClassName} text-orange-600 dark:text-orange-400`}>
+          {renderPendingValue(boletosValuesPending, boletos > 0 ? formatCurrency(boletos) : '—')}
+        </td>
+      ) : null}
+      {boletos != null ? (
+        <td className={`${currencyCellClassName} text-red-700 dark:text-red-300`}>
+          {renderPendingValue(
+            boletosValuesPending || gastosValuesPending,
+            formatCurrency(Math.abs(summary.gastos) + boletos)
+          )}
+        </td>
+      ) : null}
       {showTetoOrcamentario ? (
         <td
           className={`${currencyCellClassName} ${tetoMinusGastoClassName(
@@ -928,6 +949,7 @@ export function ControleGeralGastosOperacionaisPanel({
   totalColumnLabel = 'Total',
   showFaturamentoColumn = false,
   showTetoOrcamentarioColumn = false,
+  showPrevisaoBoletosColumn = false,
   dataRefreshNonce = 0,
   showContractDetails = false,
   contractsForDetailLookup = EMPTY_CONTRACT_LOOKUP,
@@ -960,8 +982,11 @@ export function ControleGeralGastosOperacionaisPanel({
   const gastoRatioColumnCount = showFaturamentoColumn ? 2 : 0;
   /** Teto orçamentário + Saldo a gastar + GASTO / TETO (%). */
   const tetoOrcamentarioColumnCount = showTetoOrcamentarioColumn ? 3 : 0;
+  /** Previsão em boletos + Total com boletos. */
+  const boletosColumnCount = showPrevisaoBoletosColumn ? 2 : 0;
   const tableColumnCount =
     4 +
+    boletosColumnCount +
     nfsMetricColumnCount +
     lucroLiquidoColumnCount +
     gastoRatioColumnCount +
@@ -971,6 +996,7 @@ export function ControleGeralGastosOperacionaisPanel({
     (enableContractBreakdown ? 1 : 0);
   const tableAmountColumnCount =
     1 +
+    boletosColumnCount +
     nfsMetricColumnCount +
     lucroLiquidoColumnCount +
     gastoRatioColumnCount +
@@ -999,6 +1025,12 @@ export function ControleGeralGastosOperacionaisPanel({
       columns.push({ key: 'teto', defaultWidth: 168, minWidth: 120 });
     }
     columns.push({ key: 'gastos', defaultWidth: 188, minWidth: 168 });
+    if (showPrevisaoBoletosColumn) {
+      columns.push(
+        { key: 'boletos', defaultWidth: 176, minWidth: 130 },
+        { key: 'gastos-boletos', defaultWidth: 188, minWidth: 150 }
+      );
+    }
     if (showTetoOrcamentarioColumn) {
       columns.push({ key: 'saldo-gastar', defaultWidth: 156, minWidth: 120 });
     }
@@ -1014,7 +1046,13 @@ export function ControleGeralGastosOperacionaisPanel({
       );
     }
     return columns;
-  }, [rowSelectionUi, hideLocalityColumn, showFaturamentoColumn, showTetoOrcamentarioColumn]);
+  }, [
+    rowSelectionUi,
+    hideLocalityColumn,
+    showFaturamentoColumn,
+    showTetoOrcamentarioColumn,
+    showPrevisaoBoletosColumn
+  ]);
   const { widths: columnWidths, totalWidth: tableWidth, setColumnWidth } =
     useControleGeralColumnWidths(
       readOnlyPoloColumn
@@ -1436,6 +1474,78 @@ export function ControleGeralGastosOperacionaisPanel({
     },
     staleTime: 60_000
   });
+
+  const { data: boletosEmAberto = EMPTY_LIST, isLoading: loadingBoletos } = useQuery({
+    enabled: showPrevisaoBoletosColumn,
+    queryKey: ['gastos-operacionais-boletos-em-aberto', dataRefreshNonce],
+    queryFn: async () => {
+      const res = await api.get<{
+        success: boolean;
+        data?: Array<{ centroCusto: string; vencimento: string | null; valor: number }>;
+      }>('/contracts/gastos-operacionais/boletos-em-aberto');
+      return res.data?.data ?? [];
+    },
+    staleTime: 60_000
+  });
+  const boletosValuesPending = showPrevisaoBoletosColumn && loadingBoletos;
+
+  /**
+   * Boletos em aberto por contrato (chave do nome do centro de custo), com vencimento até o fim
+   * do período filtrado — inclui os vencidos que seguem em aberto. Sem vencimento: entra sempre.
+   */
+  const boletosPorContrato = useMemo(() => {
+    const mapa = new Map<
+      string,
+      { valor: number; vencidos: number; aVencer: number; quantidade: number; nome: string }
+    >();
+    if (!showPrevisaoBoletosColumn) return mapa;
+    const ate = (filters.periodTo ?? '').trim();
+    const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    for (const b of boletosEmAberto) {
+      if (ate && b.vencimento && b.vencimento > ate) continue;
+      const nome = (b.centroCusto ?? '').trim();
+      const chave = nome ? getGastosContractAggregateKey(nome) : '';
+      const atual = mapa.get(chave) ?? {
+        valor: 0,
+        vencidos: 0,
+        aVencer: 0,
+        quantidade: 0,
+        nome: nome || '(sem centro de custo)'
+      };
+      const valor = Number.isFinite(b.valor) ? b.valor : 0;
+      atual.valor += valor;
+      if (b.vencimento && b.vencimento < hoje) atual.vencidos += valor;
+      else atual.aVencer += valor;
+      atual.quantidade += 1;
+      mapa.set(chave, atual);
+    }
+    return mapa;
+  }, [showPrevisaoBoletosColumn, boletosEmAberto, filters.periodTo]);
+
+  const boletosDoContrato = useCallback(
+    (contract: string) => boletosPorContrato.get(getGastosContractAggregateKey(contract))?.valor ?? 0,
+    [boletosPorContrato]
+  );
+
+  /** Vencidos e a vencer do contrato, para o Resumo dos contratos do PDF (só com a coluna ligada). */
+  const boletosResumoDoContrato = useCallback(
+    (contract: string): BoletosEmAbertoResumo | undefined => {
+      if (!showPrevisaoBoletosColumn) return undefined;
+      const b = boletosPorContrato.get(getGastosContractAggregateKey(contract));
+      return { vencidos: b?.vencidos ?? 0, aVencer: b?.aVencer ?? 0 };
+    },
+    [showPrevisaoBoletosColumn, boletosPorContrato]
+  );
+
+  /** Boletos cujo centro de custo não corresponde a nenhum contrato da base de gastos. */
+  const boletosSemContrato = useMemo(() => {
+    if (!showPrevisaoBoletosColumn || boletosPorContrato.size === 0) return [];
+    const conhecidos = new Set(detailRows.map((row) => getGastosContractAggregateKey(row.contract)));
+    return Array.from(boletosPorContrato.entries())
+      .filter(([chave]) => !chave || !conhecidos.has(chave))
+      .map(([, v]) => v)
+      .sort((a, b) => b.valor - a.valor);
+  }, [showPrevisaoBoletosColumn, boletosPorContrato, detailRows]);
 
   const tetoOrcamentarioLookup = useMemo(
     () => buildTetoOrcamentarioLookup(tetoOrcamentarioEntries),
@@ -2080,7 +2190,9 @@ export function ControleGeralGastosOperacionaisPanel({
   const [batchPdfGerando, setBatchPdfGerando] = useState(false);
   /** Sem a coluna de faturamento, as NF's são lidas quando há contrato marcado; o PDF espera por elas. */
   const batchPdfAguardando =
-    anyValuesPending || (!showFaturamentoColumn && !faturamentoQueryData && fetchingFaturamento);
+    anyValuesPending ||
+    boletosValuesPending ||
+    (!showFaturamentoColumn && !faturamentoQueryData && fetchingFaturamento);
   const batchPdfDisabled =
     batchPdfGerando || batchPdfAguardando || !enableNaturezaBreakdown || selectedRows.length === 0;
 
@@ -2088,14 +2200,15 @@ export function ControleGeralGastosOperacionaisPanel({
     if (batchPdfDisabled) return;
     setBatchPdfGerando(true);
     try {
-      const inputs = selectedRows.map((row) =>
-        buildContratoNaturezaPdfInput({
+      const inputs = selectedRows.map((row) => ({
+        ...buildContratoNaturezaPdfInput({
           contrato: row.contract,
           dados: buildContratoFluxoDados(row.contract),
           periodFrom: filters.periodFrom,
           periodTo: filters.periodTo
-        })
-      );
+        }),
+        boletos: boletosResumoDoContrato(row.contract)
+      }));
       const { exportContratosNaturezaMensalPdf } = await import('@/lib/exportContratoNaturezaMensalPdf');
       await exportContratosNaturezaMensalPdf(inputs);
       toast.success(
@@ -3151,6 +3264,28 @@ export function ControleGeralGastosOperacionaisPanel({
                         >
                           {totalColumnLabel}
                         </ResizableTh>
+                        {showPrevisaoBoletosColumn ? (
+                          <ResizableTh
+                            className={amountCurrencyThClassName}
+                            width={columnWidths.boletos}
+                            minWidth={columnMinWidth('boletos')}
+                            onWidthChange={(width) => setColumnWidth('boletos', width)}
+                          >
+                            <span title="Boletos em aberto no Controle de Boletos, com vencimento até o fim do período">
+                              Previsão em boletos
+                            </span>
+                          </ResizableTh>
+                        ) : null}
+                        {showPrevisaoBoletosColumn ? (
+                          <ResizableTh
+                            className={amountCurrencyThClassName}
+                            width={columnWidths['gastos-boletos']}
+                            minWidth={columnMinWidth('gastos-boletos')}
+                            onWidthChange={(width) => setColumnWidth('gastos-boletos', width)}
+                          >
+                            <span title="Total gasto mais os boletos em aberto">Total + boletos</span>
+                          </ResizableTh>
+                        ) : null}
                         {showTetoOrcamentarioColumn ? (
                           <ResizableTh
                             className={amountCurrencyThClassName}
@@ -3456,6 +3591,24 @@ export function ControleGeralGastosOperacionaisPanel({
                                   formatCurrency(Math.abs(row.totalAcumulado))
                                 )}
                               </td>
+                              {showPrevisaoBoletosColumn ? (
+                                <td className={`${amountCurrencyCellClassName} text-orange-600 dark:text-orange-400`}>
+                                  {renderPendingValue(
+                                    boletosValuesPending,
+                                    boletosDoContrato(row.contract) > 0
+                                      ? formatCurrency(boletosDoContrato(row.contract))
+                                      : '—'
+                                  )}
+                                </td>
+                              ) : null}
+                              {showPrevisaoBoletosColumn ? (
+                                <td className={`${amountCurrencyCellClassName} font-semibold text-red-700 dark:text-red-300`}>
+                                  {renderPendingValue(
+                                    boletosValuesPending || gastosValuesPending,
+                                    formatCurrency(Math.abs(row.totalAcumulado) + boletosDoContrato(row.contract))
+                                  )}
+                                </td>
+                              ) : null}
                               {showTetoOrcamentarioColumn ? (
                                 <td
                                   className={`${amountCurrencyCellClassName} ${tetoMinusGastoClassName(
@@ -3641,6 +3794,8 @@ export function ControleGeralGastosOperacionaisPanel({
                                             <td className={`${amountCurrencyCellClassName} text-red-600 dark:text-red-400`}>
                                               {moeda(item.gastos)}
                                             </td>
+                                            {showPrevisaoBoletosColumn ? <td className={amountCurrencyCellClassName}>—</td> : null}
+                                            {showPrevisaoBoletosColumn ? <td className={amountCurrencyCellClassName}>—</td> : null}
                                             {showTetoOrcamentarioColumn ? (
                                               <td className={`${amountCurrencyCellClassName} text-gray-700 dark:text-gray-200`}>
                                                 {moeda(saldo)}
@@ -3695,6 +3850,12 @@ export function ControleGeralGastosOperacionaisPanel({
                             summary={groupSummary}
                             showNfsMetrics={showFaturamentoColumn}
                             showTetoOrcamentario={showTetoOrcamentarioColumn}
+                            boletos={
+                              showPrevisaoBoletosColumn
+                                ? group.rows.reduce((soma, r) => soma + boletosDoContrato(r.contract), 0)
+                                : undefined
+                            }
+                            boletosValuesPending={boletosValuesPending}
                             tableLabelColSpan={tableLabelColSpan}
                             nfsValuesPending={nfsValuesPending}
                             tetoValuesPending={tetoValuesPending}
@@ -3715,6 +3876,12 @@ export function ControleGeralGastosOperacionaisPanel({
                           summary={grandSummary}
                           showNfsMetrics={showFaturamentoColumn}
                           showTetoOrcamentario={showTetoOrcamentarioColumn}
+                          boletos={
+                            showPrevisaoBoletosColumn
+                              ? visibleRowsWithFaturamento.reduce((soma, r) => soma + boletosDoContrato(r.contract), 0)
+                              : undefined
+                          }
+                          boletosValuesPending={boletosValuesPending}
                           tableLabelColSpan={tableLabelColSpan}
                           nfsValuesPending={nfsValuesPending}
                           tetoValuesPending={tetoValuesPending}
@@ -3726,6 +3893,23 @@ export function ControleGeralGastosOperacionaisPanel({
                     </tbody>
                   </table>
                 </div>
+                {boletosSemContrato.length > 0 ? (
+                  <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-100">
+                    <p className="font-medium">
+                      {boletosSemContrato.reduce((n, b) => n + b.quantidade, 0)} boleto(s) em aberto (
+                      {formatCurrency(boletosSemContrato.reduce((soma, b) => soma + b.valor, 0))}) com centro de custo
+                      sem contrato correspondente na tabela — não entram na coluna Previsão em boletos:
+                    </p>
+                    <ul className="mt-1 list-inside list-disc text-xs">
+                      {boletosSemContrato.slice(0, 8).map((b) => (
+                        <li key={b.nome}>
+                          {b.nome}: {b.quantidade} boleto(s), {formatCurrency(b.valor)}
+                        </li>
+                      ))}
+                      {boletosSemContrato.length > 8 ? <li>e mais {boletosSemContrato.length - 8} centro(s) de custo</li> : null}
+                    </ul>
+                  </div>
+                ) : null}
               </>
             )}
           </>
@@ -4082,6 +4266,7 @@ export function ControleGeralGastosOperacionaisPanel({
           naturezaRows={enableNaturezaBreakdown ? fluxoModalDados?.naturezaRows ?? [] : undefined}
           periodFrom={filters.periodFrom}
           periodTo={filters.periodTo}
+          boletosEmAberto={fluxoModalContract ? boletosResumoDoContrato(fluxoModalContract) : undefined}
         />
       ) : null}
 

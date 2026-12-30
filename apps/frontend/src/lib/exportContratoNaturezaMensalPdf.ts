@@ -14,12 +14,21 @@ export type ExportContratoNaturezaMensalPdfInput = {
   contrato: string;
   periodoLabel: string;
   dados: NaturezaMensal;
+  /** Meses do período selecionado, divisor da coluna Média do resumo (padrão: meses da tabela). */
+  mesesPeriodo?: number;
   generatedAt?: Date;
   /** Quadros do topo do modal; com eles (ou com os gráficos) a 1ª página vira o resumo do contrato. */
   resumo?: { faturado?: number; gastos: number; recebido: number; lucro: number };
+  /**
+   * Boletos em aberto do Controle de Boletos (vencidos e a vencer; os pagos já estão nos gastos).
+   * Com ele, o bloco do contrato no Resumo dos contratos ganha um quadro com esses valores.
+   */
+  boletos?: BoletosEmAbertoResumo;
   /** Séries dos dois gráficos do modal (acumulado e por mês). */
   graficos?: { acumulado: PontoGrafico[]; mensal: PontoGrafico[] };
 };
+
+export type BoletosEmAbertoResumo = { vencidos: number; aVencer: number };
 
 export type PontoGrafico = {
   label: string;
@@ -241,6 +250,240 @@ function escolherLayout(qtdMeses: number): { formato: 'a4' | 'a3'; mesesPorParte
 const brl = (n: number) =>
   n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+/**
+ * 1ª página(s): resumo de todos os contratos do relatório. Um bloco por contrato com só as linhas
+ * dos grupos (1.3.1 Pessoal…) e o Total do mês; depois dos meses, Total e Média (total ÷ meses do
+ * período selecionado). Mesmo visual da tabela detalhada.
+ */
+function desenharResumoContratos(
+  doc: jsPDF,
+  inputs: ExportContratoNaturezaMensalPdfInput[],
+  logo: { dataUrl: string; wMm: number; hMm: number } | null
+) {
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = MARGEM;
+  const util = pageW - 2 * margin;
+  const rowH = 5.2;
+  const limite = pageH - 12;
+  const periodoLabel = inputs[0]?.periodoLabel ?? '';
+  // Só as linhas dos grupos (rótulos curtos): a coluna de natureza pode ser mais estreita.
+  const natMin = 44;
+
+  const cabecalho = (): number => {
+    let y = 8;
+    const altura = Math.max(logo?.hMm ?? 0, 15);
+    if (logo) doc.addImage(logo.dataUrl, 'PNG', margin, y, logo.wMm, logo.hMm);
+    const xTexto = margin + (logo ? logo.wMm + 6 : 0);
+    const meio = y + altura / 2;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(15);
+    doc.setTextColor(20, 20, 20);
+    doc.text('Resumo dos contratos', xTexto, meio - 0.8);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(70, 70, 70);
+    doc.text(EXPORT_COMPANY, xTexto, meio + 4.6);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 30, 30);
+    doc.text(`${inputs.length} contrato${inputs.length === 1 ? '' : 's'}`, pageW - margin, meio - 0.8, { align: 'right' });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(80, 80, 80);
+    doc.text(periodoLabel, pageW - margin, meio + 4.6, { align: 'right' });
+    y += altura + 5;
+    return y;
+  };
+
+  doc.setPage(1);
+  let y = cabecalho();
+
+  /**
+   * Quadro pequeno à direita do título: boletos em aberto do Controle de Boletos. Só vencidos e a
+   * vencer — os pagos já entram nos gastos pelo financeiro. Alinha à borda direita da tabela,
+   * sem encostar no título. Devolve a largura usada.
+   */
+  const quadroBoletos = (
+    b: BoletosEmAbertoResumo,
+    yTopo: number,
+    larguraTabela: number,
+    larguraTitulo: number
+  ): number => {
+    const partes: Array<{ texto: string; cor: [number, number, number]; negrito: boolean }> = [
+      { texto: 'Boletos em aberto', cor: [90, 90, 90], negrito: true },
+      { texto: `Vencidos ${brlMoeda(b.vencidos)}`, cor: [200, 30, 30], negrito: false },
+      { texto: `A vencer ${brlMoeda(b.aVencer)}`, cor: [190, 100, 0], negrito: false },
+      { texto: `Total ${brlMoeda(b.vencidos + b.aVencer)}`, cor: [20, 20, 20], negrito: true }
+    ];
+    const fonte = 7;
+    const pad = 2;
+    const sep = 3.2;
+    doc.setFontSize(fonte);
+    const larguras = partes.map((pt) => {
+      doc.setFont('helvetica', pt.negrito ? 'bold' : 'normal');
+      return doc.getTextWidth(pt.texto);
+    });
+    const largura = larguras.reduce((a, w) => a + w, 0) + sep * (partes.length - 1) + 2 * pad;
+    const altura = 5.6;
+    const direita = Math.min(margin + util, Math.max(margin + larguraTabela, margin + larguraTitulo + 6 + largura));
+    const x0 = direita - largura;
+    doc.setFillColor(255, 247, 237);
+    doc.setDrawColor(251, 191, 120);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x0, yTopo, largura, altura, 1.2, 1.2, 'FD');
+    let x = x0 + pad;
+    partes.forEach((pt, i) => {
+      doc.setFont('helvetica', pt.negrito ? 'bold' : 'normal');
+      doc.setTextColor(...pt.cor);
+      doc.text(pt.texto, x, yTopo + 3.8);
+      x += larguras[i] + sep;
+      if (i < partes.length - 1) {
+        doc.setDrawColor(251, 191, 120);
+        doc.line(x - sep / 2, yTopo + 1.2, x - sep / 2, yTopo + altura - 1.2);
+      }
+    });
+    doc.setLineWidth(0.2);
+    return largura;
+  };
+
+  const desenharBloco = (
+    tituloBloco: string,
+    dados: NaturezaMensal,
+    divisor: number,
+    destaque = false,
+    boletos?: BoletosEmAbertoResumo
+  ) => {
+    // Meses por parte: Total e Média entram só na última.
+    const extrasW = 2 * TOTAL_W;
+    const cabem = Math.max(1, Math.floor((util - natMin - extrasW) / COL_W_MIN));
+    const partes: string[][] = [];
+    for (let i = 0; i < Math.max(1, dados.meses.length); i += cabem) partes.push(dados.meses.slice(i, i + cabem));
+    const linhasPorParte = dados.grupos.length + 2; // cabeçalho + grupos + total
+
+    partes.forEach((meses, p) => {
+      const ultima = p === partes.length - 1;
+      const colunas = [...meses, ...(ultima ? ['__total', '__media'] : [])];
+      const qtd = Math.max(1, meses.length);
+      const colW = Math.min(COL_W_MAX, (util - natMin - (ultima ? extrasW : 0)) / qtd);
+      const extraW = ultima ? Math.max(TOTAL_W, colW) : 0;
+      const natW = Math.min(NAT_W_MAX, util - colW * qtd - (ultima ? 2 * extraW : 0));
+      const larguraColuna = (c: string) => (c === '__total' || c === '__media' ? extraW : colW);
+      const xDireita = (i: number) => {
+        let x = margin + natW;
+        for (let k = 0; k <= i; k++) x += larguraColuna(colunas[k]);
+        return x - 1.2;
+      };
+      const larguraTabela = xDireita(colunas.length - 1) + 1.2 - margin;
+      const fonteValor = colW >= 19 ? 7 : 6.4;
+
+      // O bloco do contrato não se divide entre páginas.
+      const alturaBloco = 8 + (linhasPorParte + 0.2) * rowH + 6;
+      if (y + alturaBloco > limite) {
+        doc.addPage();
+        y = cabecalho();
+      }
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.setTextColor(20, 20, 20);
+      const titulo = `${tituloBloco}${partes.length > 1 ? ` · parte ${p + 1} de ${partes.length}` : ''}`;
+      if (destaque) {
+        // Linha de separação antes do total geral.
+        doc.setDrawColor(60, 60, 60);
+        doc.setLineWidth(0.4);
+        doc.line(margin, y - 1.5, margin + util, y - 1.5);
+        doc.setLineWidth(0.2);
+      }
+      let larguraQuadro = 0;
+      if (boletos && p === 0) {
+        larguraQuadro = quadroBoletos(boletos, y - 0.3, larguraTabela, doc.getTextWidth(titulo)) + 4;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(20, 20, 20);
+      }
+      doc.text(doc.splitTextToSize(titulo, util - larguraQuadro)[0] as string, margin, y + 4);
+      y += boletos && p === 0 ? 7 : 6;
+
+      doc.setFillColor(235, 235, 235);
+      doc.rect(margin, y, larguraTabela, rowH + 1, 'F');
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(fonteValor + 0.5);
+      doc.setTextColor(40, 40, 40);
+      doc.text('Natureza orçamentária', margin + 1.5, y + 4.2);
+      colunas.forEach((c, i) => {
+        const rotulo = c === '__total' ? 'Total' : c === '__media' ? `Média (÷${divisor})` : rotuloMesCurto(c);
+        doc.text(rotulo, xDireita(i), y + 4.2, { align: 'right' });
+      });
+      y += rowH + 1;
+
+      const linha = (rotulo: string, valores: Record<string, number>, total: number, estilo: 'grupo' | 'total') => {
+        doc.setFillColor(estilo === 'total' ? 220 : 245, estilo === 'total' ? 220 : 245, estilo === 'total' ? 220 : 245);
+        doc.rect(margin, y, larguraTabela, rowH, 'F');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(fonteValor);
+        doc.setTextColor(30, 30, 30);
+        doc.text(doc.splitTextToSize(rotulo, natW - 2)[0] as string, margin + 1.5, y + 3.7);
+        colunas.forEach((c, i) => {
+          const v = c === '__total' ? total : c === '__media' ? total / divisor : valores[c] ?? 0;
+          doc.text(Math.abs(v) < 0.005 ? '—' : brl(v), xDireita(i), y + 3.7, { align: 'right' });
+        });
+        doc.setDrawColor(225, 225, 225);
+        doc.line(margin, y + rowH, margin + larguraTabela, y + rowH);
+        y += rowH;
+      };
+
+      for (const g of dados.grupos) linha(g.label, g.subtotalPorMes, g.subtotal, 'grupo');
+      linha('Total do mês', dados.totalPorMes, dados.total, 'total');
+      y += 6;
+    });
+  };
+
+  for (const input of inputs) {
+    desenharBloco(
+      input.contrato,
+      input.dados,
+      Math.max(1, input.mesesPeriodo ?? input.dados.meses.length),
+      false,
+      input.boletos
+    );
+  }
+
+  // Fim do resumo: soma de todos os contratos, por grupo e por mês.
+  if (inputs.length > 1) {
+    const meses = [...new Set(inputs.flatMap((i) => i.dados.meses))].sort();
+    const porGrupo = new Map<string, { porMes: Record<string, number>; total: number }>();
+    const totalPorMes: Record<string, number> = {};
+    let total = 0;
+    for (const input of inputs) {
+      for (const g of input.dados.grupos) {
+        const acc = porGrupo.get(g.label) ?? { porMes: {}, total: 0 };
+        for (const [m, v] of Object.entries(g.subtotalPorMes)) acc.porMes[m] = (acc.porMes[m] ?? 0) + v;
+        acc.total += g.subtotal;
+        porGrupo.set(g.label, acc);
+      }
+      for (const [m, v] of Object.entries(input.dados.totalPorMes)) totalPorMes[m] = (totalPorMes[m] ?? 0) + v;
+      total += input.dados.total;
+    }
+    const grupos = [...porGrupo.entries()]
+      .sort(([a], [b]) => a.localeCompare(b, 'pt-BR', { numeric: true }))
+      .map(([label, acc]) => ({ label, linhas: [], subtotalPorMes: acc.porMes, subtotal: acc.total }));
+    const divisor = Math.max(1, ...inputs.map((i) => i.mesesPeriodo ?? i.dados.meses.length));
+    desenharBloco(
+      `Total de todos os contratos (${inputs.length})`,
+      { meses, grupos, totalPorMes, total },
+      divisor,
+      true,
+      inputs.some((i) => i.boletos)
+        ? {
+            vencidos: inputs.reduce((s, i) => s + (i.boletos?.vencidos ?? 0), 0),
+            aVencer: inputs.reduce((s, i) => s + (i.boletos?.aVencer ?? 0), 0)
+          }
+        : undefined
+    );
+  }
+}
+
 export async function exportContratoNaturezaMensalPdf(input: ExportContratoNaturezaMensalPdfInput): Promise<void> {
   return exportContratosNaturezaMensalPdf([input]);
 }
@@ -263,6 +506,9 @@ export async function exportContratosNaturezaMensalPdf(inputs: ExportContratoNat
     if (primeiraPagina) primeiraPagina = false;
     else doc.addPage();
   };
+
+  desenharResumoContratos(doc, inputs, logo);
+  primeiraPagina = false;
 
   for (const input of inputs) {
     const { contrato, periodoLabel, dados } = input;
