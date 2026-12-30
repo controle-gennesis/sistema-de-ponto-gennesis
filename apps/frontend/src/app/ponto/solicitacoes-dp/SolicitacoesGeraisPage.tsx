@@ -439,6 +439,18 @@ export function SolicitacoesGeraisPage() {
   );
   const [returnComment, setReturnComment] = useState<Record<string, string>>({});
 
+  // A lista vem sem o conteúdo dos anexos antigos; ao abrir a solicitação, busca os detalhes completos.
+  const historyNeedsFullDetails =
+    !!historyRequest && JSON.stringify(historyRequest.details ?? {}).includes('"inlineDataOmitted":true');
+  const { data: fullDetails } = useQuery({
+    queryKey: ['dp-requests', 'minhas', 'detalhes', historyRequest?.id],
+    queryFn: async () => {
+      const res = await api.get(`/solicitacoes-dp/minhas/${historyRequest!.id}/detalhes`);
+      return res.data?.data?.details as DpRequest['details'];
+    },
+    enabled: historyNeedsFullDetails,
+  });
+
   const openHistoryRequest = (r: DpRequest) => {
     setHistoryModalTab('detalhes');
     setHistoryRequest(r);
@@ -1769,7 +1781,7 @@ export function SolicitacoesGeraisPage() {
 
                   <DpRequestDetailsPreview
                     requestType={historyRequest.requestType}
-                    details={historyRequest.details}
+                    details={(historyNeedsFullDetails && fullDetails) || historyRequest.details}
                     employeeNameById={employeeNameByIdForDetail}
                   />
 

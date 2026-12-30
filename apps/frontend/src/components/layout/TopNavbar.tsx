@@ -25,6 +25,7 @@ import {
   Users,
 } from 'lucide-react';
 import api from '@/lib/api';
+import { BotaoFogos } from '@/components/layout/BotaoFogos';
 import { resolveApiMediaUrl } from '@/lib/resolveMediaUrl';
 import { resolveBreadcrumbs, appendBreadcrumbEntity } from '@/lib/pageTitle';
 import { isDriveItemDrag, readDriveItemDrag } from '@/components/drive/driveItemDrag';
@@ -459,6 +460,8 @@ export function TopNavbar({
           ) : null}
 
           <NotificationsDropdown chatUnreadCount={chatUnreadCount} />
+
+          <BotaoFogos />
 
           <ThemeToggle isDark={isDark} onToggle={toggleTheme} />
 

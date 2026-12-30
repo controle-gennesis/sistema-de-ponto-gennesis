@@ -498,6 +498,18 @@ function AprovacoesPage() {
     enabled: !loadingUser && canApproveDp && !!detailRequest,
   });
 
+  // A lista vem sem o conteúdo dos anexos antigos; ao abrir a solicitação, busca os detalhes completos.
+  const detailNeedsFullDetails =
+    !!detailRequest && JSON.stringify(detailRequest.details ?? {}).includes('"inlineDataOmitted":true');
+  const { data: fullDetails } = useQuery({
+    queryKey: ['approvals', 'dp', 'detalhes', detailRequest?.id],
+    queryFn: async () => {
+      const res = await api.get(`/solicitacoes-dp/aprovacoes/${detailRequest!.id}/detalhes`);
+      return res.data?.data?.details as DpRequest['details'];
+    },
+    enabled: detailNeedsFullDetails,
+  });
+
   const employeeNameByIdForDetail = React.useMemo(() => {
     const list = payrollEmpForDetail ?? [];
     return new Map(list.map((e) => [e.id, e.name]));
@@ -1625,7 +1637,7 @@ function AprovacoesPage() {
 
                 <DpRequestDetailsPreview
                   requestType={detailRequest.requestType}
-                  details={detailRequest.details}
+                  details={(detailNeedsFullDetails && fullDetails) || detailRequest.details}
                   employeeNameById={employeeNameByIdForDetail}
                 />
 

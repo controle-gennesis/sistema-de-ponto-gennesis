@@ -1,26 +1,27 @@
-/** Saudação de Natal (temporária): vale de 1º de dezembro a 6 de janeiro e depois some sozinha. */
+/** Saudação de Ano Novo (temporária): vale de 26 de dezembro a 6 de janeiro e depois some sozinha. */
 const MENSAGENS = [
-  'Boas festas! Que o fim de ano seja de descanso e boas companhias.',
-  'Obrigado por construir com a gente mais um ano. Feliz Natal!',
-  'Que o Natal traga paz para você e para a sua família.',
-  'Um ano de obra entregue se comemora junto. Boas festas!',
-  'Que o próximo ano venha com saúde, segurança e bons projetos.',
+  'Feliz Ano Novo! Que a virada traga saúde, paz e boas obras.',
+  'Obrigado por construir com a gente mais um ano. Que venham novos projetos!',
+  'Que o próximo ano seja de muitas entregas e ainda mais conquistas.',
+  'Brindamos o que foi entregue e o que vem pela frente. Boa virada!',
+  'Que cada obra de 2027 saia melhor do que a anterior.',
 ];
 
-export function getSaudacaoNatal(date: Date): { contagem: string; frase: string } | null {
+export function getSaudacaoAnoNovo(date: Date): { titulo: string; contagem: string; frase: string } | null {
   const mes = date.getMonth();
   const dia = date.getDate();
-  if (!(mes === 11 || (mes === 0 && dia <= 6))) return null;
+  if (!((mes === 11 && dia >= 26) || (mes === 0 && dia <= 6))) return null;
 
-  const faltam = mes === 11 ? 25 - dia : -1;
+  const ano = mes === 11 ? date.getFullYear() + 1 : date.getFullYear();
+  const faltam = mes === 11 ? 31 - dia : -1;
   const contagem =
     faltam > 1
-      ? `Faltam ${faltam} dias para o Natal`
+      ? `Faltam ${faltam} dias para ${ano}`
       : faltam === 1
-        ? 'Amanhã é Natal!'
+        ? `Amanhã é a virada para ${ano}!`
         : faltam === 0
-          ? 'Feliz Natal!'
-          : 'Boas festas!';
+          ? `Hoje é a virada! Feliz ${ano}!`
+          : `Feliz ${ano}!`;
 
-  return { contagem, frase: MENSAGENS[dia % MENSAGENS.length] };
+  return { titulo: `Feliz ${ano}!`, contagem, frase: MENSAGENS[dia % MENSAGENS.length] };
 }

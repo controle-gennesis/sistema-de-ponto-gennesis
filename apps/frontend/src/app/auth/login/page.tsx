@@ -17,7 +17,6 @@ import { AppFooter } from '@/components/ui/CompanyIdentification';
 import { useBrandingLogo } from '@/hooks/useBrandingLogo';
 import { persistUnbBranding } from '@/lib/unbBranding';
 import { postLoginPath } from '@/lib/postLoginPath';
-import { getSaudacaoNatal } from '@/lib/natal';
 import { authTransitionCover, authTransitionLoginColdEnter, authTransitionRevealIfNeeded, peekAuthTransition } from '@/lib/authTransition';
 
 export default function LoginPage() {
@@ -243,11 +242,6 @@ export default function LoginPage() {
             <p className="text-gray-600 dark:text-gray-400 mb-8 text-center">
               Use seu e-mail, CPF ou CNPJ e a senha para acessar
             </p>
-            {getSaudacaoNatal(new Date()) ? (
-              <p className="-mt-5 mb-6 text-center text-base font-semibold text-emerald-600 dark:text-emerald-400" suppressHydrationWarning>
-                🎄 Boas festas!
-              </p>
-            ) : null}
           </div>
 
         <form onSubmit={handleSubmit} method="post" action="#" className="login-page-enter login-page-enter--form space-y-6">

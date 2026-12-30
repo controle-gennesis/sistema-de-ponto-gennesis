@@ -547,6 +547,34 @@ export class DpRequestController {
     }
   }
 
+  /** Detalhes completos (com anexos) de uma solicitação que aparece em "Minhas solicitações". */
+  async getMyRequestDetails(req: AuthRequest, res: Response) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const employee = await prisma.employee.findUnique({
+        where: { userId: req.user.id },
+        select: { id: true },
+      });
+      const viewCostCenterIds = await getDpRequestViewCostCenterIds(req.user.id);
+      const row = employee
+        ? await prisma.dpRequest.findFirst({
+            where: {
+              id: String(req.params.id || '').trim(),
+              OR: [
+                { employeeId: employee.id },
+                ...(viewCostCenterIds.length > 0 ? [{ costCenterId: { in: viewCostCenterIds } }] : []),
+              ],
+            },
+            select: { id: true, details: true },
+          })
+        : null;
+      if (!row) return res.status(404).json({ error: 'Solicitação não encontrada' });
+      return res.json({ success: true, data: row });
+    } catch (e) {
+      return res.status(500).json({ error: 'Erro ao buscar detalhes' });
+    }
+  }
+
   async getMyRequests(req: AuthRequest, res: Response) {
     try {
       if (!req.user) throw createError('Usuário não autenticado', 401);
@@ -586,7 +614,12 @@ export class DpRequestController {
       );
       const linked = await findDpRequestIdsLinkedToAccounting(directInQueue.map((r) => r.id));
       const notSent = new Set(directInQueue.filter((r) => !linked.has(r.id)).map((r) => r.id));
-      const data = summarized.map((r) => ({ ...r, contabilidadePendente: notSent.has(r.id) }));
+      // Sem o Base64 dos anexos (a lista passava de 200 MB); o conteúdo vem em /minhas/:id/detalhes.
+      const data = summarized.map((r) => ({
+        ...r,
+        details: stripInlineAttachmentData(r.details) as typeof r.details,
+        contabilidadePendente: notSent.has(r.id),
+      }));
 
       return res.json({ success: true, data });
     } catch (e) {
@@ -1144,11 +1177,41 @@ export class DpRequestController {
         orderBy: { createdAt: 'desc' },
       });
 
-      const data = await attachDpContractSummaries(requests);
+      const summarized = await attachDpContractSummaries(requests);
+      // Sem o Base64 dos anexos: a lista chegava a passar de 100 MB e estourava o tempo do navegador.
+      const data = summarized.map((r) => ({
+        ...r,
+        details: stripInlineAttachmentData(r.details) as typeof r.details,
+      }));
 
       return res.json({ success: true, data });
     } catch (e) {
       return res.status(500).json({ error: 'Erro ao buscar aprovações pendentes do DP' });
+    }
+  }
+
+  /** Detalhes completos (com anexos) de uma solicitação que o gestor pode ver nas Aprovações. */
+  async getApprovalDetails(req: AuthRequest, res: Response) {
+    try {
+      if (!req.user) throw createError('Usuário não autenticado', 401);
+      const visibility = await getDpManagerApprovalVisibilityWhere(req.user.id, req.user.isAdmin);
+      const row =
+        visibility === null
+          ? null
+          : await prisma.dpRequest.findFirst({
+              where: {
+                AND: [
+                  { id: String(req.params.id || '').trim() },
+                  visibility as Prisma.DpRequestWhereInput,
+                  admTstManagerApprovalExclusionWhere(),
+                ],
+              },
+              select: { id: true, details: true },
+            });
+      if (!row) return res.status(404).json({ error: 'Solicitação não encontrada' });
+      return res.json({ success: true, data: row });
+    } catch (e) {
+      return res.status(500).json({ error: 'Erro ao buscar detalhes' });
     }
   }
 
