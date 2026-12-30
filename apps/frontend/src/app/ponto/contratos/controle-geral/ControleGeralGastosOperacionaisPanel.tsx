@@ -14,6 +14,7 @@ import {
   ExternalLink,
   EyeOff,
   Filter,
+  Gauge,
   Loader2,
   Plus,
   PiggyBank,
@@ -146,6 +147,8 @@ import {
 } from './buildGastosContractDetailLookup';
 import { buildContratoNaturezaPdfInput, type ContratoFluxoDados } from './contratoNaturezaPdfInput';
 import { ControleGeralFluxoDetalheModal } from './ControleGeralFluxoDetalheModal';
+import { IndicadoresMetasSelecaoModal } from './IndicadoresMetasSelecaoModal';
+import { chaveContratoIndicadores } from './indicadoresMetasRetirados';
 import {
   alignRecebidoMensalSeriesToTotal,
   filterGastosDetailRowsForContract,
@@ -945,6 +948,11 @@ export function ControleGeralGastosOperacionaisPanel({
   const rowExclusionUi = enableRowExclusion && !readOnly;
   /** Marcar contratos para gerar um PDF só com todos eles. */
   const batchPdfUi = enableBatchContractPdf && enableContractFluxoModal;
+  /** PDF de indicadores e metas: liga a leitura das NF's e gera quando chegarem. */
+  const [metasPdfPedido, setMetasPdfPedido] = useState(false);
+  /** Janela para escolher os contratos do PDF (já começa a ler as NF's). */
+  const [metasSelecaoAberta, setMetasSelecaoAberta] = useState(false);
+  const metasRetiradosRef = useRef<Set<string>>(new Set());
   /** Coluna de checkboxes: para ocultar contratos e/ou gerar o PDF dos selecionados. */
   const rowSelectionUi = rowExclusionUi || batchPdfUi;
   const nfsMetricColumnCount = showFaturamentoColumn ? 4 : 0;
@@ -1357,13 +1365,16 @@ export function ControleGeralGastosOperacionaisPanel({
   const {
     data: faturamentoQueryData,
     isFetching: fetchingFaturamento,
-    isLoading: loadingFaturamento
+    isLoading: loadingFaturamento,
+    isError: erroFaturamento
   } = useQuery({
     // Sem a coluna de faturamento (Gastos Operacionais), as NF's só são lidas quando o modal do contrato abre.
     enabled:
       showFaturamentoColumn ||
       (enableContractFluxoModal && fluxoModalContract !== null) ||
-      (batchPdfUi && selectedRowKeys.size > 0),
+      (batchPdfUi && selectedRowKeys.size > 0) ||
+      metasPdfPedido ||
+      metasSelecaoAberta,
     queryKey: [
       'controle-geral-faturamento-by-contract-v33-load-error-not-zero',
       emissaoFilter.emissaoPeriodFrom,
@@ -2097,6 +2108,68 @@ export function ControleGeralGastosOperacionaisPanel({
     }
   };
 
+  const gerarPdfIndicadoresMetas = useCallback(async () => {
+    try {
+      const retirados = metasRetiradosRef.current;
+      const grupos = localityGroups.map((group) => ({
+        polo: group.localityLabel,
+        contratos: group.rows
+          .filter((row) => !retirados.has(chaveContratoIndicadores(row.contract)))
+          .map((row) => {
+          const resumo = buildContratoNaturezaPdfInput({
+            contrato: row.contract,
+            dados: buildContratoFluxoDados(row.contract),
+            periodFrom: filters.periodFrom,
+            periodTo: filters.periodTo
+          }).resumo;
+          return {
+            contrato: row.contract,
+            faturado: resumo?.faturado,
+            gastos: resumo?.gastos ?? Math.abs(row.totalAcumulado),
+            recebido: resumo?.recebido ?? 0,
+            lucro: resumo?.lucro ?? 0
+          };
+        })
+      }));
+      const total = grupos.reduce((soma, g) => soma + g.contratos.length, 0);
+      if (total === 0) {
+        toast.error('Nenhum contrato selecionado para o PDF.');
+        return;
+      }
+      const data = (ymd: string) => parseGastosPeriodYmd(ymd)?.toLocaleDateString('pt-BR') ?? ymd;
+      const periodoLabel =
+        filters.periodFrom || filters.periodTo
+          ? `Período: ${data(filters.periodFrom)} a ${data(filters.periodTo)}`
+          : 'Todo o período';
+      const { exportIndicadoresMetasPdf } = await import('@/lib/exportIndicadoresMetasPdf');
+      await exportIndicadoresMetasPdf({ periodoLabel, grupos });
+      toast.success(`PDF de indicadores e metas gerado (${total} contrato${total === 1 ? '' : 's'}).`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Não foi possível gerar o PDF.');
+    } finally {
+      setMetasPdfPedido(false);
+    }
+  }, [localityGroups, buildContratoFluxoDados, filters.periodFrom, filters.periodTo]);
+
+  // Gera assim que as NF's (faturado e recebido) e os gastos estiverem prontos.
+  useEffect(() => {
+    if (!metasPdfPedido) return;
+    if (erroFaturamento && !fetchingFaturamento) {
+      toast.error("Não foi possível ler o faturamento e o recebido das NF's.");
+      setMetasPdfPedido(false);
+      return;
+    }
+    if (!faturamentoQueryData || fetchingFaturamento || anyValuesPending) return;
+    void gerarPdfIndicadoresMetas();
+  }, [
+    metasPdfPedido,
+    erroFaturamento,
+    faturamentoQueryData,
+    fetchingFaturamento,
+    anyValuesPending,
+    gerarPdfIndicadoresMetas
+  ]);
+
   const handleRestoreExcluded = (key: string, label: string = key) => {
     setExcludedContracts((prev) => removeControleGeralExcludedContract(key, prev));
     toast.success(`"${label}" restaurado na visualização.`);
@@ -2755,6 +2828,23 @@ export function ControleGeralGastosOperacionaisPanel({
                   title="Cadastrar teto"
                 >
                   <PiggyBank className="h-4 w-4" aria-hidden />
+                </button>
+              ) : null}
+
+              {batchPdfUi ? (
+                <button
+                  type="button"
+                  onClick={() => setMetasSelecaoAberta(true)}
+                  disabled={isPanelLoading || metasPdfPedido || visibleRows.length === 0}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-700 transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                  aria-label={metasPdfPedido ? 'Gerando PDF de indicadores e metas' : 'PDF de indicadores e metas'}
+                  title={metasPdfPedido ? 'Gerando PDF de indicadores e metas…' : 'PDF de indicadores e metas'}
+                >
+                  {metasPdfPedido ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                  ) : (
+                    <Gauge className="h-4 w-4" aria-hidden />
+                  )}
                 </button>
               ) : null}
 
@@ -3958,6 +4048,22 @@ export function ControleGeralGastosOperacionaisPanel({
           </div>
         ) : null}
       </Modal>
+
+      {batchPdfUi ? (
+        <IndicadoresMetasSelecaoModal
+          isOpen={metasSelecaoAberta}
+          onClose={() => setMetasSelecaoAberta(false)}
+          grupos={localityGroups.map((group) => ({
+            polo: group.localityLabel,
+            contratos: group.rows.map((row) => row.contract)
+          }))}
+          onGerar={(retirados) => {
+            metasRetiradosRef.current = retirados;
+            setMetasSelecaoAberta(false);
+            setMetasPdfPedido(true);
+          }}
+        />
+      ) : null}
 
       {enableContractFluxoModal ? (
         <ControleGeralFluxoDetalheModal
