@@ -3,7 +3,7 @@ import { CostCenterController } from '../controllers/CostCenterController';
 import { authenticate } from '../middleware/auth';
 import { requireModuleAccess } from '../middleware/permissionAuth';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
-import { buscarCentrosCustoNovosDoTotvs, adicionarCentrosCustoDoTotvs } from '../services/CostCenterTotvsService';
+import { buscarCentrosCustoNovosDoTotvs, adicionarCentrosCustoDoTotvs, atualizarPolosCentrosCustoDoTotvs } from '../services/CostCenterTotvsService';
 
 const router = Router();
 const costCenterController = new CostCenterController();
@@ -28,6 +28,15 @@ router.post('/totvs/adicionar', requireModuleAccess(pathToModuleKey('/ponto/cent
       return;
     }
     res.json({ success: true, data: await adicionarCentrosCustoDoTotvs(itens.slice(0, 2000)) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Atualiza o polo dos centros já cadastrados conforme a coluna POLO da consulta do TOTVS
+router.post('/totvs/atualizar-polos', requireModuleAccess(pathToModuleKey('/ponto/centros-custo')), async (_req, res, next) => {
+  try {
+    res.json({ success: true, data: await atualizarPolosCentrosCustoDoTotvs() });
   } catch (error) {
     next(error);
   }
