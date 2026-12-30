@@ -6,7 +6,7 @@ import { prisma } from '../lib/prisma';
 import { authenticate, AuthRequest } from '../middleware/auth';
 import { requireModuleAccess } from '../middleware/permissionAuth';
 import { createError } from '../middleware/errorHandler';
-import { fixMulterOriginalName } from '../lib/fixUploadFileName';
+import { salvarNaCaixa, validarPlanilha } from '../lib/caixaOrcamento';
 
 /**
  * Caixa de entrada de orçamentos: outro sistema envia a planilha (com a chave de integração) e ela fica guardada
@@ -50,18 +50,8 @@ router.post(
   },
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      if (!req.file?.buffer?.length) throw createError('Envie a planilha no campo "file"', 400);
-      const fileName = fixMulterOriginalName(req.file.originalname) || 'orcamento.xlsx';
-      if (!/\.(xlsx|xls|csv)$/i.test(fileName)) throw createError('Apenas arquivos .xlsx, .xls ou .csv', 400);
-      const nomeCampo = typeof req.body?.nome === 'string' ? req.body.nome.trim() : '';
-      const nome = (nomeCampo || fileName.replace(/\.[^.]+$/, '')).slice(0, 200);
-      const origem = typeof req.body?.origem === 'string' ? req.body.origem.trim().slice(0, 80) : null;
-      const id = crypto.randomUUID();
-      await prisma.$executeRaw`
-        INSERT INTO "orcamento_caixa_entrada" ("id","nome","fileName","mimeType","tamanho","conteudo","origem")
-        VALUES (${id}, ${nome}, ${fileName}, ${req.file.mimetype || null}, ${req.file.buffer.length}, ${req.file.buffer}, ${origem})
-      `;
-      res.status(201).json({ success: true, data: { id, nome } });
+      const data = await salvarNaCaixa(validarPlanilha(req.file), req.body?.nome, req.body?.origem);
+      res.status(201).json({ success: true, data });
     } catch (error) {
       next(error);
     }

@@ -111,6 +111,7 @@ import diarioObraRoutes from './routes/diarioObra';
 import empreiteiroRoutes from './routes/empreiteiros';
 import orcamentoRoutes from './routes/orcamento';
 import orcamentoCaixaEntradaRoutes from './routes/orcamentoCaixaEntrada';
+import mcpOrcamentoRoutes from './routes/mcpOrcamento';
 import pleitoRoutes from './routes/pleitos';
 import demandSheetApprovalRoutes from './routes/demandSheetApprovals';
 import fluigRoutes from './routes/fluig';
@@ -232,6 +233,9 @@ const PORT = parseInt(process.env.PORT || '5000', 10);
 // Confia apenas no primeiro proxy (Railway), não em todos os proxies
 // Isso permite obter o IP real do cliente via X-Forwarded-For de forma segura
 app.set('trust proxy', 1);
+
+// Conector do Claude (orçamentos): antes do CORS e dos parsers globais, com limites próprios.
+app.use(mcpOrcamentoRoutes);
 
 const isProduction = process.env.NODE_ENV === 'production' || 
                      process.env.RAILWAY_ENVIRONMENT === 'production' ||
