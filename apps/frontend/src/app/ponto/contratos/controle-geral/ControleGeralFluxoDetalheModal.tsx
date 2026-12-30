@@ -13,6 +13,16 @@ import type {
 } from './recebidoMensalTypes';
 import { ControleGeralGastosFluxoCharts } from './ControleGeralGastosFluxoCharts';
 import { buildContratoNaturezaPdfInput, totalFaturadoDoCard } from './contratoNaturezaPdfInput';
+import type { BoletosEmAbertoResumo } from '@/lib/exportContratoNaturezaMensalPdf';
+import {
+  calcularMeioAMeio,
+  calcularMetasCusto,
+  calcularMetasEntrada,
+  formatarMeioAMeio,
+  formatarPctMeta,
+  formatarPctMetaCusto,
+  type MetaLucro
+} from './metaEntrada';
 import {
   summarizeControleGeralGastosFluxo,
   type ControleGeralFluxoRowSnapshot
@@ -80,6 +90,94 @@ function FluxoStatCards({
         </div>
       </div>
     </div>
+  );
+}
+
+
+type QuadroMeta = {
+  meta: MetaLucro;
+  atingida: boolean;
+  semBase: boolean;
+  principal: string;
+  detalhe: string;
+  meioAMeio: string | null;
+};
+
+/** Uma linha de metas (entrada ou custo): 4 quadros com a cor de cada meta, verde quando atingida. */
+function LinhaMetas({ titulo, descricao, quadros }: { titulo: string; descricao: string; quadros: QuadroMeta[] }) {
+  return (
+    <div className="mb-4 overflow-hidden rounded-lg border border-gray-200 bg-gray-50/50 dark:border-gray-700 dark:bg-gray-900/30">
+      <div className="border-b border-gray-200 px-4 py-2.5 dark:border-gray-700 sm:px-5">
+        <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">{titulo}</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">{descricao}</p>
+      </div>
+      <div className="grid grid-cols-1 divide-y divide-gray-200 dark:divide-gray-700 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        {quadros.map(({ meta, atingida, semBase, principal, detalhe, meioAMeio }) => (
+          <div key={meta.rotulo} className="relative min-w-0 px-4 py-3 sm:px-5">
+            <span className={`absolute inset-x-0 top-0 h-1 ${atingida ? 'bg-green-500' : meta.barra}`} aria-hidden />
+            <p className="flex items-center gap-1.5 text-xs font-medium text-gray-500 dark:text-gray-400">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${atingida ? 'bg-green-500' : meta.barra}`} aria-hidden />
+              {meta.rotulo}
+            </p>
+            <p
+              className={`mt-1 truncate text-base font-semibold tabular-nums sm:text-lg ${
+                atingida ? 'text-green-600 dark:text-green-400' : meta.valor
+              }`}
+              title={semBase ? 'Sem recebimentos: não há base para calcular o percentual.' : undefined}
+            >
+              {principal}
+            </p>
+            <p className="truncate text-xs tabular-nums text-gray-500 dark:text-gray-400">{detalhe}</p>
+            {meioAMeio ? (
+              <p className="mt-0.5 text-[11px] leading-snug tabular-nums text-gray-400 dark:text-gray-500" title={meioAMeio}>
+                {meioAMeio}
+              </p>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Meta de entrada (quanto o recebido precisa crescer) e Meta de custo (quanto o gasto precisa
+ * baixar) para o lucro líquido chegar a cada meta; cada quadro traz também o meio a meio.
+ */
+function MetasContrato({ totalSaida, totalEntrada }: { totalSaida: number; totalEntrada: number }) {
+  const meio = (meta: MetaLucro) => {
+    const mm = calcularMeioAMeio(totalSaida, totalEntrada, meta);
+    return mm ? formatarMeioAMeio(mm) : null;
+  };
+  const entrada: QuadroMeta[] = calcularMetasEntrada(totalSaida, totalEntrada).map((r) => ({
+    meta: r.meta,
+    atingida: r.atingida,
+    semBase: r.semBase,
+    principal: formatarPctMeta(r),
+    detalhe: r.atingida ? 'Meta já atingida' : `Recebido necessário: ${formatCurrency(r.necessario)}`,
+    meioAMeio: r.atingida ? null : meio(r.meta)
+  }));
+  const custo: QuadroMeta[] = calcularMetasCusto(totalSaida, totalEntrada).map((r) => ({
+    meta: r.meta,
+    atingida: r.atingida,
+    semBase: r.semBase,
+    principal: formatarPctMetaCusto(r),
+    detalhe: r.atingida ? 'Meta já atingida' : `Gasto máximo: ${formatCurrency(r.gastoMaximo)}`,
+    meioAMeio: r.atingida ? null : meio(r.meta)
+  }));
+  return (
+    <>
+      <LinhaMetas
+        titulo="Meta de entrada"
+        descricao="Porcentagem necessária de aumento nos orçamentos para atingir as metas abaixo"
+        quadros={entrada}
+      />
+      <LinhaMetas
+        titulo="Meta de custo"
+        descricao="Porcentagem necessária de redução nos gastos para atingir as metas abaixo"
+        quadros={custo}
+      />
+    </>
   );
 }
 
@@ -151,6 +249,8 @@ function TabelaNaturezaMensal({ dados }: { dados: NaturezaMensal }) {
 }
 
 type ControleGeralFluxoDetalheModalProps = {
+  /** Boletos em aberto do contrato (Controle de Boletos), para o Resumo dos contratos do PDF. */
+  boletosEmAberto?: BoletosEmAbertoResumo;
   isOpen: boolean;
   onClose: () => void;
   title: string;
@@ -193,7 +293,8 @@ export function ControleGeralFluxoDetalheModal({
   periodFrom = '',
   periodTo = '',
   periodoLabel,
-  somenteGastos = false
+  somenteGastos = false,
+  boletosEmAberto
 }: ControleGeralFluxoDetalheModalProps) {
   const [exportando, setExportando] = useState(false);
   const naturezaMensal = useMemo(
@@ -205,8 +306,8 @@ export function ControleGeralFluxoDetalheModal({
     setExportando(true);
     try {
       const { exportContratoNaturezaMensalPdf } = await import('@/lib/exportContratoNaturezaMensalPdf');
-      await exportContratoNaturezaMensalPdf(
-        buildContratoNaturezaPdfInput({
+      await exportContratoNaturezaMensalPdf({
+        ...buildContratoNaturezaPdfInput({
           contrato: contractName ?? title,
           dados: {
             gastosRows: rows,
@@ -222,8 +323,9 @@ export function ControleGeralFluxoDetalheModal({
           periodoLabel,
           somenteGastos,
           naturezaMensal
-        })
-      );
+        }),
+        boletos: boletosEmAberto
+      });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Não foi possível gerar o PDF.');
     } finally {
@@ -264,12 +366,16 @@ export function ControleGeralFluxoDetalheModal({
           </p>
         </div>
       ) : (
+        <>
+        <MetasContrato totalSaida={stats.totalSaida} totalEntrada={stats.totalEntrada} />
+        <h3 className="mb-2 mt-8 text-sm font-semibold text-gray-900 dark:text-gray-100">Indicadores</h3>
         <FluxoStatCards
           totalSaida={stats.totalSaida}
           totalEntrada={stats.totalEntrada}
           totalValor={stats.totalValor}
           totalFaturado={faturadoCard}
         />
+        </>
       )}
 
       {loadingRecebido ? (

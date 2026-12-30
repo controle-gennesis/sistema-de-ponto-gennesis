@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import { ensureMcpOauthSchema } from './ensureMcpOauthSchema';
 import { ensureGestaoOsSchema } from './ensureGestaoOsSchema';
 import { ensureSupportTicketsSchema } from './ensureSupportTicketsSchema';
 import { ensureToolRentalRequestsSchema } from './ensureToolRentalRequestsSchema';
@@ -3793,6 +3794,7 @@ export async function ensureProductionSchema(prisma: PrismaClient): Promise<void
     await ensurePushVoipTokens(prisma);
     await ensureControladoriaTvPinTable(prisma);
     await ensureOrcamentoCaixaEntrada(prisma);
+    await ensureMcpOauthSchema(prisma);
     await ensurePleitoBudgetValueConfirmed(prisma);
     await ensurePleitoObra(prisma);
     await ensurePleitoOsTemporaria(prisma);

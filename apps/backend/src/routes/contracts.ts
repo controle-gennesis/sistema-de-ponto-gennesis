@@ -9,6 +9,7 @@ import { ContratoSocioSubitemController } from '../controllers/ContratoSocioSubi
 import { ContractWeeklyProductionController } from '../controllers/ContractWeeklyProductionController';
 import { authenticate } from '../middleware/auth';
 import { requireModuleAccess } from '../middleware/permissionAuth';
+import { prisma } from '../lib/prisma';
 import { pathToModuleKey } from '@sistema-ponto/permission-modules';
 import { contractCommitmentController } from '../controllers/ContractCommitmentController';
 
@@ -39,6 +40,33 @@ router.delete('/socios-subitens/:id', (req, res, next) => socioSubitemController
 
 router.get('/gastos-operacionais', (req, res, next) =>
   contractController.getGastosOperacionais(req, res, next)
+);
+
+/**
+ * Boletos em aberto do Controle de Boletos (não confirmados pelo técnico), só centro de custo,
+ * vencimento e valor: coluna "Previsão em boletos" do Gastos Operacionais.
+ */
+router.get(
+  '/gastos-operacionais/boletos-em-aberto',
+  requireModuleAccess(pathToModuleKey('/ponto/contratos/gastos-operacionais')),
+  async (_req, res, next) => {
+    try {
+      const rows = await prisma.boletoControlEntry.findMany({
+        where: { technicalConfirmed: false },
+        select: { costCenterName: true, dueDate: true, value: true }
+      });
+      res.json({
+        success: true,
+        data: rows.map((r) => ({
+          centroCusto: r.costCenterName || '',
+          vencimento: r.dueDate ? r.dueDate.toISOString().slice(0, 10) : null,
+          valor: r.value != null ? Number(r.value) : 0
+        }))
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 );
 
 router.get('/gastos-operacionais/naturezas-config', (req, res, next) =>

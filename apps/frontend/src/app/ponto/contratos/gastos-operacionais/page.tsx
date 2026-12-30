@@ -95,6 +95,7 @@ export default function GastosOperacionaisPage() {
             showPdfExport
             enableContractFluxoModal
             enableBatchContractPdf
+            showPrevisaoBoletosColumn
             defaultCurrentMonthPeriod
             defaultPolos={GASTOS_OPERACIONAIS_POLOS_PADRAO}
             showNaturezasCatalogButton
