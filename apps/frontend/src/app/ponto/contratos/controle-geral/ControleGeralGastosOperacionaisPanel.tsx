@@ -1081,6 +1081,9 @@ export function ControleGeralGastosOperacionaisPanel({
     const next = JSON.parse(externalFiltersKey) as Partial<GastosOperacionaisFilters>;
     setFilters((prev) => ({ ...prev, ...next }));
   }, [externalFiltersKey]);
+  /** Vencimento máximo dos boletos em aberto; vazio = fim do período dos gastos. */
+  const [boletosVencimentoAte, setBoletosVencimentoAte] = useState('');
+  const boletosAte = (boletosVencimentoAte || filters.periodTo || '').trim();
   const [exportingPdf, setExportingPdf] = useState(false);
   const [localityOverrides, setLocalityOverrides] = useState<GastosOperacionaisLocalityOverrideMap>(
     () => loadGastosLocalityOverridesWithCatalogSeed()
@@ -1490,8 +1493,9 @@ export function ControleGeralGastosOperacionaisPanel({
   const boletosValuesPending = showPrevisaoBoletosColumn && loadingBoletos;
 
   /**
-   * Boletos em aberto por contrato (chave do nome do centro de custo), com vencimento até o fim
-   * do período filtrado — inclui os vencidos que seguem em aberto. Sem vencimento: entra sempre.
+   * Boletos em aberto por contrato (chave do nome do centro de custo), com vencimento até a data
+   * do filtro de boletos (vazio: fim do período dos gastos) — inclui os vencidos que seguem em
+   * aberto. Sem vencimento: entra sempre.
    */
   const boletosPorContrato = useMemo(() => {
     const mapa = new Map<
@@ -1499,7 +1503,7 @@ export function ControleGeralGastosOperacionaisPanel({
       { valor: number; vencidos: number; aVencer: number; quantidade: number; nome: string }
     >();
     if (!showPrevisaoBoletosColumn) return mapa;
-    const ate = (filters.periodTo ?? '').trim();
+    const ate = boletosAte;
     const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     for (const b of boletosEmAberto) {
       if (ate && b.vencimento && b.vencimento > ate) continue;
@@ -1520,7 +1524,7 @@ export function ControleGeralGastosOperacionaisPanel({
       mapa.set(chave, atual);
     }
     return mapa;
-  }, [showPrevisaoBoletosColumn, boletosEmAberto, filters.periodTo]);
+  }, [showPrevisaoBoletosColumn, boletosEmAberto, boletosAte]);
 
   const boletosDoContrato = useCallback(
     (contract: string) => boletosPorContrato.get(getGastosContractAggregateKey(contract))?.valor ?? 0,
@@ -2579,6 +2583,30 @@ export function ControleGeralGastosOperacionaisPanel({
           </div>
         </div>
       )}
+
+      {showPrevisaoBoletosColumn ? (
+        <div className={filterPeriodCardClassName}>
+          <p className="mb-1 text-sm font-semibold text-gray-900 dark:text-gray-100">
+            Boletos em aberto
+          </p>
+          <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+            Vencimento até esta data, separado do período dos gastos. Os vencidos em aberto entram
+            sempre. Vazio: usa a data final dos gastos.
+          </p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className={filterFieldLabelClassName}>Vencimento até</label>
+              <DatePickerField
+                value={boletosVencimentoAte}
+                onChange={setBoletosVencimentoAte}
+                placeholder="dd/mm/aaaa"
+                noFocusRing
+                aria-label="Vencimento máximo dos boletos"
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 
@@ -2642,6 +2670,9 @@ export function ControleGeralGastosOperacionaisPanel({
     if (filters.contracts.length) {
       lines.push(`Contratos: ${filters.contracts.join(', ')}`);
     }
+    if (showPrevisaoBoletosColumn && boletosAte) {
+      lines.push(`Boletos em aberto (vencimento): ${formatGastosPeriodFilterLabel('', boletosAte)}`);
+    }
     if (hasActiveFilters) {
       lines.push(`Total filtrado: ${formatCurrency(totalGastos)}`);
     }
@@ -2653,7 +2684,9 @@ export function ControleGeralGastosOperacionaisPanel({
     totalGastos,
     readOnlyPoloColumn,
     showFaturamentoColumn,
-    localitiesCatalog
+    localitiesCatalog,
+    showPrevisaoBoletosColumn,
+    boletosAte
   ]);
 
   const canExportPdf =
