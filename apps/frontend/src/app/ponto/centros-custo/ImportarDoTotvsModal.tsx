@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '@/lib/api';
@@ -31,6 +31,7 @@ export function ImportarDoTotvsModal({
   onClose: () => void;
   onSuccess: () => void;
 }) {
+  const queryClient = useQueryClient();
   const [busca, setBusca] = useState('');
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
   /** Polo escolhido na mão (vale mais que o sugerido pelo código). */
@@ -73,18 +74,27 @@ export function ImportarDoTotvsModal({
   const atualizarPolos = useMutation({
     mutationFn: async () => {
       const res = await api.post('/cost-centers/totvs/atualizar-polos', undefined, { timeout: 180000 });
-      return res.data.data as { atualizados: number; jaIguais: number; semPoloNoTotvs: number; naoCadastrados: number; colunaPoloNaConsulta: boolean };
+      return res.data.data as { atualizados: number; jaIguais: number; semPoloNoTotvs: number; naoCadastrados: number; colunaPoloNaConsulta: boolean; colunas: string[]; linhasNoTotvs: number };
     },
     onSuccess: (r) => {
       if (!r.colunaPoloNaConsulta) {
-        toast.error('A consulta do TOTVS não tem a coluna POLO. Salve a consulta nova no RM e tente de novo.');
+        toast.error(`A consulta do TOTVS não tem a coluna POLO. Colunas recebidas (${r.linhasNoTotvs} linhas): ${r.colunas.join(', ') || 'nenhuma'}`, { duration: 15000 });
         return;
       }
-      toast.success(`${r.atualizados} polo(s) atualizado(s) · ${r.jaIguais} já estavam certos${r.semPoloNoTotvs ? ` · ${r.semPoloNoTotvs} sem polo no TOTVS (não mudaram)` : ''}`);
-      onSuccess();
+      if (r.atualizados > 0) {
+        toast.success(`${r.atualizados} polo(s) atualizado(s) conforme o TOTVS`);
+        queryClient.invalidateQueries({ queryKey: ['cost-centers-admin'] });
+        queryClient.invalidateQueries({ queryKey: ['cost-centers'] });
+      }
     },
     onError: (e: any) => toast.error(e?.response?.data?.message || 'Não foi possível atualizar os polos'),
   });
+
+  /** Ao abrir a janela, já acerta o polo dos centros cadastrados conforme o TOTVS (sem precisar de botão). */
+  useEffect(() => {
+    if (isOpen) atualizarPolos.mutate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   const todosVisiveisMarcados = visiveis.length > 0 && visiveis.every((i) => marcados.has(i.code));
   const alternarTodos = () =>
@@ -190,19 +200,7 @@ export function ImportarDoTotvsModal({
         ) : null}
 
         <div className="flex items-center justify-between gap-3 pt-2">
-          <div className="flex items-center gap-3">
-            <span className="text-sm text-gray-600 dark:text-gray-400">{marcados.size} marcado(s)</span>
-            <button
-              type="button"
-              disabled={atualizarPolos.isPending}
-              onClick={() => atualizarPolos.mutate()}
-              title="Atualiza o polo dos centros já cadastrados conforme a coluna POLO da consulta do TOTVS"
-              className="flex h-10 items-center gap-2 rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-100 dark:hover:bg-gray-700"
-            >
-              {atualizarPolos.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              Atualizar polos dos cadastrados
-            </button>
-          </div>
+          <span className="text-sm text-gray-600 dark:text-gray-400">{marcados.size} marcado(s)</span>
           <div className="flex gap-2">
             <button
               type="button"

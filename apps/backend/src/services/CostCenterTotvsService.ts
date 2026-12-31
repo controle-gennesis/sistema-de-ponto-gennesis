@@ -147,6 +147,9 @@ export async function atualizarPolosCentrosCustoDoTotvs(): Promise<{
   semPoloNoTotvs: number;
   naoCadastrados: number;
   colunaPoloNaConsulta: boolean;
+  /** Colunas que a consulta devolveu (ajuda a ver qual consulta o sistema está lendo). */
+  colunas: string[];
+  linhasNoTotvs: number;
 }> {
   const rows = await comOrigemTotvs({ origem: 'outra', detalhe: 'centros_custo' }, () =>
     fetchRmConsultaRows('003', 'TOTVS_RM_CENTROSCUSTO_PATH')
@@ -185,7 +188,7 @@ export async function atualizarPolosCentrosCustoDoTotvs(): Promise<{
     await prisma.costCenter.update({ where: { id: atual.id }, data: { polo } });
     atualizados += 1;
   }
-  return { atualizados, jaIguais, semPoloNoTotvs, naoCadastrados, colunaPoloNaConsulta };
+  return { atualizados, jaIguais, semPoloNoTotvs, naoCadastrados, colunaPoloNaConsulta, colunas: rows[0] ? Object.keys(rows[0]) : [], linhasNoTotvs: rows.length };
 }
 
 /** Cadastra só os códigos escolhidos; quem já existe é pulado (nunca duplica nem sobrescreve). */
