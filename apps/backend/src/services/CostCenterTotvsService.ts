@@ -80,20 +80,34 @@ function lerPoloDaConsulta(row: Record<string, unknown>): string {
   return ESTADO_PARA_UF[texto.replace(/^POLO /, '')] ?? '';
 }
 
+const coligadaDe = (row: Record<string, unknown>) => pickRmField(row, 'CODCOLIGADA', 'COLIGADA');
+
+/** Coligada 1 (a matriz) primeiro: se o mesmo código existir em mais de uma coligada, vale a dela. */
+function ordenarPorColigada(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  const peso = (r: Record<string, unknown>) => {
+    const c = Number(coligadaDe(r));
+    return c === 1 ? -1 : Number.isFinite(c) ? c : 9999;
+  };
+  return [...rows].sort((a, b) => peso(a) - peso(b));
+}
+
 /**
  * Acha o polo pela árvore de códigos, sem depender de coluna na consulta: o polo é o centro de nível 2
  * (ex.: 02.06) cujo nome começa com "POLO" (ex.: "POLO PARANÁ" → PR). Vale para todos os centros abaixo dele.
  */
 function criarResolvedorDePoloPelaArvore(rows: Record<string, unknown>[]) {
+  // O mesmo código pode existir em mais de uma coligada com nomes diferentes (02.06 = Paraná numa e Goiás em outra),
+  // então o centro de nível 2 é procurado na MESMA coligada da linha.
   const nomePorCodigo = new Map<string, string>();
   for (const row of rows) {
     const code = pickRmField(row, 'CODCCUSTO', 'CODCENTROCUSTO', 'CODCENTRODECUSTO', 'CODIGO', 'CODCC', 'ID');
     const name = pickRmField(row, 'NOME', 'DESCRICAO', 'NOMECCUSTO', 'NOMECENTROCUSTO');
-    if (code && name && !nomePorCodigo.has(norm(code))) nomePorCodigo.set(norm(code), name);
+    const chave = `${coligadaDe(row)}|${norm(code)}`;
+    if (code && name && !nomePorCodigo.has(chave)) nomePorCodigo.set(chave, name);
   }
-  return (code: string): string => {
+  return (code: string, coligada: string): string => {
     const prefixo = code.trim().split('.').slice(0, 2).join('.');
-    const nome = nomePorCodigo.get(norm(prefixo));
+    const nome = nomePorCodigo.get(`${coligada}|${norm(prefixo)}`);
     if (!nome) return '';
     const texto = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
     if (!texto.startsWith('POLO ')) return '';
@@ -115,8 +129,10 @@ function lerAtivo(row: Record<string, unknown>): boolean {
  * no sistema. Nada é gravado aqui: quem escolhe o que entra é o usuário.
  */
 export async function buscarCentrosCustoNovosDoTotvs(): Promise<CentrosCustoTotvsResultado> {
-  const rows = await comOrigemTotvs({ origem: 'outra', detalhe: 'centros_custo' }, () =>
-    fetchRmConsultaRows('003', 'TOTVS_RM_CENTROSCUSTO_PATH')
+  const rows = ordenarPorColigada(
+    await comOrigemTotvs({ origem: 'outra', detalhe: 'centros_custo' }, () =>
+      fetchRmConsultaRows('003', 'TOTVS_RM_CENTROSCUSTO_PATH')
+    )
   );
 
   const existentes = await prisma.costCenter.findMany({ select: { code: true, polo: true } });
@@ -144,7 +160,7 @@ export async function buscarCentrosCustoNovosDoTotvs(): Promise<CentrosCustoTotv
       jaCadastrados += 1;
       continue;
     }
-    novos.push({ code, name, active: lerAtivo(row), coligada: pickRmField(row, 'CODCOLIGADA', 'COLIGADA'), polo: lerPoloDaConsulta(row) || poloPelaArvore(code) || sugerirPolo(code) });
+    novos.push({ code, name, active: lerAtivo(row), coligada: pickRmField(row, 'CODCOLIGADA', 'COLIGADA'), polo: lerPoloDaConsulta(row) || poloPelaArvore(code, coligadaDe(row)) || sugerirPolo(code) });
   }
 
   novos.sort((a, b) => a.code.localeCompare(b.code, 'pt-BR', { numeric: true }));
@@ -174,8 +190,10 @@ export async function atualizarPolosCentrosCustoDoTotvs(): Promise<{
   colunas: string[];
   linhasNoTotvs: number;
 }> {
-  const rows = await comOrigemTotvs({ origem: 'outra', detalhe: 'centros_custo' }, () =>
-    fetchRmConsultaRows('003', 'TOTVS_RM_CENTROSCUSTO_PATH')
+  const rows = ordenarPorColigada(
+    await comOrigemTotvs({ origem: 'outra', detalhe: 'centros_custo' }, () =>
+      fetchRmConsultaRows('003', 'TOTVS_RM_CENTROSCUSTO_PATH')
+    )
   );
   const poloPelaArvore = criarResolvedorDePoloPelaArvore(rows);
   let achouAlgumPolo = false;
@@ -200,7 +218,7 @@ export async function atualizarPolosCentrosCustoDoTotvs(): Promise<{
       naoCadastrados += 1;
       continue;
     }
-    const polo = lerPoloDaConsulta(row) || poloPelaArvore(code);
+    const polo = lerPoloDaConsulta(row) || poloPelaArvore(code, coligadaDe(row));
     if (polo) achouAlgumPolo = true;
     if (!polo) {
       semPoloNoTotvs += 1;
