@@ -60,10 +60,24 @@ function criarSugestorDePolo(cadastrados: Array<{ code: string; polo: string | n
   };
 }
 
-/** Polo que vem na coluna POLO da consulta (sigla do estado, ex.: DF, GO). Vazio se não vier ou não for sigla. */
+const ESTADO_PARA_UF: Record<string, string> = {
+  ACRE: 'AC', ALAGOAS: 'AL', AMAPA: 'AP', AMAZONAS: 'AM', BAHIA: 'BA', CEARA: 'CE', 'DISTRITO FEDERAL': 'DF',
+  'ESPIRITO SANTO': 'ES', GOIAS: 'GO', MARANHAO: 'MA', 'MATO GROSSO DO SUL': 'MS', 'MATO GROSSO': 'MT',
+  'MINAS GERAIS': 'MG', PARA: 'PA', PARAIBA: 'PB', PARANA: 'PR', PERNAMBUCO: 'PE', PIAUI: 'PI',
+  'RIO DE JANEIRO': 'RJ', 'RIO GRANDE DO NORTE': 'RN', 'RIO GRANDE DO SUL': 'RS', RONDONIA: 'RO', RORAIMA: 'RR',
+  'SANTA CATARINA': 'SC', 'SAO PAULO': 'SP', SERGIPE: 'SE', TOCANTINS: 'TO',
+};
+
+/**
+ * Polo que vem na coluna POLO da consulta. Aceita a sigla (DF, GO) ou o nome ("POLO PARANÁ", "Goiás")
+ * e devolve sempre a sigla do estado. Vazio se não vier ou não der para reconhecer.
+ */
 function lerPoloDaConsulta(row: Record<string, unknown>): string {
-  const sigla = pickRmField(row, 'POLO').toUpperCase();
-  return /^[A-Z]{2}$/.test(sigla) ? sigla : '';
+  const bruto = pickRmField(row, 'POLO');
+  if (!bruto) return '';
+  const texto = bruto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if (/^[A-Z]{2}$/.test(texto)) return texto;
+  return ESTADO_PARA_UF[texto.replace(/^POLO /, '')] ?? '';
 }
 
 function lerAtivo(row: Record<string, unknown>): boolean {
