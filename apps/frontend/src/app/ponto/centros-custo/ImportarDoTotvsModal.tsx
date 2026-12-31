@@ -78,7 +78,7 @@ export function ImportarDoTotvsModal({
     },
     onSuccess: (r) => {
       if (!r.colunaPoloNaConsulta) {
-        toast.error(`A consulta do TOTVS não tem a coluna POLO. Colunas recebidas (${r.linhasNoTotvs} linhas): ${r.colunas.join(', ') || 'nenhuma'}`, { duration: 15000 });
+        toast.error(`Não consegui descobrir o polo dos centros pela consulta do TOTVS. Colunas recebidas (${r.linhasNoTotvs} linhas): ${r.colunas.join(', ') || 'nenhuma'}`, { duration: 15000 });
         return;
       }
       if (r.atualizados > 0) {

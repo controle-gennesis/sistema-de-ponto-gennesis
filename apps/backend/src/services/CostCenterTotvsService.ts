@@ -80,6 +80,27 @@ function lerPoloDaConsulta(row: Record<string, unknown>): string {
   return ESTADO_PARA_UF[texto.replace(/^POLO /, '')] ?? '';
 }
 
+/**
+ * Acha o polo pela árvore de códigos, sem depender de coluna na consulta: o polo é o centro de nível 2
+ * (ex.: 02.06) cujo nome começa com "POLO" (ex.: "POLO PARANÁ" → PR). Vale para todos os centros abaixo dele.
+ */
+function criarResolvedorDePoloPelaArvore(rows: Record<string, unknown>[]) {
+  const nomePorCodigo = new Map<string, string>();
+  for (const row of rows) {
+    const code = pickRmField(row, 'CODCCUSTO', 'CODCENTROCUSTO', 'CODCENTRODECUSTO', 'CODIGO', 'CODCC', 'ID');
+    const name = pickRmField(row, 'NOME', 'DESCRICAO', 'NOMECCUSTO', 'NOMECENTROCUSTO');
+    if (code && name && !nomePorCodigo.has(norm(code))) nomePorCodigo.set(norm(code), name);
+  }
+  return (code: string): string => {
+    const prefixo = code.trim().split('.').slice(0, 2).join('.');
+    const nome = nomePorCodigo.get(norm(prefixo));
+    if (!nome) return '';
+    const texto = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+    if (!texto.startsWith('POLO ')) return '';
+    return ESTADO_PARA_UF[texto.slice(5)] ?? '';
+  };
+}
+
 function lerAtivo(row: Record<string, unknown>): boolean {
   const v = pickRmField(row, 'ATIVO', 'INATIVO', 'STATUS', 'SITUACAO');
   if (!v) return true;
@@ -101,6 +122,7 @@ export async function buscarCentrosCustoNovosDoTotvs(): Promise<CentrosCustoTotv
   const existentes = await prisma.costCenter.findMany({ select: { code: true, polo: true } });
   const jaTem = new Set(existentes.map((c) => norm(c.code)));
   const sugerirPolo = criarSugestorDePolo(existentes);
+  const poloPelaArvore = criarResolvedorDePoloPelaArvore(rows);
   const polos = [...new Set(existentes.map((c) => (c.polo ?? '').trim()).filter(Boolean))].sort();
 
   const vistos = new Set<string>();
@@ -122,7 +144,7 @@ export async function buscarCentrosCustoNovosDoTotvs(): Promise<CentrosCustoTotv
       jaCadastrados += 1;
       continue;
     }
-    novos.push({ code, name, active: lerAtivo(row), coligada: pickRmField(row, 'CODCOLIGADA', 'COLIGADA'), polo: lerPoloDaConsulta(row) || sugerirPolo(code) });
+    novos.push({ code, name, active: lerAtivo(row), coligada: pickRmField(row, 'CODCOLIGADA', 'COLIGADA'), polo: lerPoloDaConsulta(row) || poloPelaArvore(code) || sugerirPolo(code) });
   }
 
   novos.sort((a, b) => a.code.localeCompare(b.code, 'pt-BR', { numeric: true }));
@@ -146,6 +168,7 @@ export async function atualizarPolosCentrosCustoDoTotvs(): Promise<{
   jaIguais: number;
   semPoloNoTotvs: number;
   naoCadastrados: number;
+  /** Se deu para descobrir o polo de algum centro (pela coluna POLO ou pela árvore de códigos). */
   colunaPoloNaConsulta: boolean;
   /** Colunas que a consulta devolveu (ajuda a ver qual consulta o sistema está lendo). */
   colunas: string[];
@@ -154,7 +177,8 @@ export async function atualizarPolosCentrosCustoDoTotvs(): Promise<{
   const rows = await comOrigemTotvs({ origem: 'outra', detalhe: 'centros_custo' }, () =>
     fetchRmConsultaRows('003', 'TOTVS_RM_CENTROSCUSTO_PATH')
   );
-  const colunaPoloNaConsulta = rows.some((r) => Object.keys(r).some((k) => k.trim().toUpperCase() === 'POLO'));
+  const poloPelaArvore = criarResolvedorDePoloPelaArvore(rows);
+  let achouAlgumPolo = false;
 
   const existentes = await prisma.costCenter.findMany({ select: { id: true, code: true, polo: true } });
   const porCodigo = new Map(existentes.map((c) => [norm(c.code), c]));
@@ -176,7 +200,8 @@ export async function atualizarPolosCentrosCustoDoTotvs(): Promise<{
       naoCadastrados += 1;
       continue;
     }
-    const polo = lerPoloDaConsulta(row);
+    const polo = lerPoloDaConsulta(row) || poloPelaArvore(code);
+    if (polo) achouAlgumPolo = true;
     if (!polo) {
       semPoloNoTotvs += 1;
       continue;
@@ -188,7 +213,7 @@ export async function atualizarPolosCentrosCustoDoTotvs(): Promise<{
     await prisma.costCenter.update({ where: { id: atual.id }, data: { polo } });
     atualizados += 1;
   }
-  return { atualizados, jaIguais, semPoloNoTotvs, naoCadastrados, colunaPoloNaConsulta, colunas: rows[0] ? Object.keys(rows[0]) : [], linhasNoTotvs: rows.length };
+  return { atualizados, jaIguais, semPoloNoTotvs, naoCadastrados, colunaPoloNaConsulta: achouAlgumPolo, colunas: rows[0] ? Object.keys(rows[0]) : [], linhasNoTotvs: rows.length };
 }
 
 /** Cadastra só os códigos escolhidos; quem já existe é pulado (nunca duplica nem sobrescreve). */
